@@ -38,8 +38,8 @@ const line = Array.from({ length: 80 }, (_, i) => [10 * i, 0]);
 const meters = cumulative(line);
 assert.equal(projectPoint(line, meters, [651, 2], 10).index, 65, "a stale hint falls back to the full line");
 assert.equal(
-  projectPoint(line, meters, [361, 0], 10).index,
-  36,
+  projectPoint(line, meters, [351, 0], 10).index,
+  35,
   "a near hit at a hint boundary still searches outside it",
 );
 assert.equal(wrapAngle(-Math.PI), Math.PI, "the canonical half-turn is positive");
@@ -174,5 +174,3 @@ const street = map.edges.get("east");
 assert.equal(onStreet(street, { x: 104, y: 0, psi: Math.PI })?.opposite, true);
 assert.equal(onStreet(street, { x: 108, y: 0, psi: Math.PI }), null);
 assert.equal(onStreet(street, { x: 50, y: 12, psi: 0 }), null);
-
-console.log("Map helper contracts passed");

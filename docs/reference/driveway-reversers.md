@@ -37,37 +37,39 @@ sidewalk walking toward it wait while it backs across. With the option on, the p
 standing across any driveway's way out are removed as the world is built and their slots stay
 empty.
 
-Sensing, the forward sims, traffic and the audit share `reverserConflict`: the boxes the car
-backing out needs (its way into the lane while it creeps or looks, `coming`; its body now, half
-way and at the end of its way while it backs in or pauses in the lane, `in_lane`) against a
-vehicle's line along its lane, its way only. For `coming`, a driver slows to reach 4.5 m/s by
+Sensing and traffic use `reverserAhead` to find the first `reverserConflict` along the driver's path.
+While the car creeps or looks (`coming`), it claims room to back into the lane. As it backs in
+(`in_lane`), it claims its current, halfway and final positions. During a pause or retreat it claims
+only its current position. For `coming`, a driver slows to reach 4.5 m/s by
 10 m short of the conflict (`cautionSpeed`); for `in_lane`, it stops 2.5 m short and waits until
 the car has driven off. Sensing reports `reversing_vehicle` (`wait`, `stop_s_route`,
 `bumper_to_stop_m`, `limit_mps`, `reverse_lights`, `min_pass_m`), caps `snap.limit`, and
-`desiredSpeed` stops at the wait point. The `yield_to_reversing` candidate slows, or stops there;
-forward sims predict the reversing car along its way out (`reverserBoxAt`) rather than at constant
-velocity, and reject `passes_reversing_vehicle_too_close` for passing the wait point by more than
-1 m or passing a car with its reverse lamps on within 1 m. Rules stops at the wait point and
-prefers the yield candidate; the cautious agent takes it whenever the car must wait. Models get a
-`reversing_vehicle` field, a situation clause, a stop criterion for the motion question and a line
-in the system prompt. Traffic (`reverserYield`) caps its speed and holds at the same point once it
-could still stop there.
+`desiredSpeed` stops at the wait point. The `yield_to_reversing` candidate slows or stops there.
+Forward simulations follow the driveway path in either direction (`reverserBoxAt`). They reject
+`passes_reversing_vehicle_too_close` for overshooting the wait point by more than 1 m or passing
+within 1 m at over 1 m/s. This clearance applies during `creep`, `look` and `out`, including a
+forward retreat with the lamps off. It ends at `pause` and never applies to a parallel parker.
+Rules stops at the wait point and prefers the yield candidate. The cautious agent takes it whenever
+the car must wait. Models get a `reversing_vehicle` field, a situation clause, a stop criterion for the
+motion question and a line in the system prompt. Traffic (`reverserYield`) caps its speed and holds
+at the same point if it can still stop there.
 
-The audit counts passing a car with its reverse lamps on with less than 0.9 m between the bodies
-while moving, and coming within 1.5 m of one backing into the lane while still moving, each once
-per car, as `reversing_conflicts`, reported (and failing a drive) only once a car has backed out
+The audit measures actual body gaps. It shares `needsReverserClearance` with the forward simulations
+and allows 0.1 m on the passing clearance. Above 1.5 m/s it counts passing with less than 0.9 m
+clearance and approaching within 1.5 m of a car ahead in the `out` phase along the street. Each can count
+once per car as `reversing_conflicts`, reported (and failing a drive) only once a car has backed out
 within 60 m of the driven car (`World.drivewaysSeen`). The drive score costs 20 safety points each,
 with an incident, a coaching tip and a replay marker. The renderer draws a concrete apron with a
 dropped kerb across the curb, boulevard and sidewalk at every mapped driveway (a ground layer
 between the curb and the asphalt), and white reverse lamps on the car while `reverseLamps` is set
-(render-only). The HUD says CAR BACKING OUT AHEAD, and CAR BACKING OUT · GIVE IT ROOM once the car
-must stop.
+(render-only). The HUD says CAR BACKING OUT AHEAD, then CAR BACKING OUT · GIVE IT ROOM when
+the driver must stop. During a retreat it says CAR RETURNING TO DRIVEWAY · GIVE IT ROOM.
 
 **Reverse lights** (`reverse-lights`, seed 49042, Calgary, 13 Avenue SW, dry afternoon, hidden
 hazards on): the first driveway on the right of a two-way residential block with one lane each way
 and a parking lane (`drivewaySites`). Parked cars line both kerbs from 60 m before the driveway to
-30 m past it, clear of its way out. The car starts from a standstill 110 m short of the driveway;
-the car in the driveway, already across the sidewalk, starts backing out once the car's front is
+30 m past it, clear of its way out. The driver starts from a standstill about 110 m short of the driveway.
+The car in the driveway, already across the sidewalk, starts backing out once the driver's front bumper is
 70 m from it. It cannot see the car through the parked cars and comes out into the lane while the
 car is about 30 m off. The route ends 30 m past the driveway. Rules and the cautious agent see it
 as it comes out, stop about 9 m back, wait for it to drive off and follow it. A driver who keeps
@@ -80,7 +82,18 @@ The hooks for world setup, sensing, planning, simulation, traffic and audit live
 
 ## Agent rules
 
-The project rule for this feature, moved here verbatim from `AGENTS.md`, which states the
-pattern every opt-in feature shares ([AGENTS.md](../../AGENTS.md#opt-in-features)).
+Follow the [shared opt-in feature rules](../../AGENTS.md#opt-in-features).
 
-- **Driveway reversers are opt-in.** `World` option `driveways` (free drives, unless `?driveways=0`; challenges with `driveways: true`) has a car parked nose-in in a driveway of the map's driveways layer near the car's route back out now and then, from its own random stream (`sim/driveway-reversers.js`, `World.driveways`): it creeps across the sidewalk, looks, backs into the near lane on the shared car model in reverse and hands over to `NpcFleet` as an ordinary car. Reversers are not in `world.npcs`: `world.obstaclesNear` adds them, `World.sees` lets parked cars hide them with hazards on, and sensing (`reversing_vehicle`), candidates (`yield_to_reversing`, `passes_reversing_vehicle_too_close`, forward sims predicting them along their way out with `reverserBoxAt`), traffic and the audit share the one conflict test `reverserConflict`. With the option on, parked cars across a driveway are removed when the world is built. The audit's `reversing_conflicts` reaches the metrics, and fails a drive, only once one has backed out near the car (`World.drivewaysSeen`). With it off nothing is computed and no random stream is drawn, so the seeded benchmark and the other challenges play out and report exactly as before; keep it that way. `reverseLamps` is render-only.
+- **Driveway reversers are opt-in.** Enable `World.driveways` in free drives unless `?driveways=0`
+  and in challenges with `driveways: true`. Remove parked cars across driveways on world creation.
+  Use the feature's own random stream to select a driveway near the route. The car creeps across
+  the sidewalk, looks and backs into the near lane using the shared car model in reverse. Keep it in
+  `world.obstaclesNear` and outside `world.npcs` until it joins `NpcFleet`. With hidden hazards on,
+  `World.sees` lets parked cars hide it.
+- Sensing and traffic share `reverserConflict`. Candidates use the sensed `reversing_vehicle` for
+  `yield_to_reversing` and the stop point. To reject `passes_reversing_vehicle_too_close`, use
+  predicted boxes (`reverserBoxAt`) and share `needsReverserClearance` with the audit, which checks
+  actual gaps. Report `reversing_conflicts` and apply its failure threshold only after
+  `World.drivewaysSeen`. With driveways disabled, skip placement, simulation and random draws to
+  preserve seeded results and report fields. Use `reverseLamps` to display the lamps and report
+  their state as `reverse_lights`. Use the car's identity and phase to decide clearance.

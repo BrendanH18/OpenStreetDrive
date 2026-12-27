@@ -1,27 +1,21 @@
-// The same following policy reaches drivers, model observations, predictions and manual coaching.
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { fixtureWorld } = await import("../static/tests/jev-fixtures.js");
-const { BIKE, Vehicle } = await import("../static/js/sim/vehicle.js");
-const { followingPolicy } = await import("../static/js/sim/following.js");
-const { buildSnapshot, drivenMetricSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
-const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { CautiousAgent } = await import("../static/js/agents/cautious.js");
-const { DriveScore } = await import("../static/js/sim/drive-score.js");
-const { DriveMetrics } = await import("../static/js/bench/metrics.js");
-const { cloneState } = await import("../static/js/lab/recorder.js");
-const { EvaluationTrace } = await import("../static/js/lab/trace.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
+import assert, { assertFields } from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
+import { fixtureWorld } from "../static/tests/jev-fixtures.js";
+import { BIKE, Vehicle } from "../static/js/sim/vehicle.js";
+import { followingPolicy } from "../static/js/sim/following.js";
+import { buildSnapshot, drivenMetricSnapshot } from "../static/js/brain/sensors.js";
+import { HORIZON_S } from "../static/js/brain/candidates.js";
+import { decide as decision } from "./drive_checks.mjs";
+import { toJevState } from "../static/js/brain/state.js";
+import { RulesBrain } from "../static/js/brain/rules.js";
+import { CautiousAgent } from "../static/js/agents/cautious.js";
+import { DriveScore } from "../static/js/sim/drive-score.js";
+import { DriveMetrics } from "../static/js/bench/metrics.js";
+import { cloneState } from "../static/js/lab/recorder.js";
+import { EvaluationTrace } from "../static/js/lab/trace.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+
 function setup(weather = "dry", gap = 16, speed = 8) {
   const w = fixtureWorld({ weather });
   w.followingDistance = true;
@@ -32,11 +26,14 @@ function setup(weather = "dry", gap = 16, speed = 8) {
   w.npcs = [lead];
   return w;
 }
-function decision(w) {
-  const snap = buildSnapshot(w),
-    candidates = sampleCandidates(snap, w);
-  const result = simulateAll(candidates, snap, w);
-  return { snap, candidates, ...result };
+function recoversGap({ law, sim }, speed) {
+  return (
+    law.kind === "lane" &&
+    sim.end_speed > 0.5 &&
+    sim.end_speed < speed &&
+    sim.progress_m < speed * HORIZON_S &&
+    Math.abs(sim.lane_err_end) < 0.8
+  );
 }
 test("weather targets reach sensing, model state and both local drivers", () => {
   for (const weather of ["dry", "rain", "snow"]) {
@@ -57,6 +54,10 @@ test("weather targets reach sensing, model state and both local drivers", () => 
         picked = eligible.find((c) => c.id === choice.candidateId);
       assert.equal(!!picked, true);
       assert.equal(picked.sim.end_speed < w.ego.v, true);
+      if (weather === "dry") {
+        assert.equal(choice.motion, "drive");
+        assert.ok(recoversGap(picked, 8), choice.candidateId);
+      }
     }
   }
 });
@@ -94,28 +95,57 @@ test("manual benchmark progress stays at the last point sampled on the route", (
   w.ego.y += 50;
   assert.equal(drivenMetricSnapshot(w), null);
   metrics.record(w, drivenMetricSnapshot(w), null, 0.1);
-  assert.equal(metrics.maxProgress, progress);
-  assert.equal(metrics.t, 0.2);
+  assertFields(metrics, { maxProgress: progress, t: 0.2 });
+});
+function follower(w, id, x, v) {
+  const fleet = new NpcFleet(w, { count: 0, bikes: 0, seed: 1 });
+  const car = new Vehicle(x, 0, 0, v);
+  Object.assign(car, {
+    id,
+    v0: 12,
+    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.5, react: 0.5, lcRate: 0 },
+    path: new NpcPath(w.map, fleet.random),
+    stopMem: new StopMemory(),
+    frozen: 0,
+    waiting: 0,
+  });
+  car.path.start("street", 0, x);
+  fleet.vehicles.push(car);
+  return { fleet, car };
+}
+test("traffic brakes for an approaching leader and accelerates behind a departing one at the same gap", () => {
+  function observe(separation, psi, ego = false) {
+    const w = fixtureWorld();
+    const { fleet, car } = follower(w, "follower", 40, 10);
+    car.v0 = 15;
+    const x = car.x + separation;
+    if (ego) Object.assign(w.ego, { x, psi, v: 10 });
+    else fleet.vehicles.push(Object.assign(new Vehicle(x, 0, psi, 10), { id: "other", holdFor: 1 }));
+    fleet.step(1 / 60);
+    return { gap: car.lead.gap, speed: car.lead.v, accel: car.a };
+  }
+  const away = observe(24.5, 0);
+  const toward = observe(27.2, Math.PI);
+  assert.ok(Math.abs(away.gap - 20) < 1e-9 && Math.abs(toward.gap - 20) < 1e-9);
+  assert.equal(away.speed, 10);
+  assert.equal(toward.speed, -10);
+  assert.ok(away.accel > 0 && toward.accel < 0);
+  assert.ok(Math.abs(observe(27.2, (2 * Math.PI) / 3).speed + 5) < 1e-9);
+  const near = observe(27.2, Math.PI, true);
+  assert.ok(near.gap < 20, "the body sweep refines the nearby ego gap");
+  assert.equal(near.speed, -10);
+  const far = observe(47.2, Math.PI, true);
+  assert.ok(Math.abs(far.gap - 40) < 1e-9);
+  assert.equal(far.speed, -10);
+  assert.ok(far.accel < 0);
 });
 test("ordinary traffic rebuilds more room under the shared wet-road policy", () => {
   function run(enabled) {
-    const w = setup("rain", 16, 10);
+    const w = fixtureWorld({ weather: "rain" });
     w.followingDistance = enabled;
     w.ego.x = 60;
     w.ego.v = 8;
-    const fleet = new NpcFleet(w, { count: 0, bikes: 0, seed: 1 });
-    const car = new Vehicle(40, 0, 0, 10);
-    car.id = "follower";
-    Object.assign(car, {
-      v0: 12,
-      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.5, react: 0.5, lcRate: 0 },
-      path: new NpcPath(w.map, fleet.random),
-      stopMem: new StopMemory(),
-      frozen: 0,
-      waiting: 0,
-    });
-    car.path.start("street", 0, 40);
-    fleet.vehicles.push(car);
+    const { fleet, car } = follower(w, "follower", 40, 10);
     for (let k = 0; k < 180; k++) {
       w.ego.x += w.ego.v / 60;
       fleet.step(1 / 60);
@@ -140,19 +170,7 @@ test("an open door keeps sensing and approaching traffic finite", () => {
   assert.equal(Object.values(snap.following.policy).every(Number.isFinite), true);
   assert.equal(Number.isFinite(snap.target.v), true);
   w.ego.x = 100;
-  const fleet = new NpcFleet(w, { count: 0, bikes: 0, seed: 1 });
-  const car = new Vehicle(20, 0, 0, 5);
-  car.id = "door_follower";
-  Object.assign(car, {
-    v0: 12,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.5, react: 0.5, lcRate: 0 },
-    path: new NpcPath(w.map, fleet.random),
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-  });
-  car.path.start("street", 0, 20);
-  fleet.vehicles.push(car);
+  const { fleet, car } = follower(w, "door_follower", 20, 5);
   for (let k = 0; k < 120; k++) {
     fleet.step(1 / 60);
     w.t += 1 / 60;
@@ -237,7 +255,7 @@ test("the driver's own move into a short gap does not earn recovery grace", () =
   assert.equal(score.followingRecovery, 0);
   assert.equal(score.closeFollowing > 0.9, true);
 });
-test("stopped queues are not tailgating and emergency risk remains visible during recovery", () => {
+test("a stopped queue costs nothing until the driver closes on it", () => {
   const w = setup("dry", 6, 0);
   w.ego.v = 0;
   const score = new DriveScore(w);
@@ -247,25 +265,6 @@ test("stopped queues are not tailgating and emergency risk remains visible durin
   scoreSteps(w, score, 0.1);
   assert.equal(score.coach.includes("gap is closing"), true);
   assert.equal(score.lastTtc < 1.5, true);
+  assertFields(score, { followingRecovery: 0, danger: 0.1 });
 });
-// Optional snapshots are generated by the production pipeline for live model verification.
-if (process.argv.includes("--write-snapshots")) {
-  for (const [name, weather, gap, speed] of [
-    ["following_brake", "rain", 22, 0],
-    ["following_merge", "dry", 16, 8],
-  ]) {
-    const w = setup(weather, gap, speed),
-      { snap, candidates, eligible, rejected } = decision(w);
-    const { questions, local } = buildQuestions(snap, eligible);
-    const state = toJevState(snap, candidates, { rejected });
-    const slowing = eligible
-      .filter((c) => c.sim.end_speed < snap.ego.v - 0.5 && Math.abs(c.sim.lane_err_end) < 0.8)
-      .map((c) => c.id);
-    fs.writeFileSync(
-      new URL(`../data/snapshots/${name}.json`, import.meta.url),
-      `${JSON.stringify({ name, state, questions, local, expect: { vector_in: slowing } }, null, 2)}\n`,
-    );
-  }
-}
-console.log(`${checks} following integration checks passed`);
 process.exit(0);

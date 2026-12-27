@@ -1,18 +1,12 @@
-// Model recordings (static/js/brain/recording.js, ROADMAP 2.6): a model drive recorded once replays
-// exactly, with no model call, no key and no server.
-// node --experimental-default-type=module scripts/test_model_recording.mjs           (no server, no network)
+// This offline stub returns an invalid answer, a timeout and an HTTP error on calls 2, 3 and 5. Verify
+// any replay drift is intentional before rewriting the recording.
 // node --experimental-default-type=module scripts/test_model_recording.mjs --write   (rewrite the committed recording)
-//
-// The model is a deterministic stub served in-process through the real api() path: it answers every
-// request the same way (stubAnswer: the prompt's rules of thumb), except that its 2nd
-// call is an invalid answer, its 3rd times out and its 5th is an HTTP error. Routes come from the browser's router (demo/routing.js) through the same stub.
-// The committed recording (data/recordings/stub-llm-kitsilano-s1.json) was made by `--write` from
-// this stub, not from a real model. A change to physics, traffic, sensing, candidates, the decision
-// state or the LLM prompt changes what the model is asked, so its replay drifts and this test fails:
-// check the change is intended, then rewrite the recording with --write.
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { promptAudit } from "./prompt_audit.mjs";
 import fs from "node:fs";
+import { jsonDifferences } from "./cli_tools.mjs";
+import { readPreparedMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 globalThis.document = { querySelector: () => null };
 const { MapData } = await import("../static/js/map/mapdata.js");
 const { browserRoute } = await import("../static/js/demo/routing.js");
@@ -36,31 +30,16 @@ const {
 
 const WRITE = process.argv.includes("--write");
 const COMMITTED = new URL("../data/recordings/stub-llm-kitsilano-s1.json", import.meta.url);
-// Kitsilano as /api/map serves it: the pack, every layer beside it, the bbox and the UTC offset, so
-// the committed recording also replays with bench_node.mjs --replay against the local server.
-function serverMap(key, bbox, utcOffset) {
-  const dir = new URL("../data/maps/", import.meta.url),
-    pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, dir)));
-  for (const file of fs
-    .readdirSync(dir)
-    .filter((f) => f.startsWith(`${key}.`) && f.endsWith(".json") && !f.includes(".pack."))) {
-    const [, layer, version] = file.split(".");
-    if (version === "v1" && fs.existsSync(new URL(`${key}.${layer}.v2.json`, dir))) continue; // (loaders prefer v2)
-    pack[layer] = JSON.parse(fs.readFileSync(new URL(file, dir)));
-  }
-  return new MapData({ ...pack, utc_offset: utcOffset, routing_bbox: bbox });
-}
-const map = serverMap("623b012bc8b5", [-123.17, 49.26, -123.15, 49.27], -7);
+// Kitsilano's simulated layers, routing bounds and clock as /api/map serves them.
+const map = new MapData({
+  ...readPreparedMap("kitsilano"),
+  routing_bbox: [-123.17, 49.26, -123.15, 49.27],
+  utc_offset: -7,
+});
 const BENCH = { map: "kitsilano", count: 1, seed: 1, npcs: 12, mode: "lockstep", weather: "dry" };
 const INVALID_CALL = 2,
   TIMEOUT_CALL = 3,
   ERROR_CALL = 5;
-let assertions = 0;
-async function test(name, fn) {
-  await fn();
-  assertions++;
-  console.log(`✓ ${name}`);
-}
 
 // The stub model and router, behind the same fetch the app uses.
 const ENDPOINT = {
@@ -74,6 +53,8 @@ const ENDPOINT = {
   api_key_env: null,
 };
 let modelCalls = 0;
+const stubRecording = (context) =>
+  new ModelRecording({ header: recordingHeader({ driver: ENDPOINT.id, brain: { endpoint: ENDPOINT }, ...context }) });
 function stubModel(body, n, signal) {
   if (n === TIMEOUT_CALL)
     return new Promise((_, reject) =>
@@ -103,7 +84,8 @@ function stubModel(body, n, signal) {
   const answer = stubAnswer(JSON.parse(body.messages[1].content), body.expect);
   return { tick: body.tick, epoch: body.epoch, answer, invalid: null, content: JSON.stringify(answer), meta, trace };
 }
-// The prompt's own rules of thumb: any stop the car is offered; else the centred candidate at target,
+// Exercise flagged choices on the open track. Otherwise use the prompt's rules of thumb:
+// any stop the car is offered; else the centred candidate at target,
 // else the one closest below it; hold still when the target is to stand still and the car has.
 function stubAnswer(input, expect) {
   const car = input.observed?.car || {},
@@ -111,6 +93,7 @@ function stubAnswer(input, expect) {
     offered = input.candidates || [];
   const below = offered.filter((c) => c.end_speed <= target + 0.1).sort((a, b) => b.end_speed - a.end_speed);
   const pick =
+    offered.find((c) => c.outcome?.startsWith("flagged:")) ||
     offered.find((c) => c.id.startsWith("stop_")) ||
     offered.find((c) => c.vs_target === "at target" && c.lane === "centered") ||
     offered.find((c) => c.vs_target === "at target") ||
@@ -168,16 +151,14 @@ await test("prompt audit counts Unicode characters and omits prompt contents", (
   assert.deepEqual(audit.result({ detailed: false }), {
     requests: 2,
     prompts: {
-      vector: { samples: 2, max_chars: 4001, over_4000: 1 },
+      vector: { samples: 2, max_chars: 4001, over_4000: 2 },
       motion: { samples: 1, max_chars: 4, over_4000: 0 },
     },
   });
 });
 
 await test("a call cancelled by a new epoch replays as cancelled, and only when the epoch moves again", async () => {
-  const recording = new ModelRecording({
-    header: recordingHeader({ driver: "llm:stub", brain: { endpoint: ENDPOINT } }),
-  });
+  const recording = stubRecording();
   const autopilot = { epoch: 4 },
     body = { endpoint: "stub", tick: 0, epoch: 4, messages: [], expect: { motion: ["drive"] } };
   const recorder = recording
@@ -193,7 +174,7 @@ await test("a call cancelled by a new epoch replays as cancelled, and only when 
     [true, /^AbortError$/],
     [false, /^Error$/],
   ]) {
-    const tape = ModelRecording.parse(JSON.parse(JSON.stringify(recording))).tape("d", "replay");
+    const tape = ModelRecording.parse(recording.serialize()).tape("d", "replay");
     autopilot.epoch = 4;
     controller = new AbortController();
     const replayed = tape
@@ -210,9 +191,7 @@ await test("a call cancelled by a new epoch replays as cancelled, and only when 
 });
 
 await test("Anthropic prompt and metadata echoes are saved once and replayed with the original trace", async () => {
-  const recording = new ModelRecording({
-    header: recordingHeader({ driver: "llm:stub", brain: { endpoint: ENDPOINT } }),
-  });
+  const recording = stubRecording();
   const messages = [
     { role: "system", content: "Driving rules" },
     { role: "system", content: "Reply format" },
@@ -262,19 +241,15 @@ assert.equal(suite.length, 1);
 const sc = suite[0];
 registerLlmAgents({ endpoints: [ENDPOINT] });
 
-const recording = new ModelRecording({
-  header: recordingHeader({
-    driver: "llm:stub",
-    brain: { endpoint: ENDPOINT },
-    map: BENCH.map,
-    map_sha: mapFingerprint(map),
-    seed: BENCH.seed,
-    preset: "bare",
-    weather: BENCH.weather,
-    bench: BENCH,
-    stub: true,
-    note: "Recorded from the deterministic stub model in scripts/test_model_recording.mjs, not a real model: no live model call was made. Rewrite it with that script's --write.",
-  }),
+const recording = stubRecording({
+  map: BENCH.map,
+  map_sha: mapFingerprint(map),
+  seed: BENCH.seed,
+  preset: "bare",
+  weather: BENCH.weather,
+  bench: BENCH,
+  stub: true,
+  note: "Recorded from the deterministic stub model in scripts/test_model_recording.mjs, not a real model: no live model call was made. Rewrite it with that script's --write.",
 });
 const recorded = await runScenario(map, sc, {
   brain: "llm:stub",
@@ -308,8 +283,7 @@ await test("a replay makes no model call, needs no registered endpoint and plays
   const tape = saved.tape(sc.id, "replay", { onRequest: audit.observe });
   const replayed = await runScenario(map, sc, { brain: saved.header.driver, npcs: BENCH.npcs, tape });
   assert.equal(modelCalls, before);
-  assert.equal(tape.stats.missing, 0);
-  assert.equal(tape.stats.drift, 0);
+  assertFields(tape.stats, { missing: 0, drift: 0 });
   assert.equal(tape.stats.served, outcomes.length);
   assert.deepEqual(audit.result({ detailed: false }), {
     requests: outcomes.length,
@@ -326,13 +300,24 @@ await test("a replay makes no model call, needs no registered endpoint and plays
   assert.equal(replayed.decisions, recorded.decisions);
   assert.equal(replayed.time_s, recorded.time_s);
   assert.equal(replayed.arrived, recorded.arrived);
-  assert.equal(sameResult(replayed, saved.results[sc.id]), true, firstDifference(replayed, saved.results[sc.id]));
+  const expected = saved.results[sc.id];
+  assert.equal(sameResult(replayed, expected), true, firstDifference(replayed, expected));
   // (bench_node --diagnostics 1 is optional output: asking for it, or not, on replay is the same drive)
-  assert.equal(sameResult({ ...replayed, diagnostics: [{ type: "collision", at_s: 1 }] }, saved.results[sc.id]), true);
+  assert.equal(sameResult({ ...replayed, diagnostics: [{ type: "collision", at_s: 1 }] }, expected), true);
+  assert.equal(sameResult({ ...replayed, latency_p50_ms: expected.latency_p50_ms + 1 }, expected), false);
+  saved.header.suite_version = "v2";
+  expected.suite_version = "v1";
+  assert.throws(() => ModelRecording.parse(saved.serialize()), /disagree on suite_version/);
+});
+
+await test("replay differences distinguish missing fields, container types and trailing nulls", () => {
+  assert.equal(firstDifference({}, { min_gap_m: null }), "min_gap_m: expected null, actual <missing>");
+  assert.equal(firstDifference({ failures: {} }, { failures: [] }), "failures: expected [], actual {}");
+  assert.equal(firstDifference({ events: [null] }, { events: [] }), "events.0: expected <missing>, actual null");
 });
 
 await test("a request missing from the recording is a visible Rules fallback, not a silent answer", async () => {
-  const tampered = ModelRecording.parse(JSON.stringify(recording));
+  const tampered = ModelRecording.parse(recording.serialize());
   const first = Object.keys(tampered.drives[sc.id])[0];
   delete tampered.drives[sc.id][first];
   const tape = tampered.tape(sc.id, "replay");
@@ -350,34 +335,57 @@ await test("a request missing from the recording is a visible Rules fallback, no
   assert.ok(r.fallbacks >= 1);
 });
 
-await test("an arena evaluation records and replays a challenge drive the same way", async () => {
-  registerLlmAgents({ endpoints: [ENDPOINT] });
-  const challenge = CHALLENGES[0],
-    arena = new ModelRecording({
-      header: recordingHeader({ driver: "llm:stub", brain: { endpoint: ENDPOINT }, challenge: challenge.id }),
-    });
-  const live = await evaluateChallenge(map, challenge, {
-    brain: "llm:stub",
-    limit: 6,
-    tape: arena.tape(challenge.id, "record"),
-  });
-  registerLlmAgents({ endpoints: [] });
-  const before = modelCalls,
-    tape = ModelRecording.parse(arena.serialize()).tape(challenge.id, "replay");
-  const again = await evaluateChallenge(map, challenge, { brain: "llm:stub", limit: 6, tape });
-  assert.equal(modelCalls, before);
-  assert.ok(live.calls > 0);
-  assert.equal(tape.exact, true);
-  assert.equal(sameResult(live, again), true, firstDifference(live, again));
-  await assert.rejects(
-    evaluateChallenge(map, challenge, {
-      brain: "llm:stub",
-      mode: "realtime",
-      tape: arena.tape(challenge.id, "replay"),
-    }),
-    /lockstep/,
-  );
+await test("repeated misses count recorded answers independently of attempts", async () => {
+  const saved = stubRecording();
+  const path = "/api/llm/decide";
+  await saved.tape("d", "record").record({}, async () => ({ answer: "go" }), path, { id: 1 });
+  const tape = saved.tape("d", "replay");
+  assert.equal((await tape.replay({}, path, { id: 1 })).answer, "go");
+  await assert.rejects(tape.replay({}, path, { id: 0 }), /not in recording/);
+  for (const count of [0, 1])
+    for (const attempt of [2, 3])
+      await assert.rejects(
+        tape.replay({}, path, { id: count }),
+        new RegExp(`asked ${attempt} times, recorded ${count}\\)`),
+      );
+  assert.equal(tape.stats.missing, 5);
 });
+
+for (const [id, track] of [
+  ["door-zone", "guarded"],
+  ["amber-stop", "open"],
+])
+  await test(`arena recordings reproduce the ${track} track result hash`, async () => {
+    registerLlmAgents({ endpoints: [ENDPOINT] });
+    const challenge = CHALLENGES.find((c) => c.id === id);
+    const arena = stubRecording({ arena: { track } });
+    const run = (tape, mode) => evaluateChallenge(map, challenge, { brain: ENDPOINT.id, limit: 6, track, tape, mode });
+    const hash = (result) => hashText(canonicalJson(comparableResult(result)));
+    const live = await run(arena.tape(id, "record"));
+    arena.results[id] = { elapsed_trace: live.elapsed_trace, result_sha: hash(live) };
+    registerLlmAgents({ endpoints: [] });
+    const before = modelCalls;
+    const saved = ModelRecording.parse(arena.serialize());
+    const tape = saved.tape(id, "replay");
+    const again = await run(tape);
+    assert.ok(live.calls > 0);
+    assert.equal(tape.exact, true);
+    assert.equal(hash(again), saved.results[id].result_sha, firstDifference(again, live));
+    if (track === "open") {
+      assert.equal(saved.header.versions.chosen_check, 1);
+      const legacy = comparableResult(live);
+      assert.ok(legacy.decisions_trace.some((d) => d.chosen_check));
+      for (const d of legacy.decisions_trace) delete d.chosen_check;
+      delete saved.header.versions.chosen_check;
+      const historical = await run(saved.tape(id, "replay"));
+      assert.equal(historical.model_recording.exact, true);
+      assert.equal(hash(historical), hash(legacy), firstDifference(historical, legacy));
+    } else {
+      assert.equal(saved.header.versions.chosen_check, undefined);
+      await assert.rejects(run(saved.tape(id, "replay"), "realtime"), /lockstep/);
+    }
+    assert.equal(modelCalls, before);
+  });
 
 if (WRITE) {
   fs.mkdirSync(new URL(".", COMMITTED), { recursive: true });
@@ -387,8 +395,7 @@ if (WRITE) {
 
 await test("the committed stub recording still replays to its saved result", async () => {
   const committed = ModelRecording.parse(fs.readFileSync(COMMITTED, "utf8"));
-  assert.equal(committed.header.driver, "llm:stub");
-  assert.equal(committed.header.stub, true);
+  assertFields(committed.header, { driver: "llm:stub", stub: true });
   assert.equal(committed.header.versions.format, RECORDING_FORMAT);
   checkMap(committed, map); // (throws when a map pack or layer has changed since)
   assert.throws(() => checkMap(committed, { pack: { other: true } }), /other map data/);
@@ -421,18 +428,8 @@ await test("the committed stub recording still replays to its saved result", asy
   assert.equal(modelCalls, before);
 });
 
-// The first field where two results differ, as text (never the objects themselves: see AGENTS.md).
-function firstDifference(a, b, path = "") {
-  const x = path ? a : comparableResult(a),
-    y = path ? b : comparableResult(b);
-  if (x && y && typeof x === "object" && typeof y === "object") {
-    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
-      if (canonicalJson(x[k]) !== canonicalJson(y[k])) return firstDifference(x[k], y[k], `${path}.${k}`);
-    }
-    return "same";
-  }
-  return `${path}: ${canonicalJson(x).slice(0, 120)} vs ${canonicalJson(y).slice(0, 120)}`;
+function firstDifference(actual, expected) {
+  return jsonDifferences(comparableResult(expected), comparableResult(actual), canonicalJson, { limit: 1 })[0];
 }
 
-console.log(`${assertions} model recording checks passed.`);
 process.exit(0); // the runner's MessageChannel would otherwise keep Node alive

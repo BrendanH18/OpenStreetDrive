@@ -17,15 +17,12 @@ import { reserveSlot } from "./parking.js";
 // start out while the driven car is still a moderate distance off and out of its sight. People on the
 // sidewalk wait for it to go by (`holdPedestrians`).
 //
-// Everyone gives it room. `reverserConflict` is the one test, shared by the driven car's sensing
-// (`reversingVehicle`, `reversing_vehicle` in brain/sensors.js), the forward sims (brain/candidates.js
-// `yield_to_reversing` and the `passes_reversing_vehicle_too_close` rejection), traffic (`reverserYield`,
-// sim/npc.js) and the audit: while it is backing out toward a lane (creeping or looking) a driver coming
-// along that lane slows to CAUTION_MPS by CAUTION_AT_M short of it; once it is in or entering the lane
-// (or stopped there, about to drive off) a driver stops STOP_BACK_M short of the room it needs, and goes
-// on once it has driven off. The audit (`auditReversers`) counts passing it closer than PASS_CLEAR_M
-// while it backs out, and failing to stop for it once it is in the lane, as `reversing_conflicts`,
-// reported only once a car has backed out near the driven car (`World.drivewaysSeen`).
+// Sensing (`reversingVehicle`) and traffic (`reverserYield`) use `reverserConflict` through
+// `reverserAhead`. Drivers slow to CAUTION_MPS by CAUTION_AT_M short of a car creeping or looking,
+// then stop STOP_BACK_M short of the space it needs as it enters the lane.
+// Candidates use the sensed stop point and predicted boxes. They share `needsReverserClearance`
+// with the audit, which measures actual gaps. Reports include `reversing_conflicts` only after
+// a car has backed out nearby (`World.drivewaysSeen`).
 //
 // With the option off nothing here is built, stepped or drawn from a random stream: no cars back out,
 // and `world.obstaclesNear`, sensing and traffic see nothing new.
@@ -93,6 +90,8 @@ export const isReverser = (o) => !!o?.reverser;
 // has handed over to traffic).
 const ACTIVE = new Set(["creep", "look", "out", "pause"]);
 export const activeReverser = (r) => ACTIVE.has(r?.phase);
+// Keep clear of the body until the manoeuvre ends, including while it drives back into the driveway.
+export const needsReverserClearance = (r) => isReverser(r) && activeReverser(r) && r.phase !== "pause";
 
 // The way a car backs out of driveway `d` (map.driveways): its near lane, the path its rear axle takes
 // (in the order it travels it, backwards), where it stops to look (`sCheck`) and where it ends (`sEnd`),
@@ -185,6 +184,26 @@ export function poseBox(path, s, spec) {
   };
 }
 
+const canWaitOnSidewalk = (p) => !(p.crossing || p.crew || p.guard || p.held || p.frozen > 0);
+
+// Both the driver and the walker must agree on who waits. As the car creeps across the sidewalk,
+// include the swing of its nose through the turn. Seeing that conflict only a second ahead would
+// stop the car across the sidewalk and release the walker into its side.
+function inWay(r, boxes, o, extra = 0) {
+  const pedestrian = o.kind === "pedestrian",
+    body = o.obb(),
+    margin = pedestrian ? BLOCK_M + 0.5 + extra : BLOCK_M;
+  const overlaps = (box) => obbOverlap(box, body, margin);
+  if (boxes.some(overlaps)) return true;
+  if (!pedestrian || r.phase !== "creep" || !canWaitOnSidewalk(o)) return false;
+  const { path, sEnd } = r.geo;
+  for (const s of path.cum) {
+    if (s > sEnd) break;
+    if (s > r.ps && overlaps(poseBox(path, s, r.spec))) return true;
+  }
+  return false;
+}
+
 // Where reversing car `r` will be `t` seconds from now, as a box: along its way out at the speed it
 // backs out at (the forward sims' prediction, brain/candidates.js), not straight on at its velocity.
 export function reverserBoxAt(r, t) {
@@ -228,8 +247,7 @@ export function reverserClaim(r) {
       kind: "coming",
       boxes: [poseBox(g.path, Math.min(g.sEnd, g.sCheck + 2.5), spec), poseBox(g.path, g.sEnd, spec)],
     };
-  if (r.phase === "out" && r.retreat) return { kind: "in_lane", boxes: [r.obb()] };
-  if (r.phase === "out") {
+  if (r.phase === "out" && !r.retreat) {
     const s = r.ps,
       mid = (s + g.sEnd) / 2;
     return { kind: "in_lane", boxes: [r.obb(), poseBox(g.path, mid, spec), poseBox(g.path, g.sEnd, spec)] };
@@ -311,7 +329,6 @@ export class DrivewayReversers {
   }
 
   near(x, y, r) {
-    if (!this.cars.length) return [];
     return this.cars.filter((n) => Math.abs(n.x - x) < r + 5 && Math.abs(n.y - y) < r + 5);
   }
 
@@ -361,10 +378,10 @@ export class DrivewayReversers {
     const p = route.project(ego.x, ego.y, route.hint ?? 0);
     if (!p) return null;
     const front = p.s + ego.spec.length - ego.spec.rearOverhang;
+    const starts = route.laneEdgeStarts();
     const options = [];
     for (let i = 0; i < route.edges.length; i++) {
-      const start = route.edgeStarts[i];
-      if (start > front + AHEAD_M[1]) break;
+      if (starts[i] > front + AHEAD_M[1]) break;
       const id = route.edges[i],
         lane = route.laneInfo(i);
       for (const d of map.driveways) {
@@ -407,11 +424,9 @@ export class DrivewayReversers {
       ego = world.ego;
     for (const r of [...this.cars]) {
       const far = Math.hypot(r.x - ego.x, r.y - ego.y) > RETIRE_M;
-      // (one still in its driveway the car has gone by, or never came near, stays where it is; a challenge's
-      // waits for the car however long it takes to come along: `keep`)
-      const passed =
-        r.phase === "parked" && (far || (!r.keep && world.t - r.since > GIVE_UP_S) || this.egoFrontS(r) > r.routeS + 5);
-      if (passed || r.phase === "gone" || (far && r.phase !== "parked")) this.retire(r);
+      // A challenge's `keep` waives only the timeout.
+      const expired = !r.keep && world.t - r.since > GIVE_UP_S;
+      if (far || (r.phase === "parked" && (expired || this.egoFrontS(r) > r.routeS + 5))) this.retire(r);
     }
     if (this.cars.length < this.target && world.t >= this.next) {
       if (!this.spawn()) this.next = world.t + 5;
@@ -427,7 +442,7 @@ export class DrivewayReversers {
       this.next = Math.max(this.next, this.world.t + NEXT_S[0] + this.random() * (NEXT_S[1] - NEXT_S[0]));
   }
 
-  // The driven car's front along its route (Infinity without one).
+  // The driven car's front along its route, or -Infinity without a projection.
   egoFrontS(r) {
     const route = this.world.route,
       ego = this.world.ego;
@@ -500,10 +515,7 @@ export class DrivewayReversers {
   // What stands, or is about to be, in that way (the first such body), or null.
   blocked(r) {
     const boxes = this.wayBoxes(r);
-    for (const o of this.bodiesNear(r)) {
-      const margin = o.kind === "pedestrian" ? BLOCK_M + 0.5 : BLOCK_M;
-      if (boxes.some((b) => obbOverlap(b, o.obb(), margin))) return o;
-    }
+    for (const o of this.bodiesNear(r)) if (inWay(r, boxes, o)) return o;
     return null;
   }
 
@@ -575,7 +587,7 @@ export class DrivewayReversers {
       r.waited += dt;
       if (r.waited >= LOOK_S && this.laneClear(r) && !this.stillHeld(r)) r.phase = "out";
     }
-    if (r.phase === "out") {
+    if (r.phase === "out" && !r.retreat) {
       vt = Math.min(REVERSE_MPS, stopSpeedFor(g.sEnd - r.ps, 0.8) + 0.05);
       if (r.ps >= g.sEnd - 0.15) vt = 0;
       if (r.ps >= g.sEnd - 0.3 && Math.abs(r.v) < 0.05) {
@@ -597,6 +609,7 @@ export class DrivewayReversers {
       r.blockedS = held ? r.blockedS + dt : 0;
       if (r.blockedS >= GIVE_WAY_S) {
         r.retreat = true;
+        r.reverseLamps = false;
         r.heldBy = { body: held, x: held.x, y: held.y };
       }
     }
@@ -607,7 +620,7 @@ export class DrivewayReversers {
       // (and stops for anything in the way it is going: wayBoxes follow the retreat)
       if (vt > 0 && this.blocked(r)) vt = 0;
       if (left <= 0.3 && Math.abs(r.v) < 0.05) {
-        Object.assign(r, { retreat: false, phase: "look", waited: 0, blockedS: 0 });
+        Object.assign(r, { retreat: false, phase: "look", reverseLamps: true, waited: 0, blockedS: 0 });
         return;
       }
       const [fx, fy] = path.pointAt(Math.max(0, r.ps - 2.5));
@@ -657,17 +670,17 @@ export class DrivewayReversers {
     // (nor anyone a car waits to see move, `stillHeld`: holding them would leave both waiting)
     const awaited = new Set(this.cars.map((c) => c.heldBy?.body).filter(Boolean));
     for (const r of this.cars) {
-      if (r.phase !== "creep" && r.phase !== "look" && r.phase !== "out") continue;
+      if (!needsReverserClearance(r)) continue;
       const b = r.obb(),
         sweep = { ...b, halfLength: b.halfLength + 1.2, halfWidth: b.halfWidth + 0.6 },
         way = this.wayBoxes(r);
       for (const p of this.world.crowd.near(b.center[0], b.center[1], 8)) {
-        if (p.crossing || p.crew || p.guard || p.held || p.frozen > 0) continue;
-        if (awaited.has(p)) continue;
+        if (!canWaitOnSidewalk(p) || awaited.has(p)) continue;
         // (someone already in its way, whom it waits for, walks on by: holding them too would leave both waiting)
-        if (way.some((w) => obbOverlap(w, p.obb(), BLOCK_M + 0.5))) continue;
-        const d = pointBoxDist([p.x, p.y], sweep);
-        if (d > 1.8 || pointBoxDist([p.x, p.y], b) < 0.3) continue;
+        if (inWay(r, way, p)) continue;
+        if (pointBoxDist([p.x, p.y], b) < 0.3) continue;
+        // Hold just outside the turn even if the rotating body momentarily moves away.
+        if (pointBoxDist([p.x, p.y], sweep) > 1.8 && !inWay(r, way, p, BLOCK_M)) continue;
         const toward = Math.cos(p.psi) * (b.center[0] - p.x) + Math.sin(p.psi) * (b.center[1] - p.y);
         if (toward > 0) p.pause = Math.max(p.pause || 0, 0.25);
       }
@@ -701,6 +714,12 @@ export function reverserYield(world, n, front) {
   return reverserAhead(world, n.path, { front, spec: n.spec || CAR, x: n.x, y: n.y });
 }
 
+function reverserPhase(r) {
+  if (r.retreat) return "returning_to_driveway";
+  if (r.phase === "pause") return "stopped_in_lane";
+  return r.phase === "out" ? "backing_into_lane" : "backing_out";
+}
+
 // The driven car's sensing (brain/sensors.js `reversing_vehicle`): the car backing out it must give room
 // to first, as far as it can see. `wait`: stop with the front at `stop_s_route` (route arc length) until
 // it has driven off; otherwise slow to `limit_mps`. Or null.
@@ -720,7 +739,7 @@ export function reversingVehicle(world, _p, frontS, lane) {
   const stopS = wait ? Math.max(c.hold, frontS) : null;
   return {
     id: r.id,
-    phase: r.phase === "pause" ? "stopped_in_lane" : r.phase === "out" ? "backing_into_lane" : "backing_out",
+    phase: reverserPhase(r),
     reverse_lights: !!r.reverseLamps,
     side: r.geo.sigma > 0 ? "right" : "left",
     gap_m: Math.max(0, c.gap_m),
@@ -733,10 +752,8 @@ export function reversingVehicle(world, _p, frontS, lane) {
   };
 }
 
-// The audit (World.audit): a car backing out near the driven car (`World.drivewaysSeen`, set as it
-// drives); passing one backing out with less than PASS_CLEAR_M between them, moving; and not stopping
-// for one in the lane (the car's front coming within AUDIT_STOP_M of it while it backs in, still moving).
-// Both are `reversing_conflicts`, once per car each.
+// Above 1.5 m/s, allow AUDIT_SLACK_M on the passing clearance. The separate stop check uses the
+// actual body gap to a car backing into the lane ahead. Each conflict counts once per car.
 export function auditReversers(world) {
   const cars = world.driveways?.cars;
   if (!cars?.length) return;
@@ -755,7 +772,7 @@ export function auditReversers(world) {
     const local = ego.toLocal(...r.center);
     if (
       !call.pass &&
-      r.reverseLamps &&
+      needsReverserClearance(r) &&
       ego.v > 1.5 &&
       gap < PASS_CLEAR_M - AUDIT_SLACK_M &&
       Math.abs(local.ahead - (ego.spec.length / 2 - ego.spec.rearOverhang)) <
@@ -802,9 +819,11 @@ export function reverserNotice(snap, world = null) {
         Math.hypot(c.x - ego.x, c.y - ego.y) < CAUTION_M &&
         world.sees(ego, c),
     );
-    if (near) r = { id: near.id, wait: near.phase === "out" || near.phase === "pause" };
+    if (near) r = { id: near.id, phase: reverserPhase(near), wait: near.phase === "out" || near.phase === "pause" };
   }
   if (!r) return null;
+  if (r.phase === "returning_to_driveway")
+    return { key: `${r.id}:returning`, text: "CAR RETURNING TO DRIVEWAY · GIVE IT ROOM", wait: r.wait };
   if (r.wait) return { key: `${r.id}:wait`, text: "CAR BACKING OUT · GIVE IT ROOM", wait: true };
   return { key: `${r.id}:slow`, text: "CAR BACKING OUT AHEAD", wait: false };
 }

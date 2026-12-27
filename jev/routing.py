@@ -66,13 +66,7 @@ def _route_key(start, goal, k, restrictions, hour, weekday, avoid):
 
 
 def _finite_number(value, field):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{field} must be a finite number")
-    try:
-        finite = math.isfinite(value)
-    except OverflowError:
-        finite = False
-    if not finite:
+    if not g.is_finite_number(value):
         raise ValueError(f"{field} must be a finite number")
 
 
@@ -254,6 +248,20 @@ class Router:
 
     # Snapping
 
+    def _edge_snap(self, snap: dict) -> dict:
+        """Search uses the street centreline. Retain the offset lane's station for slicing and /api/snap."""
+        eid = snap["edge"]
+        edge = self.edges[eid]
+        lane = self.lanes[eid, snap["lane"]]
+        cum = self._cum[eid]
+        length = edge.get("length", cum[-1])
+        s = snap["s"]
+        if s > 0 and math.isclose(s, lane["length"], abs_tol=1e-9):
+            s = length
+        elif s > 0 and lane["cum"] != cum:
+            s = g.project_point(edge["pts"], snap["point"], cum)["s"]
+        return dict(snap, lane_s=snap["s"], s=min(s, length))
+
     def _nearby_lane_keys(self, x: float, y: float, max_m: float) -> List[Tuple[str, int]]:
         cx, cy = int(math.floor(x / GRID_CELL_M)), int(math.floor(y / GRID_CELL_M))
         radius = int(math.ceil(max_m / GRID_CELL_M))
@@ -277,8 +285,8 @@ class Router:
         max_m: float = 60.0,
         heading_tolerance: float = math.radians(60),
     ) -> Optional[dict]:
-        """Nearest lane point. With a heading, lanes pointing the other way are ignored (within
-        the tolerance) unless nothing else is nearby."""
+        """Nearest lane point, with `s` along the street and `lane_s` along the lane. With a heading,
+        lanes pointing the other way are ignored (within the tolerance) unless nothing else is nearby."""
         _finite_number(x, "snap x")
         _finite_number(y, "snap y")
         _nonnegative(max_m, "snap radius")
@@ -298,7 +306,8 @@ class Router:
             if heading is not None and (best is None or distance < best["distance"]):
                 if abs(g.wrap_angle(proj["heading"] - heading)) <= heading_tolerance:
                     best = dict(proj, edge=key[0], lane=key[1])
-        return best or fallback
+        selected = best or fallback
+        return self._edge_snap(selected) if selected is not None else None
 
     def snap_all(self, x: float, y: float, max_m: float = 60.0, slack_m: float = 2.5) -> List[dict]:
         """Nearest lane point per edge, keeping every edge within `slack_m` of the closest one. A click
@@ -318,11 +327,14 @@ class Router:
             if cur is None or proj["distance"] < cur["distance"]:
                 per_edge[key[0]] = dict(proj, edge=key[0], lane=key[1])
         ordered = sorted(per_edge.values(), key=lambda p: p["distance"])
-        if not ordered:
-            return []
-        return [p for p in ordered if p["distance"] <= ordered[0]["distance"] + slack_m]
+        return [self._edge_snap(p) for p in ordered if p["distance"] <= ordered[0]["distance"] + slack_m]
 
     # Search
+
+    def drive_time(self, edge_id: str, start_s: float = 0.0, end_s: float | None = None) -> float:
+        """Seconds at the limit between two stations along the edge's centreline."""
+        edge = self.edges[edge_id]
+        return ((edge["length"] if end_s is None else end_s) - start_s) / max(edge["limit"], 1.0)
 
     def astar(
         self,
@@ -367,16 +379,12 @@ class Router:
             end = self.edges[edge_id]["pts"][-1]
             return g.dist(end, goal_pt) / MAX_LIMIT_MPS
 
-        def edge_time(edge_id: str) -> float:
-            e = self.edges[edge_id]
-            return e["length"] / max(e["limit"], 1.0) * (1.0 + extra_cost.get(edge_id, 0.0))
-
-        start = self.edges[start_edge]
         if start_edge == goal_edge and goal_s >= start_s:
-            return [start_edge], (goal_s - start_s) / max(start["limit"], 1.0)
-        g0 = (start["length"] - start_s) / max(start["limit"], 1.0)
-        best_g = {start_edge: g0}
-        parent: Dict[str, Optional[str]] = {start_edge: None}
+            return [start_edge], self.drive_time(start_edge, start_s, goal_s)
+        g0 = self.drive_time(start_edge, start_s)
+        # None is the partial trip onto the goal edge. It may be the same edge we left earlier.
+        best_g: Dict[Optional[str], float] = {start_edge: g0}
+        parent: Dict[Optional[str], Optional[str]] = {start_edge: None}
         heap = [(g0 + h(start_edge), 0, start_edge)]
         counter = 1
         restriction_index = None
@@ -393,9 +401,9 @@ class Router:
             closed.add(cur)
             if stats is not None:
                 stats["expanded"] += 1
-            if cur == goal_edge and cur != start_edge:
-                path = []
-                node: Optional[str] = cur
+            if cur is None:
+                path = [goal_edge]
+                node = parent[cur]
                 while node is not None:
                     path.append(node)
                     node = parent[node]
@@ -407,16 +415,20 @@ class Router:
                         continue
                 if avoid and nxt in avoid:
                     continue
-                if nxt in closed:
+                state = None if nxt == goal_edge else nxt
+                if state in closed:
                     continue
                 cost = best_g[cur] + self.turn_penalty(cur, nxt)
-                cost += (goal_s / max(self.edges[nxt]["limit"], 1.0)) if nxt == goal_edge else edge_time(nxt)
+                if nxt == goal_edge:
+                    cost += self.drive_time(nxt, end_s=goal_s)
+                else:
+                    cost += self.drive_time(nxt) * (1.0 + extra_cost.get(nxt, 0.0))
                 if cost >= 1e5:
                     continue
-                if cost < best_g.get(nxt, float("inf")):
-                    best_g[nxt] = cost
-                    parent[nxt] = cur
-                    heapq.heappush(heap, (cost + h(nxt), counter, nxt))
+                if cost < best_g.get(state, float("inf")):
+                    best_g[state] = cost
+                    parent[state] = cur
+                    heapq.heappush(heap, (cost + h(nxt), counter, state))
                     counter += 1
                     if stats is not None:
                         stats["queued"] += 1
@@ -485,8 +497,6 @@ class Router:
         goals = self.snap_all(goal["x"], goal["y"])
         if avoid:
             goals = [c for c in goals if c["edge"] not in avoid]
-        if not goals:
-            return []
         # pick the goal lane (direction) that is cheapest to reach
         t, first = None, None
         for cand in goals:
@@ -570,6 +580,8 @@ class Router:
             return "closed streets cut off every way to the destination"
         if restrictions and reachable(open_goals, avoid=avoid):
             return "turn restrictions in effect at this hour forbid every way to the destination"
+        if avoid and restrictions and reachable(goals):
+            return "closed streets and turn restrictions in effect at this hour block every way to the destination"
         return "no drivable path leads from the start to the destination (one-way streets or dead ends)"
 
     # Diagnostics: read-only views of the graph and of a search, for /api/route's `explain`,
@@ -600,20 +612,23 @@ class Router:
         return {
             **self.edge_summary(snap["edge"]),
             "lane": snap["lane"],
-            "s": g.r2(snap["s"]),
+            "s": g.r2(snap["lane_s"]),
             "distance_m": g.r2(snap["distance"]),
             "heading": round(snap["heading"], 4),
         }
 
-    def route_cost(self, path: Sequence[str], start_s: float, goal_s: float) -> dict:
-        """The cost the search gives `path` (without the alternatives' detour surcharge), edge by edge:
-        seconds driven on each edge at its limit and the turn penalty into it. The legs are added in the
-        search's own order, so `cost_s` equals the cost `astar` returns for the same path."""
+    def _validate_path(self, path: Sequence[str]) -> None:
         if not isinstance(path, (list, tuple)) or not path:
             raise ValueError("a route path requires a sequence of edge ids")
         for eid in path:
             if not isinstance(eid, str) or eid not in self.edges:
                 raise ValueError(f"route contains unknown edge {eid!r}")
+
+    def route_cost(self, path: Sequence[str], start_s: float, goal_s: float) -> dict:
+        """The cost the search gives `path` (without the alternatives' detour surcharge), edge by edge:
+        seconds driven on each edge at its limit and the turn penalty into it. The legs are added in the
+        search's own order, so `cost_s` equals the cost `astar` returns for the same path."""
+        self._validate_path(path)
         _finite_number(start_s, "start distance")
         _finite_number(goal_s, "goal distance")
         legs = []
@@ -622,15 +637,7 @@ class Router:
         last = len(path) - 1
         for i, eid in enumerate(path):
             e = self.edges[eid]
-            limit = max(e["limit"], 1.0)
-            if last == 0:
-                travel = (goal_s - start_s) / limit
-            elif i == 0:
-                travel = (e["length"] - start_s) / limit
-            elif i == last:
-                travel = goal_s / limit
-            else:
-                travel = e["length"] / limit
+            travel = self.drive_time(eid, start_s if i == 0 else 0.0, goal_s if i == last else None)
             turn, penalty = None, 0.0
             if i:
                 turn = self.turn(path[i - 1], eid)
@@ -787,11 +794,7 @@ class Router:
     def build_route(self, path: Sequence[str], start_snap: dict, goal_snap: dict) -> Route:
         """Polyline along lane centerlines from the snapped start to the snapped goal, with fillets
         at turns, resampled at 1 m. Also the turn list and total length."""
-        if not isinstance(path, (list, tuple)) or not path:
-            raise ValueError("a route path requires a sequence of edge ids")
-        for eid in path:
-            if not isinstance(eid, str) or eid not in self.edges:
-                raise ValueError(f"route contains unknown edge {eid!r}")
+        self._validate_path(path)
         for field, snap in (("start", start_snap), ("goal", goal_snap)):
             if not isinstance(snap, Mapping):
                 raise ValueError(f"{field} snap must be an object")
@@ -804,8 +807,8 @@ class Router:
                 raise ValueError(f"route edge {eid!r} is missing lane {indices[i]}")
             pts = lane["pts"]
             cum = lane["cum"]
-            s0 = start_snap["s"] if i == 0 else 0.0
-            s1 = goal_snap["s"] if i == len(path) - 1 else lane["length"]
+            s0 = _lane_station(lane, start_snap) if i == 0 else 0.0
+            s1 = _lane_station(lane, goal_snap) if i == len(path) - 1 else lane["length"]
             if s1 <= s0 + 0.5 and len(path) > 1:
                 if i == 0:  # start is at the very end of the edge: keep a stub so headings work
                     s0 = max(0.0, lane["length"] - 1.0)
@@ -936,6 +939,13 @@ def _round_corner(before: List[Tuple[float, float]], after: List[Tuple[float, fl
     return head + curve + tail
 
 
+def _lane_station(lane: dict, snap: dict) -> float:
+    """A bend gives parallel lanes different lengths. Slice on the lane the route follows."""
+    if "point" in snap and snap.get("lane") != lane["idx"]:
+        return g.project_point(lane["pts"], snap["point"], lane["cum"])["s"]
+    return snap.get("lane_s", snap["s"])
+
+
 def _slice(pts: Sequence[Tuple[float, float]], cum: List[float], s0: float, s1: float) -> List[Tuple[float, float]]:
     s0 = max(0.0, min(s0, cum[-1]))
     s1 = max(s0, min(s1, cum[-1]))
@@ -971,15 +981,19 @@ def _cells_of_polyline(pts: Sequence[Tuple[float, float]]) -> set:
     cells = set()
     for i in range(len(pts) - 1):
         (x0, y0), (x1, y1) = pts[i], pts[i + 1]
-        n = max(1, int(g.dist(pts[i], pts[i + 1]) / (GRID_CELL_M / 2)))
-        if n > 2**53:
+        if g.dist(pts[i], pts[i + 1]) > 2**53 * (GRID_CELL_M / 2):
             raise ValueError("lane segment is too long to index")
-        for k in range(n + 1):
-            t = k / n
-            cells.add(
-                (
-                    int(math.floor((x0 + (x1 - x0) * t) / GRID_CELL_M)),
-                    int(math.floor((y0 + (y1 - y0) * t) / GRID_CELL_M)),
-                )
-            )
+        # Cover the rows crossed in each column, even when the lane only clips a cell's corner.
+        if x0 > x1:
+            x0, y0, x1, y1 = x1, y1, x0, y0
+        last = math.floor(x1 / GRID_CELL_M)
+        row = math.floor(y0 / GRID_CELL_M)
+        for col in range(math.floor(x0 / GRID_CELL_M), last + 1):
+            y = y1 if col == last else y0 + (y1 - y0) * (((col + 1) * GRID_CELL_M - x0) / (x1 - x0))
+            end = math.floor(y / GRID_CELL_M)
+            # A rising line reaching a grid corner enters the higher row in the next column.
+            top = end - 1 if col < last and end > row and y == end * GRID_CELL_M else max(row, end)
+            for j in range(min(row, end), top + 1):
+                cells.add((col, j))
+            row = end
     return cells

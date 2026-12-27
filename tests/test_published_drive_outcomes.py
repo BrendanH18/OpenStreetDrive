@@ -3,10 +3,8 @@
 import json
 import unittest
 from collections import Counter
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
 
-import helpers  # noqa: F401
+import helpers
 
 from scripts import published_drive_outcomes as outcomes
 
@@ -86,6 +84,8 @@ class PublishedDriveOutcomes(unittest.TestCase):
         with_corridor = outcomes.view(self.evidence, "haiku-guarded/door-zone/score")
         measured = with_corridor["measurements"]
         self.assertEqual(measured["driven_corridor_method"], "driven-corridor-v1")
+        self.assertEqual(measured["leaderboard"]["margin"], 78.1)
+        self.assertEqual(measured["driven_corridor"]["margin"], 77.9)
         self.assertIsInstance(measured["driven_corridor"]["score"], (int, float))
         self.assertEqual(
             with_corridor["provenance"]["driven_corridor_source"],
@@ -111,13 +111,25 @@ class PublishedDriveOutcomes(unittest.TestCase):
             outcomes.validate_drive({**report, "time_s": 3}, drive)
         with self.assertRaisesRegex(ValueError, "disagree on arrival"):
             outcomes.validate_drive(report, {**drive, "score_inputs": {**drive["score_inputs"], "arrived": True}})
+        report, drive = drives["door-zone"]
+        for field in ("collisions", "hard_brakes", "safety_brakes"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, f"score inputs disagree on {field}"):
+                inputs = {**drive["score_inputs"], field: report[field] + 1}
+                outcomes.validate_drive(report, {**drive, "score_inputs": inputs})
+        with self.assertRaisesRegex(ValueError, "score inputs disagree on min_headway_s"):
+            outcomes.validate_drive({**report, "min_headway_s": None}, drive)
 
     def test_cli_lists_selects_and_rejects_unknown_views(self):
-        for args in (["--list"], ["--view", "jev-open/flagger/verdict"]):
-            with self.subTest(args=args), redirect_stdout(StringIO()) as output:
-                self.assertEqual(outcomes.main(args), 0)
-                self.assertEqual(json.loads(output.getvalue())["format"], outcomes.FORMAT)
-        with redirect_stderr(StringIO()) as diagnostics, redirect_stdout(StringIO()) as output:
-            self.assertEqual(outcomes.main(["--view", "wrong/flagger/verdict"]), 1)
-        self.assertIn("Use --list", diagnostics.getvalue())
-        self.assertEqual(output.getvalue(), "")
+        view_id = "jev-open/flagger/verdict"
+        status, catalog, err = helpers.run_json(outcomes.main, "--list")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(set(catalog), {"format", "total", "profiles", "views"})
+        self.assertEqual(catalog["format"], outcomes.FORMAT)
+        self.assertIn(view_id, catalog["views"])
+        status, view, err = helpers.run_json(outcomes.main, "--view", view_id)
+        self.assertEqual(status, 0, err)
+        self.assertEqual((view["format"], view["id"]), (outcomes.FORMAT, view_id))
+        self.assertEqual(view["measurements"]["decisions"], 213)
+        status, out, err = helpers.run(outcomes.main, "--view", "wrong/flagger/verdict")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("Use --list", err)

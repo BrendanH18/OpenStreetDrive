@@ -1,47 +1,23 @@
-"""bench_node.mjs's selection and stop options, driving one short route against a local server."""
-
-from __future__ import annotations
+"""bench_node.mjs's selection and stop options against a local server."""
 
 import json
 import os
 import shutil
-import socket
 import subprocess
-import sys
-import tempfile
-import time
 import unittest
-import urllib.request
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from helpers import ROOT, start_test_server, temp_dir
 
 
 @unittest.skipUnless(shutil.which("node") or os.environ.get("JEV_REQUIRE_NODE"), "needs node")
 class BenchRunnerTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            cls.port = str(probe.getsockname()[1])
-        env = {**os.environ, "PORT": cls.port}
-        quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-        cls.server = subprocess.Popen([sys.executable, str(ROOT / "server.py")], cwd=ROOT, env=env, **quiet)
-        cls.addClassCleanup(cls.server.wait)
-        cls.addClassCleanup(cls.server.terminate)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/", timeout=5).close()
-                return
-            except OSError:
-                if time.monotonic() > deadline or cls.server.poll() is not None:
-                    raise
-                time.sleep(0.2)
+    def setUp(self):
+        self.port = str(start_test_server(self).server_port)
 
-    def bench(self, *args):
-        command = ["node", "--experimental-default-type=module", "scripts/bench_node.mjs", "--port", self.port, *args]
-        return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
+    def bench(self, *args, node_args=()):
+        node = ["node", "--experimental-default-type=module", *node_args]
+        command = [*node, "scripts/bench_node.mjs", "--port", self.port, *args]
+        return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=90)
 
     def test_list_formats(self):
         listed = self.bench("--list", "--list-format", "csv", "--match", "s1-[1-4]", "--order", "longest")
@@ -54,20 +30,36 @@ class BenchRunnerTest(unittest.TestCase):
         markdown = self.bench("--list", "--list-format", "markdown", "--limit", "3").stdout
         self.assertIn("3 routes ·", markdown)
 
-    def test_time_limit_score_limit_and_score_breakdown(self):
-        with tempfile.TemporaryDirectory() as directory:
-            report = Path(directory) / "run.json"
-            run = self.bench(
-                *("--order", "shortest", "--limit", "3", "--npcs", "0", "--max-minutes", "0.01"),
-                *("--min-score", "100", "--score-breakdown", "--json", str(report)),
-            )
-            self.assertTrue(report.exists(), run.stderr)
-            saved = json.loads(report.read_text())
-        # (the first route always runs; the second was not started, and the report says why)
+    def test_time_limit_preserves_the_first_drive_and_stops_at_the_deadline(self):
+        root = temp_dir(self)
+        clock = root / "clock.mjs"
+        clock.write_text(
+            "import { existsSync } from 'node:fs';\n"
+            "const checkpoint = new URL('./checkpoint.json', import.meta.url);\n"
+            "const start = Date.now();\n"
+            "Date.now = () => start + (existsSync(checkpoint) ? 600 : 0);\n"
+        )
+        report = root / "run.json"
+        run = self.bench(
+            *("--order", "shortest", "--limit", "2", "--npcs", "0", "--max-minutes", "0.01"),
+            *("--checkpoint", root / "checkpoint.json", "--json", report),
+            node_args=("--import", clock),
+        )
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertTrue(report.exists(), run.stderr)
+        saved = json.loads(report.read_text())
         self.assertEqual(len(saved["results"]), 1, run.stderr)
         self.assertIn("--max-minutes", saved["stopped"])
-        planned = self.bench("--list", "--list-format", "csv", "--order", "shortest", "--limit", "1").stdout
-        self.assertEqual(saved["results"][0]["id"], planned.splitlines()[1].split(",")[0])
+
+    def test_score_limit_and_score_breakdown(self):
+        report = temp_dir(self) / "run.json"
+        selection = ("--order", "shortest", "--limit", "1")
+        run = self.bench(*selection, "--npcs", "0", "--min-score", "100", "--score-breakdown", "--json", report)
+        self.assertTrue(report.exists(), run.stderr)
+        saved = json.loads(report.read_text())
+        planned = self.bench("--list", "--list-format", "csv", *selection).stdout
+        self.assertEqual([r["id"] for r in saved["results"]], [planned.splitlines()[1].split(",")[0]])
+        self.assertNotIn("stopped", saved)
         self.assertEqual(run.returncode, 1)
         self.assertIn("is below --min-score 100", run.stderr)
         self.assertIn("times real time", run.stdout)

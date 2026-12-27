@@ -5,7 +5,10 @@
 // through it is no off-road excursion. No browser dependency.
 import { cellKey } from "./keys.js";
 import { pointAt, headingAt } from "./mapdata.js";
+import { bounds, hull } from "./polygon.js";
 import { analyzeStreets, surfaceHalf } from "./scenery.js";
+
+export { hull } from "./polygon.js";
 
 const CELL = 50;
 const cache = new WeakMap();
@@ -18,27 +21,6 @@ function legFrame(e, out, d) {
   let h = headingAt(e.pts, e.cum, s);
   if (!out) h += Math.PI;
   return { p, h };
-}
-
-export function hull(points) {
-  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const pts = sorted.filter((p, i) => i === 0 || p[0] !== sorted[i - 1][0] || p[1] !== sorted[i - 1][1]);
-  if (pts.length < 3) return pts;
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower = [],
-    upper = [];
-  for (const p of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
-    lower.push(p);
-  }
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i];
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
-    upper.push(p);
-  }
-  upper.pop();
-  lower.pop();
-  return lower.concat(upper);
 }
 
 // [{ node, poly }] for every junction that has a fill: two or more legs, not a roundabout's (its disc is
@@ -70,16 +52,7 @@ export function junctionFills(map) {
     }
     const fill = { node: id, poly: hull(pts) };
     list.push(fill);
-    let x0 = Infinity,
-      y0 = Infinity,
-      x1 = -Infinity,
-      y1 = -Infinity;
-    for (const [x, y] of fill.poly) {
-      x0 = Math.min(x0, x);
-      y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x);
-      y1 = Math.max(y1, y);
-    }
+    const [x0, y0, x1, y1] = bounds(fill.poly);
     for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++)
       for (let gy = Math.floor(y0 / CELL); gy <= Math.floor(y1 / CELL); gy++) {
         const key = cellKey(gx, gy);

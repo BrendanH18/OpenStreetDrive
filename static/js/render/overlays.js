@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { lighting } from "./atmosphere.js";
 import { GeoBuilder } from "./geo.js";
 import { destinationPinTexture } from "./textures.js";
-import { headingAt } from "../map/mapdata.js";
+import { cumulative, headingAt } from "../map/mapdata.js";
 
 // (the interface's own colours, static/css/app.css: accent, good, warn, bad and gold)
 const COLORS = {
@@ -280,7 +280,7 @@ export class Overlays {
       this.endMark = null;
     }
     if (!shown) return;
-    const end = new GeoBuilder();
+    const end = new GeoBuilder({ uvs: false });
     const batches = new Map();
     for (const c of shown) {
       if (!c.trace || c.trace.length < 2) continue;
@@ -462,9 +462,7 @@ export function ringSize(distance) {
 // than TURN.angle, at the sharpest point of each bend, bends at least TURN.gap apart.
 export function routeTurns(pts) {
   if (!Array.isArray(pts) || pts.length < 3) return [];
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++)
-    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const cum = cumulative(pts);
   const total = cum.at(-1);
   const turnAt = (s) => {
     const a = headingAt(pts, cum, Math.max(0, s - TURN.look)),
@@ -506,20 +504,7 @@ export function endRing(builder, x, y, inner = 0.2, outer = 0.32, segments = 16)
     const a = (i / segments) * Math.PI * 2,
       b = ((i + 1) / segments) * Math.PI * 2;
     const at = (r, t) => [x + Math.cos(t) * r, y + Math.sin(t) * r, 0.05];
-    builder.quad(
-      at(inner, a),
-      at(outer, a),
-      at(outer, b),
-      at(inner, b),
-      [
-        [0, 0],
-        [1, 0],
-        [1, 1],
-        [0, 1],
-      ],
-      null,
-      [0, 0, 1],
-    );
+    builder.quad(at(inner, a), at(outer, a), at(outer, b), at(inner, b), null, null, [0, 0, 1]);
   }
 }
 

@@ -32,7 +32,7 @@ import { pointAt, headingAt } from "../map/mapdata.js";
 import { polylineIndex } from "../map/polyline-index.js";
 import { comfort, CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
-import { CELL, MAIN, QUIET, marksAlong } from "./lane-hazards.js";
+import { CELL, MAIN, QUIET, indexLaneHazards, marksAlong, offsetText } from "./lane-hazards.js";
 import { LOOK_M, middleBeside, parkedBeside } from "./parked-beside.js";
 import { wayOf } from "./path-way.js";
 
@@ -106,8 +106,9 @@ export const easeLength = (limit) => Math.max(EASE_MIN_M, Math.min(EASE_MAX_M, 2
 // The smallest move (metres right of the lane's centre; 0 when its wheels already miss) that takes
 // both wheel paths of a vehicle (`spec`) clear of a pothole `dl` metres right of the lane's centre,
 // within a lane `laneW` wide; or null where none does (it must slow and drive over it). A tie goes to
-// the move that puts the pothole between the wheels.
-export function wheelRoom(dl, h, laneW, spec) {
+// the move that puts the pothole between the wheels. If already approaching, consider only
+// moves the driver can still finish in time.
+export function wheelRoom(dl, h, laneW, spec, reachable = null) {
   const half = trackOf(spec) / 2,
     c = h.b + TYRE_HALF_M + ROOM_MARGIN_M,
     lim = maxShift(laneW, spec);
@@ -122,7 +123,23 @@ export function wheelRoom(dl, h, laneW, spec) {
   // (the pothole between the wheels: |shift - dl| < half)
   const cm = (x) => Math.round(Math.abs(x) * 100);
   options.sort((x, y) => cm(x) - cm(y) || (Math.abs(x - dl) < half ? 0 : 1) - (Math.abs(y - dl) < half ? 0 : 1));
-  return Math.round(options[0] * 100) / 100;
+  for (const offset of options) {
+    const shift = Math.round(offset * 100) / 100;
+    if (!reachable || reachable(shift)) return shift;
+  }
+  return null;
+}
+
+// The front wheels must be clear a metre before the hole or puddle. Too late to ease over, slow instead.
+export function laneShift(m, dl, laneW, spec, s, ease, lateralNow) {
+  const full = m.s - m.h.a - spec.wheelbase - 1;
+  // The smallest move from the lane centre can be across the hole from where the car
+  // already is. Check the other side too before steering back through it under braking.
+  const shift = wheelRoom(dl, m.h, laneW, spec, (offset) => {
+    const move = Math.abs(offset - lateralNow);
+    return offset === 0 || move <= 0.25 || full - s >= ease * 0.5 * Math.min(1, move / 0.5);
+  });
+  return { shift, full };
 }
 
 // The same for the pothole where it lies in its lane, worked out once for each kind of vehicle: a pothole
@@ -297,23 +314,7 @@ export class Potholes {
 
   // Replace the potholes (a challenge places its own: lab/challenges/pothole-season.js).
   setList(list) {
-    this.list = list.filter(Boolean);
-    this.grid = new Map();
-    this.byLane = new Map();
-    this.version++;
-    for (const h of this.list) {
-      const r = Math.max(h.a, h.b) + 0.5;
-      for (let i = Math.floor((h.x - r) / CELL); i <= Math.floor((h.x + r) / CELL); i++)
-        for (let j = Math.floor((h.y - r) / CELL); j <= Math.floor((h.y + r) / CELL); j++) {
-          const key = cellKey(i, j);
-          if (!this.grid.has(key)) this.grid.set(key, []);
-          this.grid.get(key).push(h);
-        }
-      const key = laneKey(h.edge, h.lane);
-      if (!this.byLane.has(key)) this.byLane.set(key, []);
-      this.byLane.get(key).push(h);
-    }
-    for (const l of this.byLane.values()) l.sort((x, y) => x.s - y.s);
+    indexLaneHazards(this, list);
   }
 
   // The potholes within about r of (x, y).
@@ -369,16 +370,7 @@ export function potholesAhead(world, p, frontS, lane, limit) {
       dl = m.lateral - (center - route.frameMove(s, m.s));
     // (in the car's lane: some of it within the lane's width either side of its centre)
     if (Math.abs(dl) - h.b > laneW / 2) continue;
-    let shift = wheelRoom(dl, h, laneW, spec);
-    const full = m.s - h.a - wb - 1;
-    // (too late to ease over that far: it slows instead)
-    if (
-      shift !== null &&
-      shift !== 0 &&
-      full - s < ease * 0.5 * Math.min(1, Math.abs(shift - lateralNow) / 0.5) &&
-      Math.abs(shift - lateralNow) > 0.25
-    )
-      shift = null;
+    const { shift, full } = laneShift(m, dl, laneW, spec, s, ease, lateralNow);
     const mps = planSpeed(h);
     ahead.push({
       id: h.id,
@@ -542,10 +534,9 @@ export function auditPotholes(world) {
   for (const h of near) {
     here.add(h.id);
     if (calls.has(h.id) || !wheels.some(([x, y]) => inPothole(h, x, y))) continue;
-    const fast = ego.v > safeSpeed(h) + HIT_OVER_MPS;
-    calls.set(h.id, fast);
     world.potholesSeen = true;
-    if (fast) {
+    if (ego.v > safeSpeed(h) + HIT_OVER_MPS) {
+      calls.set(h.id, true);
       world.violations.pothole_hits = (world.violations.pothole_hits || 0) + 1;
       world.events.push({
         type: "pothole_hit",
@@ -573,7 +564,7 @@ export function potholeNotice(world, snap) {
       key: `${h.id}:round`,
       slow: false,
       text: h.shift_m
-        ? `POTHOLE · EASE ${Math.abs(h.shift_m).toFixed(1)} M ${h.shift_m < 0 ? "LEFT" : "RIGHT"} IN THE LANE`
+        ? `POTHOLE · EASE ${offsetText(h.shift_m).toUpperCase()} IN THE LANE`
         : "POTHOLE · BETWEEN THE WHEELS",
     };
   return {

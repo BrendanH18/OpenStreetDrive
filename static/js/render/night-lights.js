@@ -53,10 +53,9 @@ export const GRAZE = 0.5;
 // How far the ground's grain may turn from a beam (the cosine to the lamp) before it starts to darken, and where
 // it takes none of it.
 const GRAIN = { lit: 0.02, dark: -0.25 };
-// The driven car's two real spot lights (cars.js addHeadlights): their cone and penumbra (rad, as Three
-// takes them) and where they aim, `ahead` metres on at the height of `aim` (low and high beam), from a
-// lamp at the beam's own height. A material that takes them (EGO_SPOTLIGHTS) takes that car's beam only
-// as far as their cone falls off.
+// The driven car's two spotlights (cars.js addHeadlights) use a cone angle in radians and a penumbra
+// given as a fraction of that angle. They point `ahead` metres forward at height `aim` (low or high beam).
+// A material lit by them (EGO_SPOTLIGHTS) takes the analytic beam only as their cone falls off.
 export const EGO_SPOT = Object.freeze({ angle: 0.42, penumbra: 0.55, ahead: 20, aim: { low: -0.6, high: 0.2 } });
 const glslFloat = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 // Rain, snow and spray in a beam glow less than they would at the road's floor.
@@ -119,8 +118,7 @@ float nightLampShape( vec3 toward, vec2 aim ) {
 	float outward = flatLen > 1e-3 ? dot( toward.xz, aim ) / flatLen : 0.0;
 	return smoothstep( -0.1, 0.5, - toward.y ) * ( 0.72 + 0.28 * outward );
 }
-// The same head seen from a wall: it still lights a facade at a shallow angle below it, but
-// nothing above the head (a full cut-off fixture), so the upper storeys stay darker.
+// On a wall the beam fades out just above the lamp head, keeping the upper storeys darker.
 float nightFacadeShape( vec3 toward, vec2 aim ) {
 	float flatLen = length( toward.xz );
 	float outward = flatLen > 1e-3 ? dot( toward.xz, aim ) / flatLen : 0.0;
@@ -414,8 +412,6 @@ export function beamCones(lamp) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "headlight-beams";
   mesh.renderOrder = 6;
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
   mesh.visible = false;
   return mesh;
 }

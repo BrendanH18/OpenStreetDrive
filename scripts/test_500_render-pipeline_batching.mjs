@@ -1,7 +1,5 @@
-// Multi-draw scenery batches: geometry helpers, per-instance detail, batched trees and parked cars.
-// Both layouts are built here: the instanced chunks (no WEBGL_multi_draw) and the batches.
 import "./render_actor_test_support.mjs";
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 const THREE = await import("three");
 const {
@@ -46,11 +44,19 @@ const flat = box.toNonIndexed();
 flat.clearGroups();
 flat.addGroup(0, 12, 0);
 flat.addGroup(12, 24, 1);
-const [first, rest] = splitGroups(flat);
+const grouped = flat.clone();
+const colors = new Uint8Array(flat.getAttribute("position").count * 4);
+colors.set([17, 127, 255, 64], 12 * 4);
+grouped.setAttribute("color", new THREE.Uint8BufferAttribute(colors, 4, true));
+grouped.setAttribute("rgb", new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(colors, 4), 3, 1, true));
+const [first, rest] = splitGroups(grouped);
 assert.equal(first.getAttribute("position").count, 12);
 assert.equal(rest.getAttribute("position").count, 24);
 assert.equal(first.getIndex(), null);
 assert.equal(rest.getAttribute("position").getX(0), flat.getAttribute("position").getX(12));
+assert.equal(rest.getAttribute("color").normalized, true);
+assert.deepEqual([...rest.getAttribute("color").array.slice(0, 4)], [17, 127, 255, 64]);
+assert.deepEqual([...rest.getAttribute("rgb").array.slice(0, 3)], [127, 255, 64]);
 assert.equal(splitGroups(new THREE.PlaneGeometry())[0] instanceof THREE.BufferGeometry, true);
 
 // harmonize: common attributes only, and a trivial index wherever another shape is indexed.
@@ -171,8 +177,7 @@ const builder = fixtureBuilder();
 const batch = builder.build();
 assert.equal(builder.build() === batch, true, "building twice returns the same batch");
 assert.equal(batch.isBatchedMesh && batch.name === "fixture" && batch.castShadow, true);
-assert.equal(batch.maxInstanceCount, 3);
-assert.equal(batch.sortObjects, false);
+assertFields(batch, { maxInstanceCount: 3, sortObjects: false });
 assert.equal(batch.getVisibleAt(0) && batch.getVisibleAt(1) && !batch.getVisibleAt(2), true);
 assert.equal(batch.getColorAt(0, new THREE.Color()).equals(red), true);
 assert.equal(batch.getMatrixAt(0, new THREE.Matrix4()).elements[12], 5);
@@ -270,25 +275,17 @@ for (let i = 0; i < 40; i++)
     key: `tree-${i}`,
   });
 const chunked = buildTrees(fixture);
-chunked.updateMatrixWorld(true);
-const worldPositions = (root) => {
+const treeInstances = (root) => {
+  root.updateMatrixWorld(true);
   const out = [];
   const m = new THREE.Matrix4(),
-    p = new THREE.Vector3();
-  root.traverse((o) => {
-    if (o.isInstancedMesh && o.parent.visible !== false && o.parent === o.parent.parent.levels?.[0]?.object) {
-      for (let i = 0; i < o.count; i++) {
-        o.getMatrixAt(i, m).premultiply(o.matrixWorld);
-        p.setFromMatrixPosition(m);
-        out.push(`${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)}`);
-      }
-    }
-    if (o.isBatchedMesh) {
-      for (let i = 0; i < o.instanceCount; i++) {
-        o.getMatrixAt(i, m);
-        p.setFromMatrixPosition(m);
-        out.push(`${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)}`);
-      }
+    color = new THREE.Color();
+  root.traverseVisible((o) => {
+    if (!o.isInstancedMesh && !o.isBatchedMesh) return;
+    for (let i = 0; i < (o.instanceCount ?? o.count); i++) {
+      o.getMatrixAt(i, m).premultiply(o.matrixWorld);
+      o.getColorAt(i, color);
+      out.push([o.material.id, ...m.elements, color.r, color.g, color.b].join(","));
     }
   });
   return out.sort();
@@ -307,7 +304,7 @@ const countsFor = (group) =>
     .reduce((a, b) => a + b, 0);
 assert.equal(countsFor(chunked), 40, "one instance per tree, including conifers");
 assert.equal(countsFor(batched), 40);
-assert.deepEqual(worldPositions(batched), worldPositions(chunked), "every trunk, limb and crown is placed alike");
+assert.deepEqual(treeInstances(batched), treeInstances(chunked), "every trunk, limb and crown keeps its pose and tint");
 assert.equal(batches.length, 2, "trees on both sides of the map centre share a batch of wood and one of leaves");
 assert.equal(new Set(batches.map((o) => o.name)).size, 2);
 const crownBatch = batches.find((o) => o.name === "Street trees crown");
@@ -377,27 +374,24 @@ assert.equal(
 assert.equal(parkedBatches.filter((o) => o.castShadow).length, 1, "one combined silhouette per shadow pass");
 const handle = parked.userData.instances.get(cars[5]);
 const carLod = parked.children.find((o) => o.isLOD);
-const visibleParts = () => carLod.objects[handle.index].parts.filter((p) => p.batch.getVisibleAt(p.id)).length;
-camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
-carLod.update(camera);
-assert.equal(visibleParts(), 6);
-// (paint, glass, trim, then the wheels by pairs, which draw with the trim, and the shadow)
-const tirePart = carLod.objects[handle.index].parts[3];
-assert.equal(tirePart.batch.name, "Parked cars trim");
-assert.equal(tirePart.batch.getGeometryIdAt(tirePart.id), tirePart.ids[0], "spoked wheels up close");
-camera.position.set(cars[5].x + 20, 1.5, -cars[5].y);
-carLod.update(camera);
-assert.equal(tirePart.batch.getGeometryIdAt(tirePart.id), tirePart.ids[1], "flat spokes beyond 16 m");
-camera.position.set(cars[5].x + 40, 1.5, -cars[5].y);
-carLod.update(camera);
-for (const part of carLod.objects[handle.index].parts.filter((p) => / (tire|rim)$/.test(p.batch.name))) {
-  assert.notEqual(part.ids[1], part.ids[2]);
-  assert.equal(part.ids[2], part.ids[3], "no spokes in either distant level");
-  assert.equal(part.batch.getGeometryIdAt(part.id), part.ids[2]);
+const car = carLod.objects[handle.index];
+const visibleParts = () => car.parts.filter((p) => p.batch.getVisibleAt(p.id)).length;
+// Paint, glass, trim, rear and front wheel pairs, shadow.
+const axles = car.parts.slice(3, 5);
+assert.equal(axles.length, 2);
+for (const { batch, ids } of axles) {
+  assert.equal(batch.name, "Parked cars trim");
+  assert.equal(new Set(ids.slice(0, 3)).size, 3, "spokes, flat spokes and discs");
+  assert.equal(ids[2], ids[3], "both distant levels use discs");
 }
-camera.position.set(cars[5].x + PARKED_DETAIL_M[1] + 50, 1.5, -cars[5].y);
-carLod.update(camera);
-assert.equal(visibleParts(), 6, "the distant silhouette is drawn in the same few parts");
+for (const [level, distance] of [3, 20, 40, PARKED_DETAIL_M[1] + 50].entries()) {
+  camera.position.set(cars[5].x + distance, 1.5, -cars[5].y);
+  carLod.update(camera);
+  assert.equal(car.level, level);
+  assert.equal(visibleParts(), 6);
+  for (const { batch, id, ids } of axles)
+    assert.equal(batch.getGeometryIdAt(id), ids[level], `wheels at ${distance} m`);
+}
 hideParkedCar(handle);
 assert.equal(visibleParts(), 0);
 camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
@@ -685,8 +679,10 @@ assert.equal(on.group.children[0].parent === on.group, true);
   assert.equal(fallback.children.filter((o) => o.isInstancedMesh && o.castShadow).length, 2, "lamp pole and head");
 }
 
-// Instanced chunks: street signs collapse to one plate and one post mesh per atlas page, keeping
-// every plate's transform and label in order. This needs no multi-draw.
+// Instanced chunks collapse to one plate mesh per atlas page and one shared post mesh.
+const brokenSigns = {};
+sceneryFor(brokenSigns).streetSigns.push({ text: "Broken", x: NaN });
+assert.deepEqual(buildStreetSigns(brokenSigns).userData, { signCount: 0 });
 const signMap = {};
 const signPlacements = sceneryFor(signMap);
 for (let i = 0; i < 60; i++)
@@ -699,31 +695,36 @@ for (let i = 0; i < 60; i++)
     width: 2,
     height: 0.4,
   });
-const signs = buildStreetSigns(signMap);
-const before = signs.children.length;
-const plateRows = (root) => {
-  const rows = [];
+const signRows = (root) => {
+  const plates = [],
+    posts = [];
   const m = new THREE.Matrix4();
-  for (const o of root.children.filter((c) => c.geometry.getAttribute("signUv"))) {
+  for (const o of root.children) {
     const uv = o.geometry.getAttribute("signUv");
-    for (let i = 0; i < o.count; i++)
-      rows.push(
-        `${o
-          .getMatrixAt(i, m)
-          .elements.map((v) => v.toFixed(4))
-          .join(",")}|${uv.getX(i).toFixed(4)},${uv.getY(i).toFixed(4)}`,
-      );
+    const speed = o.geometry.getAttribute("speedPlate");
+    for (let i = 0; i < o.count; i++) {
+      const matrix = o.getMatrixAt(i, m).elements.join(",");
+      if (uv) plates.push([matrix, o.material.id, uv.getX(i), uv.getY(i), uv.getZ(i), uv.getW(i), speed.getX(i)]);
+      else posts.push(matrix);
+    }
   }
-  return rows.sort();
+  return { plates, posts };
 };
-const plateBefore = plateRows(signs);
-mergeInstancedChunks(signs);
-assert.equal(before > 4, true, "the fixture spans several chunks");
-assert.equal(signs.children.length, 2, "one plate mesh and one post mesh");
-assert.equal(
-  signs.children.every((o) => o.isInstancedMesh && o.count === 60),
-  true,
-);
-assert.deepEqual(plateRows(signs), plateBefore);
-assert.equal(signs.userData.signCount, 60);
-console.log("Multi-draw batch checks passed.");
+const checkSignMerge = (pages) => {
+  const signs = buildStreetSigns(signMap);
+  const before = signRows(signs);
+  assert.ok(signs.children.length > 4, "the fixture spans several chunks");
+  assert.equal(before.plates.length, signPlacements.streetSigns.length);
+  assert.equal(signs.userData.atlasPages, pages);
+  mergeInstancedChunks(signs);
+  assert.equal(signs.children.length, pages + 1);
+  assert.ok(signs.children.every((o) => o.isInstancedMesh));
+  assert.equal(signs.children[1].geometry.hasAttribute("signUv"), false, "posts follow the first page");
+  assert.deepEqual(signRows(signs), before, "each instance keeps its order, pose and label");
+  assert.equal(signs.userData.signCount, signPlacements.streetSigns.length);
+  assert.equal(signs.children[1].count, signPlacements.streetSigns.length);
+};
+checkSignMerge(1);
+for (let i = 0; i < 123; i++)
+  signPlacements.streetSigns.push({ ...signPlacements.streetSigns[i % 60], text: String(i), speed: true });
+checkSignMerge(2);

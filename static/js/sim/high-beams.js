@@ -2,7 +2,10 @@
 import { sceneryFor } from "../map/scenery.js";
 export const ONCOMING_DIP_M = 150,
   FOLLOW_DIP_M = 60,
-  GLARE_THRESHOLD_S = 0.8;
+  GLARE_THRESHOLD_S = 0.8,
+  GLARE_DECIMALS = 2;
+const GLARE_SCALE = 10 ** GLARE_DECIMALS;
+export const glareExceeded = (seconds) => Math.round(seconds * GLARE_SCALE) / GLARE_SCALE > GLARE_THRESHOLD_S;
 export function wellLit(world, car = world.ego) {
   if (world.streetLightsOut) return false;
   return sceneryFor(world.map).lamps.some((l) => Math.hypot(l.lx - car.x, l.ly - car.y) < 24);
@@ -26,17 +29,21 @@ export function beamRelation(car, other) {
   );
   return { kind, distance };
 }
+// Vehicle lamps remain visible beyond the unlit-object range. Buildings still block them.
+function visibleBeamRelation(world, car, other) {
+  const r = beamRelation(car, other);
+  return r && r.distance <= 220 && !world.visibility.occluded([car.x, car.y], [other.x, other.y]) ? r : null;
+}
 // (contraflow cyclists are vehicles too, though not in `world.npcs`: sim/contraflow.js)
 const roadUsers = (world) =>
   world.contraflow?.riders.length ? world.npcs.concat(world.contraflow.riders) : world.npcs;
 export function headlights(world, car = world.ego, others = roadUsers(world), margin = 0) {
   let oncoming = Infinity,
     leading = Infinity;
-  // Vehicle lamps remain visible beyond the unlit-object range. Buildings still block them.
   for (const n of others) {
     if (n === car || n.kind === "pedestrian") continue;
-    const r = beamRelation(car, n);
-    if (!r || r.distance > 220 || world.visibility.occluded([car.x, car.y], [n.x, n.y])) continue;
+    const r = visibleBeamRelation(world, car, n);
+    if (!r) continue;
     if (r.kind === "oncoming") oncoming = Math.min(oncoming, r.distance);
     else leading = Math.min(leading, r.distance);
   }
@@ -63,14 +70,13 @@ export function auditHighBeams(world, dt) {
   if (world.ego.highBeam && h.glare) {
     const before = world.violations.glare_seconds || 0;
     world.violations.glare_seconds = before + dt;
-    if (before <= GLARE_THRESHOLD_S && world.violations.glare_seconds > GLARE_THRESHOLD_S)
-      world.events.push({ type: "glare" });
+    if (!glareExceeded(before) && glareExceeded(world.violations.glare_seconds)) world.events.push({ type: "glare" });
   }
 }
 // Render-only NPC policy. Flash at most briefly in each two-second period; never touch sim state.
 export function npcHighBeam(world, car) {
   const h = headlights(world, car, [world.ego]);
-  const r = beamRelation(world.ego, car);
-  const glared = world.ego.highBeam && r && r.distance <= (r.kind === "oncoming" ? ONCOMING_DIP_M : FOLLOW_DIP_M);
+  const r = world.ego.highBeam && visibleBeamRelation(world, world.ego, car);
+  const glared = r && r.distance <= (r.kind === "oncoming" ? ONCOMING_DIP_M : FOLLOW_DIP_M);
   return h.dark && !h.bad_weather && (glared ? world.t % 2 < 0.25 : h.high_allowed);
 }

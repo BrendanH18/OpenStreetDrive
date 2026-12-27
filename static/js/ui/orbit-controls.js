@@ -57,9 +57,13 @@ export class OrbitControls {
           : null;
     };
     const clear = () => {
-      for (const id of this.points.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+      const ids = [...this.points.keys()];
       this.points.clear();
+      multiTouch = false;
+      this.taps = new TapTracker();
+      for (const id of ids) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
       canvas.classList.remove("orbit-dragging");
+      if (ids.length) letGo?.(false);
     };
     canvas.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0 || this.points.size >= 2) return;

@@ -4,15 +4,14 @@
 import argparse
 import json
 import sys
-from pathlib import Path
 
 if __package__:
     from . import build_results as results
-    from .build_recorded_decisions import REPORTS
+    from .build_recorded_decisions import REPORTS, published_report
     from .run_insights import scores
 else:
     import build_results as results
-    from build_recorded_decisions import REPORTS
+    from build_recorded_decisions import REPORTS, published_report
     from run_insights import scores
 
 FORMAT = "jev-published-drive-outcomes/1"
@@ -108,6 +107,9 @@ def validate_drive(report, drive):
             raise ValueError("invalid leaderboard score inputs")
         if "arrived" in report and leaderboard["arrived"] != report["arrived"]:
             raise ValueError("report and leaderboard score inputs disagree on arrival")
+        for key in (*results.SCORE_NUMERIC, *results.SCORE_NULLABLE):
+            if key in report and leaderboard[key] != report[key]:
+                raise ValueError(f"report and leaderboard score inputs disagree on {key}")
     corridor = drive.get("comparison_score_inputs")
     if corridor is not None:
         # The driven corridor changes progress and following samples, while basic motion
@@ -119,61 +121,30 @@ def load_evidence():
     index = results.read_json(results.OUTPUT)
     if not isinstance(index, dict) or index.get("format") != results.FORMAT:
         raise ValueError("unsupported published results format")
-    expected = results.full_set_ids()
     evidence = {}
-    for publication, (driver, track, filename) in REPORTS.items():
-        report_path = Path("data/results") / filename
-        date = report_path.parent.name
-        recording = Path("data/recordings") / f"{report_path.stem}-{date}.json.gz"
-        revision = results.LEGACY_REPLAY_SOURCES[recording.name]
-        rows = [row for row in index["rows"] if row.get("recording") == recording.as_posix()]
-        if len(rows) != 1:
-            raise ValueError(f"{publication}: expected one published result for {recording}")
-        row = rows[0]
-        summary, drives = results.check_arena_shape(results.read_json(results.ROOT / report_path))
-        if not (
-            {report_path.as_posix(), recording.as_posix()}.issubset(row["sources"])
-            and row["replay_source_commit"] == revision
-            and row["driver"] == summary["brain"] == driver
-            and row["track"] == (summary.get("track") or "guarded") == track
-            and row["suite_version"] == results.LEGACY_SUITE
-            and row["date"] == date
-            and row["engine"] == summary["engine"]
-            and summary["set"] == "all"
-        ):
-            raise ValueError(f"{publication}: report and leaderboard provenance disagree")
-        listed = {drive["id"]: drive for drive in row["drives"]}
-        if not (
-            len(listed) == len(row["drives"]) == row["total"] == len(expected)
-            and listed.keys() == expected == {drive["challenge"] for drive in drives}
-            and row["passed"] == summary["passed"]
-        ):
-            raise ValueError(f"{publication}: report and leaderboard rosters disagree")
+    for publication in REPORTS:
+        report_path, row, paired = published_report(publication, index, for_outcomes=True)
         metadata = {
             "publication": publication,
-            "driver": driver,
-            "track": track,
+            "driver": row["driver"],
+            "track": row["track"],
             "model": row["model"],
-            "date": date,
+            "date": row["date"],
             "suite_version": row["suite_version"],
             "engine": row["engine"],
-            "source_commit": revision,
+            "source_commit": row["replay_source_commit"],
             "report": report_path.as_posix(),
-            "recording": recording.as_posix(),
+            "recording": row["recording"],
             "results_index": results.rel(results.OUTPUT),
         }
-        corridor_source = results.rel(results.COMPARISON_SCORES / f"{report_path.stem}-{date}.json")
+        corridor_source = results.rel(results.COMPARISON_SCORES / f"{report_path.stem}-{row['date']}.json")
         if corridor_source in row["sources"]:
             metadata["driven_corridor_source"] = corridor_source
-        paired = {}
-        for report in drives:
-            drive_id = report["challenge"]
-            drive = listed[drive_id]
+        for drive_id, (report, drive) in paired.items():
             try:
                 validate_drive(report, drive)
             except ValueError as error:
                 raise ValueError(f"{publication}/{drive_id}: {error}") from error
-            paired[drive_id] = (report, drive)
         evidence[publication] = (metadata, paired)
     return evidence
 

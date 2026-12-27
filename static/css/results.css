@@ -165,7 +165,6 @@ html:has(body.results) { scroll-padding-top: 68px; }
 .published-replay-log button { flex-wrap: wrap; overflow-wrap: anywhere; }
 .published-replay-log button:focus-visible, .published-replay-marker:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .published-replay-loop { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--lab-text); }
-.published-replay-keys { margin-top: 4px; }
 /* Second-thousand batch (lab-arena): totals rows, row agreement, your practice and the best cells. */
 .results tfoot th, .results tfoot td { color: var(--lab-text); font-size: 11px; border-top: 2px solid var(--border); border-bottom: 0; }
 .results .row-agreement { color: var(--lab-dim); }
@@ -226,7 +225,6 @@ html:has(body.results) { scroll-padding-top: 68px; }
 .results-columns label { display: flex; align-items: center; gap: 6px; }
 .results-action-status { color: var(--lab-text); font-size: 12px; }
 .results .results-copy-fallback { display: block; width: min(100%, 520px); margin-top: 8px; font: 11px var(--mono); }
-.results .results-copy-fallback[hidden] { display: none; }
 .results .city-failures { font-size: 11px; color: var(--lab-text); }
 .results .city-failures ul { margin: 4px 0 0; padding-left: 16px; }
 .results .cost-per-pass { color: var(--lab-dim); }

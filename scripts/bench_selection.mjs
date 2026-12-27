@@ -41,25 +41,22 @@ export function selectBenchRoutes(suite, { only, match, skip, limit, startAt, ra
   if (missing.length) throw new Error(`No scenario ${missing.join(", ")} in this suite (${ids.join(", ")}).`);
   for (const id of included) if (excluded.has(id)) throw new Error(`Scenario ${id} appears in both --only and --skip.`);
   const first = startAt ? ids.indexOf(startAt) : 0;
-  let selected = suite
-    .slice(first)
-    .map((sc, index) => ({ sc, index }))
-    .filter(({ sc }) => {
-      if ((only && !included.has(sc.id)) || excluded.has(sc.id)) return false;
-      if (match && !match.some((pattern) => matchesGlob(sc.id, pattern))) return false;
-      return ranges.every(({ key, min, max }) => {
-        const value = sc.tags?.[key];
-        if (!Number.isFinite(value) || value < 0) throw new Error(`Scenario ${sc.id} has no usable ${key} tag.`);
-        return min <= value && value <= max;
-      });
+  const selected = suite.slice(first).filter((sc) => {
+    if ((only && !included.has(sc.id)) || excluded.has(sc.id)) return false;
+    if (match && !match.some((pattern) => matchesGlob(sc.id, pattern))) return false;
+    return ranges.every(({ key, min, max }) => {
+      const value = sc.tags?.[key];
+      if (!Number.isFinite(value) || value < 0) throw new Error(`Scenario ${sc.id} has no usable ${key} tag.`);
+      return min <= value && value <= max;
     });
-  if (order === "longest")
-    selected.sort((a, b) => (b.sc.tags?.length_m ?? 0) - (a.sc.tags?.length_m ?? 0) || a.index - b.index);
-  else if (order === "shortest")
-    selected.sort((a, b) => (a.sc.tags?.length_m ?? 0) - (b.sc.tags?.length_m ?? 0) || a.index - b.index);
-  selected = selected.slice(0, limit).map(({ sc }) => sc);
-  if (!selected.length) throw new Error("The selection leaves no scenarios.");
-  return selected;
+  });
+  if (order !== "suite") {
+    const direction = order === "longest" ? -1 : 1;
+    selected.sort((a, b) => direction * ((a.tags?.length_m ?? 0) - (b.tags?.length_m ?? 0)));
+  }
+  const limited = selected.slice(0, limit);
+  if (!limited.length) throw new Error("The selection leaves no scenarios.");
+  return limited;
 }
 
 // Aggregate geometry summary for a planned route selection (for --list markdown and --coverage).

@@ -23,9 +23,7 @@
 .notice-log-tools .muted { font-size: 11px; white-space: nowrap; }
 .badge[data-waiting]::after { content: " " attr(data-waiting); font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text-soft); }
 .hud[data-notice-place="top"] .badge { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); align-self: auto; max-width: calc(100vw - 40px); }
-@media (min-width: 861px) {
-  .hud[data-notice-place="bottom"] .badge { position: static; transform: none; align-self: center; max-width: min(560px, 100%); }
-}
+.hud[data-notice-place="bottom"] .badge { position: static; transform: none; align-self: center; max-width: min(560px, 100%); animation-name: toast-fade; }
 
 /* Minimap: zoom buttons, the pointer to a destination outside the view, and places in the full map. */
 .map-pointer { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: 10px; line-height: 1.1; white-space: nowrap; color: var(--text); }
@@ -73,14 +71,26 @@
 .hud :is(.hud-top-left, .hud-top-right, .insights, .cluster, .replay-deck):is(:hover, :focus-within) { opacity: 1; }
 
 /* Focus mode: guidance, the instruments and notices stay. */
-.hud[data-focus="true"] :is(.hud-top-right[data-map-view="follow"], .insights, .world-heading, .pilot-row, .toolbar, .orbit-toolbar, .orbit-actions, .camera-help, .street-line, .replay-deck) { display: none; }
+.hud[data-focus="true"] :is(.hud-top-right[data-map-view="follow"], .insights, .world-heading, .pilot-row, .orbit-toolbar, .orbit-actions, .camera-help, .street-line),
+.hud[data-focus="true"] .replay-deck:has(> .replay-controls[hidden]) { display: none; }
+.hud[data-focus="true"] .toolbar { display: contents; }
+.hud[data-focus="true"] .toolbar > :not(:where(#settings-toggle:target)) { display: none; }
 .hud[data-focus="true"] .trip-more > :not(.trip-tools) { display: none; }
 .hud[data-focus="true"] .trip-more { display: grid; grid-template-columns: auto; margin: 0; padding: 0; border: 0; }
 .hud[data-focus="true"] .drive-controls { justify-self: start; align-self: flex-start; padding: 3px; }
 .hud[data-focus="true"] .trip-tools > :not(#focus-mode) { display: none; }
 
 /* Larger buttons and a stronger focus ring (Settings > Accessibility). */
-body.large-targets .hud :is(button, select, [role="tab"], [role="switch"], input[type="checkbox"], summary) { min-height: 44px; min-width: 44px; }
+body.large-targets { --control: 44px; --control-small: 44px; }
+:where(body.large-targets) button,
+body.large-targets :is(.hud, .drawer, .photo-panel, .llm-setup) :is(button, select, [role="tab"], [role="switch"], summary),
+body.large-targets dialog :is(.icon-button, .chip-button, .toggle, .segmented button, .incident-replay, .mission-card, .library-tabs button, .library-skills button),
+body.large-targets .dialog-header > :is(.toggle, .chip-button),
+body.large-targets .first-hint-skip,
+body.large-targets #hud .replay-heading button,
+body.large-targets :is(#keys-close, #clear-route) { min-height: 44px; min-width: 44px; }
+body.large-targets #hud[data-replay="controls"] .replay-now { min-height: 44px; }
+body.large-targets .drawer .tabs { flex-wrap: wrap; }
 body.large-targets .toolbar { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
 body.large-targets .hud .toolbar .tool { height: auto; }
 body.large-targets .pilot-row > .label { display: none; }
@@ -99,9 +109,6 @@ body .sound-caption { padding: 6px 14px; border-radius: var(--radius-pill); lett
 }
 body.captions-top .sound-captions { top: 64px; bottom: auto; }
 
-@media (prefers-reduced-motion: reduce) {
-  .direction, .input-steer b { transition: none; }
-}
 @media (forced-colors: active) {
   .direction[aria-current="step"] { outline: 2px solid Highlight; }
   .input-steer b, .input-pedal b { background: Highlight; }

@@ -1,9 +1,7 @@
 // A road-closure detour extends the bench deadline only once its re-plan has replaced the route
 // (bench/runner.js watchClosureReplans); a failed or empty re-plan, or any other re-plan, does not.
-// node --experimental-default-type=module scripts/test_closure_deadline.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { watchClosureReplans } = await import("../static/js/bench/runner.js");
+import { watchClosureReplans } from "../static/js/bench/runner.js";
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const setup = () => {
   const autopilot = { detourRouting: null },
@@ -12,30 +10,18 @@ const setup = () => {
     got = [];
   return { autopilot, world, metrics, got, step: watchClosureReplans(autopilot, world, metrics, (m) => got.push(m)) };
 };
-{
-  // a closure re-plan that replaces the route: driven + new route
+// A pending request can find nothing, install the current route, or be superseded before its callback.
+for (const outcome of ["empty", "installed", "superseded"]) {
   const t = setup();
-  t.autopilot.detourRouting = Promise.resolve().then(() => {
-    t.world.route = { length: 900 };
-    return t.world.route;
-  });
+  const { promise, resolve } = Promise.withResolvers();
+  t.autopilot.detourRouting = promise;
   t.step();
-  t.step();
-  await settle();
-  assert.deepEqual(t.got, [1100]);
-}
-{
-  // An unrelated route replaces the old one while a closure request is pending.
-  const t = setup();
-  let finish;
-  t.autopilot.detourRouting = new Promise((resolve) => {
-    finish = resolve;
-  });
   t.step();
   t.world.route = { length: 900 };
-  finish();
+  resolve(outcome === "empty" ? undefined : t.world.route);
+  if (outcome === "superseded") t.world.route = { length: 900 };
   await settle();
-  assert.deepEqual(t.got, []);
+  assert.deepEqual(t.got, outcome === "installed" ? [1100] : [], outcome);
 }
 {
   // one that finds no route, then an unrelated re-plan: no extension
@@ -65,5 +51,4 @@ const setup = () => {
   await settle();
   assert.deepEqual(t.got, []);
 }
-console.log("✓ only a closure re-plan that replaces the route extends the deadline");
 process.exit(0);

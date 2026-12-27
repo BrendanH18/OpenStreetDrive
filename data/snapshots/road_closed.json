@@ -63,7 +63,7 @@
         "max_lateral_accel": 0,
         "progress_m": 34.7,
         "lane": "centered",
-        "outcome": "clear, stops 10.7 m before the line"
+        "outcome": "clear, planned stop in 44.9 m, ends 10.7 m short of the line at 9.2 m/s"
       },
       {
         "id": "stop_for_closure",
@@ -76,7 +76,7 @@
         "max_lateral_accel": 0,
         "progress_m": 32,
         "lane": "centered",
-        "outcome": "clear, stops 13 m short of where the car waits for a detour round the closed road"
+        "outcome": "clear, planned stop in 44.9 m, ends 13 m short of where the car waits for a detour round the closed road at 8.3 m/s"
       },
       {
         "id": "keep_lane_limit",
@@ -249,8 +249,8 @@
       "type": "choice",
       "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The signal 45 m ahead is green; proceed unless the path is blocked. Spring Garden Road is closed to traffic for an event: ROAD CLOSED barricades stand across it 61 m ahead. The route still goes through it and navigation is finding a detour: choose `stop_for_closure` to stop short of it (45 m ahead) until the detour comes, and never drive past the barricades. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "stop_at_line": "hold lane, approach and stop at the line, +34.7 m, clear, stops 10.7 m before the line",
-        "stop_for_closure": "hold lane, stop short of the closed road while navigation finds a detour, +32 m, clear, stops 13 m short of where the car waits for a detour round the closed road",
+        "stop_at_line": "hold lane, approach and stop at the line, +34.7 m, clear, planned stop in 44.9 m, ends 10.7 m short of the line at 9.2 m/s",
+        "stop_for_closure": "hold lane, stop short of the closed road while navigation finds a detour, +32 m, clear, planned stop in 44.9 m, ends 13 m short of where the car waits for a detour round the closed road at 8.3 m/s",
         "keep_lane_limit": "hold lane, limit 13.4, +38.5 m, clear",
         "keep_lane_faster": "hold lane, speed up to 13.0, +37.7 m, clear",
         "keep_lane_target": "hold lane, speed up to 12.7, +37 m, clear",

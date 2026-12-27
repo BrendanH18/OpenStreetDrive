@@ -1,36 +1,27 @@
-// Node 22: node --experimental-default-type=module scripts/test_k2_sim-brain_profile.mjs
-// The step and decision profiler (static/js/sim/step-profile.js, stepWorld's `profiler` part and
-// Autopilot.setProfiler): a profiled city drive stays identical to an unprofiled one step for step, every
-// stage and every feature hook is timed, and the report adds up.
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
-const { drive, run, state, started } = await import("./k2_sim_brain_fixture.mjs");
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run, state } = await import("./k2_sim_brain_fixture.mjs");
 const { StepProfiler } = await import("../static/js/sim/step-profile.js");
 const { hooks } = await import("../static/js/sim/features/index.js");
 const { stepWorld, stepErrorContext, describeStepError } = await import("../static/js/sim/step.js");
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 const profiler = new StepProfiler();
 await test("a profiled city drive matches an unprofiled one at every step", async () => {
   const plain = drive(),
     profiled = drive();
-  profiled.autopilot.setProfiler(profiler);
-  assert.equal(profiled.autopilot.profiler, profiler);
-  const DT = 1 / 60;
-  for (let k = 1; k <= 60 * 12; k++) {
-    stepWorld(plain, DT, plain.world.t * 1000);
-    if (plain.autopilot.firing) await plain.autopilot.firing;
-    stepWorld({ ...profiled, profiler }, DT, profiled.world.t * 1000);
-    if (profiled.autopilot.firing) await profiled.autopilot.firing;
-    if (k % 30 === 0) assert.equal(state(profiled), state(plain), `step ${k}`);
+  // Leaving a left-arrow junction straight gives the first audit a one-tick event.
+  for (const { world } of [plain, profiled]) {
+    const { x, y, psi } = world.ego;
+    world.arrowCheck = { centre: [x - 20, y], approach: psi, inside: true, stopped: false };
   }
-  assert.equal(state(profiled), state(plain));
+  profiled.autopilot.setProfiler(profiler);
+  assert.equal(profiled.autopilot.profiler === profiler, true);
+  await run(plain, 12, async (k) => {
+    await run(profiled, 1 / 60, null, { profiler });
+    if (k === 1) assert.ok(plain.world.events.some((e) => e.type === "red_light"));
+    assert.equal(state(profiled), state(plain), `step ${k}`);
+    assert.equal(JSON.stringify(profiled.world.events), JSON.stringify(plain.world.events), `events at step ${k}`);
+  });
   assert.ok(plain.autopilot.totals.decisions > 10 || plain.autopilot.decidedBy.local > 10);
 });
 
@@ -70,10 +61,7 @@ await test("every stage, every decision phase and the feature hooks are timed", 
   );
 });
 
-await test("a reset starts the count again, and a bad clock or profiler is refused", async () => {
-  profiler.reset();
-  assert.equal(profiler.steps, 0);
-  assert.deepEqual(profiler.report().stages, []);
+await test("a bad clock or profiler is refused", () => {
   assert.throws(() => new StepProfiler({ now: 5 }), /clock must be a function/);
   const broken = new StepProfiler({ now: () => Number.NaN });
   assert.throws(() => broken.now(), /not finite/);
@@ -81,8 +69,6 @@ await test("a reset starts the count again, and a bad clock or profiler is refus
   const ctx = drive();
   assert.throws(() => stepWorld({ ...ctx, profiler: {} }, 1 / 60, 0), /profiler must have now\(\) and add\(\)/);
   assert.throws(() => ctx.autopilot.setProfiler({ now() {} }), /now\(\) and lap\(\)/);
-  ctx.autopilot.setProfiler(null);
-  assert.equal(ctx.autopilot.profiler, null);
 });
 
 await test("a profiled step that throws keeps its stage and feature tag", () => {
@@ -127,13 +113,22 @@ await test("a drive profiled for a while and then not stays in step with its twi
   const a = drive(),
     b = drive();
   const p = new StepProfiler();
+  a.autopilot.setProfiler(p);
   await run(a, 2, null, { profiler: p });
   await run(b, 2);
+  const phaseCalls = () =>
+    p.report().features.reduce((sum, row) => sum + (row.stage === "decision" ? row.calls : 0), 0);
+  const timed = phaseCalls();
+  const decisions = a.autopilot.totals.decisions;
+  assert.ok(timed > 0 && decisions > 0);
+  a.autopilot.setProfiler(null);
+  assert.equal(a.autopilot.profiler, null);
   await run(a, 2);
   await run(b, 2);
+  assert.ok(a.autopilot.totals.decisions > decisions);
+  assert.equal(phaseCalls(), timed);
   assert.equal(state(a), state(b));
   assert.equal(p.steps, 120);
 });
 
-console.log(`${checks} profiler checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

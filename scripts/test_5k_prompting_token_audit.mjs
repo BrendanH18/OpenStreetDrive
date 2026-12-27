@@ -1,7 +1,7 @@
-import assert from "node:assert/strict";
+import { fails, tempTree } from "./check_support.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { auditRecording, compareUsage } from "./audit_jev_tokens.mjs";
@@ -65,31 +65,24 @@ assert.equal(s.p50_input_tokens, 8);
 assert.equal(s.p95_input_tokens, 14);
 assert.equal(s.p99_input_tokens, 14);
 assert.equal(s.max_input_tokens, 14);
-assert.equal(s.output_tokens.count, 4);
-assert.equal(s.output_tokens.total, 15);
-assert.equal(s.cache_read_tokens.count, 4);
-assert.equal(s.cache_read_tokens.total, 14);
+assertFields(s.output_tokens, { count: 4, total: 15 });
+assertFields(s.cache_read_tokens, { count: 4, total: 14 });
 assert.equal(s.cache_write_tokens.total, 3);
-assert.equal(s.calls_with_cache_hit, 3);
-assert.equal(s.calls_with_cache_write, 1);
+assertFields(s, { calls_with_cache_hit: 3, calls_with_cache_write: 1 });
 assert.equal(s.largest.length, 2);
-assert.equal(s.largest[0].request_key, "x");
-assert.equal(s.largest[0].occurrence, 1);
+assertFields(s.largest[0], { request_key: "x", occurrence: 1 });
 assert.equal(s.largest[1].request_key, "y");
-assert.equal(s.largest[0].source, "provider");
-assert.equal(s.largest[0].drive, "first");
+assertFields(s.largest[0], { source: "provider", drive: "first" });
 assert.equal(report.drives.first.responses_without_usage, 1);
 assert.equal(report.drives.follow.output_tokens.total, 4);
-assert.equal(report.drives.empty.p95_input_tokens, null);
-assert.equal(report.drives.empty.calls, 0);
+assertFields(report.drives.empty, { p95_input_tokens: null, calls: 0 });
 assert.equal(Object.getOwnPropertyDescriptor(report.drives, "__proto__").value.total_input_tokens, 3);
 assert.equal(Object.getPrototypeOf(report.drives), null);
 assert.equal(JSON.stringify(report).includes("private error"), false);
 assert.equal(JSON.stringify(report).includes("refused"), false);
 
 const selected = auditRecording(tape, 10, { driveIds: ["follow", "follow"] });
-assert.equal(selected.summary.drives, 1);
-assert.equal(selected.summary.calls, 2);
+assertFields(selected.summary, { drives: 1, calls: 2 });
 assert.equal(Object.keys(selected.drives).join(), "follow");
 assert.equal("largest" in selected.summary, false);
 assert.throws(() => auditRecording(tape, 10, { driveIds: ["missing"] }), /No recorded drive named missing/);
@@ -98,8 +91,12 @@ assert.throws(() => auditRecording({ header: { driver: "jev" }, drives: [] }), /
 assert.throws(() => auditRecording(tape, 0), /positive integer/);
 assert.throws(() => auditRecording(tape, 10, { top: 101 }), /0 to 100/);
 
-const sample = (...outcomes) =>
-  auditRecording({ header: { driver: "jev" }, drives: { d: { key: outcomes } } }, 5, { top: 3 }).summary;
+const recording = (driver, ...outcomes) => ({
+  format: RECORDING_FORMAT,
+  header: { driver },
+  drives: { d: { key: outcomes } },
+});
+const sample = (...outcomes) => auditRecording(recording("jev", ...outcomes), 5, { top: 3 }).summary;
 assert.equal(
   sample(usage({ input_tokens: Number.MAX_SAFE_INTEGER, cache_read_input_tokens: 1 }, { input_tokens: 5 })).largest[0]
     .source,
@@ -145,46 +142,48 @@ assert.equal(matching.drives.follow.total_input_tokens_change, null);
 const script = ["--experimental-default-type=module", "scripts/audit_jev_tokens.mjs"];
 const run = (...args) => spawnSync(process.execPath, [...script, ...args], { encoding: "utf8" });
 const stdin = (input, ...args) => spawnSync(process.execPath, [...script, ...args, "-"], { input, encoding: "utf8" });
-const dir = mkdtempSync(join(tmpdir(), "jev-token-audit-"));
-try {
-  const file = join(dir, "recording.json");
-  const gz = join(dir, "archive");
-  const older = join(dir, "older.json");
-  const chars = JSON.stringify(tape);
-  writeFileSync(file, chars);
-  writeFileSync(gz, gzipSync(chars));
-  writeFileSync(older, JSON.stringify({ ...tape, drives: { gone: {}, first: tape.drives.first } }));
-  assert.equal(run("--help").stdout.includes("--check-usage"), true);
-  assert.equal(run().status, 1);
-  assert.equal(JSON.parse(run(file).stdout).summary.total_input_tokens, 72);
-  assert.equal(JSON.parse(run(gz).stdout).summary.total_input_tokens, 72);
-  assert.equal(JSON.parse(stdin(Buffer.from(`\uFEFF${chars}`)).stdout).summary.total_input_tokens, 72);
-  assert.equal(JSON.parse(stdin(gzipSync(chars)).stdout).summary.total_input_tokens, 72);
-  assert.equal(run("--target", "10", "--check", file).status, 1);
-  assert.match(run("--target", "10", "--check", file).stderr, /3 call\(s\).*max 14/);
-  assert.equal(run("--target", "14", "--check", file).status, 0);
-  assert.equal(run("--max-total", "72", file).status, 0);
-  assert.match(run("--max-total", "71", file).stderr, /exceed the total budget 71/);
-  assert.equal(run("--drive", "__proto__", "--max-total", "3", "--check-usage", file).status, 0);
-  assert.match(run("--check-usage", file).stderr, /11 responses, 2 without usage/);
-  assert.equal(run("--drive", "empty", "--check-usage", file).status, 1);
-  assert.equal(run("--drive", "empty", "--max-total", "0", file).status, 0);
-  assert.match(run("--drive", "absent", file).stderr, /absent/);
-  assert.equal(JSON.parse(run("--drive", "first", "--drive", "follow", "--top", "1", file).stdout).summary.calls, 13);
-  assert.equal(JSON.parse(run("--baseline", older, file).stdout).comparison.only_baseline.join(), "gone");
-  assert.equal(
-    JSON.parse(run("--baseline", older, "--drive", "empty", file).stdout).comparison.only_current.join(),
-    "empty",
-  );
-  assert.match(stdin(chars, "--baseline", "-").stderr, /at most one recording/);
-  assert.match(stdin("no json").stderr, /Could not parse the recording JSON/);
-  assert.match(run("--target", "2.5", file).stderr, /positive integer/);
-  assert.match(run("--max-total", "-1", file).stderr, /--max-total/);
-  assert.match(run("--top", "101", file).stderr, /--top/);
-  const missing = join(dir, "missing.json");
-  assert.equal(run("--baseline", missing, file).stderr.includes(missing), true);
-} finally {
-  rmSync(dir, { recursive: true, force: true });
-}
 
-console.log("Token usage audit checks passed.");
+const cached = usage({
+  input_tokens: 10,
+  cache_creation: { ephemeral_1h_input_tokens: 50, ephemeral_5m_input_tokens: 20 },
+});
+const overBudget = stdin(JSON.stringify(recording("llm:stub", cached)), "--max-total", "50");
+assert.equal(overBudget.status, 1);
+assert.equal(JSON.parse(overBudget.stdout).summary.total_input_tokens, 80);
+
+const dir = tempTree();
+const file = join(dir, "recording.json");
+const gz = join(dir, "archive");
+const older = join(dir, "older.json");
+const chars = JSON.stringify(tape);
+writeFileSync(file, chars);
+writeFileSync(gz, gzipSync(chars));
+writeFileSync(older, JSON.stringify({ ...tape, drives: { gone: {}, first: tape.drives.first } }));
+assert.equal(run("--help").stdout.includes("--check-usage"), true);
+assert.equal(run().status, 1);
+assert.equal(JSON.parse(run(file).stdout).summary.total_input_tokens, 72);
+assert.equal(JSON.parse(run(gz).stdout).summary.total_input_tokens, 72);
+assert.equal(JSON.parse(stdin(Buffer.from(`\uFEFF${chars}`)).stdout).summary.total_input_tokens, 72);
+assert.equal(JSON.parse(stdin(gzipSync(chars)).stdout).summary.total_input_tokens, 72);
+fails(run("--target", "10", "--check", file), /3 call\(s\).*max 14/);
+assert.equal(run("--target", "14", "--check", file).status, 0);
+assert.equal(run("--max-total", "72", file).status, 0);
+fails(run("--max-total", "71", file), /exceed the total budget 71/);
+assert.equal(run("--drive", "__proto__", "--max-total", "3", "--check-usage", file).status, 0);
+fails(run("--check-usage", file), /11 responses, 2 without usage/);
+assert.equal(run("--drive", "empty", "--check-usage", file).status, 1);
+assert.equal(run("--drive", "empty", "--max-total", "0", file).status, 0);
+assert.match(run("--drive", "absent", file).stderr, /absent/);
+assert.equal(JSON.parse(run("--drive", "first", "--drive", "follow", "--top", "1", file).stdout).summary.calls, 13);
+assert.equal(JSON.parse(run("--baseline", older, file).stdout).comparison.only_baseline.join(), "gone");
+assert.equal(
+  JSON.parse(run("--baseline", older, "--drive", "empty", file).stdout).comparison.only_current.join(),
+  "empty",
+);
+assert.match(stdin(chars, "--baseline", "-").stderr, /at most one recording/);
+assert.match(stdin("no json").stderr, /Could not parse the recording JSON/);
+assert.match(run("--target", "2.5", file).stderr, /positive integer/);
+assert.match(run("--max-total", "-1", file).stderr, /--max-total/);
+assert.match(run("--top", "101", file).stderr, /--top/);
+const missing = join(dir, "missing.json");
+assert.equal(run("--baseline", missing, file).stderr.includes(missing), true);

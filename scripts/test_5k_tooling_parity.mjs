@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,8 +25,11 @@ try {
   assert.match(run(parity, 0, "--help").stdout, /Usage:/);
   assert.match(run(parity, 2, "--kind", "arcs").stderr, /turns or joins/);
   assert.match(run(parity, 2, "--case", "absent").stderr, /Unknown parity case: absent/);
-  const backward = JSON.parse(run(parity, 0, "--case", "straight on, ends meet", "--kind", "joins").stdout);
+  const singleJoin = ["--case", "straight on, ends meet"];
+  const backward = JSON.parse(run(parity, 0, ...singleJoin, "--kind", "joins").stdout);
   assert.equal(backward.turns.length, 0);
+  for (const args of [singleJoin, ["--kind", "joins"]])
+    assert.equal(JSON.parse(run(parity, 0, ...args).stdout).sharp_limit.length, 0);
   assert.equal(backward.joins[0].name, "straight on, ends meet");
   assert.equal(backward.joins[0].polyline.length > 2, true);
   const listing = run(parity, 0, "--list", "--pretty", "--kind", "turns", "--match", "+130");
@@ -105,11 +108,11 @@ try {
 
   fs.mkdirSync(before);
   fs.mkdirSync(after);
-  const names = ["bare-dry.json", "city-dry.json", "arena-rules.json", "arena-cautious.json", "system-prompt.json"];
-  for (const name of names) {
-    write(join(before, name), { wall_ms: 1, order: [1, 2], name });
-    write(join(after, name), { wall_ms: 2, order: [1, 2], name });
-  }
+  // Custom captures stay generic. test_feature_registry covers the five required captures together.
+  const extra = "sequence.json";
+  const sequence = { order: [1, 2] };
+  write(join(before, extra), { ...sequence, wall_ms: 1 });
+  write(join(after, extra), { ...sequence, wall_ms: 2 });
   assert.match(run(registry, 0, "--help").stdout, /Usage:/);
   assert.match(run(registry, 1, "prompt", after, "unexpected").stderr, /Usage:/);
   assert.match(run(registry, 1, "bench", after, "other").stderr, /Choose bare or city/);
@@ -117,26 +120,21 @@ try {
   assert.match(run(registry, 1, "bench", after, "bare", "--port", "99999").stderr, /65535/);
   assert.match(run(registry, 1, "bench", after, "bare", "--hour", "24").stderr, /from 0 up to 24/);
   assert.match(run(registry, 1, "bench", after, "bare", "--timeout", "0").stderr, /decimal whole number/);
-  assert.match(run(registry, 1, "compare", before, after, "--expect", "city-snow.json").stderr, /city-snow\.json/);
   assert.match(run(registry, 1, "compare", before, after, "--only", "../city-dry.json").stderr, /bare .json/);
   assert.match(
     run(registry, 1, "compare", before, after, "--only", "city-dry.json", "--expect", "none.json").stderr,
     /Choose --only or --expect/,
   );
-  assert.match(run(registry, 0, "compare", before, after).stdout, /city-dry.json: identical/);
   const report = join(root, "diff.json.gz");
-  const selected = ["compare", before, after, "--only", "city-dry.json"];
+  const selected = ["compare", before, after, "--only", extra];
   const strict = run(registry, 1, ...selected, "--strict", "--limit", "1", "--json", report);
   assert.match(strict.stderr, /wall_ms: expected 1, actual 2/);
   assert.equal(readJson(report).strict, true);
   assert.equal(readJson(report).comparisons[0].differences.length, 1);
-  assert.match(run(registry, 1, ...selected, "--json", join(after, "city-dry.json")).stderr, /different files/);
+  assert.match(run(registry, 1, ...selected, "--json", join(after, extra)).stderr, /different files/);
   write(join(after, "other.json"), {});
-  assert.match(run(registry, 1, "compare", before, after).stderr, /Added after: other.json/);
-  fs.unlinkSync(join(after, "arena-rules.json"));
-  assert.match(run(registry, 1, "compare", before, after).stderr, /Missing after: arena-rules.json/);
-  assert.match(run(registry, 0, ...selected).stdout, /city-dry.json: identical/);
-  write(join(after, "city-dry.json"), null);
+  assert.match(run(registry, 0, ...selected).stdout, /sequence.json: identical/);
+  write(join(after, extra), null);
   assert.match(run(registry, 1, ...selected).stderr, /expected a capture object or array/);
 
   const baselineOnly = JSON.parse(run(parity, 0, "--list").stdout);
@@ -144,16 +142,12 @@ try {
   assert.equal(baselineOnly.turns.includes("turn -130 deg"), true);
   assert.equal(baselineOnly.joins.includes("short outgoing lane (2 m) at a right turn"), true);
   const originalTurn = JSON.parse(run(parity, 0, "--case", "turn +90 deg").stdout).turns[0];
-  assert.equal(originalTurn.kind, "left");
-  assert.equal(originalTurn.npc_allowed, true);
-  assert.equal(originalTurn.browser_allowed, true);
+  assertFields(originalTurn, { kind: "left", npc_allowed: true, browser_allowed: true });
   const reverse = JSON.parse(run(parity, 0, "--case", "turn +165 deg").stdout).turns[0];
-  assert.equal(reverse.kind, "uturn");
-  assert.equal(reverse.npc_allowed, false);
-  assert.equal(reverse.browser_allowed, false);
-  write(join(after, "city-dry.json"), { order: [2, 1], name: "city-dry.json" });
+  assertFields(reverse, { kind: "uturn", npc_allowed: false, browser_allowed: false });
+  write(join(after, extra), { order: [2, 1] });
   assert.match(run(registry, 1, ...selected).stderr, /order\.0: expected 1, actual 2/);
-  write(join(after, "city-dry.json"), { order: [1, 2], name: "city-dry.json", latency_p50_ms: 100 });
+  write(join(after, extra), { ...sequence, latency_p50_ms: 100 });
   assert.match(run(registry, 0, ...selected).stdout, /identical/);
   run(registry, 0, "prompt", after);
   const prompt = readJson(join(after, "system-prompt.json"));

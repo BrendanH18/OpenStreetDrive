@@ -8,7 +8,7 @@ import { driveScores, SCORES_VERSION } from "../static/js/bench/scores.js";
 import { CHALLENGES, challengeById } from "../static/js/lab/challenges.js";
 import { checkResults } from "../static/js/lab/results.js";
 import { parseHour } from "../static/js/sim/world-clock.js";
-import { commaList, isMain } from "./cli_tools.mjs";
+import { commaList, isMain, markdownCell as cell } from "./cli_tools.mjs";
 import { AUDIT_FIELDS, loadRepeatRuns } from "./compare_repeats.mjs";
 import { MAX_RECORDING_BYTES, parseArtifactJson, readArtifactBytes } from "./recording_artifacts.mjs";
 import { checkoutGitEnvironment } from "./run_manifest.mjs";
@@ -511,10 +511,6 @@ export function publishedEvidence(directory = fileURLToPath(new URL("../", impor
   return { readTape, identify };
 }
 
-const cell = (value) =>
-  String(value)
-    .replace(/[\r\n]+/g, " ")
-    .replaceAll("|", "&#124;");
 const spreadText = (value) => (value ? `${value.min} / ${value.median} / ${value.max}` : "—");
 function evidenceMarkdown(report) {
   return [

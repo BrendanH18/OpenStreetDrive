@@ -1,46 +1,17 @@
 // Node 22: real-map following lessons, ordinary traffic physics and checkpoint replay.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
-const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url)));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-]) {
-  const url = [2, 1]
-    .map((v) => new URL(`../data/maps/623b012bc8b5.${layer}.v${v}.json`, import.meta.url))
-    .find((url) => fs.existsSync(url));
-  if (url) pack[layer] = JSON.parse(fs.readFileSync(url));
-}
+import { readFixturePack } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { MapData } from "../static/js/map/mapdata.js";
+import { CHALLENGES, challengeScenario } from "../static/js/lab/challenges.js";
+import { setupChallenge, evaluateChallenge } from "../static/js/lab/evaluation.js";
+import { advance } from "./drive_steps.mjs";
+import { assertCheckpointReplay } from "./challenge_drives.mjs";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+
+const pack = readFixturePack("623b012bc8b5.v7.pack.json");
 const map = new MapData(pack),
   lessons = CHALLENGES.filter((c) => c.hazard === "following");
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-async function advance(ctx, steps = 1) {
-  for (let k = 0; k < steps; k++) {
-    stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-}
 function leaderOf(world) {
   return world.npcs.find((n) => n.id === world.challenge.following.carId);
 }
@@ -77,9 +48,9 @@ for (const lesson of lessons)
     await test(`${lesson.id}, ${brain}: reacts to the hazard and arrives safely`, async () => {
       const ctx = setupChallenge(map, lesson, { brain }),
         { world, autopilot } = ctx,
-        route = world.route;
-      let leaderStopped = false,
-        slowedForStop = false,
+        route = world.route,
+        braking = lesson.id === "brakes-ahead";
+      let stoppedGap = Infinity,
         maxLeadBrake = 0,
         lastLeadV = leaderOf(world).v;
       let enteredGap = null,
@@ -97,12 +68,13 @@ for (const lesson of lessons)
         previous = { x: car.x, y: car.y };
         maxLeadBrake = Math.max(maxLeadBrake, (lastLeadV - car.v) * 60);
         lastLeadV = car.v;
-        if (world.challenge.triggered) {
-          if (car.v < 0.05) leaderStopped = true;
-          if (car.v < 0.05 && world.ego.v < 3 && !f.released) slowedForStop = true;
-          if (Math.abs(measured.lateral) < 1.5 && measured.gap > 0) {
+        if (world.challenge.triggered && Math.abs(measured.lateral) < 1.5) {
+          if (!braking && measured.gap <= 0) continue;
+          minGap = Math.min(minGap, measured.gap);
+          if (braking) {
+            if (car.v < 0.05 && world.ego.v < 3 && !f.released) stoppedGap = Math.min(stoppedGap, measured.gap);
+          } else {
             enteredGap ??= measured.gap;
-            minGap = Math.min(minGap, measured.gap);
             if (world.t < 10) minEgoSpeed = Math.min(minEgoSpeed, world.ego.v);
             if (world.t > 10 && world.t < 16) recoveredGap = Math.max(recoveredGap || 0, measured.gap);
           }
@@ -110,12 +82,12 @@ for (const lesson of lessons)
       }
       assert.equal(world.challenge.triggered, true);
       assert.equal(world.violations.collisions, 0);
-      if (lesson.id === "brakes-ahead") {
+      if (braking) {
         assert.equal(maxLeadBrake > 3.5, true, `leader braking peaked at ${maxLeadBrake}`);
-        assert.equal(leaderStopped, true);
-        assert.equal(slowedForStop, true);
+        assert.ok(Number.isFinite(stoppedGap), "the driver slowed behind the stopped leader in the same lane");
+        assert.ok(stoppedGap > 1, `stopped with ${stoppedGap} m between bumpers`);
         assert.equal(world.challenge.following.released, true);
-        assert.equal(minGap > 1, true, `stopped with ${minGap} m between bumpers`);
+        assert.ok(minGap > 1, `minimum clearance was ${minGap} m`);
       } else {
         assert.equal(enteredGap !== null, true, "the moving merger actually enters the driven lane");
         assert.equal(leaderOf(world).path.currentEdge().lane, 1);
@@ -132,6 +104,7 @@ for (const lesson of lessons)
       if (lesson.id === "make-room") {
         assert.equal(result.report.following_recovery_s > 0, true, "the physical cut-in earns time to recover");
         const recovery = result.report.incidents.find((e) => e.type === "following_recovery");
+        assert.ok(Number.isFinite(recovery?.at_s), "the cut-in records a timed recovery incident");
         assert.equal(
           result.events.filter((e) => e.type === "following_gap").every((e) => e.at_s >= recovery.at_s + 5),
           true,
@@ -143,29 +116,21 @@ for (const lesson of lessons)
 
 for (const lesson of lessons)
   await test(`${lesson.id}: replay restores the hazard and repeats the same response`, async () => {
-    const ctx = setupChallenge(map, lesson),
-      recorder = new DriveRecorder(),
-      clock = {};
+    const ctx = setupChallenge(map, lesson);
     await advance(ctx, 240);
     assert.equal(ctx.world.challenge.triggered, true);
     const snap = buildSnapshot(ctx.world);
     assert.equal(!!snap.following, true);
-    recorder.record({ ...ctx, drive: null, clock }, true);
-    const signature = () =>
-      JSON.stringify({
+    await assertCheckpointReplay(ctx, {
+      run: () => advance(ctx, 600),
+      signature: () => ({
         ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.psi, ctx.world.ego.v],
         traffic: ctx.world.npcs.map((n) => [n.id, n.x, n.y, n.psi, n.v, n.lc, n.v0]),
         challenge: ctx.world.challenge,
         violations: ctx.world.violations,
         t: ctx.world.t,
-      });
-    await advance(ctx, 600);
-    const first = signature();
-    recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-    ctx.world.paused = false;
-    await advance(ctx, 600);
-    assert.equal(signature(), first);
+      }),
+    });
   });
 
-console.log(`${checks} following challenge checks passed`);
 process.exit(0);

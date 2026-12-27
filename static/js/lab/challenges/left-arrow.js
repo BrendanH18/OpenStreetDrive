@@ -10,7 +10,7 @@ import { Vehicle, CAR } from "../../sim/vehicle.js";
 import { NpcPath } from "../../sim/npc.js";
 import { StopMemory, approachPhase } from "../../sim/signals.js";
 import { rng } from "../../common.js";
-import { laneScenario, pick, stepAuthored, straightOn } from "./shared/kit.js";
+import { laneScenario, pick, preferStreet, stepAuthored, straightOn } from "./shared/kit.js";
 
 export const challenge = {
   id: "left-arrow",
@@ -64,9 +64,7 @@ function arrowSites(map, street) {
     sites.sort((a, b) => a.signal.localeCompare(b.signal));
     arrowSiteCache.set(map, sites);
   }
-  const sites = arrowSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(arrowSiteCache.get(map), street);
 }
 
 // (past the arrow, ARROW_ROUTE_M in all, the destination on the last street short of its end)

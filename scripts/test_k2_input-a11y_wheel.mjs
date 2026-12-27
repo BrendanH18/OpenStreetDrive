@@ -1,14 +1,11 @@
-// Steering wheels (static/js/ui/wheel.js): recognising wheels, steering from the wheel's rotation
-// and lock, learning separate and combined pedals, saving them per wheel, the standard-layout
-// fallback, the paddles, waiting for released pedals, and the disconnect report.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_wheel.mjs
-import assert from "node:assert/strict";
+import assert, { near } from "./safe_assert.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 
-const store = new Map();
-globalThis.localStorage = {
-  getItem: (k) => (store.has(k) ? store.get(k) : null),
-  setItem: (k, v) => store.set(k, String(v)),
-  removeItem: (k) => store.delete(k),
+const storage = memory();
+globalThis.localStorage = storage;
+const { map: store } = storage;
+const unavailable = () => {
+  throw new Error("Storage unavailable");
 };
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -25,7 +22,6 @@ const {
   wheelSettings,
   wheelSteer,
 } = await import("../static/js/ui/wheel.js");
-const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
 // Recognising wheels by name or USB id, and not pads.
 for (const id of [
@@ -34,6 +30,10 @@ for (const id of [
   "046d-c266-Logitech G923",
   "Thrustmaster T300RS Racing wheel (Vendor: 044f Product: b66e)",
   "FANATEC CSL Elite Wheel Base",
+  "Fanatec CSL DD",
+  "MOZA R5",
+  "Simagic Alpha",
+  "Unknown device (Vendor: 044f Product: b66e)",
   "Unknown device (Vendor: 046d Product: c24f)",
 ])
   assert.equal(isWheel({ id }), true, id);
@@ -41,6 +41,14 @@ for (const id of [
   "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
   "Logitech Dual Action (Vendor: 046d Product: c216)",
   "DualSense Wireless Controller",
+  "Thrustmaster Gamepad",
+  "Racing Gamepad",
+  "Fanatec CSL Pedals",
+  "MOZA Racing Handbrake",
+  "Simagic P1000 Pedals",
+  "Unknown device (044f:0001)",
+  "Unknown device (0eb7:0001)",
+  "Unknown device (346e:0001)",
   "",
 ])
   assert.equal(isWheel({ id }), false, id);
@@ -70,9 +78,10 @@ assert.equal(pedalValue([0, 1], { axis: 1, rest: 0.1, full: 0.2 }), 0, "a span t
 const learner = new PedalLearner();
 const rest = [0, 1, 1, 1];
 learner.start(rest);
-assert.equal(learner.sample([0, 1, 1, 1]), "throttle");
+assert.equal(learner.sample([1, 1, 1, 1]), "throttle");
+assert.equal(learner.sample(rest), "throttle", "full steering lock and back does not teach a pedal");
 assert.equal(learner.sample([0, 1, -0.9, 1]), "throttle", "pressed: waiting for the release");
-assert.equal(learner.sample([0.4, 1, -1, 1]), "throttle", "steering is ignored");
+learner.sample([0, 1, -1, 1]);
 assert.equal(learner.sample([0, 1, 0.95, 1]), "brake");
 learner.sample([0, 1, 1, -1]);
 assert.equal(learner.sample([0, 1, 1, 1]), "done");
@@ -141,19 +150,19 @@ axes[0] = 0.5;
 assert.ok(source.poll().steer > 0.49, "a wheel without pedals still steers");
 assert.equal(source.state.throttle, 0);
 // learn the pedals through the source
+function cyclePedal(axis) {
+  axes[axis] = -1;
+  source.poll();
+  axes[axis] = 1;
+  source.poll();
+}
 const steps = [];
 assert.equal(
   source.learnPedals((s) => steps.push(s)),
   true,
 );
-axes[2] = -1;
-source.poll();
-axes[2] = 1;
-source.poll();
-axes[3] = -1;
-source.poll();
-axes[3] = 1;
-source.poll();
+cyclePedal(2);
+cyclePedal(3);
 assert.deepEqual(steps, ["throttle", "brake", "done"]);
 assert.ok(savedPedals(wheel.id), "the set-up is saved for this wheel");
 source.poll();
@@ -180,33 +189,69 @@ axes[2] = 1;
 source.poll();
 axes[2] = 0;
 assert.ok(source.poll().throttle > 0);
-// forgetting the pedals clears what was saved for this wheel, so a reload does not bring them back
-assert.equal(source.clearPedals(), true);
-assert.equal(savedPedals(wheel.id), null, "forgotten pedals stay forgotten");
+// Forget stops learning both before the first press and between pedals.
+axes[2] = 1;
+for (const between of [false, true]) {
+  const heard = [];
+  assert.equal(
+    source.learnPedals((step) => heard.push(step)),
+    true,
+  );
+  if (between) cyclePedal(2);
+  assert.equal(source.clearPedals(), true);
+  cyclePedal(2);
+  cyclePedal(3);
+  assert.deepEqual(heard, between ? ["throttle", "brake"] : ["throttle"], "no calibration callbacks after Forget");
+  assert.equal(savedPedals(wheel.id), null, "forgotten pedals stay forgotten");
+  assert.ok(source.poll().steer > 0, "steering resumes after cancellation");
+}
 // unplugged mid-drive: reported as driving
 clock = 500;
 pads = [];
 source.poll();
 assert.deepEqual(events.at(-1), ["lost", true]);
-// a standard-layout wheel uses its triggers before set-up
-store.delete("jev-wheel-pedals");
-const std = new WheelInput({
-  getPads: () => [
-    {
-      id: "Racing Wheel (STANDARD GAMEPAD)",
-      index: 2,
-      mapping: "standard",
-      connected: true,
-      axes: [0, 0, 0, 0],
-      buttons: Array.from({ length: 17 }, (_, i) => ({ value: i === 7 ? 0.6 : 0, pressed: false })),
-    },
-  ],
-  now: () => clock,
-});
-std.poll();
-std.waitForNeutral = false;
-assert.ok(Math.abs(std.poll().throttle - 0.6) < 1e-9, "its right trigger is the accelerator");
-assert.equal(new WheelInput({ getPads: () => [] }).learnPedals(), false, "no wheel, nothing to learn");
+assert.equal(source.learnPedals(), false, "no wheel, nothing to learn");
+assert.equal(source.clearPedals(), null, "no wheel, nothing to forget");
 
-console.log("Wheel detection, steering lock, pedal learning and storage, paddles and loss passed.");
+// A failed deletion leaves the saved mapping on disk but inactive on reconnect.
+assert.ok(savePedals(wheel.id, learner.result));
+pads = [wheel];
+source.poll();
+globalThis.localStorage = { ...storage, removeItem: unavailable };
+assert.equal(source.clearPedals(), false);
+globalThis.localStorage = storage;
+pads = [];
+source.poll();
+pads = [wheel];
+source.poll();
+assert.deepEqual(events.at(-1), ["connect", false]);
+assert.equal(source.clearPedals(), true);
+assert.equal(savedPedals(wheel.id), null);
+
+// A standard wheel must see each trigger released after connecting or forgetting a mapping.
+for (const [index, pedal] of [
+  [7, "throttle"],
+  [6, "brake"],
+]) {
+  const pad = {
+    id: "Racing Wheel (STANDARD GAMEPAD)",
+    index: 2,
+    mapping: "standard",
+    connected: true,
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })),
+  };
+  const std = new WheelInput({ getPads: () => [pad] });
+  const trigger = pad.buttons[index];
+  trigger.value = 0.6;
+  for (const gate of ["connect", "forget"]) {
+    if (gate === "forget") assert.equal(std.clearPedals(), true);
+    for (let k = 0; k < 4; k++) assert.equal(std.poll()[pedal], 0, `${pedal} held through ${gate}`);
+    trigger.value = 0;
+    assert.equal(std.poll()[pedal], 0);
+    trigger.value = 0.6;
+    assert.equal(std.poll()[pedal], 0.6, `${pedal} works after release`);
+  }
+}
+
 process.exit(0);

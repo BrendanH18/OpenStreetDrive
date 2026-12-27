@@ -61,7 +61,7 @@ export function installRedTurn(world, scenario) {
   world.challenge.triggered = true;
 }
 
-export const scenario = redTurnScenario;
+export { redTurnScenario as scenario };
 
 export function install(world, _fleet, _challenge, scenario) {
   installRedTurn(world, scenario);

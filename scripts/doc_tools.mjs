@@ -8,11 +8,11 @@
 //   node scripts/doc_tools.mjs --orphans                                 # pages no page links to
 //   node scripts/doc_tools.mjs --outline docs/reference/ci.md            # headings with their anchors
 //   node scripts/doc_tools.mjs --stats                                   # pages, words and links
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain, parseOptions, writeArtifact } from "./cli_tools.mjs";
+import { repo } from "./check_repo.mjs";
+import { isMain, parseOptions, runCliSync, showHelp, writeArtifact } from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/doc_tools.mjs MODE [options]
 Modes (one):
@@ -80,14 +80,14 @@ export function outline(text) {
   return out;
 }
 
-// A page's links to repository files as { line, target, file, anchor }, `file` being the linked
-// path from the repository root. Links to other sites and bare anchors on the page itself keep
-// file as the page.
+const targetSpan = Symbol("target span");
+
+// Local links as { line, target, file, anchor }. Keep their positions out of the JSON report.
 export function links(text, page) {
   const out = [];
   prose(text).forEach((line, index) => {
     const spans = line.replace(/`[^`]*`/g, (s) => " ".repeat(s.length));
-    for (const m of spans.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|(?:href|src)="([^"]+)"/g)) {
+    for (const m of spans.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|(?:href|src)="([^"]+)"/dg)) {
       const target = m[1] ?? m[2];
       if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(target)) continue;
       const [rawPath, anchor = null] = target.split("#");
@@ -102,6 +102,7 @@ export function links(text, page) {
       out.push({
         line: index + 1,
         target,
+        [targetSpan]: m.indices[1] ?? m.indices[2],
         file,
         anchor: anchor === null ? null : decodeURIComponent(anchor).toLowerCase(),
       });
@@ -112,29 +113,11 @@ export function links(text, page) {
 
 // The Markdown pages of a checkout (tracked files when it is a git checkout), sorted.
 export function pages(root = REPO) {
-  let files;
-  try {
-    files = execFileSync("git", ["ls-files", "-z", "*.md"], {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 64 << 20,
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-      .split("\0")
-      .filter(Boolean);
-  } catch {
-    files = [];
-    const walk = (dir) => {
-      for (const e of readdirSync(path.join(root, dir), { withFileTypes: true })) {
-        if (e.name === ".git" || e.name === "node_modules" || e.name === ".venv") continue;
-        const p = dir ? `${dir}/${e.name}` : e.name;
-        if (e.isDirectory()) walk(p);
-        else if (p.endsWith(".md")) files.push(p);
-      }
-    };
-    walk("");
-  }
-  return files.filter((f) => existsSync(path.join(root, f))).sort();
+  const checkout = repo(root, ["*.md"]);
+  return checkout
+    .tracked()
+    .filter((f) => f.endsWith(".md") && checkout.has(f))
+    .sort();
 }
 
 const read = (root, file) => readFileSync(path.join(root, file), "utf8");
@@ -148,7 +131,7 @@ export function linksTo(root, page, anchor = null) {
       if (anchor !== null && link.anchor !== anchor) continue;
       if (anchor === null && from === page && link.anchor !== null && !link.target.includes(path.posix.basename(page)))
         continue;
-      out.push({ from, line: link.line, target: link.target });
+      out.push({ from, line: link.line, target: link.target, [targetSpan]: link[targetSpan] });
     }
   return out;
 }
@@ -156,31 +139,34 @@ export function linksTo(root, page, anchor = null) {
 // Every link to `from` ({ file, anchor }) as it should read to reach `to` instead:
 // { from, line, target, next }. With no anchor in `from`, links to the page keep their own anchors.
 export function retarget(root, from, to) {
-  return linksTo(root, from.file, from.anchor).map((link) => {
+  const changes = [];
+  for (const link of linksTo(root, from.file, from.anchor)) {
     const anchor = to.anchor ?? (from.anchor === null ? (link.target.split("#")[1] ?? null) : null);
     const relative = path.posix.relative(path.posix.dirname(link.from), to.file);
     const page = link.from === to.file && anchor !== null ? "" : relative;
-    return { ...link, next: `${page}${anchor === null ? "" : `#${anchor}`}` };
-  });
+    const next = `${page}${anchor === null ? "" : `#${anchor}`}`;
+    if (next !== link.target) changes.push({ ...link, next });
+  }
+  return changes;
 }
 
 // Writes the links `retarget` lists into their pages.
 export function applyRetarget(root, changes) {
-  for (const file of new Set(changes.map((c) => c.from))) {
+  let count = 0;
+  for (const [file, edits] of Map.groupBy(changes, (c) => c.from)) {
     const lines = read(root, file).split("\n");
-    for (const c of changes)
-      if (c.from === file)
-        lines[c.line - 1] = lines[c.line - 1]
-          .split(`](${c.target})`)
-          .join(`](${c.next})`)
-          .split(`"${c.target}"`)
-          .join(`"${c.next}"`);
+    for (const c of edits.reverse()) {
+      const [start, end] = c[targetSpan];
+      const line = lines[c.line - 1];
+      if (line?.slice(start, end) !== c.target) throw new Error(`${file}:${c.line}: link changed before rewriting.`);
+      lines[c.line - 1] = line.slice(0, start) + c.next + line.slice(end);
+      count++;
+    }
     writeArtifact(path.join(root, file), lines.join("\n"));
   }
+  return count;
 }
 
-// The pages under docs/ that no other page links to. Batch inventories and dated records are
-// reached from their directory's README, so a README counts as linking its own directory.
 export function orphans(root = REPO) {
   const all = pages(root);
   const linked = new Set();
@@ -209,10 +195,7 @@ function main(argv) {
     ["links-to", "outline", "retarget", "to", "root", "json"],
     ["orphans", "stats", "check", "write"],
   );
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   const chosen = ["links-to", "orphans", "outline", "stats", "retarget"].filter((name) => args[name] !== undefined);
   if (chosen.length !== 1) throw new Error("Choose one mode: --links-to, --orphans, --outline, --stats or --retarget.");
   if (args.check && !args.orphans) throw new Error("--check goes with --orphans.");
@@ -226,6 +209,7 @@ function main(argv) {
   };
   let result;
   let code = 0;
+  const print = args.json === "-" ? console.error : console.log;
   if (args["links-to"]) {
     const file = page(args["links-to"]);
     const anchor = args["links-to"].includes("#") ? args["links-to"].split("#")[1].toLowerCase() : null;
@@ -239,7 +223,7 @@ function main(argv) {
       );
     }
     result = linksTo(root, file, anchor);
-    for (const l of result) console.log(`${l.from}:${l.line}: ${l.target}`);
+    for (const l of result) print(`${l.from}:${l.line}: ${l.target}`);
     console.error(`doc_tools: ${result.length} link${result.length === 1 ? "" : "s"} to ${args["links-to"]}`);
   } else if (args.retarget) {
     const end = (value) => {
@@ -251,14 +235,12 @@ function main(argv) {
     if (to.anchor !== null && !outline(read(root, to.file)).some((h) => h.anchor === to.anchor))
       throw new Error(`${to.file} has no heading with the anchor #${to.anchor}.`);
     result = retarget(root, end(args.retarget), to);
-    for (const c of result) console.log(`${c.from}:${c.line}: ${c.target} -> ${c.next}`);
-    if (args.write) applyRetarget(root, result);
-    console.error(
-      `doc_tools: ${args.write ? "rewrote" : "would rewrite"} ${result.length} link${result.length === 1 ? "" : "s"}`,
-    );
+    for (const c of result) print(`${c.from}:${c.line}: ${c.target} -> ${c.next}`);
+    const count = args.write ? applyRetarget(root, result) : result.length;
+    console.error(`doc_tools: ${args.write ? "rewrote" : "would rewrite"} ${count} link${count === 1 ? "" : "s"}`);
   } else if (args.orphans) {
     result = orphans(root);
-    for (const f of result) console.log(f);
+    for (const f of result) print(f);
     console.error(
       result.length
         ? `doc_tools: ${result.length} page${result.length === 1 ? "" : "s"} under docs/ that no page links to`
@@ -267,12 +249,12 @@ function main(argv) {
     if (args.check && result.length) code = 1;
   } else if (args.outline) {
     result = outline(read(root, page(args.outline)));
-    for (const h of result) console.log(`${"  ".repeat(h.level - 1)}${h.text}  #${h.anchor}  (line ${h.line})`);
+    for (const h of result) print(`${"  ".repeat(h.level - 1)}${h.text}  #${h.anchor}  (line ${h.line})`);
   } else {
     result = stats(root);
-    console.log(`${result.pages} pages, ${result.words} words, ${result.links} links to repository files`);
-    console.log("Longest:");
-    for (const r of result.longest) console.log(`  ${String(r.words).padStart(7)} words  ${r.file}`);
+    print(`${result.pages} pages, ${result.words} words, ${result.links} links to repository files`);
+    print("Longest:");
+    for (const r of result.longest) print(`  ${String(r.words).padStart(7)} words  ${r.file}`);
   }
   if (args.json) {
     const text = `${JSON.stringify(result, null, 2)}\n`;
@@ -282,11 +264,4 @@ function main(argv) {
   return code;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(`doc_tools: ${error.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "doc_tools");

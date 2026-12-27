@@ -61,6 +61,17 @@ there uses the distance driven, so a longer way round looks like less time lost)
 route length when a road closure re-plans the route (a drive that does not arrive after a detour
 under-reports its progress).
 
+# Comparing runs on suite v6
+
+[Suite v6](reference/benchmarks.md#suite-versions) uses map pack 7. The v5 references below
+used pack 6 and different route fingerprints. A matching seed and route ID alone cannot make
+two drives comparable. Use `--baseline newest` to select a committed run under matching conditions.
+
+The score formula is unchanged. Earlier runs could miss sustained hard brakes when two 0.1 s
+samples added up to just under 0.2 s. The new counter counts each braking episode once, even at
+that boundary. An older zero can therefore overstate comfort. Saved summaries lack the samples
+needed to recompute the count.
+
 # References on suite v5, after the third round of city fixes — 2026-12-07
 
 Rules, lockstep, 40 traffic cars, suite seed 1, Node 22.23.5 through `scripts/bench_node.mjs` in a

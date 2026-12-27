@@ -1,9 +1,12 @@
-// The driver kit (static/js/agents/kit.js): every helper a driver author is told about, on plain
-// made-up candidates. No simulation object is built here.
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import * as kit from "../static/js/agents/kit.js";
 import { validAgentChoice } from "../static/js/brain/registry.js";
+import { buildQuestions } from "../static/js/brain/state.js";
+import { tempTree } from "./check_support.mjs";
+import { parseModule } from "./import_graph.mjs";
 
 const c = (id, sim = {}, extra = {}) => ({
   id,
@@ -11,7 +14,7 @@ const c = (id, sim = {}, extra = {}) => ({
   ...extra,
 });
 const slow = c("keep_lane_slow", { progress_m: 8, end_speed: 4, min_gap_m: 9, max_decel: 0.4, max_lateral_accel: 0.2 });
-const target = c("keep_lane_target", { progress_m: 20, end_speed: 9, min_gap_m: 4, max_decel: 2 });
+const target = c("keep_lane_target", { progress_m: 15, end_speed: 8, min_gap_m: 4, lane_err_end: -0.5, max_decel: 2 });
 const fast = c(
   "keep_lane_fast",
   { progress_m: 30, end_speed: 14, min_gap_m: 2 },
@@ -38,6 +41,11 @@ assert.equal(kit.mostProgress([c("a", { progress_m: 5 }), c("b", { progress_m: 5
 assert.equal(kit.mostProgress([{ id: "bare", sim: {} }]), null);
 assert.equal(kit.mostProgress([]), null);
 assert.equal(kit.widestGap(offer).id, "keep_lane_slow");
+const clear = [c("first", { min_gap_m: Infinity }), c("second", { min_gap_m: Infinity })];
+const invalid = [{ id: "missing" }, ...["99", NaN, -Infinity].map((min_gap_m) => c(String(min_gap_m), { min_gap_m }))];
+assert.equal(kit.widestGap(invalid), null);
+assert.equal(kit.widestGap([...invalid, slow, ...clear]).id, "first");
+assert.equal(kit.widestGap(clear).id, "first");
 assert.equal(kit.nearestSpeed(offer, 8.5).id, "keep_lane_target");
 assert.equal(kit.nearestSpeed(offer, Number.NaN), null);
 assert.equal(kit.gentlest(offer).id, "keep_lane_slow");
@@ -54,10 +62,14 @@ assert.equal(ids(ranked.map((row) => row.candidate)), "keep_lane_slow,keep_lane_
 assert.equal(ranked[3].cost, Infinity);
 assert.throws(() => kit.rank(offer), /cost function/);
 // 10: the cautious starter's terms, with weights
-const cost = kit.weightedCost({ target: 9 });
-assert.equal(cost(target), 2 * 0 + 3 * 0 + 6 * 1 - 0.3 * 20);
-assert.equal(kit.rank(kit.unflagged(offer), cost)[0].candidate.id, "keep_lane_target");
-assert.equal(kit.weightedCost({ target: 9, weights: { progress: 0, clearance: 0 } })(target), 0);
+const best = kit.rank(kit.unflagged(offer), kit.weightedCost({ target: 9 }))[0];
+assert.equal(best.candidate.id, "keep_lane_target");
+assert.equal(best.cost, 5); // speed 2 + lane 1.5 + clearance 6 - progress 4.5
+const cost = (weights) => kit.weightedCost({ target: 9, weights })(target);
+assert.equal(cost({ speed_error: 1 }), 4);
+assert.equal(cost({ lane_error: 5 }), 6);
+assert.equal(cost({ clearance: 0 }), -1);
+assert.equal(cost({ progress: 0 }), 9.5);
 assert.equal(kit.weightedCost()({ id: "bare", sim: {} }), 0);
 assert.throws(() => kit.weightedCost({ weights: { speed: 1 } }), /Unknown cost term "speed": use speed_error/);
 assert.throws(() => kit.weightedCost({ weights: { progress: "1" } }), /finite number/);
@@ -109,12 +121,14 @@ const byProgress = (candidate) => -candidate.sim.progress_m;
 const keep = kit.sticky(byProgress, { margin: 3 });
 const a = (progress_m) => c("a", { progress_m });
 const b = (progress_m) => c("b", { progress_m });
+const close = [a(10), b(12)];
 assert.equal(keep([a(10), b(9)]).id, "a");
-assert.equal(keep([a(10), b(12)]).id, "a"); // within the margin: stay
+assert.equal(kit.sticky(byProgress, { margin: 3 })(close).id, "b"); // a fresh policy has no preference
+assert.equal(keep(close).id, "a"); // the first policy still remembers a
 assert.equal(keep([a(10), b(14)]).id, "b"); // beyond it: switch
 assert.equal(keep([a(15)]).id, "a"); // the kept one is gone
 assert.equal(keep([]), null);
-assert.equal(kit.sticky(byProgress, { margin: 3 })([a(10), b(12)]).id, "b"); // a new policy remembers nothing
+assert.equal(keep(close).id, "b"); // an empty offer cleared the preference
 assert.throws(() => kit.sticky(byProgress, { margin: -1 }), /at least 0/);
 // 17: measured latency with an injected clock
 let clock = 100;
@@ -126,8 +140,7 @@ const timedDecide = kit.timed(
   () => clock,
 );
 const timedResult = await timedDecide({}, offer);
-assert.equal(timedResult.meta.latency_ms, 42);
-assert.equal(timedResult.meta.source, "mine");
+assertFields(timedResult.meta, { latency_ms: 42, source: "mine" });
 assert.equal(await kit.timed(async () => null)(), null);
 // 18: stop waiting when the decision is cancelled
 const controller = new AbortController();
@@ -135,6 +148,11 @@ const waiting = kit.abortable(new Promise(() => {}), controller.signal);
 controller.abort();
 await assert.rejects(waiting, { name: "AbortError" });
 await assert.rejects(kit.abortable(Promise.resolve(1), controller.signal), { name: "AbortError" });
+const leaked = (error) => assert.fail(`Unhandled driver rejection: ${error.message}`);
+process.once("unhandledRejection", leaked);
+await assert.rejects(kit.abortable(Promise.reject(new Error("late")), controller.signal), { name: "AbortError" });
+await new Promise((resolve) => setImmediate(resolve));
+process.off("unhandledRejection", leaked);
 assert.equal(await kit.abortable(Promise.resolve(7), new AbortController().signal), 7);
 assert.equal(await kit.abortable(Promise.resolve(8)), 8);
 await assert.rejects(kit.abortable(Promise.reject(new Error("boom")), new AbortController().signal), /boom/);
@@ -161,6 +179,15 @@ assert.equal(kit.overTarget(fast, snap), 5);
 assert.equal(kit.overTarget(slow, snap), -5);
 assert.equal(kit.overTarget(slow, {}), null);
 // 23: what a question-driven driver is asked
+const request = buildQuestions(
+  { ...snap, road: { on_road: true }, intersection: { control: "signal", signal: "red", bumper_to_line_m: 5 } },
+  [slow, target].map((item) => ({ ...item, law: { kind: "lane" }, steer: "hold lane", speed: item.id })),
+  { routeOptions: ["Main", "Oak"].map((id) => ({ id, summary: `via ${id}` })) },
+);
+assert.deepEqual(
+  kit.questionOptions(request),
+  ["motion", "vector", "route"].map((name) => ({ name, options: Object.keys(request.questions[name].criteria) })),
+);
 assert.equal(
   JSON.stringify(
     kit.questionOptions({ questions: { motion: { options: ["drive", "stop"] }, vector: { options: [{ id: "a" }] } } }),
@@ -190,8 +217,12 @@ assert.equal(logged.log.length, 2);
 assert.match(logged.log[0].problem, /"invented" was not offered/);
 assert.equal(logged.log[1].error, "nothing offered");
 assert.throws(() => kit.withLog(() => {}, { limit: 0 }), /whole number above 0/);
-// 26: a definition with fresh state per run
-const definition = kit.defineDriver({
+// 26: build the documented driver with only the kit, outside the checkout.
+const source = readFileSync(new URL("../static/js/agents/kit.js", import.meta.url), "utf8");
+assert.deepEqual(parseModule(source).imports, []);
+const folder = tempTree({ "kit.js": source });
+const { choice, defineDriver, mostProgress, unflagged } = await import(pathToFileURL(join(folder, "kit.js")));
+const definition = defineDriver({
   id: "kit-driver",
   label: "Kit driver",
   timeoutMs: 800,
@@ -199,7 +230,7 @@ const definition = kit.defineDriver({
   setup: () => ({ asked: 0 }),
   decide(_snap, eligible) {
     this.state.asked++;
-    return kit.choice(kit.mostProgress(kit.unflagged(eligible)));
+    return choice(mostProgress(unflagged(eligible)));
   },
 });
 const [first, second] = [definition.create(), definition.create()];
@@ -207,8 +238,7 @@ assert.notEqual(first, second);
 assert.equal((await first.decide(snap, offer, {}, undefined)).candidateId, "keep_lane_target");
 assert.equal(first.state.asked, 1);
 assert.equal(second.state.asked, 0);
-assert.equal(first.timeoutMs, 800);
-assert.equal(first.questionDriven, false);
+assertFields(first, { timeoutMs: 800, questionDriven: false });
 assert.equal(kit.defineDriver({ id: "plain", label: "Plain", decide: () => null }).create().timeoutMs, undefined);
 for (const [options, text] of [
   [{ id: "Bad", label: "x", decide() {} }, /A driver id needs 1 to 40 lowercase.*got "Bad"/],
@@ -221,9 +251,6 @@ for (const [options, text] of [
   assert.throws(() => kit.defineDriver(options), text);
 }
 
-// Nothing above changed a candidate, and the kit imports nothing, so it can be copied with a driver.
+// Nothing above changed a candidate.
 assert.equal(JSON.stringify(offer), frozen);
-const source = readFileSync(new URL("../static/js/agents/kit.js", import.meta.url), "utf8");
-assert.equal(/^\s*import\s/m.test(source), false);
-console.log("Driver kit: selection, ranking, decisions, policies, logging and definitions behave as documented.");
 process.exit(0);

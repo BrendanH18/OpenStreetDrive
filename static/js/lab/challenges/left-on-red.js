@@ -3,7 +3,7 @@
 // off from the right on their green (shared/kit.js releaseOncoming).
 import { routeFromLanes } from "../../demo/routing.js";
 import { cumulative } from "../../map/mapdata.js";
-import { releaseOncoming, stepAuthored } from "./shared/kit.js";
+import { oncomingStepAt } from "./shared/kit.js";
 
 export const challenge = {
   id: "left-on-red",
@@ -44,9 +44,4 @@ export function install(world) {
   world.t = 23; // sig13: B red, A green; no shared signal plan mutation
 }
 
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, {
-    release: (world, fleet, state) => {
-      state.oncomingIds = releaseOncoming(world, fleet, state.oncoming);
-    },
-  });
+export const step = oncomingStepAt(43);

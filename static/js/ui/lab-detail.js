@@ -1,5 +1,6 @@
 // One drive of the library up close (ui/lab-library.js): what happens, what it teaches, the time to beat and
 // who passed, and the ways to take it: start, watch an AI, compare.
+import { plural } from "../spelling.js";
 import { appUrl, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { conditionIcons, conditionsText, drivePicture, placeText, yourResult } from "./drive-card.js";
@@ -16,7 +17,6 @@ export function compareUrl(drive, demo) {
   return url.href;
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Who failed it, and why the open track can have a driver fail what the list above says it passed.
 const lostText = (line) =>
   line.includes("open track")

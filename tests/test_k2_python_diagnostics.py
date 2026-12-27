@@ -1,8 +1,6 @@
 """Second-thousand batch (08, python): diagnostics, startup and shutdown, command-line flags, logs and
 the saved-snapshot listing."""
 
-from __future__ import annotations
-
 import contextlib
 import io
 import json
@@ -13,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 from jev.config import DEFAULT_BBOX, PRESET_BBOXES, Settings, closest_preset
@@ -27,9 +25,16 @@ SNAPSHOT = {
 
 class DiagnosticsTests(unittest.TestCase):
     def test_runtime_block_names_the_python_and_platform(self):
-        reply = server.api_diagnostics({}, {})
+        with (
+            patch.object(server.platform, "system", return_value="TestOS"),
+            patch.object(server.platform, "machine", return_value="riscv64"),
+            patch.object(server.platform, "python_implementation", return_value="PyPy"),
+        ):
+            reply = server.api_diagnostics({}, {})
         runtime = reply["runtime"]
         self.assertRegex(runtime["python"], r"^\d+\.\d+")
+        self.assertEqual(runtime["implementation"], "PyPy")
+        self.assertEqual(runtime["platform"], "TestOS riscv64")
         self.assertEqual(runtime["pid"], os.getpid())
         self.assertRegex(runtime["started_at"], r"^\d{4}-\d\d-\d\dT")
         json.dumps(reply, allow_nan=False)
@@ -72,14 +77,13 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(server.api_diagnostics({}, {})["settings"], described)
 
     def test_env_file_privacy_is_reported(self):
-        with tempfile.TemporaryDirectory() as root:
-            env = Path(root) / ".env"
-            self.assertEqual(Settings({}, env).env_file_state(), {"name": ".env", "exists": False, "private": None})
-            env.write_text("A=1\n")
-            env.chmod(0o644)
-            self.assertFalse(Settings({}, env).env_file_state()["private"])
-            env.chmod(0o600)
-            self.assertTrue(Settings({}, env).env_file_state()["private"])
+        env = helpers.temp_dir(self) / ".env"
+        self.assertEqual(Settings({}, env).env_file_state(), {"name": ".env", "exists": False, "private": None})
+        env.write_text("A=1\n")
+        env.chmod(0o644)
+        self.assertFalse(Settings({}, env).env_file_state()["private"])
+        env.chmod(0o600)
+        self.assertTrue(Settings({}, env).env_file_state()["private"])
 
     def test_spend_shows_the_calls_counted_in_the_last_minute(self):
         guard = server.client.guard.__class__(budget_usd=1.0, rpm=10)
@@ -97,7 +101,7 @@ class MoreDiagnosticsTests(unittest.TestCase):
             prepared = server.api_diagnostics({}, {})["prepared_maps"]
         self.assertEqual({item["id"] for item in prepared}, set(PRESET_BBOXES))
         kits = next(item for item in prepared if item["id"] == "kitsilano")
-        self.assertEqual(kits["pack"], "623b012bc8b5.v6.pack.json")
+        self.assertEqual(kits["pack"], "623b012bc8b5.v7.pack.json")
         self.assertIn("transit", kits["layers"])
 
     def test_status_reports_the_map_load_time(self):
@@ -223,33 +227,22 @@ class StartupTests(unittest.TestCase):
         self.assertIn("unloaded the least recently used map", log.call_args.args[0])
 
     def test_a_readable_env_file_is_warned_about(self):
-        with tempfile.TemporaryDirectory() as root:
-            env = Path(root) / ".env"
-            env.write_text("A=1\n")
-            env.chmod(0o640)
-            with patch.object(server, "settings", Settings({}, env)):
-                self.assertIn("chmod 600 .env", server._env_file_warning())
-            env.chmod(0o600)
-            with patch.object(server, "settings", Settings({}, env)):
-                self.assertIsNone(server._env_file_warning())
+        env = helpers.temp_dir(self) / ".env"
+        env.write_text("A=1\n")
+        env.chmod(0o640)
+        with patch.object(server, "settings", Settings({}, env)):
+            self.assertIn("chmod 600 .env", server._env_file_warning())
+        env.chmod(0o600)
+        with patch.object(server, "settings", Settings({}, env)):
+            self.assertIsNone(server._env_file_warning())
 
 
 class FlagTests(unittest.TestCase):
-    def run_main(self, *argv):
-        settings = Settings({}, Path("/nonexistent/.env"))
-        err, out = io.StringIO(), io.StringIO()
-        with (
-            patch.object(server, "settings", settings),
-            patch.object(server.llm_registry, "problems", []),
-            patch.object(server.decision_registry, "problems", []),
-            contextlib.redirect_stderr(err),
-            contextlib.redirect_stdout(out),
-        ):
-            try:
-                code = server.main(list(argv))
-            except SystemExit as exit_error:
-                code = exit_error.code
-        return code, settings, out.getvalue(), err.getvalue()
+    def setUp(self):
+        self.settings = Settings({}, helpers.temp_dir(self) / ".env")
+        self.enterContext(patch.object(server, "settings", self.settings))
+        self.enterContext(patch.object(server.llm_registry, "problems", []))
+        self.enterContext(patch.object(server.decision_registry, "problems", []))
 
     def test_flags_override_the_port_map_and_quiet_settings(self):
         httpd = MagicMock(server_port=9100)
@@ -257,40 +250,45 @@ class FlagTests(unittest.TestCase):
             patch.object(server, "LocalServer", return_value=httpd) as listen,
             patch.object(server, "_serve", return_value=0),
         ):
-            code, settings, _, _ = self.run_main("--port", "9100", "--map", "Victoria", "--quiet")
+            code, _, _ = helpers.run(server.main, "--port", "9100", "--map", "Victoria", "--quiet")
         self.assertEqual(code, 0)
         self.assertEqual(listen.call_args.args[0], ("127.0.0.1", 9100))
-        self.assertEqual((settings.port, settings.bbox, settings.quiet), (9100, PRESET_BBOXES["victoria"], True))
+        self.assertEqual(
+            (self.settings.port, self.settings.bbox, self.settings.quiet), (9100, PRESET_BBOXES["victoria"], True)
+        )
 
     def test_bad_flags_are_refused_before_listening(self):
         with patch.object(server, "LocalServer") as listen:
             for argv in (["--port", "0"], ["--port", "8a"], ["--map", "atlantis"], ["--prot", "1"]):
                 with self.subTest(argv=argv):
-                    code, _, _, err = self.run_main(*argv)
+                    code, _, err = helpers.run(server.main, *argv)
                     self.assertEqual(code, 2)
                     self.assertIn("usage: openstreetdrive", err)
         listen.assert_not_called()
 
     def test_version_flag_prints_the_release(self):
-        code, _, out, _ = self.run_main("--version")
+        code, out, _ = helpers.run(server.main, "--version")
         self.assertEqual((code, out.strip()), (0, "Jev FSD %s" % server.VERSION))
 
     def test_main_without_arguments_ignores_the_test_runner_argv(self):
-        with patch.object(server.sys, "argv", ["unittest", "--verbose"]), patch.object(server, "LocalServer") as listen:
-            listen.side_effect = OSError(98, "in use")
-            code, _, _, _ = self.run_main()
-        self.assertEqual(code, 1)
+        with (
+            patch.object(server.sys, "argv", ["unittest", "--verbose"]),
+            patch.object(server, "LocalServer", side_effect=OSError("bind failed")) as listen,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(server.main(), 1)
+        listen.assert_called_once_with(("127.0.0.1", 8322), server.Handler)
 
     def test_check_reports_problems_without_listening(self):
         entry = {"bbox": DEFAULT_BBOX, "pack": {"edges": [1]}, "error": None, "load_s": 0.1}
         with patch.object(server, "load_map", return_value=entry), patch.object(server, "LocalServer") as listen:
-            code, _, out, _ = self.run_main("--check")
+            code, out, _ = helpers.run(server.main, "--check")
             self.assertEqual(code, 0, out)
             self.assertIn("map Kitsilano, Vancouver: 1 edges, loaded in 0.10 s", out)
             self.assertTrue(out.rstrip().endswith("ok"))
             fallback = dict(entry, error="offline")
             with patch.object(server, "load_map", return_value=fallback):
-                code, _, out, _ = self.run_main("--check")
+                code, out, _ = helpers.run(server.main, "--check")
         listen.assert_not_called()
         self.assertEqual(code, 1)
         self.assertIn("problem: The startup map fell back to the synthetic grid.", out)
@@ -299,21 +297,22 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(server._startup_audit(), [])  # (the bundled Kitsilano files pass)
         broken = MagicMock()
         broken.artifacts = [
-            MagicMock(file="x.v6.pack.json", status="invalid", issues=[MagicMock(path="$.edges[0]", message="bad")]),
+            MagicMock(file="x.v7.pack.json", status="invalid", issues=[MagicMock(path="$.edges[0]", message="bad")]),
             MagicMock(file="x.zones.v1.json", status="ok", issues=[]),
         ]
-        with patch("jev.osm.audit.audit_map", return_value=broken):
+        with patch("jev.osm.audit.audit_map", return_value=broken) as audit:
             self.assertEqual(
                 server._startup_audit(),
-                ["map file x.v6.pack.json is invalid ($.edges[0] bad); run uv run scripts/fetch_map.py --audit"],
+                ["map file x.v7.pack.json is invalid ($.edges[0] bad); run uv run scripts/fetch_map.py --audit"],
             )
-        with patch.object(server, "settings", Settings({"JEV_FSD_BBOX": "-1,-1,-0.99,-0.99"}, Path("/x/.env"))):
+            self.settings.environ["JEV_FSD_BBOX"] = "-1,-1,-0.99,-0.99"
             self.assertEqual(server._startup_audit(), [])  # (an unprepared custom box has nothing to audit)
+        audit.assert_called_once_with("kitsilano", DEFAULT_BBOX, server.MAPS_DIR)
 
     def test_check_can_report_as_json(self):
         entry = {"bbox": DEFAULT_BBOX, "pack": {"edges": [1, 2]}, "error": None, "load_s": 0.2}
         with patch.object(server, "load_map", return_value=entry), patch.object(server, "LocalServer") as listen:
-            code, _, out, _ = self.run_main("--check", "--json")
+            code, out, _ = helpers.run(server.main, "--check", "--json")
         listen.assert_not_called()
         self.assertEqual(code, 0)
         report = json.loads(out)
@@ -321,21 +320,16 @@ class FlagTests(unittest.TestCase):
             report["map"], {"label": "Kitsilano, Vancouver", "edges": 2, "load_s": 0.2, "synthetic": False}
         )
         self.assertEqual((report["ok"], report["problems"]), (True, []))
-        self.assertEqual(self.run_main("--json")[0], 2)
+        self.assertEqual(helpers.run(server.main, "--json")[0], 2)
 
     def test_check_counts_settings_problems(self):
         entry = {"bbox": DEFAULT_BBOX, "pack": {"edges": []}, "error": None}
-        bad = Settings({"JEV_FSD_NPCS": "many"}, Path("/nonexistent/.env"))
-        out = io.StringIO()
-        with patch.object(server, "settings", bad), patch.object(server, "load_map", return_value=entry):
-            with (
-                patch.object(server.llm_registry, "problems", []),
-                patch.object(server.decision_registry, "problems", []),
-                contextlib.redirect_stdout(out),
-            ):
-                self.assertEqual(server._check(), 1)
-        self.assertIn("JEV_FSD_NPCS must be an integer", out.getvalue())
-        self.assertIn("1 problem", out.getvalue())
+        self.settings.environ["JEV_FSD_NPCS"] = "many"
+        with patch.object(server, "load_map", return_value=entry):
+            code, out, _ = helpers.run(server.main, "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("JEV_FSD_NPCS must be an integer", out)
+        self.assertIn("1 problem", out)
 
 
 class SuggestionTests(unittest.TestCase):
@@ -381,16 +375,30 @@ class SnapshotListingTests(unittest.TestCase):
         self.assertEqual(len(server.api_snapshots({}, {"limit": ["1"]})["snapshots"]), 1)
 
     def test_one_snapshot_is_returned_in_full_and_a_missing_one_is_not_found(self):
-        self.save("red")
-        self.assertEqual(server.api_snapshots({}, {"name": ["red.json"]})["questions"], SNAPSHOT["questions"])
+        path = self.root / self.save("red")["saved"]
+        saved = json.loads(path.read_text())
+        summary = {"name": "red", "saved_at": saved["saved_at"], "questions": ["motion"], "expect": {}}
+        with patch.object(server, "_load_saved_object", wraps=server._load_saved_object) as load:
+            self.assertEqual(server.api_snapshots({}, {"name": ["red.json"]}), {**summary, **SNAPSHOT})
+        load.assert_called_once_with(path, server.MAX_SNAPSHOT_BYTES)
         with self.assertRaises(server.NotFound):
             server.api_snapshots({}, {"name": ["blue"]})
         with self.assertRaises(server.BadRequest):
             server.api_snapshots({}, {"name": ["../red"]})
-        self.assertEqual(
-            server.api_snapshots({}, {}),
-            {"snapshots": [server._snapshot_listing(self.root / "snapshots" / "red.json")]},
-        )
+        del saved["expect"]  # Older snapshots may omit expectations.
+        path.write_text(json.dumps(saved))
+        self.assertEqual(server.api_snapshots({}, {}), {"snapshots": [summary]})
+
+    def test_bad_named_snapshot_is_rejected_on_the_first_read(self):
+        self.save("red")
+        for first in (None, dict(SNAPSHOT, state=[]), dict(SNAPSHOT, questions=[])):
+            with (
+                self.subTest(first=first),
+                patch.object(server, "_load_saved_object", side_effect=[first, SNAPSHOT]) as load,
+            ):
+                with self.assertRaisesRegex(server.BadRequest, "could not be read"):
+                    server.api_snapshots({}, {"name": ["red"]})
+                load.assert_called_once()
 
     def test_an_empty_directory_lists_nothing(self):
         self.assertEqual(server.api_snapshots({}, {}), {"snapshots": []})

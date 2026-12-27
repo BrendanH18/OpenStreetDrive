@@ -17,9 +17,9 @@ import helpers  # noqa: F401
 import server
 from jev import client, decide, decision, decision_setup, endpoints, envfile, llm, llm_setup, maps, security
 from jev.config import DEFAULT_BBOX, Settings, parse_bbox
+from test_5k_server_artifacts import SNAPSHOT as JEV_REQUEST, setup_artifacts
 
-QUESTION = {"type": "choice", "criteria": {"drive": None}, "instructions": "Choose the motion"}
-JEV_REQUEST = {"state": {}, "questions": {"motion": QUESTION}}
+QUESTION = JEV_REQUEST["questions"]["motion"]
 LLM_REQUEST = {"messages": [{"role": "user", "content": "Choose the motion"}], "expect": {"motion": ["drive"]}}
 RUN = {"config": {}, "summary": {}, "results": []}
 
@@ -289,22 +289,8 @@ class RequestValidationTests(unittest.TestCase):
 
 class ArtifactTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.runs = self.root / "runs"
-        self.recordings = self.root / "recordings"
-        self.results = self.root / "results.json"
-        self.enterContext(
-            patch.multiple(
-                server,
-                PROJECT_ROOT=self.root,
-                RUNS_DIR=self.runs,
-                RECORDINGS_DIR=self.recordings,
-                SNAPSHOTS_DIR=self.root / "snapshots",
-                RESULTS_FILE=self.results,
-            )
-        )
-        server._artifact_metadata.cache_clear()
-        self.addCleanup(server._artifact_metadata.cache_clear)
+        setup_artifacts(self)
+        self.recordings = self.tapes
 
     def write_run(self, name, payload=RUN):
         self.runs.mkdir(exist_ok=True)
@@ -315,7 +301,8 @@ class ArtifactTests(unittest.TestCase):
     def write_recording(self, name, *, driver="test", drives=None, zipped=False):
         self.recordings.mkdir(exist_ok=True)
         path = self.recordings / (name + (".json.gz" if zipped else ".json"))
-        body = {"format": server.RECORDING_FORMAT, "header": {"driver": driver}, "drives": drives or {}}
+        drives = {} if drives is None else drives
+        body = {"format": server.RECORDING_FORMAT, "header": {"driver": driver}, "drives": drives}
         raw = json.dumps(body).encode()
         path.write_bytes(gzip.compress(raw) if zipped else raw)
         return path
@@ -396,12 +383,10 @@ class ArtifactTests(unittest.TestCase):
     def test_malformed_plain_recording_beside_gzip(self):
         """Serve the same valid compressed tape that the catalog lists when the plain tape is malformed."""
         self.write_recording("drive", driver="compressed", zipped=True)
-        plain = self.write_recording("drive", driver="plain")
         for drives in ([], {"trip": []}, {"trip": {"key": {}}}):
             with self.subTest(drives=drives):
                 server._artifact_metadata.cache_clear()
-                body = {"format": server.RECORDING_FORMAT, "header": {"driver": "plain"}, "drives": drives}
-                plain.write_text(json.dumps(body))
+                self.write_recording("drive", driver="plain", drives=drives)
                 slots = server.api_recordings({}, {})["recordings"]
                 self.assertEqual([slot["header"]["driver"] for slot in slots], ["compressed"])
                 self.assertEqual(server.api_recordings({}, {"name": ["drive"]})["header"]["driver"], "compressed")
@@ -471,8 +456,10 @@ class SettingsTests(unittest.TestCase):
 
     def test_relative_endpoint_config(self):
         """Cover repository-relative endpoint config paths when launched from another directory."""
-        settings = Settings({"JEV_FSD_DECISION_ENDPOINTS": "config/decisions.json"}, self.path)
-        self.assertEqual(settings.decision_endpoints_path, server.PROJECT_ROOT / "config/decisions.json")
+        project = self.root / "project"
+        with patch("jev.config.PROJECT_ROOT", project):
+            settings = Settings({"JEV_FSD_DECISION_ENDPOINTS": "config/decisions.json"}, self.path)
+            self.assertEqual(settings.decision_endpoints_path, project / "config/decisions.json")
 
     def test_quoted_env_comments(self):
         """Parse quoted environment values with trailing comments while keeping hashes inside quotes."""

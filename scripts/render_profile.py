@@ -18,16 +18,21 @@ memory estimate, and the comparison prints each pass's change and the memory's.
 
 --inspect adds the scene inspection's verdict to each record (an error fails the run), --cameras one
 frame's cost from every camera view, --csv writes the records as CSV, --fail-pass shadow=90 sets a
-draw budget for one pass and --fail-increase 5 fails a case that draws over 5% more than the first server.
+draw budget for one pass and --fail-increase 5 fails when the last server draws over 5% more than the first.
 
 The JSON lists one record per server and case. A server that logs a WebGL error or a page error
 fails the run (exit 1), as does a case on the last server over --fail-above draw calls. Screenshots
-are PNGs of the canvas at --shot-size, drawn after profiling (JPEGs with --shot-format jpeg).
+are PNGs of the canvas at --shot-size, drawn after profiling (JPEGs with --shot-format jpeg). A failed
+screenshot fails the run and leaves the measurements available.
 """
 
 import argparse
+import csv
+import io
 import json
+import math
 import sys
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,6 +84,18 @@ def parse_url(text):
     return name, url.rstrip("/")
 
 
+def check_server_names(parser, urls):
+    if urls and len(dict(urls)) != len(urls):
+        parser.error("--url server names must be distinct")
+
+
+def finite_limit(text):
+    limit = float(text)
+    if not math.isfinite(limit):
+        raise argparse.ArgumentTypeError("limit must be finite")
+    return limit
+
+
 def parse_size(text):
     try:
         width, height = (int(part) for part in text.lower().split("x"))
@@ -104,49 +121,48 @@ def hide_multi_draw(page):
 def profile_case(browser, source, name, url, case, args, pose="spawn"):
     quality, weather = case
     gl_messages, page_errors = [], []
-    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
-    page.on("pageerror", lambda error: page_errors.append(str(error)))
-    page.on(
-        "console",
-        lambda message: (
-            gl_messages.append(message.text)
-            if "WebGL" in message.text or "GL_" in message.text or "GL ERROR" in message.text
-            else None
-        ),
-    )
-    # No automatic frames: the drive stays at simulation time zero until the pose draws one. Waits
-    # therefore poll on a timer (Playwright's default polling uses requestAnimationFrame).
-    page.add_init_script("window.requestAnimationFrame = () => 0;")
-    if getattr(args, "no_multi_draw", False):
-        hide_multi_draw(page)
-    query = f"quality={quality}&weather={weather}&time={args.time}&drive=manual&seed={args.seed}"
-    page.goto(f"{url}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
-    try:
-        page.wait_for_function("!!window.__jev?.advance", polling=250, timeout=TIMEOUT_MS)
-    except Exception as error:
-        raise RuntimeError(f"{name} {quality}:{weather} never loaded: {page_errors or gl_messages}") from error
-    extras = {"inspect": bool(getattr(args, "inspect", False)), "cameras": bool(getattr(args, "cameras", False))}
-    extras["subtree"] = getattr(args, "subtree", None)
-    record = page.evaluate(RUN_PROFILE, [source, pose, args.frames, args.warmup, extras])
-    record.update(server=name, quality=quality, weather=weather, pose=pose)
-    if args.shots:
-        width, height = args.shot_size
-        page.set_viewport_size({"width": width, "height": height})
-        page.evaluate("() => { window.dispatchEvent(new Event('resize')); window.__jev.view.resize(); }")
-        page.evaluate("() => window.__jev.view.render(0)")
-        jpeg = args.shot_format == "jpeg"
-        path = Path(args.shots) / f"{name}-{quality}-{weather}-{pose}.{'jpg' if jpeg else 'png'}"
-        path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)) as page:
+        page.on("pageerror", lambda error: page_errors.append(str(error)))
+        page.on(
+            "console",
+            lambda message: (
+                gl_messages.append(message.text)
+                if "WebGL" in message.text or "GL_" in message.text or "GL ERROR" in message.text
+                else None
+            ),
+        )
+        # No automatic frames: the drive stays at simulation time zero until the pose draws one. Waits
+        # therefore poll on a timer (Playwright's default polling uses requestAnimationFrame).
+        page.add_init_script("window.requestAnimationFrame = () => 0;")
+        if getattr(args, "no_multi_draw", False):
+            hide_multi_draw(page)
+        query = f"quality={quality}&weather={weather}&time={args.time}&drive=manual&seed={args.seed}"
+        page.goto(f"{url}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
         try:
-            # Software WebGL can take a while to draw a rainy frame at this size.
-            extra = {"type": "jpeg", "quality": args.shot_quality} if jpeg else {}
-            page.locator("#view").screenshot(path=str(path), timeout=TIMEOUT_MS, **extra)
-            record["screenshot"] = str(path)
+            page.wait_for_function("!!window.__jev?.advance", polling=250, timeout=TIMEOUT_MS)
         except Exception as error:
-            record["screenshot_error"] = str(error).splitlines()[0]
+            raise RuntimeError(f"{name} {quality}:{weather} never loaded: {page_errors or gl_messages}") from error
+        extras = {"inspect": bool(getattr(args, "inspect", False)), "cameras": bool(getattr(args, "cameras", False))}
+        extras["subtree"] = getattr(args, "subtree", None)
+        record = page.evaluate(RUN_PROFILE, [source, pose, args.frames, args.warmup, extras])
+        record.update(server=name, quality=quality, weather=weather, pose=pose)
+        if args.shots:
+            jpeg = args.shot_format == "jpeg"
+            path = Path(args.shots) / f"{name}-{quality}-{weather}-{pose}.{'jpg' if jpeg else 'png'}"
+            try:
+                width, height = args.shot_size
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("() => { window.dispatchEvent(new Event('resize')); window.__jev.view.resize(); }")
+                page.evaluate("() => window.__jev.view.render(0)")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                # Software WebGL can take a while to draw a rainy frame at this size.
+                extra = {"type": "jpeg", "quality": args.shot_quality} if jpeg else {}
+                page.locator("#view").screenshot(path=str(path), timeout=TIMEOUT_MS, **extra)
+                record["screenshot"] = str(path)
+            except Exception as error:
+                record["screenshot_error"] = f"{path}: {error}".splitlines()[0]
     record["gl_messages"] = gl_messages[:20]
     record["page_errors"] = page_errors[:20]
-    page.close()
     return record
 
 
@@ -173,8 +189,14 @@ CSV_FIELDS = (
 
 def csv_rows(records):
     """The records as CSV lines: a header, then one row a case with a column for each pass's draws."""
+
+    def line(fields):
+        out = io.StringIO(newline="")
+        csv.writer(out).writerow(fields)
+        return out.getvalue().removesuffix("\r\n")
+
     passes = sorted({p for record in records for p in record["breakdown"]["passes"]})
-    lines = [",".join(CSV_FIELDS + tuple(f"{p}_draws" for p in passes))]
+    lines = [line(CSV_FIELDS + tuple(f"{p}_draws" for p in passes))]
     for record in records:
         profile = record["profile"]
         mb = megabytes(record)
@@ -199,7 +221,7 @@ def csv_rows(records):
             peak_count(record, "triangles"),
         ]
         row += [record["breakdown"]["passes"].get(p, {}).get("draws", 0) for p in passes]
-        lines.append(",".join(str(v) for v in row))
+        lines.append(line(row))
     return lines
 
 
@@ -258,13 +280,21 @@ def same_camera(base, record):
     return base.get("where", {}).get("camera") == record.get("where", {}).get("camera")
 
 
-def regressions(records, percent):
+def regressions(records, percent, servers=None):
     """A line for each case whose last server draws over `percent` percent more than its first server."""
+    if servers is None:
+        servers = list(dict.fromkeys(record["server"] for record in records))
+    if len(servers) < 2:
+        return []
     first, lines = {}, []
     for record in records:
         case = (record["quality"], record["weather"], record.get("pose"))
-        base = first.setdefault(case, record)
-        if base is record or not same_camera(base, record) or not mean_count(base, "draw_calls"):
+        if record["server"] == servers[0]:
+            first[case] = record
+        if record["server"] != servers[-1] or case not in first:
+            continue
+        base = first[case]
+        if not same_camera(base, record) or not mean_count(base, "draw_calls"):
             continue
         before, after = mean_count(base, "draw_calls"), mean_count(record, "draw_calls")
         change = (after - before) / before * 100
@@ -285,10 +315,11 @@ def inspection_lines(record, show=5):
         f"    inspection: {inspection['errors']} errors, {inspection['warnings']} warnings, "
         f"{inspection['notes']} notes in {inspection['meshes']} meshes"
     ]
-    for issue in inspection.get("issues", [])[:show]:
-        if issue["level"] != "note":
-            where = f" {issue['object']}" if issue.get("object") else ""
-            lines.append(f"      {issue['level']} {issue['code']}{where}: {issue['detail']}")
+    issues = [issue for issue in inspection.get("issues", []) if issue["level"] != "note"]
+    issues.sort(key=lambda issue: issue["level"] != "error")
+    for issue in issues[:show]:
+        where = f" {issue['object']}" if issue.get("object") else ""
+        lines.append(f"      {issue['level']} {issue['code']}{where}: {issue['detail']}")
     return lines
 
 
@@ -448,7 +479,7 @@ def main():
     )
     parser.add_argument(
         "--fail-memory-above",
-        type=float,
+        type=finite_limit,
         metavar="MB",
         help="fail when a case on the last --url server holds more estimated GPU memory than this",
     )
@@ -470,7 +501,7 @@ def main():
     )
     parser.add_argument(
         "--fail-increase",
-        type=float,
+        type=finite_limit,
         metavar="PERCENT",
         help="fail when a case's draw calls on the last server exceed the first server's by more than this",
     )
@@ -479,6 +510,7 @@ def main():
         "--gpu", action="store_true", help="use the machine's GPU through ANGLE instead of software SwiftShader"
     )
     args = parser.parse_args()
+    check_server_names(parser, args.url)
     if args.frames < 1 or args.warmup < 0:
         parser.error("--frames must be positive and --warmup nonnegative")
     if args.frames < 8 or args.frames % 4 or not args.warmup:
@@ -521,6 +553,9 @@ def main():
                     print(line, flush=True)
                 if (record.get("inspection") or {}).get("errors"):
                     ok = False
+                if record.get("screenshot_error"):
+                    ok = False
+                    print(f"  screenshot failed: {record['screenshot_error']}", flush=True)
                 if args.out:  # written after every case, so a later failure keeps what was measured
                     Path(args.out).write_text(json.dumps(records, indent=1) + "\n")
                 if errors(record):
@@ -542,10 +577,10 @@ def main():
     if args.fail_memory_above is not None:
         ok &= within_memory(records, args.url[-1][0], args.fail_memory_above)
     if args.csv:
-        Path(args.csv).write_text("\n".join(csv_rows(records)) + "\n")
+        Path(args.csv).write_text("\n".join(csv_rows(records)) + "\n", newline="")
     failures = over_pass_budgets(records, args.url[-1][0], args.fail_pass or [])
     if args.fail_increase is not None:
-        failures += regressions(records, args.fail_increase)
+        failures += regressions(records, args.fail_increase, [name for name, _ in args.url])
     for line in failures:
         ok = False
         print(line)

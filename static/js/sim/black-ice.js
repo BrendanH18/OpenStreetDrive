@@ -427,26 +427,26 @@ export class BlackIce {
 // in order: where the route's line is on each.
 const routeMarks = new WeakMap();
 function buildPatchMarks(ice, route) {
-  const marks = [],
-    open = new Map();
+  const marks = [];
+  let open = null;
   for (let s = 0; s <= route.length + 1e-6; s += 1) {
     const [x, y] = route.pointAt(Math.min(s, route.length)),
-      p = ice.at(x, y),
-      last = [...open.keys()];
-    for (const id of last) if (!p || p.id !== id) open.delete(id);
-    if (!p) continue;
-    if (!open.has(p.id)) {
-      const m = { patch: p, from: Math.max(0, s - 0.5), to: s };
-      marks.push(m);
-      open.set(p.id, m);
+      p = ice.at(x, y);
+    if (!p) {
+      open = null;
+      continue;
     }
-    open.get(p.id).to = Math.min(route.length, s + 0.5);
+    const to = Math.min(route.length, s + 0.5);
+    if (open && open.patch.id === p.id) open.to = to;
+    else {
+      open = { patch: p, from: Math.max(0, s - 0.5), to };
+      marks.push(open);
+    }
   }
-  marks.sort((a, b) => a.from - b.from);
   return marks;
 }
 function patchesAlong(ice, route) {
-  return cachedAlong(routeMarks, ice, route, buildPatchMarks);
+  return ice.list.length ? cachedAlong(routeMarks, ice, route, buildPatchMarks) : NONE;
 }
 // The bridges along a route (cached by route), in route arc length: { from, to, name }.
 const routeBridges = new WeakMap();
@@ -478,6 +478,8 @@ function bridgesAlong(ice, route) {
   return out;
 }
 
+const hasIceHazard = (ice) => ice?.enabled && (ice.list.length || (ice.conditions && ice.bridgeByEdge.size));
+
 // What the driven car knows about black ice (brain/sensors.js): `black_ice`, the next patch it has seen,
 // and `black_ice_ahead`, every one it has seen: { id, kind ("bridge" or "shade"), name, s_from, s_to
 // (route arc length), starts_in_m, ends_in_m (front bumper to its start and end), length_m, mu, safe_mps,
@@ -490,7 +492,7 @@ export function iceSensing(world, p, frontS) {
   const ice = world.ice,
     route = world.route,
     ego = world.ego;
-  if (!ice?.list.length || !route || !p) return { black_ice: null, black_ice_ahead: null, ice_caution: null };
+  if (!hasIceHazard(ice) || !route || !p) return { black_ice: null, black_ice_ahead: null, ice_caution: null };
   const wb = ego.spec.wheelbase,
     s = p.s,
     v = Math.max(0, ego.v),
@@ -663,7 +665,7 @@ export function npcIce(world, n, front) {
   const ice = world.ice,
     path = n.path,
     map = world.map;
-  if (!ice?.list.length || !path?.edges) return null;
+  if (!hasIceHazard(ice) || !path?.edges) return null;
   const s = path.s,
     v = Math.max(0, n.v);
   let limit = Infinity;
@@ -703,7 +705,10 @@ export function npcIce(world, n, front) {
 export function auditIce(world) {
   const ice = world.ice,
     ego = world.ego;
-  if (!ice?.list.length) return;
+  if (!ice?.list.length) {
+    if (world.iceCalls?.size) world.iceCalls.clear();
+    return;
+  }
   const calls = (world.iceCalls ||= new Map());
   const spec = ego.spec,
     c = Math.cos(ego.psi),
@@ -748,6 +753,12 @@ export function auditIce(world) {
   for (const id of calls.keys()) if (!under.some((p) => p.id === id)) calls.delete(id);
 }
 
+// The patch's speed is a ceiling. The current plan can be lower, for example behind another car.
+export function iceTarget(snap, target = snap.target?.v ?? Infinity) {
+  const a = snap.black_ice;
+  return Math.min(a.speed_mps, a.slow.mps, target);
+}
+
 // What the HUD tells the driver about black ice and icy bridges (from the car's sensing): { key, text,
 // slow }, or null.
 export function iceNotice(world, snap) {
@@ -761,13 +772,14 @@ export function iceNotice(world, snap) {
   if (!snap) return null;
   const a = snap.black_ice;
   if (a) {
-    const kmh = Math.round(a.speed_mps * 3.6);
+    const target = iceTarget(snap),
+      kmh = Math.round(target * 3.6);
     if (a.on_ice)
-      return { key: `${a.id}:on`, slow: false, text: `ON BLACK ICE · HOLD ${kmh} KM/H · NO BRAKING OR SHARP STEERING` };
+      return { key: `${a.id}:on`, slow: false, text: `ON BLACK ICE · ${kmh} KM/H MAX · NO BRAKING OR SHARP STEERING` };
     return {
       key: `${a.id}:ahead`,
-      slow: world.ego.v > a.speed_mps + 0.5,
-      text: `BLACK ICE AHEAD · EASE OFF TO ${kmh} KM/H BEFORE IT`,
+      slow: world.ego.v > target + 0.5,
+      text: `BLACK ICE AHEAD · EASE OFF TO ${kmh} KM/H OR LESS BEFORE IT`,
     };
   }
   const b = snap.ice_caution?.bridge;

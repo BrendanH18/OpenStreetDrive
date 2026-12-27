@@ -19,16 +19,23 @@ export function quantile(values, q) {
   return xs[low] + (xs[high] - xs[low]) * (at - low);
 }
 
+function sampleMoments(xs) {
+  // Centre the sum so identical fractional scores have exactly zero spread.
+  const mean = xs[0] + xs.reduce((sum, x) => sum + (x - xs[0]), 0) / xs.length;
+  const sumSquares = xs.reduce((sum, x) => sum + (x - mean) ** 2, 0);
+  return { mean, sumSquares };
+}
+
 // How a set of numbers spreads: count, smallest, largest, mean, median, range and the sample
 // standard deviation (null with fewer than two values). Values that are not finite numbers are left
 // out; with none left the result is null.
 export function summaryStats(values) {
   const xs = finite(values);
   if (!xs.length) return null;
-  const mean = xs.reduce((a, x) => a + x, 0) / xs.length;
+  const { mean, sumSquares } = sampleMoments(xs);
   const min = Math.min(...xs);
   const max = Math.max(...xs);
-  const sd = xs.length > 1 ? Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (xs.length - 1)) : null;
+  const sd = xs.length > 1 ? Math.sqrt(sumSquares / (xs.length - 1)) : null;
   return {
     n: xs.length,
     min,
@@ -64,7 +71,7 @@ const wholeCount = (name, value) => {
 // for 95%). Unlike passed/n plus or minus an error, it stays inside 0 to 1 and is not zero-width at
 // 0 of n or n of n, which matters at twelve routes. `passed` is fractional when repeated drives passed
 // only some of their repeats. Null rate and bounds with no drives.
-export function wilsonInterval(passed, n, z = 1.96) {
+export function rawWilsonInterval(passed, n, z = 1.96) {
   if (!Number.isFinite(passed) || passed < 0) throw new Error("passed must be a number of at least 0.");
   wholeCount("n", n);
   if (passed > n) throw new Error("passed cannot exceed n.");
@@ -76,11 +83,16 @@ export function wilsonInterval(passed, n, z = 1.96) {
   return {
     passed,
     n,
-    rate: round(p),
+    rate: p,
     // (the bounds are exact at the ends: 0 of n has no lower room, n of n no upper room)
-    low: passed === 0 ? 0 : round(Math.max(0, centre - half)),
-    high: passed === n ? 1 : round(Math.min(1, centre + half)),
+    low: passed === 0 ? 0 : Math.max(0, centre - half),
+    high: passed === n ? 1 : Math.min(1, centre + half),
   };
+}
+
+export function wilsonInterval(passed, n, z = 1.96) {
+  const { rate, low, high } = rawWilsonInterval(passed, n, z);
+  return { passed, n, rate: round(rate), low: round(low), high: round(high) };
 }
 
 const percent = (x) => `${Math.round(x * 100)}%`;
@@ -234,10 +246,12 @@ export function fisherExact(aPass, aTotal, bPass, bTotal) {
 // deviation): positive when `a` is higher. Null when either set has fewer than two values or neither
 // varies.
 export function effectSize(a, b) {
-  const x = summaryStats(a);
-  const y = summaryStats(b);
-  if (!x || !y || x.n < 2 || y.n < 2) return null;
-  const pooled = Math.sqrt(((x.n - 1) * x.sd ** 2 + (y.n - 1) * y.sd ** 2) / (x.n + y.n - 2));
+  const xs = finite(a);
+  const ys = finite(b);
+  if (xs.length < 2 || ys.length < 2) return null;
+  const x = sampleMoments(xs);
+  const y = sampleMoments(ys);
+  const pooled = Math.sqrt((x.sumSquares + y.sumSquares) / (xs.length + ys.length - 2));
   return pooled > 0 ? round((x.mean - y.mean) / pooled, 2) : null;
 }
 
@@ -311,8 +325,11 @@ export function spearman(x, y) {
 export function detectableRates(rate, drives) {
   wholeCount("drives", drives);
   const reach = (step) => {
-    for (let at = Math.round(rate * 100) + step; at >= 0 && at <= 100; at += step)
-      if (drivesNeeded(rate, at / 100) <= drives) return at / 100;
+    const start = step < 0 ? Math.ceil(rate * 100) - 1 : Math.floor(rate * 100) + 1;
+    for (let at = start; at >= 0 && at <= 100; at += step) {
+      const candidate = at / 100;
+      if (candidate !== rate && drivesNeeded(rate, candidate) <= drives) return candidate;
+    }
     return null;
   };
   return { lower: reach(-1), higher: reach(1) };

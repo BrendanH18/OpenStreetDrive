@@ -8,7 +8,7 @@
 import { SCHOOL_BUS } from "../../sim/vehicle.js";
 import { ONCOMING_M, firstStop, stopRange } from "../../sim/school-bus.js";
 import { rng } from "../../common.js";
-import { ONCOMING_TRIGGER_M, laneScenario, pick, reach, stepAuthored } from "./shared/kit.js";
+import { ONCOMING_TRIGGER_M, laneScenario, pick, preferStreet, reach, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "school-bus",
@@ -33,24 +33,23 @@ function schoolSites(map, street) {
   if (!schoolSiteCache.has(map)) {
     const sites = [];
     for (const e of map.edges.values()) {
-      const r = [...map.edges.values()].find((o) => o.from === e.to && o.to === e.from && o.lanes === 1);
-      if (!r || e.lanes !== 1 || e.ring || !stopRange(map, r)) continue;
-      const L = e.cum[e.cum.length - 1],
-        at = firstStop(stopRange(map, r), 0);
+      if (e.lanes !== 1 || e.ring) continue;
+      const r = map
+        .successors(e.id)
+        .map((id) => map.edges.get(id))
+        .find((o) => o.to === e.from && o.lanes === 1);
+      const at = firstStop(stopRange(map, r), 0);
+      if (at === null) continue;
+      const L = e.cum.at(-1);
       const start = L - at - ONCOMING_M - SCHOOL_START_M;
-      if (at === null || start < 3) continue;
-      sites.push({
-        lane: map.lane(e.id, 0),
-        startS: (start * map.lane(e.id, 0).length) / Math.max(1, L),
-        bus: { edge: r.id, s: at },
-      });
+      if (start < 3) continue;
+      const lane = map.lane(e.id, 0);
+      sites.push({ lane, startS: (start * lane.length) / Math.max(1, L), bus: { edge: r.id, s: at } });
     }
     sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
     schoolSiteCache.set(map, sites);
   }
-  const sites = schoolSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(schoolSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>
@@ -106,7 +105,6 @@ export const step = (world, fleet) =>
   stepAuthored(world, fleet, {
     trigger: reach(ONCOMING_TRIGGER_M),
     release: (world, fleet, state) => {
-      // (the school bus keeps its reds on until the child is across, and a few seconds more)
       const school = state.schoolBusId && fleet.vehicles.find((v) => v.id === state.schoolBusId);
       if (school?.school.phase === "red") Object.assign(school.school, { held: false, t: 0, red: SCHOOL_RED_S });
       const child = state.childId && world.crowd.list.find((p) => p.id === state.childId);

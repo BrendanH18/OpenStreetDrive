@@ -19,18 +19,19 @@ Each server's drive is a browser of its own: --jobs runs that many at once. A sm
 import argparse
 import base64
 import json
-import subprocess
+import math
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 from frame_costs import Side
-from render_profile import parse_size, parse_url
-from screen_shots import ROOT, serve
+from render_looks import CAMERAS
+from render_profile import check_server_names, parse_size, parse_url
+from screen_shots import comparison_servers
 
 # A pass draws nothing while `__blank` is set. Every shadow cascade is redrawn within this many frames.
 FRESH_FRAMES = 6
@@ -65,7 +66,7 @@ SHOOT = """async ([frames, fps, camera]) => {
   window.__blank = true;
   window.__pixels = pixels;
   const { world } = app;
-  return { t: world.t, x: world.ego.x, y: world.ego.y, gl: gl.getError() };
+  return { t: world.t, x: world.ego.x, y: world.ego.y, width, height, gl: gl.getError() };
 }"""
 
 PIXELS = """() => {
@@ -76,8 +77,7 @@ PIXELS = """() => {
 }"""
 
 # A PNG of the pixels last read (WebGL reads from the bottom row up), the page's own pixels untouched by its UI.
-PNG = """async () => {
-  const { drawingBufferWidth: w, drawingBufferHeight: h } = window.__jev.view.renderer.getContext();
+PNG = """async ([w, h]) => {
   const canvas = new OffscreenCanvas(w, h), image = new ImageData(w, h);
   for (let y = 0; y < h; y++) image.data.set(window.__pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
   for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
@@ -91,6 +91,8 @@ PNG = """async () => {
 
 def compare(before, after):
     """How many pixels differ, and the largest difference in one channel."""
+    if len(before) != len(after) or len(before) % 4:
+        raise ValueError("pixel comparison needs equal-sized RGBA buffers")
     changed = largest = 0
     row = 4096
     for at in range(0, len(before), row):
@@ -109,11 +111,13 @@ def run_side(job):
     from playwright.sync_api import sync_playwright
 
     case, name, url, options = job
-    *scene, camera = case.split(":") if case.count(":") == 4 else [*case.split(":"), None]
+    scene, _, camera = case.rpartition(":")
+    if camera not in CAMERAS or scene.count(":") < 3:
+        scene, camera = case, None
     look = SimpleNamespace(size=options.size, fps=options.fps, slice=options.fps)
     shots = []
     with sync_playwright() as p:
-        side = Side(p, name, url, ":".join(scene), look, skip=BLANK, multi_draw=not options.no_multi_draw)
+        side = Side(p, name, url, scene, look, skip=BLANK, multi_draw=not options.no_multi_draw)
         try:
             for moment in range(options.moments):
                 side.drive(options.every)
@@ -122,7 +126,8 @@ def run_side(job):
                     raise RuntimeError(f"{case} {name}: {side.errors or shot}")
                 shot["pixels"] = base64.b64decode(side.page.evaluate(PIXELS))
                 stem = f"{case.replace(':', '-')}-{moment}-{name}.png"
-                (options.out / stem).write_bytes(base64.b64decode(side.page.evaluate(PNG)))
+                png = side.page.evaluate(PNG, [shot["width"], shot["height"]])
+                (options.out / stem).write_bytes(base64.b64decode(png))
                 shot["file"] = stem
                 shots.append(shot)
         finally:
@@ -131,30 +136,42 @@ def run_side(job):
 
 
 def compare_case(case, sides, out):
+    before, after = sides
+    if not before or not after:
+        raise ValueError(f"{case}: no moments to compare")
     rows = []
-    for moment, shots in enumerate(zip(*sides, strict=True)):
-        first, last = shots[0], shots[-1]
-        changed, largest = compare(first["pixels"], last["pixels"])
-        rows.append(
-            {
-                "case": case,
-                "moment": moment,
-                "t": round(last["t"], 2),
-                "changed": changed,
-                "largest": largest,
-                "same_drive": all(first[key] == last[key] for key in ("t", "x", "y")),
-            }
-        )
-        if not changed:
-            for shot in shots:
+    for moment, (first, last) in enumerate(zip(before, after, strict=True)):
+        size = first["width"], first["height"]
+        other = last["width"], last["height"]
+        expected = 4 * size[0] * size[1]
+        error = None
+        if size != other:
+            error = f"canvas {size[0]}x{size[1]} vs {other[0]}x{other[1]}"
+        elif not expected or any(len(shot["pixels"]) != expected for shot in (first, last)):
+            error = f"invalid RGBA buffer for {size[0]}x{size[1]} canvas"
+        changed, largest = (None, None) if error else compare(first["pixels"], last["pixels"])
+        row = {
+            "case": case,
+            "moment": moment,
+            "t": round(last["t"], 2),
+            "changed": changed,
+            "largest": largest,
+            "same_drive": all(first[key] == last[key] for key in ("t", "x", "y")),
+        }
+        if error:
+            row["error"] = error
+        rows.append(row)
+        if changed == 0 and row["same_drive"]:
+            for shot in (first, last):
                 (out / shot["file"]).unlink()
     return rows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--base", help="the commit to compare with, served beside this tree")
-    parser.add_argument("--url", type=parse_url, action="append", help="NAME=http://host:port (instead of --base)")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--base", action="append", help="the commit to compare with, served beside this tree")
+    source.add_argument("--url", type=parse_url, action="append", help="NAME=http://host:port (give two names)")
     parser.add_argument(
         "--case", action="append", required=True, help="MAP:QUALITY:WEATHER[:TIME[:CAMERA]] (repeatable)"
     )
@@ -167,37 +184,37 @@ def main():
     parser.add_argument("--jobs", type=int, default=2, help="browsers at the same time")
     parser.add_argument("--out", type=Path, required=True)
     options = parser.parse_args()
+    if options.base and (len(options.base) != 1 or not options.base[0].strip()):
+        parser.error("give a single --base commit")
+    if options.url:
+        if len(options.url) != 2 or any(not name.strip() for name, _ in options.url):
+            parser.error("give exactly two --url entries with distinct names")
+        check_server_names(parser, options.url)
+    if options.moments < 1 or options.fps < 1 or options.jobs < 1:
+        parser.error("--moments, --fps and --jobs must be positive")
+    if not math.isfinite(options.every) or options.every < 0:
+        parser.error("--every must be a finite, nonnegative number of seconds")
+    if options.allow < 0:
+        parser.error("--allow must be nonnegative")
+    if len({case.replace(":", "-") for case in options.case}) != len(options.case):
+        parser.error("--case entries must have distinct output filenames")
     options.out.mkdir(parents=True, exist_ok=True)
-    servers, work = [], None
-    try:
-        if not options.url:
-            if not options.base:
-                parser.error("give --base or two --url")
-            work = tempfile.mkdtemp(prefix="same-pixels-")
-            subprocess.run(["git", "-C", ROOT, "worktree", "add", "--detach", work, options.base], check=True)
-            started = [("before", serve(Path(work))), ("after", serve(ROOT))]
-            servers = [process for _, (process, _) in started]
-            options.url = [(name, url) for name, (_, url) in started]
-        jobs = [(case, name, url, options) for case in options.case for name, url in options.url]
+    servers = nullcontext(options.url) if options.url else comparison_servers(options.base[0])
+    with servers as urls:
+        jobs = [(case, name, url, options) for case in options.case for name, url in urls]
         with ThreadPoolExecutor(options.jobs) as pool:
             sides = list(pool.map(run_side, jobs))
-    finally:
-        for process in servers:
-            process.terminate()
-        if work:
-            subprocess.run(["git", "-C", ROOT, "worktree", "remove", "--force", work], check=False)
-    count = len(options.url)
-    rows = [
-        row
-        for i, case in enumerate(options.case)
-        for row in compare_case(case, sides[i * count : (i + 1) * count], options.out)
-    ]
+    rows = []
+    for i, case in enumerate(options.case):
+        rows.extend(compare_case(case, sides[2 * i : 2 * i + 2], options.out))
     (options.out / "pixels.json").write_text(json.dumps(rows, indent=1))
     print("| Case | At | Pixels changed | Largest change |\n| --- | ---: | ---: | ---: |")
     for row in rows:
         note = "" if row["same_drive"] else " (the drives differ)"
-        print(f"| {row['case']} | {row['t']} s{note} | {row['changed']:,} | {row['largest']} |")
-    bad = [row for row in rows if row["changed"] > options.allow or not row["same_drive"]]
+        changed = row.get("error") or f"{row['changed']:,}"
+        largest = "-" if "error" in row else row["largest"]
+        print(f"| {row['case']} | {row['t']} s{note} | {changed} | {largest} |")
+    bad = [row for row in rows if "error" in row or row["changed"] > options.allow or not row["same_drive"]]
     print(f"{len(rows) - len(bad)} of {len(rows)} moments match")
     sys.exit(1 if bad else 0)
 

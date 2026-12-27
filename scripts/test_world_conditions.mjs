@@ -1,8 +1,10 @@
-// node --experimental-default-type=module scripts/test_world_conditions.mjs
 import assert from "node:assert/strict";
 import { WorldClock, formatClock, worldOptions } from "../static/js/sim/world-clock.js";
 import { Visibility } from "../static/js/sim/visibility.js";
 import { setWeather } from "../static/js/sim/weather.js";
+import { fixtureWorld } from "../static/tests/jev-fixtures.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
 
 const clock = new WorldClock(23.5, 60);
 clock.update(0);
@@ -50,6 +52,10 @@ assert.ok(sight.canSee(observer, 0, 40), "beam rotates with vehicle heading");
 assert.ok(!sight.canSee(observer, 40, 0));
 sight.setNight(0.5);
 assert.equal(sight.range, 62.5, "twilight changes smoothly");
+assert.ok(sight.canSee(observer, 0, 62.5));
+assert.ok(!sight.canSee(observer, 0, 62.51));
+assert.ok(sight.canSee(observer, 51, 0));
+assert.ok(!sight.canSee(observer, 51.01, 0));
 setWeather("fog");
 assert.equal(sight.range, 28, "weather caps the headlight range");
 sight.setNight(1);
@@ -75,10 +81,7 @@ const blocked = new Visibility({
 assert.ok(!blocked.canSee({ x: 0, y: 0, psi: 0 }, 30, 0), "headlights do not reveal hazards through buildings");
 blocked.setNight(1);
 assert.ok(!blocked.canSee({ x: 0, y: 0, psi: 0 }, 30, 0));
-globalThis.document = { querySelector: () => null };
-const { fixtureWorld } = await import("../static/tests/jev-fixtures.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
+
 const world = fixtureWorld();
 const farCar = new Vehicle(75, 0, 0, 0);
 farCar.id = "far_car";
@@ -97,4 +100,3 @@ assert.ok(
   nightTarget.v < dayTarget.v && nightTarget.reasons.includes("limited visibility"),
   "night sight limits feed the actual driving target",
 );
-console.log("World clock, settings and night visibility checks passed");

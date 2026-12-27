@@ -1,11 +1,7 @@
-// School and playground zones (BC MVA s. 147): the zones on each map, when they are in effect, the
-// limit the world, traffic and the car keep to there, what models are told, the signs, coaching, and
-// the "School zone" challenge, where the zone's 30 km/h is what lets the car stop for a child.
-// node --experimental-default-type=module scripts/test_speed_zones.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+// School and playground limits under BC MVA s. 147.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { test, testAsync } from "./named_checks.mjs";
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle } = await import("../static/js/sim/vehicle.js");
@@ -24,28 +20,9 @@ const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-async function testAsync(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key, { zones = true } = {}) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", ...(zones ? ["zones"] : [])]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -7;
-  return new MapData(pack);
-};
-const KITS = load("623b012bc8b5");
+const utc = -7;
+const load = (layers) => fixtureMap(names.kitsilano, { layers, versions: [1], utc });
+const KITS = load(["transit", "crossings", "zones"]);
 const kmh = (v) => Math.round(v * 3.6);
 const at = (hour) => mapClock(hour, KITS);
 const laneOn = (map, id) => {
@@ -60,7 +37,7 @@ test("the map's zones are each street's stretches beside a school or playground"
     assert.ok(KITS.edges.has(id));
     for (const s of spans) assert.ok(s.from < s.to && s.to <= KITS.edges.get(id).length + 0.1);
   }
-  assert.equal(load("623b012bc8b5", { zones: false }).zoneSpans.size, 0, "a map without the file has none");
+  assert.equal(load(["transit", "crossings"]).zoneSpans.size, 0, "a map without the file has none");
 });
 
 test("a school zone is in effect 8:00 to 17:00, a playground zone dawn to dusk", () => {
@@ -94,25 +71,16 @@ test("the world's limit is the zone's where one is in effect, the street's other
   world.setClock(at(9));
   const road = world.roadInfo();
   assert.equal(kmh(road.limit), 30);
-  assert.equal(road.zone.kind, "school");
-  assert.equal(road.zone.name, "Lord Tennyson Elementary School");
+  assertFields(road.zone, { kind: "school", name: "Lord Tennyson Elementary School" });
   world.setClock(at(22));
   assert.equal(kmh(world.roadInfo().limit), 50);
   assert.equal(world.roadInfo().zone, null);
   // a zone never raises a street's limit
   assert.equal(zoneLimit(20 / 3.6, { zone: {} }), 20 / 3.6);
   assert.equal(zoneLimit(50 / 3.6, null), 50 / 3.6);
-  // where a school and a playground zone overlap, the school's is reported
-  const both = [...KITS.zoneSpans].find(
-    ([, spans]) => spans.some((s) => s.zone.kind === "school") && spans.some((s) => s.zone.kind === "playground"),
-  );
-  if (both) {
-    const [id, spans] = both,
-      s = spans.find((x) => x.zone.kind === "school"),
-      p = spans.find((x) => x.zone.kind === "playground");
-    const mid = Math.max(s.from, p.from) + 0.1;
-    if (mid < Math.min(s.to, p.to)) assert.equal(zoneAt(KITS.zoneSpans, id, mid, at(9)).zone.kind, "school");
-  }
+  // The playground is listed first on West 7th, but the overlapping school takes priority during school hours.
+  assert.equal(zoneAt(KITS.zoneSpans, "e235", 88, at(9))?.zone.kind, "school");
+  assert.equal(zoneAt(KITS.zoneSpans, "e235", 88, at(18))?.zone.kind, "playground");
 });
 
 // West 7th Avenue past General Gordon Elementary: 50 km/h, with the school zone starting 80 m in
@@ -134,8 +102,7 @@ test("coming up to a zone in effect, the car is down to its limit by the sign", 
   const world = seventh(50, 50 / 3.6),
     snap = buildSnapshot(world);
   const z = snap.speed_zone;
-  assert.equal(z.kind, "school");
-  assert.equal(z.in_zone, false);
+  assertFields(z, { kind: "school", in_zone: false });
   assert.ok(z.starts_in_m > 20 && z.starts_in_m < 30, `starts ${z.starts_in_m} m ahead`);
   assert.equal(kmh(snap.limit), 50, "not yet in it");
   assert.ok(snap.target.v < 50 / 3.6 && snap.target.reasons.includes("school zone ahead"));
@@ -170,8 +137,7 @@ test("models are told about the zone, where it starts and when it is in effect",
     "name",
     "starts_in_m",
   ]);
-  assert.equal(state.speed_zone.in_effect, "8:00 to 17:00 on school days");
-  assert.equal(state.speed_zone.limit, 8.3);
+  assertFields(state.speed_zone, { in_effect: "8:00 to 17:00 on school days", limit: 8.3 });
   const line = situationClauses(snap).find((c) => c.includes("school zone"));
   assert.ok(line && /starts \d+ m ahead: slow to 30 km\/h/.test(line), line);
   const inside = buildSnapshot(seventh(88, 8));
@@ -256,10 +222,11 @@ test("coaching counts speeding in a zone once a visit, with its own tip", () => 
 });
 
 const challenge = CHALLENGES.find((c) => c.id === "school-zone");
+const challengeMap = fixtureMap(names.kitsilano, { utc });
 test("challenge: a school zone on West 11th Avenue at 9:00, a child at the curb between parked cars", () => {
-  const { world, scenario } = setupChallenge(KITS, challenge);
-  assert.equal(KITS.edges.get(scenario.start.edge).name, "West 11th Avenue");
-  assert.equal(kmh(KITS.edges.get(scenario.start.edge).limit), 50);
+  const { world, scenario } = setupChallenge(challengeMap, challenge);
+  assert.equal(world.map.edges.get(scenario.start.edge).name, "West 11th Avenue");
+  assert.equal(kmh(world.map.edges.get(scenario.start.edge).limit), 50);
   assert.equal(world.clock.hour, 9);
   assert.equal(world.roadInfo().zone?.kind, "school");
   assert.equal(kmh(world.roadInfo().limit), 30);
@@ -272,7 +239,7 @@ test("challenge: a school zone on West 11th Avenue at 9:00, a child at the curb 
     `the child ${Math.round(local.ahead)} m ahead, ${local.right.toFixed(1)} m right`,
   );
   const recorder = new DriveRecorder(),
-    ctx = setupChallenge(KITS, challenge);
+    ctx = setupChallenge(challengeMap, challenge);
   recorder.record({ ...ctx, drive: null, clock: { hour: 9 } }, true);
   assert.ok(recorder.frames[0].shared.has(ctx.world.route.zoneMarks), "the route's zone marks are shared, not copied");
   assert.deepEqual(recorder.frames[0].state.world.clock, ctx.world.clock);
@@ -282,7 +249,7 @@ await testAsync(
   "challenge: Rules keeps to 30 in the zone and stops for the child; so does the cautious agent",
   async () => {
     for (const brain of ["rules", "cautious"]) {
-      const result = await evaluateChallenge(KITS, challenge, { brain });
+      const result = await evaluateChallenge(challengeMap, challenge, { brain });
       assert.ok(result.pass, `${brain}: ${JSON.stringify(result.failures)}`);
       assert.equal(result.report.collisions, 0);
       assert.equal(result.report.zone_speeding_s, 0, `${brain} never speeds in the zone`);
@@ -293,7 +260,7 @@ await testAsync(
 );
 
 await testAsync("challenge: without the zone, the same Rules driver reaches the child too fast to stop", async () => {
-  const ctx = setupChallenge(KITS, challenge),
+  const ctx = setupChallenge(challengeMap, challenge),
     { world } = ctx;
   world.setClock(null);
   let atTrigger = null,
@@ -311,5 +278,4 @@ await testAsync("challenge: without the zone, the same Rules driver reaches the 
   assert.ok(hit.at_fault && hit.ego_v > 3, `at ${kmh(hit.ego_v)} km/h, ${hit.fault}'s fault`);
 });
 
-console.log(`\n${checks} speed-zone checks passed`);
 process.exit(0); // the runner's MessageChannel would otherwise keep Node alive

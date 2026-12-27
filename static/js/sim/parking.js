@@ -7,7 +7,7 @@
 
 import { ParkedVehicle } from "./traffic-vehicle.js";
 import { CAR, bodyWithin } from "./vehicle.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { pointAt, headingAt, projectPoint, nodeInfo } from "../map/mapdata.js";
 import { cellKey } from "../map/keys.js";
 import { rng } from "../common.js";
 
@@ -30,6 +30,25 @@ const PALETTE = [
 ];
 
 export const PARKED_DENSITY = 0.5;
+export const CROSSWALK_HALF_M = 1.5;
+
+// The crossing spans along either direction of this street. Drivers planning a parallel park
+// also leave room on the approach side in their direction of travel.
+export function crosswalkSpans(map, e, crossings, approach = 0) {
+  const spans = [];
+  for (const c of crossings) {
+    const base = map.edges.get(c.edge);
+    if (!base || (c.edge !== e.id && !(base.from === e.to && base.to === e.from))) continue;
+    if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+    const s = projectPoint(e.pts, e.cum, [c.x, c.y]).s;
+    spans.push([s - CROSSWALK_HALF_M - approach, s + CROSSWALK_HALF_M]);
+  }
+  return spans;
+}
+
+function overlapsBay(spans, s) {
+  return spans?.some(([a, b]) => s + SLOT_M / 2 > a && s - SLOT_M / 2 < b);
+}
 
 // Every reserved bay has one shape: who holds it and the stretch of its own edge's kerb it takes.
 // Vehicle reservations keep the same half-metre bumper room as parking's free-space check. A driveway
@@ -186,10 +205,11 @@ class OpenDoor {
 }
 
 export class ParkedCars {
-  constructor(map, { seed = 1, density = PARKED_DENSITY, zones = null } = {}) {
+  constructor(map, { seed = 1, density = PARKED_DENSITY, zones = null, crossings = map.crosswalks || [] } = {}) {
     this.map = map;
     this.list = [];
     this.grid = new Map();
+    this.maxHalfDiagonal = 0; // Conservative after removals, so collision queries need no rescan.
     this.removed = []; // the newest pulled out (noteChange)
     this.added = [];
     this.revision = 0; // Bumped when the parked set or a parked car's pose changes; the renderer redraws only then.
@@ -199,6 +219,7 @@ export class ParkedCars {
     this.random = rng(seed * 65537 + 23);
     this.nextDoor = 8 + this.random() * 10;
     this.zones = zones;
+    this.crossings = crossings;
     if (density > 0) this.spawn(seed, density);
     this.added.length = 0;
   }
@@ -222,47 +243,36 @@ export class ParkedCars {
   spawn(seed, density) {
     const map = this.map;
     const random = rng(seed * 104729 + 7);
-    const half = new Map(); // node -> half width of the widest street there
+    const half = new Map(); // node -> half width of the widest street at a junction, zero elsewhere
     const halfAt = (node) => {
       if (!half.has(node)) {
-        let w = 0;
-        for (const id of [...(map.inn.get(node) || []), ...(map.out.get(node) || [])]) {
-          const o = map.edges.get(id);
-          if (!o) continue;
-          w = Math.max(w, Math.abs(o.asphalt[0]), Math.abs(o.asphalt[1]));
-        }
-        half.set(node, w);
+        const info = nodeInfo(map, node);
+        half.set(node, info.junction ? info.half : 0);
       }
       return half.get(node);
-    };
-    const junction = (node) => {
-      const neighbors = new Set();
-      for (const id of [...(map.inn.get(node) || []), ...(map.out.get(node) || [])]) {
-        const o = map.edges.get(id);
-        if (o) neighbors.add(o.from === node ? o.to : o.from);
-      }
-      return neighbors.size >= 3;
     };
     let serial = this.list.length;
     for (const e of map.edges.values()) {
       if (!e.parking || e.ring) continue;
       const L = e.cum[e.cum.length - 1];
       if (!Number.isFinite(L) || L < SLOT_M) continue;
-      const from = (junction(e.from) ? halfAt(e.from) : 0) + CORNER_CLEAR_M;
-      let to = L - (junction(e.to) ? halfAt(e.to) : 0) - CORNER_CLEAR_M;
+      const from = halfAt(e.from) + CORNER_CLEAR_M;
+      let to = L - halfAt(e.to) - CORNER_CLEAR_M;
       if (e.control) to = Math.min(to, e.control.s_line - LINE_CLEAR_M);
       // the right curb of this direction; on a one-way street the left curb too (a two-way street's
       // left curb is its twin's right curb)
       const sides = [];
       if (e.parking[1] > 0) sides.push(e.asphalt[1] - e.parking[1] / 2 - 0.05);
       if (e.oneway && e.parking[0] > 0) sides.push(e.asphalt[0] + e.parking[0] / 2 + 0.05);
+      if (!sides.length) continue;
+      const crossings = crosswalkSpans(map, e, this.crossings);
       for (const lat of sides) {
         const zones = lat > 0 ? this.zones?.get(e.id) : null;
         for (let s = from + SLOT_M / 2; s + SLOT_M / 2 <= to; s += SLOT_M) {
-          if (zones?.some(([a, b]) => s + SLOT_M / 2 > a && s - SLOT_M / 2 < b)) continue;
-          // (a bay on the inside of a tight bend is left out; its draws are still made, and its car's
-          // number used, so every other bay keeps the car it had)
-          if (bayIntrusion(e, s, lat) > BEND_INTRUSION_M) {
+          if (overlapsBay(zones, s)) continue;
+          // Leave no bay for traffic to fill on a crossing or inside a tight bend. Still draw
+          // its random numbers and use its car number so every other bay keeps its car.
+          if (overlapsBay(crossings, s) || bayIntrusion(e, s, lat) > BEND_INTRUSION_M) {
             if (random() <= density) {
               for (let k = 0; k < 6; k++) random();
               serial++;
@@ -305,7 +315,6 @@ export class ParkedCars {
             0,
           );
           car.id = `parked_${++serial}`;
-          car.parked = true;
           car.color = PALETTE[Math.floor(random() * PALETTE.length)];
           car.style = Math.floor(random() * 8);
           car.edge = e.id;
@@ -323,6 +332,7 @@ export class ParkedCars {
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RangeError("Parked car requires a finite center");
     const key = parkedCell(car);
     const cell = this.grid.get(key);
+    this.maxHalfDiagonal = Math.max(this.maxHalfDiagonal, Math.hypot(car.spec.length, car.spec.width) / 2);
     car.parked = true;
     if (car.slot) {
       car.slot.occupant = car;

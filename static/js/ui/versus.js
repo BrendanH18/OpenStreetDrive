@@ -2,7 +2,7 @@
 // stand among the published drivers, what their verdicts say about the drive, who failed the same way,
 // the open track, the other published drivers, a bar per duration, the score's parts, and the
 // comparison as text or CSV. Everything is read from lab/versus.js `versusModel`.
-import { copyText, h } from "../common.js";
+import { actionButton, copyText, h } from "../common.js";
 import {
   SCORE_PARTS,
   VERSUS_CSV_HEADERS,
@@ -19,26 +19,23 @@ import { downloadCsv } from "./export.js";
 // Every driver keeps the same letter: yours is the accent, theirs stay neutral.
 const LETTERS = { you: "You", rules: "R", jev: "J", "llm:claude-haiku-5-5": "H" };
 
-// Where each driver's mark goes, from 0 to 1: yours where it is, one that would lie on another beside it, and none
-// off either end. `gap` is a mark's width as a share of the scale, which is shorter on a phone. The words next to the
-// scale and the mark's tooltip keep the exact figures.
+// Keep the marks in value order and yours in place where possible. `gap` is a mark's width as a share of the scale.
 const GAP = 0.038;
 const NARROW_GAP = 0.08;
 export function spreadMarks(drivers, gap = GAP) {
-  const you = drivers.find((d) => d.id === "you");
-  const placed = [{ id: you.id, at: you.at }];
-  const rest = drivers.filter((d) => d !== you).sort((a, b) => Math.abs(a.at - you.at) - Math.abs(b.at - you.at));
-  for (const { id, at: exact } of rest) {
-    const side = exact > you.at || you.at < 0.2 ? 1 : -1;
-    let at = exact;
-    for (const taken of placed.map((d) => d.at).sort((a, b) => side * (a - b)))
-      if (Math.abs(taken - at) < gap - 1e-9) at = taken + side * gap;
-    placed.push({ id, at });
+  const placed = drivers.map(({ id, at }) => ({ id, at })).sort((a, b) => a.at - b.at);
+  const you = placed.findIndex((d) => d.id === "you");
+  for (let i = you - 1; i >= 0; i--) placed[i].at = Math.min(placed[i].at, placed[i + 1].at - gap);
+  // Leave room for the remaining marks even when the group reaches the right edge.
+  const marks = new Map();
+  let left = 0;
+  for (const [i, driver] of placed.entries()) {
+    const right = 1 - (placed.length - i - 1) * gap;
+    const at = Math.min(right, Math.max(left, driver.at));
+    marks.set(driver.id, at);
+    left = at + gap;
   }
-  placed.sort((a, b) => a.at - b.at);
-  placed.reduceRight((limit, d) => (d.at = Math.min(d.at, limit)) - gap, 1);
-  placed.reduce((limit, d) => (d.at = Math.max(d.at, limit)) + gap, 0);
-  return new Map(placed.map((d) => [d.id, d.at]));
+  return marks;
 }
 
 // Where you and the published drivers differed, before any table: a line of words, then one scale for each measure
@@ -241,31 +238,15 @@ export function comparisonExtras(data, model, { title, slug }) {
     h(
       "div",
       { class: "comparison-actions" },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: async () => {
-            status.textContent = (await copyText(versusText(title, model)))
-              ? "Comparison copied."
-              : "Could not copy the comparison.";
-          },
-        },
-        "Copy comparison",
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: () => {
-            downloadCsv(`jev-comparison-${slug}.csv`, VERSUS_CSV_HEADERS, versusCsvRows(data, model));
-            status.textContent = "Comparison exported as CSV.";
-          },
-        },
-        "Export CSV",
-      ),
+      actionButton("Copy comparison", async () => {
+        status.textContent = (await copyText(versusText(title, model)))
+          ? "Comparison copied."
+          : "Could not copy the comparison.";
+      }),
+      actionButton("Export CSV", () => {
+        downloadCsv(`jev-comparison-${slug}.csv`, VERSUS_CSV_HEADERS, versusCsvRows(data, model));
+        status.textContent = "Comparison exported as CSV.";
+      }),
       status,
     ),
   );

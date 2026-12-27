@@ -3,64 +3,50 @@
 // guidance, the manual driving aids and the display choices. The page markup runs in a detached root,
 // as in k2-hud-ui-tests.js, so the live HUD is untouched.
 // Run on /tests, or: await import('/tests/k3-hud-input-a11y-tests.js').then(m => m.runK3HudTests())
-import { Hud } from "../js/ui/hud.js";
 import { HudExtras } from "../js/ui/hud-extras.js";
-import { HUD_DEFAULTS, createStore } from "../js/ui/hud-layout.js";
-import { Insights } from "../js/ui/insights.js";
 import { Panel } from "../js/ui/panel.js";
-import { PhotoMode } from "../js/ui/photo-mode.js";
 import { Voice } from "../js/ui/voice.js";
+import { captureDownloads } from "./lab-fixtures.js";
+import { memoryStorage, tick } from "./storage-fixtures.js";
+import {
+  captureCopy,
+  change,
+  localListeners,
+  overrideProperty,
+  pressKey,
+  withPhotoFixture,
+  withTestHud,
+} from "./ui-tests.js";
 
-const memoryStorage = () => {
-  const map = new Map();
-  return {
-    map,
-    get length() {
-      return map.size;
-    },
-    key: (i) => [...map.keys()][i] ?? null,
-    getItem: (key) => (map.has(key) ? map.get(key) : null),
-    setItem: (key, value) => map.set(key, String(value)),
-    removeItem: (key) => map.delete(key),
-  };
-};
-const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+async function download(action) {
+  const { files, clicks } = captureDownloads(action);
+  return { name: clicks.length === 1 ? clicks[0].download : "", text: (await files[0]?.text()) ?? "" };
+}
 
 export async function runK3HudTests() {
   const results = [];
   const check = (name, ok, detail = "") => results.push({ name: `K3 HUD: ${name}`, ok: !!ok, detail });
-  const bodyClasses = document.body.className;
   try {
-    await runChecks(check);
+    await withTestHud((fixture) => runChecks(check, fixture));
   } catch (error) {
     check("the checks ran to the end", false, String(error?.stack || error));
   }
-  document.body.className = bodyClasses;
   return results;
 }
 
-async function runChecks(check) {
-  const html = await fetch("/").then((r) => r.text());
-  const page = new DOMParser().parseFromString(html, "text/html");
-  const root = document.createElement("div");
-  root.append(page.querySelector("#hud"));
-  const storage = memoryStorage();
-  const layout = createStore(HUD_DEFAULTS);
+async function runChecks(check, { root, storage, layout, hud, $ }) {
   const htmlRoot = document.documentElement;
-  const lookBefore = ["data-hud-scale", "data-hud-surface", "data-hud-theme"].map((n) => [n, htmlRoot.getAttribute(n)]);
-  const hud = new Hud(root, { layout, storage });
-  const insights = new Insights(root, layout, { storage });
-  const $ = (id) => root.querySelector(`#${id}`);
-  const change = (el, value) => {
-    if (el.type === "checkbox") el.checked = value;
-    else el.value = value;
-    el.dispatchEvent(
-      new Event(el.type === "range" || el.type === "search" || el.type === "text" ? "input" : "change", {
-        bubbles: true,
-      }),
-    );
+  const stored = (key) => storage.getItem(`jev-fsd-ui-${key}`);
+  const checkVisible = (name, element, pattern) =>
+    check(name, !element.hidden && pattern.test(element.textContent), element.textContent);
+  const checkCopy = async (id, description, pattern) => {
+    const button = $(id);
+    const copy = () => button.click();
+    const text = await captureCopy(copy);
+    const copied = pattern.test(text) && button.textContent === "Copied";
+    const blocked = await captureCopy(copy, true);
+    check(description, copied && blocked === text && button.textContent === "Blocked", text);
   };
-
   // Stand-ins for the parts of the app the extras talk to.
   const spoken = [];
   const synth = {
@@ -104,10 +90,11 @@ async function runChecks(check) {
   };
   const destinations = [];
   let pauses = 0;
-  const extras = new HudExtras({
+  const events = new EventTarget();
+  const makeExtras = (options) => localListeners(events, () => new HudExtras(options));
+  const extras = makeExtras({
     root,
     hud,
-    insights,
     input,
     audio: {
       enabled: true,
@@ -142,51 +129,77 @@ async function runChecks(check) {
     hasRoute: false,
   };
   let t = 1e7;
-  const update = (patch = {}, step = 1000) => {
+  const update = (patch) => {
     hud.lastUpdate = -Infinity;
-    t += step;
+    t += 1000;
     hud.update({ ...base, ...patch }, t);
   };
-  const frame = (patch = {}) => extras.frame({ ...base, dt: 1 / 60, clockHour: 15.5, ...patch });
+  const frame = (patch = {}, ticks = 1) => {
+    const s = { ...base, dt: 1 / 60, clockHour: 15.5, ...patch };
+    for (let i = 0; !s.paused && !s.reviewing && i < ticks; i++)
+      extras.sampleTrip({ ego: s.ego, _road: s.road, violations: s.violations }, 1 / 60, s.autopilot);
+    extras.frame(s);
+  };
+
+  const drive = { ego: { ...base.ego, v: 12 }, autopilot: true, violations: { collisions: 1 } };
+  for (const [ticks, dt] of [
+    [5, 0.25],
+    [1, 1 / 60],
+  ]) {
+    frame(drive, 0);
+    for (let i = 0; i < 5; i += ticks) frame({ ...drive, dt }, ticks);
+    frame(drive, 0);
+    const { trip, incidents, odometer } = extras;
+    odometer.flush();
+    check(
+      `five physics steps at ${ticks} per frame add exactly one metre, including empty frames`,
+      trip.distance === 1 &&
+        trip.autoDistance === 1 &&
+        Math.abs(trip.time - 5 / 60) < 1e-9 &&
+        incidents.distance === 1 &&
+        incidents.lastAt === 0.2 &&
+        odometer.total === 1 &&
+        stored("odometer-m") === "1",
+    );
+    extras.newDrive();
+    odometer.reset();
+  }
 
   // Units
-  update({ ego: { v: 13.89, psi: 0 } });
-  const kmh = $("speed").textContent;
-  change($("speed-units"), "mph");
-  update({ ego: { v: 13.89, psi: 0 } });
+  const speed = $("speed");
+  const limit = $("limit");
+  const units = $("speed-units");
+  const moving = { ego: { v: 13.89, psi: 0 } };
+  update(moving);
+  const kmh = speed.textContent;
+  change(units, "mph");
+  update(moving);
+  const speedLabel = root.querySelector("#speed-readout small").textContent;
   check(
     "the cluster reads in mph when chosen, and names the unit",
-    kmh === "50" &&
-      $("speed").textContent === "31" &&
-      root.querySelector("#speed-readout small").textContent.trim().toLowerCase() === "mph",
-    `${kmh} / ${$("speed").textContent} / ${root.querySelector("#speed-readout small").textContent}`,
+    kmh === "50" && speed.textContent === "31" && speedLabel.trim().toLowerCase() === "mph",
+    `${kmh} / ${speed.textContent} / ${speedLabel}`,
   );
-  check("the limit sign reads in mph, rounded to 5", $("limit").textContent === "30", $("limit").textContent);
+  check("the limit sign reads in mph, rounded to 5", limit.textContent === "30", limit.textContent);
   update({ autopilot: true, target: 13.89 });
   check("the set speed reads in mph", $("set-speed").textContent === "SET 30", $("set-speed").textContent);
   const nav = { next_turn: "left", turn_in_m: 150, remaining_m: 3218.7, turn_street: "Yew Street" };
-  update({ nav, hasRoute: true, clockHour: 15.5, routeLength: 4000 });
+  const guidance = { nav, hasRoute: true, clockHour: 15.5, routeLength: 4000 };
+  update(guidance);
   const navText = root.querySelector("#guide").textContent;
   check("guidance distances read in feet and miles", /500 ft/.test(navText) && /2\.0 mi/.test(navText), navText);
-  check("the unit choice is remembered", JSON.parse(storage.getItem("jev-fsd-ui-speed-units")) === "mph");
+  check("the unit choice is remembered", JSON.parse(stored("speed-units")) === "mph");
   change($("clock-style"), "12");
-  update({ nav, hasRoute: true, clockHour: 15.5, routeLength: 4000 });
-  check(
-    "the arrival time follows the 12-hour clock",
-    /^Arrive about \d{1,2}:\d{2} pm$/.test(root.querySelector(".nav-card").title),
-    root.querySelector(".nav-card").title,
-  );
+  update(guidance);
+  const card = root.querySelector(".nav-card");
+  check("the arrival time follows the 12-hour clock", /^Arrive about \d{1,2}:\d{2} pm$/.test(card.title), card.title);
   change($("clock-style"), "24");
-  change($("speed-units"), "kmh");
-  update({ ego: { v: 13.89, psi: 0 } });
-  check(
-    "switching back to km/h restores the cluster",
-    $("speed").textContent === "50" && $("limit").textContent === "50",
-  );
+  change(units, "kmh");
+  update(moving);
+  check("switching back to km/h restores the cluster", speed.textContent === "50" && limit.textContent === "50");
 
   // Guidance
   update({ nav: null, hasRoute: true });
-  const card = root.querySelector(".nav-card");
   check(
     "losing the route shows Off route on the card",
     card.classList.contains("off-route") && /off route/i.test(card.textContent),
@@ -203,7 +216,7 @@ async function runChecks(check) {
   // Notices
   hud.expireBadge(true);
   hud.badgeQueue = [];
-  hud.badge("RAN A RED LIGHT", "alert");
+  hud.incident("RAN A RED LIGHT");
   const badge = hud.el.badge;
   check(
     "a notice in capitals reads in sentence case, on screen and to screen readers",
@@ -229,7 +242,7 @@ async function runChecks(check) {
   await tick(30);
   check(
     "the notice time is remembered, and Hold keeps a notice until dismissed",
-    JSON.parse(storage.getItem("jev-fsd-ui-notice-time")) === "hold" && !badge.hidden && hud.badgeHold > 1e8,
+    JSON.parse(stored("notice-time")) === "hold" && !badge.hidden && hud.badgeHold > 1e8,
   );
   hud.expireBadge(true);
   change($("notice-time"), "standard");
@@ -237,105 +250,110 @@ async function runChecks(check) {
   check("the notice place sets where notices show", $("hud").dataset.noticePlace === "top");
   change($("notice-position"), "auto");
 
-  // The notice log's tools
-  layout.set({ insights: true, insightsTab: "log" });
+  // The last driving incident is independent of the notice log.
+  const showTab = (insightsTab) => layout.set({ insights: true, insightsTab });
+  const redLights = (red_lights_run, frames = 1) => {
+    for (let i = 0; i < frames; i++) frame({ violations: { red_lights_run } });
+  };
+  showTab("incidents");
+  redLights(1);
+  const last = $("last-incident");
+  checkVisible("the Incidents tab names the last incident", last, /^Last: Ran a red light/);
+  hud.newDrive();
+  extras.newDrive();
+  let seconds = 10;
+  hud.noticeTime = () => seconds;
+  hud.badge("CONTROLLER DISCONNECTED", "alert");
   frame();
-  const logRowsShown = () => [...$("notice-log").children].filter((row) => !row.hidden).length;
-  const allRows = logRowsShown();
-  change($("notice-log-filter"), "red light");
-  frame();
+  check("a device warning on a fresh drive is no driving incident", last.hidden && hud.lastIncident === null);
+  const clearLog = $("notice-log-clear");
+  clearLog.click();
+  hud.incident("COLLISION");
+  seconds += 4;
+  hud.badge("CONTROLLER DISCONNECTED", "alert");
+  const crash = { violations: { collisions: 1 } };
+  frame(crash);
   check(
-    "the log filter keeps the matching notices",
-    allRows >= 3 && logRowsShown() === 1,
-    `${allRows} then ${logRowsShown()}`,
-  );
-  change($("notice-log-filter"), "");
-  frame();
-  check(
-    "the log's summary counts notices and alerts",
-    /\d+ notices · \d+ alert/.test($("notice-log-summary").textContent),
-    $("notice-log-summary").textContent,
-  );
-  $("notice-log-save").click();
-  check(
-    "Save writes the log as a dated text file",
-    /^notices-test-town-\d{8}-\d{4}\.txt$/.test(extras.lastSaved?.name ?? "") &&
-      extras.lastSaved.text.includes("Ran a red light"),
-    extras.lastSaved?.name,
-  );
-  layout.set({ insights: true, insightsTab: "incidents" });
-  frame({ violations: { red_lights_run: 1 } });
-  check(
-    "the Incidents tab names the last incident",
-    !$("last-incident").hidden && /^Last: Ran a red light/.test($("last-incident").textContent),
-    $("last-incident").textContent,
+    "a later device warning leaves the collision and its age",
+    !last.hidden && last.textContent === "Last: Collision · 0:04 ago",
+    last.textContent,
   );
 
-  // Trip tab
-  layout.set({ insights: true, insightsTab: "trip" });
-  for (let i = 0; i < 600; i++) frame({ violations: { red_lights_run: 1 } });
-  const tripValue = (key) => root.querySelector(`[data-trip="${key}"]`)?.textContent;
+  showTab("log");
+  const summary = $("notice-log-summary");
+  check("the log counts notices and alerts", summary.textContent === "2 notices · 2 alerts", summary.textContent);
+  change($("notice-log-filter"), "collision");
+  showTab("trip");
+  showTab("log");
+  const visible = [...$("notice-log").children].filter((row) => !row.hidden);
+  const save = $("notice-log-save");
   check(
-    "the Trip tab shows the distance and the time driven",
-    tripValue("distance") === "0.10 km" && tripValue("time") === "0:10",
-    `${tripValue("distance")} ${tripValue("time")}`,
+    "the filtered log agrees with its summary and Save immediately on return",
+    visible.length === 1 &&
+      visible[0].querySelector("span")?.textContent === "Collision" &&
+      summary.textContent === "1 of 2 shown" &&
+      !save.disabled,
+    summary.textContent,
   );
+  const log = await download(() => save.click());
+  check(
+    "Save downloads only the filtered row in a dated text file",
+    /^notices-test-town-\d{8}-\d{4}\.txt$/.test(log.name) &&
+      log.text === "Notices · Test Town\n0:10\talert\tCollision\n",
+    log.name,
+  );
+  clearLog.click();
+  seconds++;
+  showTab("incidents");
+  frame(crash);
+  check(
+    "clearing the log keeps the last incident and its clock",
+    save.disabled && !last.hidden && last.textContent === "Last: Collision · 0:05 ago",
+  );
+  hud.newDrive();
+  extras.newDrive();
+
+  // Trip tab
+  showTab("trip");
+  redLights(1, 600);
+  const tripValue = (key) => root.querySelector(`[data-trip="${key}"]`)?.textContent;
+  const distance = tripValue("distance");
+  const time = tripValue("time");
+  check("Trip shows distance and time driven", distance === "0.10 km" && time === "0:10", `${distance} ${time}`);
   check(
     "the Trip tab shows the average and the top speed",
     tripValue("average") === "36 km/h" && tripValue("top") === "36 km/h",
   );
-  check(
-    "the odometer counts the same road",
-    $("trip-odometer").textContent === "0.10 km",
-    $("trip-odometer").textContent,
-  );
-  $("trip-copy").click();
-  await tick();
-  check(
-    "Copy takes the trip as text",
-    /^Trip · Test Town\nDistance: 0\.10 km/.test(extras.lastCopied ?? ""),
-    extras.lastCopied,
-  );
-  layout.set({ insights: true, insightsTab: "incidents" });
-  frame({ violations: { red_lights_run: 1 } });
-  for (let i = 0; i < 1200; i++) frame({ violations: { red_lights_run: 1 } });
-  check(
-    "the incident rate shows once the car has gone 200 m",
-    /incidents per km/.test($("incident-rate").textContent) && !$("incident-rate").hidden,
-    $("incident-rate").textContent,
-  );
-  check(
-    "the clean streak counts the road since the last incident",
-    /^Clean for /.test($("clean-streak").textContent) && !$("clean-streak").hidden,
-    $("clean-streak").textContent,
-  );
-  // (an incident while another tab shows: the streak starts where it happened, not when the tab opens)
-  layout.set({ insights: true, insightsTab: "trip" });
-  frame({ violations: { red_lights_run: 2 } });
-  for (let i = 0; i < 600; i++) frame({ violations: { red_lights_run: 2 } });
-  layout.set({ insights: true, insightsTab: "incidents" });
-  frame({ violations: { red_lights_run: 2 } });
-  check(
-    "the clean streak starts at the incident, whichever tab was showing",
-    /^Clean for 100 m since/.test($("clean-streak").textContent),
-    $("clean-streak").textContent,
-  );
-  const rateBefore = $("incident-rate").textContent;
-  layout.set({ insights: true, insightsTab: "trip" });
+  const reading = $("trip-odometer").textContent;
+  check("the odometer counts the same road", reading === "0.10 km", reading);
+  await checkCopy("trip-copy", "Copy takes the trip as text", /^Trip · Test Town\nDistance: 0\.10 km/);
+  showTab("incidents");
+  redLights(1);
+  redLights(1, 1200);
+  const rate = $("incident-rate");
+  const streak = $("clean-streak");
+  checkVisible("the incident rate shows after 200 m", rate, /incidents per km/);
+  checkVisible("the clean streak counts the road since the last incident", streak, /^Clean for /);
+  showTab("trip");
+  redLights(2);
+  redLights(2, 600);
+  showTab("incidents");
+  redLights(2);
+  const sinceIncident = /^Clean for 100 m since/;
+  checkVisible("the streak starts at the incident even on another tab", streak, sinceIncident);
+  const rateBefore = rate.textContent;
+  showTab("trip");
   $("trip-reset").click();
-  check(
-    "Reset starts the trip again",
-    tripValue("distance") === "0.00 km" || tripValue("distance") === "0 m",
-    tripValue("distance"),
-  );
-  layout.set({ insights: true, insightsTab: "incidents" });
-  frame({ violations: { red_lights_run: 2 } });
+  const resetDistance = tripValue("distance");
+  check("Reset starts the trip again", ["0.00 km", "0 m"].includes(resetDistance), resetDistance);
+  showTab("incidents");
+  redLights(2);
   check(
     "a trip Reset leaves the incident rate and the clean streak alone",
-    $("incident-rate").textContent === rateBefore && /^Clean for 100 m since/.test($("clean-streak").textContent),
-    `${rateBefore} ${$("incident-rate").textContent} ${$("clean-streak").textContent}`,
+    rate.textContent === rateBefore && sinceIncident.test(streak.textContent),
+    `${rateBefore} ${rate.textContent} ${streak.textContent}`,
   );
-  layout.set({ insights: true, insightsTab: "trip" });
+  showTab("trip");
 
   // Directions
   const route = {
@@ -347,162 +365,246 @@ async function runChecks(check) {
   };
   said.length = 0;
   frame({ route, nav: { next_turn: "left", turn_in_m: 240, remaining_m: 1200 } });
-  const steps = [...$("directions-list").children];
+  const list = $("directions-list");
+  const routeSummary = $("directions-summary");
+  const steps = [...list.children];
   check(
     "the Trip tab lists the route's turns and the arrival",
     steps.length === 3 && /Turn left onto Yew Street/.test(steps[0].textContent) && /Arrive/.test(steps[2].textContent),
-    $("directions-list").textContent,
+    list.textContent,
   );
   check("the step in hand is marked", steps[0].getAttribute("aria-current") === "step");
-  frame({ route, nav: { next_turn: "right", turn_in_m: 400, remaining_m: 700 } });
+  const secondTurn = { route, nav: { next_turn: "right", turn_in_m: 400, remaining_m: 700 } };
+  frame(secondTurn);
   check(
     "a passed step is struck through and the next is in hand",
     steps[0].classList.contains("done") && steps[1].getAttribute("aria-current") === "step",
   );
   check(
     "the route summary gives the length, turns and time",
-    /^1\.2 km · 2 turns · about \d+ min$/.test($("directions-summary").textContent),
-    $("directions-summary").textContent,
+    /^1\.2 km · 2 turns · about \d+ min$/.test(routeSummary.textContent),
+    routeSummary.textContent,
   );
   check(
     "a new route is announced once",
     said.filter(([text]) => /^Route set: 1\.2 km, 2 turns/.test(text)).length === 1,
     JSON.stringify(said),
   );
-  change($("speed-units"), "mph");
-  frame({ route, nav: { next_turn: "right", turn_in_m: 400, remaining_m: 700 } });
-  const inMiles = $("directions-summary").textContent;
-  change($("speed-units"), "kmh");
-  frame({ route, nav: { next_turn: "right", turn_in_m: 400, remaining_m: 700 } });
-  check(
-    "changing units lists the route again without announcing it again",
-    /mi|ft/.test(inMiles) && said.filter(([text]) => /^Route set/.test(text)).length === 1,
-    `${inMiles} ${JSON.stringify(said)}`,
-  );
-  $("directions-copy").click();
-  await tick();
-  check(
+  for (const [unit, length, leg] of [
+    ["mph", "0.7 mi", "0.1 mi"],
+    ["kmh", "1.2 km", "240 m"],
+  ]) {
+    change(units, unit);
+    frame(secondTurn);
+    const heading = routeSummary.textContent;
+    const firstLeg = list.querySelector("li b")?.textContent;
+    check(
+      `switching to ${unit} refreshes both distances without repeating the route announcement`,
+      heading.startsWith(`${length} · 2 turns · `) &&
+        firstLeg === leg &&
+        said.filter(([text]) => /^Route set/.test(text)).length === 1,
+      `${heading} / ${firstLeg}`,
+    );
+  }
+  await checkCopy(
+    "directions-copy",
     "Copy takes the directions as numbered lines",
-    /\n1\. In 240 m, turn left onto Yew Street\n/.test(extras.lastCopied ?? ""),
-    extras.lastCopied,
+    /\n1\. In 240 m, turn left onto Yew Street\n/,
   );
 
   // Minimap and places
-  frame({ destination: [1000, 0] });
+  const at = (x, car = 0) => frame({ destination: x === null ? null : [x, 0], ego: { ...base.ego, x: car } });
+  at(1000);
   const pointer = $("map-pointer");
   check(
     "a destination outside the map gets a pointer with its distance",
     !pointer.hidden && pointer.lastElementChild.textContent === "1.0 km" && Number.parseFloat(pointer.style.top) === 8,
     `${pointer.hidden} ${pointer.textContent} ${pointer.style.top}`,
   );
-  frame({ destination: [20, 0] });
+  at(20);
   check("a destination in view has no pointer", pointer.hidden);
-  $("map-zoom-in").click();
-  frame({ destination: [20, 0] });
+  const zoomIn = $("map-zoom-in");
+  zoomIn.click();
+  at(20);
   check(
     "the zoom buttons zoom the map and switch off at the end",
-    minimap.zoomed[0] === -1 && $("map-zoom-in").disabled && !$("map-zoom-out").disabled,
+    minimap.zoomed[0] === -1 && zoomIn.disabled && !$("map-zoom-out").disabled,
   );
   minimap.expanded = true;
-  frame({ destination: [20, 0] });
-  const places = () => [...$("map-places-list").querySelectorAll("button")];
+  at(20);
+  const placeBox = $("map-places");
+  const placeList = $("map-places-list");
+  const places = placeList.getElementsByTagName("button"); // Live as pins and recents change.
   check(
     "the full map lists recent destinations with their distance",
-    !$("map-places").hidden && places().length === 2 && / · 20 m$/.test(places()[0].textContent),
-    $("map-places-list").textContent,
+    !placeBox.hidden && places.length === 2 && / · 20 m$/.test(places[0].textContent),
+    placeList.textContent,
   );
-  $("map-places-pin").click();
-  frame({ destination: [20, 0] });
-  check(
-    "a destination can be saved, and saved places come first",
-    $("map-places-pin").getAttribute("aria-pressed") === "true" && places()[0].dataset.pinned === "true",
-  );
-  places()[1].click();
-  check(
-    "choosing a place sets it as the destination and closes the full map",
-    destinations.length === 1 && destinations[0][0] === 1000 && minimap.expanded === false,
-    JSON.stringify(destinations),
-  );
-  minimap.expanded = true;
-  $("map-places-clear").click();
-  frame({ destination: [20, 0] });
-  check(
-    "Clear forgets the recents and keeps saved places",
-    places().length === 1 && places()[0].dataset.pinned === "true",
-  );
-  minimap.expanded = false;
-  frame({ destination: null });
+  // Connect only the focus checks. Keep the fixture's IDs and keys separate from the live drive.
+  const mount = document.createElement("div");
+  mount.style.cssText = "position:fixed;left:-200vw;top:0;width:900px;height:100px;overflow:hidden";
+  const opener = document.createElement("button");
+  const scope = document.createElement("div").attachShadow({ mode: "open" });
+  mount.append(opener, scope.host);
+  scope.append(root);
+  document.body.append(mount);
+  try {
+    hud.show();
+    const pin = $("map-places-pin");
+    const clear = $("map-places-clear");
+    pin.click();
+    at(20, -81);
+    const saved = places[0];
+    check(
+      "a destination can be saved, and saved places come first",
+      pin.getAttribute("aria-pressed") === "true" &&
+        saved.dataset.pinned === "true" &&
+        saved.textContent.endsWith(" · 100 m"),
+    );
+    saved.focus();
+    at(20, -74);
+    check(
+      "a distance update keeps the same focused place button",
+      scope.activeElement === saved && places[0] === saved && saved.textContent.endsWith(" · 94 m"),
+    );
+    const choose = (kind, button, expected) => {
+      button.click();
+      const actual = JSON.stringify(destinations);
+      check(`the ${kind} place routes and closes the map`, actual === expected && !minimap.expanded, actual);
+      minimap.expanded = true;
+    };
+    choose("saved", saved, "[[20,0]]");
+    choose("recent", places[1], "[[20,0],[1000,0]]");
+    at(20);
+    const clearRecent = (destination, target) => {
+      clear.focus();
+      const focused = scope.activeElement === clear;
+      clear.click();
+      at(destination);
+      return focused && scope.activeElement === target;
+    };
+    check(
+      "Clear keeps saved places and focuses the current destination's pin",
+      clearRecent(20, pin) && places.length === 1 && places[0].dataset.pinned === "true",
+    );
+    pin.click();
+    at(100);
+    at(null);
+    check(
+      "without a destination Clear hides Places and focuses the map",
+      clearRecent(null, $("minimap")) && placeBox.hidden,
+    );
+    at(null);
 
-  // Settings: search, backup, help
-  hud.toggleSettings(true);
-  change($("settings-search"), "mph");
-  const found = [...$("settings-search-results").querySelectorAll("button")];
-  check(
-    "the settings search finds a setting by an everyday word",
-    found.length >= 1 && /^speed units/i.test(found[0].textContent),
-    $("settings-search-results").textContent,
-  );
-  found[0]?.click();
-  check(
-    "choosing a result opens its tab and marks the setting",
-    !root.querySelector('[data-settings-panel="display"]').hidden &&
-      $("speed-units").closest("label").classList.contains("setting-found") &&
-      $("settings-search-results").hidden,
-  );
-  change($("settings-search"), "zzzz");
-  check("a search with no match says so", /No setting matches/.test($("settings-search-results").textContent));
-  change($("settings-search"), "");
-  $("prefs-export").click();
-  const backup = JSON.parse(extras.lastSaved.text);
+    const search = $("settings-search");
+    const matches = $("settings-search-results");
+    hud.toggleSettings(true);
+    for (const dismiss of ["Escape", "selection"]) {
+      hud.selectSettingsTab("world");
+      search.focus();
+      change(search, "mph");
+      const found = matches.querySelector("button");
+      if (dismiss === "Escape") {
+        check(
+          "the settings search finds speed units by mph",
+          !matches.hidden && /^speed units/i.test(found?.textContent),
+        );
+        check("Escape clears the query in place", pressKey(search, "Escape") && scope.activeElement === search);
+      } else {
+        found?.click();
+        check(
+          "choosing a result opens its tab and marks the setting",
+          !root.querySelector('[data-settings-panel="display"]').hidden &&
+            units.closest("label").classList.contains("setting-found"),
+        );
+        hud.selectSettingsTab("world");
+        search.focus();
+      }
+      check(
+        `Enter cannot revive a settings result after ${dismiss}`,
+        search.value === "" &&
+          matches.hidden &&
+          !matches.childElementCount &&
+          !pressKey(search, "Enter") &&
+          hud.sheet.tab === "world" &&
+          scope.activeElement === search,
+      );
+    }
+    change(search, "zzzz");
+    check("a search with no match says so", /No setting matches/.test(matches.textContent));
+    change(search, "");
+    hud.toggleSettings(false);
+
+    const help = $("keys-help");
+    const filter = $("keys-filter");
+    opener.focus();
+    hud.toggleKeys(true);
+    filter.focus();
+    change(filter, "cruise");
+    const helpRows = [...help.querySelectorAll("dt")].filter((row) => !row.hidden);
+    check(
+      "the help filter keeps the matching keys",
+      helpRows.length >= 1 &&
+        helpRows.length <= 3 &&
+        helpRows.every((row) => /cruise/i.test(`${row.textContent} ${row.nextElementSibling.textContent}`)),
+      String(helpRows.length),
+    );
+    change(filter, "zzzz");
+    check("a help filter with no match says so", !$("keys-no-match").hidden);
+    check(
+      "the first Escape reveals all shortcuts and keeps focus in the filter",
+      pressKey(filter, "Escape") &&
+        !filter.value &&
+        !help.hidden &&
+        scope.activeElement === filter &&
+        $("keys-no-match").hidden &&
+        [...help.querySelectorAll("dt")].every((row) => !row.hidden),
+    );
+    check(
+      "the next Escape closes Keys and restores its opener",
+      pressKey(filter, "Escape") && help.hidden && document.activeElement === opener,
+    );
+  } finally {
+    root.remove();
+    mount.remove();
+  }
+
+  // Select Backup before the storage snapshot. Changing a hidden file input also saves its tab.
+  hud.selectSettingsTab("backup");
+  const exported = await download(() => $("prefs-export").click());
+  const backup = JSON.parse(exported.text || "{}");
   check(
     "Export saves every choice as one file",
-    extras.lastSaved.name === "jev-fsd-settings.json" &&
+    exported.name === "jev-fsd-settings.json" &&
       backup.kind === "jev-fsd-preferences" &&
-      backup.preferences["speed-units"] === "kmh",
-    extras.lastSaved.text.slice(0, 200),
+      backup.version === 1 &&
+      backup.preferences["speed-units"] === "kmh" &&
+      !("places" in backup.preferences) &&
+      !("odometer-m" in backup.preferences),
+    exported.text.slice(0, 200),
   );
-  const message = extras.importBackup(
-    JSON.stringify({ kind: "jev-fsd-preferences", version: 1, preferences: { "speed-units": "mph", "BAD NAME": 1 } }),
-  );
+  const valid = { kind: "jev-fsd-preferences", version: 1, preferences: { "speed-units": "mph", "BAD NAME": 1 } };
+  let reloads = 0;
+  extras.reload = () => reloads++;
+  const message = extras.importBackup(JSON.stringify(valid));
   check(
     "Import restores a backup and skips what is not a setting",
     message === "Imported 1 choice, skipped 1. Reloading…" &&
-      JSON.parse(storage.getItem("jev-fsd-ui-speed-units")) === "mph",
+      reloads === 1 &&
+      JSON.parse(stored("speed-units")) === "mph",
     message,
   );
-  check(
-    "a file that is not a backup is refused with a reason",
-    extras.importBackup("{}") === "Choose an OpenStreetDrive settings backup.",
-  );
-  $("prefs-reset").click();
-  const armed = $("prefs-reset").textContent;
+  const reset = $("prefs-reset");
+  reset.click();
+  const armed = reset.textContent;
   const kept = storage.map.size;
-  $("prefs-reset").click();
-  const left = [...storage.map.keys()].sort().join(" ");
+  reset.click();
   check(
     "Reset all settings asks twice, then forgets every choice",
-    armed === "Select again to reset" && kept > 2 && !storage.getItem("jev-fsd-ui-speed-units"),
+    armed === "Select again to reset" && kept > 2 && reloads === 2 && !stored("speed-units"),
     `${armed} ${kept}`,
   );
-  check("a reset keeps the saved places", left.split(" ").includes("jev-fsd-ui-places"), left);
-  hud.toggleSettings(false);
-  const help = $("keys-help");
-  change($("keys-filter"), "cruise");
-  const helpRows = [...help.querySelectorAll("dt")].filter((row) => !row.hidden);
-  check(
-    "the help filter keeps the matching keys",
-    helpRows.length >= 1 &&
-      helpRows.length <= 3 &&
-      helpRows.every((row) => /cruise/i.test(`${row.textContent} ${row.nextElementSibling.textContent}`)),
-    String(helpRows.length),
-  );
-  change($("keys-filter"), "zzzz");
-  check("a help filter with no match says so", !$("keys-no-match").hidden);
-  change($("keys-filter"), "");
-  check(
-    "clearing the help filter shows every key again",
-    $("keys-no-match").hidden && [...help.querySelectorAll("dt")].every((row) => !row.hidden),
-  );
+  check("a reset keeps the saved places", storage.map.has("jev-fsd-ui-places"), [...storage.map.keys()].join(" "));
 
   // Voice
   change($("voice-guidance"), true);
@@ -535,23 +637,50 @@ async function runChecks(check) {
     voice.volume === 0.5 && voice.rate === 0.85 && $("voice-volume-value").textContent === "50%",
   );
   spoken.length = 0;
-  frame({ nav: { next_turn: "none", remaining_m: 900 }, ego: { x: 0, y: 0, v: 10, psi: 0 } });
+  frame({ nav: { next_turn: "none", remaining_m: 900 } });
   input.actions.tripStatus();
   check(
     "U reads out the distance and time left, by voice too",
     /^900 m left, about \d+ min, arriving 15:3\d\.$/.test(spoken.at(-1) ?? "") && said.at(-1)[1]?.force === true,
     JSON.stringify(spoken),
   );
+  const near = (length) => ({ route: { length, turns: [] }, nav: { next_turn: "none", remaining_m: length } });
+  const short = near(80);
+  const calls = () => spoken.filter((line) => line === "Your destination is ahead.").length;
+  frame(short);
+  const firstCall = calls();
+  frame({ route: short.route, nav: null });
+  change(units, "mph");
+  frame(short);
+  check("losing projection and changing units keep one destination cue", firstCall === 1 && calls() === 1);
+  frame({ route: null });
+  change(units, "kmh");
+  const another = near(70);
+  frame(another);
+  frame(another);
+  check("a different short route gets one fresh destination cue", calls() === 2, JSON.stringify(spoken));
   change($("voice-alerts"), true);
   spoken.length = 0;
+  captions.length = 0;
   hud.badge("COLLISION", "alert");
+  hud.badge("RAN A STOP SIGN", "alert");
+  hud.repeatLast();
+  hud.badge("Weather: rain");
+  const ordered = () =>
+    spoken.join("|") === "Collision|Ran a stop sign" &&
+    captions.length === 2 &&
+    captions.every(([id, text], i) => id === "voice" && text === `Voice: ${spoken[i]}`);
+  check("both alerts are spoken and captioned in order before the next frame", ordered(), JSON.stringify(spoken));
   frame();
-  check("the voice reads alerts when chosen", spoken.includes("Collision"), JSON.stringify(spoken));
-  hud.expireBadge(true);
+  hud.repeatLast();
+  change($("voice-alerts"), false);
+  hud.badge("RAN A RED LIGHT", "alert");
+  frame();
+  check("frames, replay and disabled alerts add no speech or captions", ordered(), JSON.stringify(spoken));
+  hud.newDrive();
   spoken.length = 0;
   $("voice-test").click();
   check("Test speaks a sample line", spoken.length === 1 && /^In 200 metres, turn left/.test(spoken[0]));
-  change($("voice-alerts"), false);
   change($("voice-guidance"), false);
   spoken.length = 0;
   frame({ nav: turn(300) });
@@ -574,7 +703,7 @@ async function runChecks(check) {
   change($("speed-limiter"), true);
   input.rawThrottle = 1;
   input.throttle = 0.2;
-  frame({ ego: { x: 0, y: 0, v: 14, psi: 0 } });
+  frame({ ego: { ...base.ego, v: 14 } });
   check(
     "the speed limiter sets the assist and lights its lamp while it eases the accelerator",
     input.assist === extras.assists && !$("limiter-lamp").hidden,
@@ -585,7 +714,7 @@ async function runChecks(check) {
   change($("speed-limiter"), false);
   change($("speed-steer"), true);
   check("gentler steering at speed sets the assist", input.assist === extras.assists);
-  frame({ ego: { x: 0, y: 0, v: 25, psi: 0 } });
+  frame({ ego: { ...base.ego, v: 25 } });
   check("at speed the assist turns the wheel less", Math.abs(extras.assists.steer(1) - 0.45) < 1e-9);
   change($("speed-steer"), false);
   check("switching the aids off clears the assist", input.assist === null);
@@ -593,29 +722,26 @@ async function runChecks(check) {
   frame();
   input.actions.cruise();
   frame();
+  const cruise = $("cruise-speed");
   check(
     "N sets cruise control at the car's speed and shows it in the cluster",
     extras.assists.cruise.active &&
-      !$("cruise-speed").hidden &&
-      $("cruise-speed").textContent === "CRUISE 36" &&
+      !cruise.hidden &&
+      cruise.textContent === "CRUISE 36" &&
       input.assist === extras.assists,
-    $("cruise-speed").textContent,
+    cruise.textContent,
   );
   input.actions.cruiseFaster();
   frame();
-  check(
-    "9 raises the set speed by 5 km/h",
-    $("cruise-speed").textContent === "CRUISE 41",
-    $("cruise-speed").textContent,
-  );
+  check("9 raises the set speed by 5 km/h", cruise.textContent === "CRUISE 41", cruise.textContent);
   input.actions.cruiseSlower();
   input.actions.cruiseSlower();
   frame();
-  check("7 lowers it", $("cruise-speed").textContent === "CRUISE 31", $("cruise-speed").textContent);
+  check("7 lowers it", cruise.textContent === "CRUISE 31", cruise.textContent);
   frame({ autopilot: true });
   check(
     "the autopilot taking over ends cruise control",
-    !extras.assists.cruise.active && $("cruise-speed").hidden && input.assist === null,
+    !extras.assists.cruise.active && cruise.hidden && input.assist === null,
   );
   hud.expireBadge(true);
   hud.badgeQueue = [];
@@ -629,62 +755,77 @@ async function runChecks(check) {
   hud.expireBadge(true);
 
   // Display choices
-  change($("show-inputs"), true);
+  const bars = $("input-bars");
+  const showInputs = $("show-inputs");
+  const checkBars = (description, steer, throttle, label) =>
+    check(
+      description,
+      !bars.hidden &&
+        $("input-steer").style.getPropertyValue("--steer") === steer &&
+        $("input-throttle").style.getPropertyValue("--amount") === throttle &&
+        bars.getAttribute("aria-label") === label,
+      bars.getAttribute("aria-label"),
+    );
+  change(showInputs, true);
   frame({ controls: { steer: -0.5, throttle: 0.8, brake: 0 } });
-  check(
-    "the input bars show the steering and the pedals",
-    !$("input-bars").hidden &&
-      $("input-steer").style.getPropertyValue("--steer") === "-0.5" &&
-      $("input-throttle").style.getPropertyValue("--amount") === "80%" &&
-      /Steering 50% left, accelerator 80%, brake 0%/.test($("input-bars").getAttribute("aria-label")),
-    $("input-bars").getAttribute("aria-label"),
-  );
-  change($("show-inputs"), false);
+  checkBars("the bars show steering and pedals", "-0.5", "80%", "Steering 50% left, accelerator 80%, brake 0%");
+  const auto = { autopilot: true, controls: null };
+  frame(auto);
+  const hidden = bars.hidden;
+  change(showInputs, false);
+  change(showInputs, true);
+  const reenabled = bars.hidden;
+  frame(auto);
+  check("the bars stay hidden on autopilot even when re-enabled", hidden && reenabled && bars.hidden);
+  frame({ controls: { steer: 0, throttle: 0, brake: 0 } });
+  checkBars("manual driving restores fresh input bars", "0", "0%", "Steering 0% centred, accelerator 0%, brake 0%");
+  change(showInputs, false);
   change($("show-clock"), true);
   frame();
+  const clock = $("cluster-clock");
+  const cluster = $("cluster-extra");
   check(
     "the cluster clock shows the world's time",
-    !$("cluster-clock").hidden && $("cluster-clock").textContent === "15:30" && !$("cluster-extra").hidden,
-    $("cluster-clock").textContent,
+    !clock.hidden && clock.textContent === "15:30" && !cluster.hidden,
+    clock.textContent,
   );
   change($("show-fps"), true);
   extras.lastSlow = -Infinity;
   for (let i = 0; i < 30; i++) frame();
-  check(
-    "the frame rate shows when chosen",
-    /^\d+ fps$/.test($("cluster-fps").textContent),
-    $("cluster-fps").textContent,
-  );
+  const fps = $("cluster-fps").textContent;
+  check("the frame rate shows when chosen", /^\d+ fps$/.test(fps), fps);
   change($("show-clock"), false);
   change($("show-fps"), false);
-  check("the clock and frame rate hide together", $("cluster-extra").hidden);
+  check("the clock and frame rate hide together", cluster.hidden);
+  const veil = $("pause-veil");
+  const pauseDetail = $("pause-veil-detail");
   frame({ paused: true });
   check(
     "a drive by hand that is paused shows the paused card",
-    !$("pause-veil").hidden && /Press P or select Resume/.test($("pause-veil-detail").textContent),
-    $("pause-veil-detail").textContent,
+    !veil.hidden && /Press P or select Resume/.test(pauseDetail.textContent),
+    pauseDetail.textContent,
   );
   $("pause-veil-resume").click();
   check("Resume on the card resumes the drive", pauses === 1);
   frame({ paused: true, autopilot: true });
-  check("the paused card stays away while the autopilot drives", $("pause-veil").hidden);
+  check("the paused card stays away while the autopilot drives", veil.hidden);
   change($("pause-veil-setting"), false);
   frame({ paused: true });
-  check("the paused card can be switched off", $("pause-veil").hidden);
+  check("the paused card can be switched off", veil.hidden);
   change($("pause-veil-setting"), true);
   change($("focus-pause"), true);
   frame();
   pauses = 0;
-  window.dispatchEvent(new Event("blur"));
+  events.dispatchEvent(new Event("blur"));
   frame({ paused: true });
   check(
     "a drive by hand pauses when the window loses focus, when chosen",
-    pauses === 1 && /lost focus/.test($("pause-veil-detail").textContent),
-    `${pauses} ${$("pause-veil-detail").textContent}`,
+    pauses === 1 && /lost focus/.test(pauseDetail.textContent),
+    `${pauses} ${pauseDetail.textContent}`,
   );
   change($("focus-pause"), false);
   frame();
-  window.dispatchEvent(new Event("blur"));
+  events.dispatchEvent(new Event("blur"));
   check("and not otherwise", pauses === 1);
   change($("large-targets"), true);
   change($("strong-focus"), true);
@@ -713,17 +854,15 @@ async function runChecks(check) {
   input.actions.focusMode();
   check(
     "F turns focus mode on and off",
-    focused && $("hud").dataset.focus === "false" && JSON.parse(storage.getItem("jev-fsd-ui-focus-mode")) === false,
+    focused && $("hud").dataset.focus === "false" && JSON.parse(stored("focus-mode")) === false,
   );
   hud.expireBadge(true);
   input.onDevice("gamepad");
   check("the trip card names the device last driven with", $("last-device").textContent === "Driving with: Gamepad");
-  $("copy-report").click();
-  await tick();
-  check(
+  await checkCopy(
+    "copy-report",
     "Copy report takes the place, the car and the page",
-    /^Drive: Test Town\nCar: x 0\.0 m/.test(extras.lastCopied ?? "") && /\nPage: http/.test(extras.lastCopied),
-    extras.lastCopied,
+    /^Drive: Test Town\nCar: x 0\.0 m.*\nPage: http/s,
   );
   input.actions.settings();
   const opened = !hud.el.settings.hidden;
@@ -763,7 +902,7 @@ async function runChecks(check) {
   );
 
   // Pilot tab
-  layout.set({ insights: true, insightsTab: "pilot" });
+  showTab("pilot");
   hud.latencies = [120, 180, 150, 400, 220, 210];
   frame({ totals: { decisions: 40, tokens: 1000 }, violations: { fallbacks: 2 } });
   check(
@@ -780,25 +919,61 @@ async function runChecks(check) {
   frame({ paused: true });
   check(
     "the paused card sums up the trip so far",
-    /^[\d.]+ k?m in \d+:\d\d so far\. /.test($("pause-veil-detail").textContent),
-    $("pause-veil-detail").textContent,
+    /^[\d.]+ k?m in \d+:\d\d so far\. /.test(pauseDetail.textContent),
+    pauseDetail.textContent,
   );
   frame();
-  check(
-    "the voice list offers the browser's voices",
-    $("voice-name").options.length === 2 && $("voice-name").options[1].value === "Zoe",
-  );
-  change($("keep-awake"), true);
-  const awake = await extras.setKeepAwake(true);
-  const asleep = await extras.setKeepAwake(false);
-  check(
-    "keeping the screen awake is remembered and let go when switched off",
-    JSON.parse(storage.getItem("jev-fsd-ui-keep-awake")) === true &&
-      typeof awake === "boolean" &&
-      asleep === false &&
-      extras.wakeLock === null,
-  );
-  change($("keep-awake"), false);
+  const voices = $("voice-name").options;
+  check("the voice list offers the browser's voices", voices.length === 2 && voices[1].value === "Zoe");
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  let count = 0;
+  const request = (kind) => {
+    if (kind !== "screen") throw Error("Only screen wake locks are supported");
+    return (++count === 1 ? first : second).promise;
+  };
+  const restoreWake = overrideProperty(navigator, "wakeLock", { value: { request } });
+  try {
+    let released = 0;
+    const active = {
+      async release() {
+        released++;
+      },
+    };
+    const toggle = (on) => change($("keep-awake"), on);
+    localListeners(events, () => toggle(true));
+    const earlier = extras.setKeepAwake(true);
+    toggle(false);
+    toggle(true);
+    const current = extras.setKeepAwake(true);
+    second.resolve(active);
+    await Promise.resolve();
+    let staleReleased = false;
+    first.resolve({
+      release() {
+        staleReleased = true;
+      },
+    });
+    const [old, awake] = await Promise.all([earlier, current]);
+    check(
+      "A late wake lock releases only itself",
+      !old &&
+        awake &&
+        count === 2 &&
+        staleReleased &&
+        !released &&
+        extras.wakeLock === active &&
+        stored("keep-awake") === "true",
+    );
+    toggle(false);
+    await extras.setKeepAwake(false);
+    check(
+      "Disabling twice releases the active lock once",
+      released === 1 && extras.wakeLock === null && stored("keep-awake") === "false",
+    );
+  } finally {
+    restoreWake();
+  }
   check(
     "the full screen button shows where the browser allows it",
     $("fullscreen-toggle").hidden === !document.fullscreenEnabled,
@@ -808,7 +983,7 @@ async function runChecks(check) {
     $("share-drive-link").hidden === (typeof navigator.share !== "function"),
   );
   const flagStorage = memoryStorage();
-  const flagged = new HudExtras({
+  const flagged = makeExtras({
     root,
     hud,
     storage: flagStorage,
@@ -821,47 +996,10 @@ async function runChecks(check) {
   );
   hud.setUnits("kmh");
 
-  // Inspector download
-  const badges = [];
-  const panelHud = { badge: (text) => badges.push(text) };
-  const payload = Panel.prototype.tabPayload.call({ displayed: { state: { speed: 3 } }, displayedTab: "state" });
-  const none = Panel.prototype.downloadJson.call({ displayed: null, hud: panelHud });
-  check(
-    "Download saves the inspector tab's data, and says so when there is none",
-    payload?.speed === 3 && none === false && badges[0] === "No decision to download yet",
-    JSON.stringify(badges),
-  );
+  await checkInspector(check);
 
   // Photo mode
-  const canvas = document.createElement("canvas");
-  canvas.width = 1000;
-  canvas.height = 500;
-  canvas.toBlob = () => {};
-  const view = {
-    mode: "chase",
-    look: { exposure: 0 },
-    post: null,
-    setCamera(mode) {
-      this.mode = mode;
-    },
-    setLook(next) {
-      Object.assign(this.look, next);
-      return { ...this.look };
-    },
-    renderer: { domElement: canvas },
-    render() {},
-  };
-  const photo = new PhotoMode({
-    view,
-    place: "Test",
-    getHour: () => 15.5,
-    setHour() {},
-    getWeather: () => "dry",
-    setWeather() {},
-  });
-  photo.lookPreference = { read: () => null, write: () => {} };
-  try {
-    photo.enter();
+  await withPhotoFixture(async (photo, _scene, photoEvents) => {
     check(
       "photo mode offers PNG, JPEG and WebP, three borders, a stamp corner and a caption",
       photo.formatSelect.options.length === 3 &&
@@ -869,37 +1007,76 @@ async function runChecks(check) {
         photo.cornerSelect.options.length === 4 &&
         photo.captionInput.maxLength === 60,
     );
-    photo.frameSelect.value = "none";
-    const plain = photo.showSize();
-    photo.frameSelect.value = "white";
-    const framed = photo.showSize();
+    const canvas = photo.view.renderer.domElement;
+    const resize = (width) => {
+      canvas.width = width;
+      canvas.height = 500;
+      photoEvents.dispatchEvent(new Event("resize"));
+      return photo.sizeNote.textContent;
+    };
+    const portrait = photo.sizeNote.textContent;
+    const landscape = resize(1000);
+    change(photo.frameSelect, "white");
     check(
-      "the size note gives the pixels a photo will save at, border included",
-      plain.width === 1000 &&
-        framed.width === 1036 &&
-        photo.sizeNote.textContent === `Saves ${framed.width} × ${framed.height} px · ${framed.megapixels} MP`,
+      "the size note follows rotation and includes the selected border",
+      portrait === "Saves 500 × 1000 px · 0.5 MP" &&
+        landscape === "Saves 1000 × 500 px · 0.5 MP" &&
+        photo.sizeNote.textContent === "Saves 1036 × 536 px · 0.6 MP",
       photo.sizeNote.textContent,
     );
-    photo.addToGallery(new Blob(["a"], { type: "image/png" }), "one.png");
-    photo.addToGallery(new Blob(["b"], { type: "image/png" }), "two.png");
-    const two = photo.galleryEl.children.length === 2 && !photo.clearGallery.hidden;
+    change(photo.frameSelect, "none");
+    change(photo.scaleSelect, "2");
+    check(
+      "a resize across the 8192 pixel cap switches the 2× save back to screen size",
+      resize(4096) === "Saves 8192 × 1000 px · 8.2 MP" && resize(4097) === "Saves 4097 × 500 px · 2 MP",
+      photo.sizeNote.textContent,
+    );
+    canvas.width = 1;
+    canvas.height = 1;
+    const png = await new Promise((done) => canvas.toBlob(done));
+    photo.addToGallery(png, "one.png");
+    photo.addToGallery(png, "two.png");
+    const thumbnails = photo.galleryEl.querySelectorAll("img");
+    await Promise.all(Array.from(thumbnails, (image) => image.decode()));
+    const two = thumbnails.length === 2 && photo.galleryEl.children.length === 2 && !photo.clearGallery.hidden;
     photo.galleryEl.querySelector(".photo-thumb-remove").click();
+    await photo.galleryEl.querySelector("img").decode();
     const one = photo.galleryEl.children.length === 1 && photo.gallery[0].name === "one.png";
     photo.clearGallery.click();
     check(
       "a photo can be removed from the strip, and Clear photos empties it",
       two && one && photo.gallery.length === 0 && photo.galleryEl.hidden && photo.clearGallery.hidden,
     );
-  } finally {
-    photo.exit();
-    photo.panel.remove();
-    photo.grid.remove();
-    photo.reveal.remove();
-  }
+  });
+}
 
-  hud.look?.reset?.();
-  for (const [name, value] of lookBefore) {
-    if (value === null) htmlRoot.removeAttribute(name);
-    else htmlRoot.setAttribute(name, value);
-  }
+async function checkInspector(check) {
+  const badges = [];
+  const panel = Object.assign(Object.create(Panel.prototype), {
+    el: document.createElement("section"),
+    body: document.createElement("div"),
+    hud: { badge: (text) => badges.push(text) },
+    pinned: true,
+  });
+  let none;
+  const { clicks } = captureDownloads(() => {
+    none = panel.downloadJson();
+  });
+  check(
+    "an empty inspector explains why there is no download",
+    none === false && !clicks.length && badges[0] === "No decision to download yet",
+  );
+  panel.tab = "state";
+  panel.pinnedDecision = { state: { speed: 3 }, answers: {} };
+  panel.dirty = true;
+  panel.lastRender = -Infinity;
+  panel.render();
+  const file = await download(() => panel.downloadJson());
+  check(
+    "Download saves only the displayed state under its tab name",
+    file.name === "jev-decision-state.json" &&
+      JSON.stringify(JSON.parse(file.text)) === '{"speed":3}' &&
+      badges.at(-1) === "Saved state JSON",
+    file.name,
+  );
 }

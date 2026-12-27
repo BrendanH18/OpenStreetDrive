@@ -177,7 +177,13 @@ export function suggestDriverId(name) {
     .replace(/^[^a-z]+/, "")
     .replace(/-+$/, "")
     .slice(0, 40);
-  return id || "my-driver";
+  if (!id) return "my-driver";
+  try {
+    checkLocalDriverId(id);
+    return id;
+  } catch {
+    return `my-${id}`;
+  }
 }
 
 // "my-driver_v2" reads "My driver v2" in a picker.
@@ -197,10 +203,11 @@ export function scaffoldText(template = "progress", id, label = defaultLabel(id)
 // What to run next, in order, for the module just written.
 export function nextSteps(path) {
   const node = "node --experimental-default-type=module";
+  const agent = /^[\w./:+-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
   return [
-    `${node} scripts/check_driver.mjs --agent ${path} --validate`,
-    `${node} scripts/driver_conformance.mjs --agent ${path}`,
-    `${node} scripts/check_driver.mjs --port 8322 --agent ${path}   # with uv run server.py running`,
+    `${node} scripts/check_driver.mjs --agent ${agent} --validate`,
+    `${node} scripts/driver_conformance.mjs --agent ${agent}`,
+    `${node} scripts/check_driver.mjs --port 8322 --agent ${agent}   # with uv run server.py running`,
   ];
 }
 
@@ -211,9 +218,9 @@ export function scaffoldDriver(path, id, label, template = "progress") {
     checkLocalDriverId(named);
   } catch (error) {
     // (a file name is rarely a valid id: say which id would work)
-    if (id === undefined && suggestDriverId(named) !== named)
-      throw new Error(`${error.message} Pass --id ${suggestDriverId(named)} to keep this file name.`, { cause: error });
-    throw error;
+    if (id !== undefined) throw error;
+    const suggested = suggestDriverId(basename(path));
+    throw new Error(`${error.message} Pass --id ${suggested} to keep this file name.`, { cause: error });
   }
   const text = scaffoldText(template, named, label ?? defaultLabel(named));
   if (!statSync(dirname(path), { throwIfNoEntry: false })?.isDirectory())

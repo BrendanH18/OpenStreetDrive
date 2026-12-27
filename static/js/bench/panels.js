@@ -28,10 +28,9 @@ export function renderStrip(box, { suite, results, current = null }, goTo) {
 
 // The scores' spread over the run and the three driving measures that cost it most.
 export function renderScoreDist(box, results) {
-  const finished = results.filter((result) => !result.stopped);
-  const { bar, quartiles, text } = scoreDistribution(finished);
+  const { bar, quartiles, text } = scoreDistribution(results);
   box.hidden = !quartiles;
-  const habits = partMeans(finished).slice(0, 3);
+  const habits = partMeans(results).slice(0, 3);
   box.replaceChildren(
     ...(quartiles
       ? [

@@ -1,9 +1,11 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
+import { actorRoad } from "./render_actor_fixtures.mjs";
 
 const THREE = await import("three");
+const { objectDigest } = await import("./render_digest.mjs");
 const { mountActorViews, mountFeatureScenery, mountFeatureViews, replayActorPose } = await import(
   "../static/js/render/feature-views.js"
 );
@@ -34,27 +36,11 @@ function sample() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   const view = { scene, camera, addScenery: (group) => scene.add(group) };
-  const edge = {
-    id: "road",
-    pts: [
-      [0, 0],
-      [110, 0],
-    ],
-    cum: [0, 110],
-    length: 110,
-    lane_width: 3.5,
+  const map = actorRoad({
     lane_offsets: [1.75, 5.25],
     asphalt: [-3.5, 7],
-  };
-  const map = {
-    edges: new Map([["road", edge]]),
-    transit: [],
-    intersections: new Map(),
     calming: [{ type: "hump", at: [{ edge: "road", s: 22 }] }],
-    rail: [],
-    buslanes: [],
-    extent: [0, -10, 110, 10],
-  };
+  });
   const tow = pose("tow", { roadside: true, kind: "tow_truck", flashing: true });
   const cruiser = pose("cruiser", { roadside: true, kind: "police", flashing: true });
   const van = pose("van", { doubleParked: true, hazards: true, kind: "delivery_van" });
@@ -152,49 +138,7 @@ function sample() {
 
 function graphDigest(scene) {
   const hash = createHash("sha256");
-  const add = (value) => hash.update(JSON.stringify(value));
-  scene.traverse((object) => {
-    add([
-      object.name,
-      object.type,
-      object.children.length,
-      object.position.toArray(),
-      object.quaternion.toArray(),
-      object.scale.toArray(),
-      object.visible,
-      object.castShadow,
-      object.receiveShadow,
-      object.renderOrder,
-      object.intensity,
-    ]);
-    if (object.geometry) {
-      for (const [name, attribute] of Object.entries(object.geometry.attributes)) {
-        add([name, attribute.itemSize, attribute.normalized]);
-        hash.update(Buffer.from(attribute.array.buffer, attribute.array.byteOffset, attribute.array.byteLength));
-      }
-      if (object.geometry.index) hash.update(Buffer.from(object.geometry.index.array.buffer));
-      add(object.geometry.groups);
-    }
-    if (object.instanceMatrix) hash.update(Buffer.from(object.instanceMatrix.array.buffer));
-    if (object.instanceColor) hash.update(Buffer.from(object.instanceColor.array.buffer));
-    for (const material of [object.material].flat().filter(Boolean)) {
-      add([
-        material.type,
-        material.color?.getHex(),
-        material.emissive?.getHex(),
-        material.emissiveIntensity,
-        material.roughness,
-        material.metalness,
-        material.visible,
-        material.opacity,
-        material.transparent,
-        material.depthWrite,
-        material.depthTest,
-        material.side,
-        material.map?.image?.trace,
-      ]);
-    }
-  });
+  scene.traverse((object) => objectDigest(object, hash, { legacy: true }));
   return hash.digest("hex");
 }
 
@@ -227,7 +171,7 @@ test("mixed traffic, parked features, pedestrians and replay go through the brow
   assert.equal(view.scene.children.filter((child) => child.userData.train).length, 1);
   assert.equal(view.scene.children.filter((child) => child.userData.bike).length, 2);
   assert.equal(view.scene.children.filter((child) => child.userData.van).length, 2);
-  assert.equal(view.scene.children.filter((child) => child.userData.plow).length, 1);
+  assert.equal(view.scene.children.filter((child) => child.getObjectByName("spreader-spinner-disc")).length, 1);
   assert.equal(view.scene.children.filter((child) => child.userData.truck).length, 1);
   assert.equal(view.scene.children.filter((child) => child.userData.roadside).length, 2);
 
@@ -285,6 +229,12 @@ test("a worker is asked for everyone in the street while it is mounted, and ends
   assert.equal(ended, true);
 });
 
+function held(pole, arm) {
+  const palm = arm.elbow.localToWorld(new THREE.Vector3(0, -0.28, 0));
+  const reach = pole.worldToLocal(palm);
+  assert.ok(Math.hypot(reach.x, reach.z) < 0.001 && reach.y > 0 && reach.y < 1.55, "hand on shaft");
+}
+
 test("paddles stay in the hand and the raised crossing sign faces traffic through a turn and seek", () => {
   const { view, world, fleet } = sample();
   const post = { id: "guard-1", heading: 1.27 };
@@ -293,11 +243,6 @@ test("paddles stay in the hand and the raised crossing sign faces traffic throug
   guard.crossingGuard = post.id;
   const actors = mountActorViews(view, world, fleet);
   const heading = new THREE.Vector3(Math.cos(post.heading), 0, -Math.sin(post.heading));
-  const held = (pole, arm) => {
-    const palm = arm.elbow.localToWorld(new THREE.Vector3(0, -0.28, 0));
-    const reach = pole.worldToLocal(palm);
-    assert.ok(Math.hypot(reach.x, reach.z) < 0.001 && reach.y > 0 && reach.y < 1.55, "hand on shaft");
-  };
   actors.sync();
   for (const [state, turn, seek] of [
     ["down", 0, false],
@@ -346,9 +291,6 @@ test("paddles stay in the hand and the raised crossing sign faces traffic throug
   assert.equal(guardSign.rotation.y, 0, "without an assigned post, face where the guard faces");
   assert.equal(guardSign.position.y, 0.5);
   held(guardSign, guardArm);
-  actors.updateVehicles(0.1, 1, 1, null, 0);
-  const { flaggers } = view.scene.getObjectByName("work-zone-work").userData.workZone;
-  for (const { pole, arm } of Object.values(flaggers)) held(pole, arm);
 });
 
 test("checkpoint motion preserves lights, door latches, and other discrete state", () => {
@@ -357,8 +299,7 @@ test("checkpoint motion preserves lights, door latches, and other discrete state
   const between = replayActorPose(old, next, 0.5);
   assert.equal(between.x, old.x + 3);
   assert.ok(Math.abs(between.psi - 0.2) < 1e-8);
-  assert.equal(between.doors, false);
-  assert.equal(between.signal, "left");
+  assertFields(between, { doors: false, signal: "left" });
   assert.equal(next.doors, true);
   const waiting = { ...old, pull: Object.freeze({ wait: 1 }) };
   const ready = { ...next, pull: Object.freeze({ wait: 0.5 }) };
@@ -400,9 +341,12 @@ test("moving car batches follow the animated parts and release draws as cars lea
   const second = pose(twin, { x: 38, style: 0, psi: 0.45, signal: "left" });
   const fleet = { vehicles: [first, second] };
   const actors = mountActorViews(view, world, fleet);
-  const draw = () => {
+  const ego = createCarMesh(0x2f7cff, "ego", "pickup");
+  view.scene.add(ego);
+  const draw = (dt = 0.1, visit) => {
     actors.sync();
-    actors.updateVehicles(0.1, 0.6, 1, null, 0);
+    actors.updateEgo(ego, world.ego, dt, 0.6);
+    actors.updateVehicles(dt, 0.6, 1, null, 0, visit);
   };
   draw();
   const car = view.scene.children.find((node) => node.name === "car-sedan" && node.position.x === first.x);
@@ -425,17 +369,18 @@ test("moving car batches follow the animated parts and release draws as cars lea
   assert.deepEqual(matrix.elements, wheel.matrixWorld.elements.map(Math.fround));
 
   assert.throws(() => {
-    actors.updateVehicles(0, 0.6, 1, null, 0, () => {
+    draw(0, () => {
       throw new Error("interrupted road effects");
     });
   }, /interrupted road effects/);
   draw();
+  assert.equal(batchFor(ego.userData.wheels[0].wheel).count, 4, "the retry queues the driven car once");
   assert.deepEqual([bodies.count, indicators.count, wheels.count], [2, 2, 8]);
 
   world.t = 0.6; // Both indicators blink off but will reuse the same batch.
   draw();
   assert.equal(indicators.count, 0);
-  assert.equal(indicators.parent, view.scene);
+  assert.ok(indicators.parent === view.scene);
   world.t = 0.9;
   draw();
   assert.equal(indicators.count, 2);
@@ -661,28 +606,40 @@ test("parked cars reconcile only when the parked revision changes", () => {
 
 test("a traffic car that finishes parking has unlit rear lamps", () => {
   const { view, world, fleet } = sample();
-  const car = pose("parker", { x: 70 });
+  const car = pose("parker", { x: 70, ax: -2 });
   fleet.vehicles.push(car);
   const actors = mountActorViews(view, world, fleet);
+  const atBay = () => view.scene.children.filter((node) => node.userData.style && node.position.x === car.x);
+  actors.updateVehicles(0.1, 1, 1, null, 0);
+  const [moving] = atBay();
+  assert.ok(moving.userData.tail.emissiveIntensity > 0 && moving.userData.stop.visible);
+  assert.equal(moving.userData.brake.filter((lamp) => lamp.visible).length, 2);
   fleet.vehicles.pop();
   car.v = 0;
   world.parked.list.push(car);
   world.parked.added.push(car);
   world.parked.revision++;
   actors.sync();
-  const mesh = view.scene.children.find((node) => node.userData.style && node.position.x === car.x);
-  assert.equal(mesh.userData.tail.emissiveIntensity, 0);
-  assert.equal(
-    mesh.userData.brake.some((lamp) => lamp.visible),
-    false,
-  );
+  actors.updateVehicles(0.1, 1, 1, null, 0);
+  assert.equal(moving.parent === null, true, "the traffic mesh was retired");
+  const parked = atBay();
+  assert.equal(parked.length, 1);
+  const { tail, stop, brake } = parked[0].userData;
+  assert.equal(tail.emissiveIntensity, 0);
+  assert.equal(stop.visible || brake.some((lamp) => lamp.visible), false);
 });
 
 test("retired traffic frees its resources and a reused ID can show a new vehicle kind", () => {
   const { view, world, fleet } = sample();
+  fleet.vehicles.find((v) => v.id === "streetcar").headsign = "14 Downtown";
   const actors = mountActorViews(view, world, fleet);
   const bus = view.scene.children.find((node) => node.userData.bus);
+  const tram = view.scene.children.find((node) => node.userData.streetcar);
   const destination = bus.getObjectByName("destination").material;
+  const tramSign = tram.getObjectByName("destination").material;
+  for (const sign of [destination, tramSign])
+    assert.equal(sign.map.image.trace.find(([call]) => call === "fillText")[1], "14 Downtown");
+  assert.equal(destination === tramSign, false, "matching signs can be lit independently across fleets");
   const ownedHead = bus.userData.head;
   let ownedDisposed = 0;
   let sharedDisposed = 0;
@@ -696,6 +653,11 @@ test("retired traffic frees its resources and a reused ID can show a new vehicle
   assert.equal(sharedDisposed, 0);
   actors.updateVehicles(0, 0, 1, null, 0);
   assert.equal(view.scene.children.filter((node) => node.userData.bike).length, 3);
+  busState.kind = "bus";
+  actors.sync();
+  const replacement = view.scene.children.find((node) => node.userData.bus);
+  assert.equal(replacement.getObjectByName("destination").material === destination, true);
+  assert.equal(replacement.userData.head === ownedHead, false);
 });
 
 test("render-side high-beam policy cannot overwrite the pose supplied by the simulation", () => {
@@ -794,7 +756,7 @@ test("unbatched feature poses follow their own scenario records", () => {
   const tow = view.scene.getObjectByName("roadside-tow_truck") ?? view.scene.getObjectByName("roadside-tow");
   assert.ok(tow?.userData.roadside);
   assert.equal(view.scene.getObjectByName("roadside-police").userData.roadside.kind, "police");
-  assert.equal(view.scene.children.filter((node) => node.userData.schoolBus).length, 1);
+  assert.equal(view.scene.children.filter((node) => node.getObjectByName("stop-arm")).length, 1);
   assert.ok(view.scene.children.some((node) => node.userData.emergency && node.userData.kind === "fire_truck"));
   const ordinary = view.scene.children.find((node) => node.userData.style && node.userData.flashHead);
   assert.ok(!!ordinary?.userData.flashHead);

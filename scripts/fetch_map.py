@@ -22,7 +22,7 @@ from jev.config import (  # noqa: E402
     preset_key,
 )
 from jev.osm import fetch  # noqa: E402
-from jev.osm.cache import decode_json
+from jev.osm.cache import decode_json, write_bytes
 from jev.osm.stats import pack_stats, render_changes, render_route_check, render_stats, route_check, stats_changes
 from jev.osm.audit import audit_map, valid_bbox
 from jev.osm.audit_report import render
@@ -33,7 +33,7 @@ from jev.osm.calming import build_calming, calming_path
 from jev.osm.contraflow import build_contraflow, contraflow_path
 from jev.osm.crossings import build_crossings, crossings_path
 from jev.osm.driveways import build_driveways, driveways_path
-from jev.osm.pack import PACK_VERSION, build_pack, pack_path
+from jev.osm.pack import PACK_VERSION, build_pack, load_pack, pack_path
 from jev.osm.parks import build_parks, parks_path
 from jev.osm.rail import build_rail, rail_path
 from jev.osm.restrictions import build_restrictions, restrictions_path
@@ -79,13 +79,17 @@ LAYER_OPTIONS = {
 }
 
 
+def _prepared_path(maps_dir: Path, bbox, layer: str) -> Path | None:
+    layer_path = LAYERS[layer][1]
+    if layer == "crossings":
+        paths = [layer_path(maps_dir, bbox, version=v) for v in ("2", "1")]
+    else:
+        paths = [layer_path(maps_dir, bbox)]
+    return next((p for p in paths if p.is_file()), None)
+
+
 def _layers_on_disk(maps_dir: Path, bbox) -> list:
-    layers = []
-    for layer, (_, layer_path, _) in LAYERS.items():
-        paths = [layer_path(maps_dir, bbox, version=v) for v in ("2", "1")] if layer == "crossings" else []
-        if any(p.is_file() for p in paths or [layer_path(maps_dir, bbox)]):
-            layers.append(layer)
-    return layers
+    return [layer for layer in LAYERS if _prepared_path(maps_dir, bbox, layer) is not None]
 
 
 def list_presets_data(maps_dir: Path) -> list:
@@ -93,13 +97,14 @@ def list_presets_data(maps_dir: Path) -> list:
     out = []
     for name, bbox in PRESET_BBOXES.items():
         path = pack_path(maps_dir, bbox)
+        prepared = path.is_file()
         out.append(
             {
                 "preset": name,
                 "bbox": list(bbox),
                 "pack": path.name,
-                "prepared": path.is_file(),
-                "pack_bytes": path.stat().st_size if path.is_file() else None,
+                "prepared": prepared,
+                "pack_bytes": path.stat().st_size if prepared else None,
                 "layers": _layers_on_disk(maps_dir, bbox),
             }
         )
@@ -109,16 +114,14 @@ def list_presets_data(maps_dir: Path) -> list:
 def list_presets(maps_dir: Path) -> str:
     """Each bundled preset with its box, whether its street pack is prepared, and its layers on disk."""
     lines = []
-    for name, bbox in PRESET_BBOXES.items():
-        prepared = pack_path(maps_dir, bbox).is_file()
-        layers = _layers_on_disk(maps_dir, bbox)
+    for row in list_presets_data(maps_dir):
         lines.append(
             "%-15s %s  %s  %s"
             % (
-                name,
-                ",".join("%.4f" % v for v in bbox),
-                "pack" if prepared else "no pack",
-                ", ".join(layers) if layers else "no layers",
+                row["preset"],
+                ",".join("%.4f" % v for v in row["bbox"]),
+                "pack" if row["prepared"] else "no pack",
+                ", ".join(row["layers"]) or "no layers",
             )
         )
     return "\n".join(lines)
@@ -133,7 +136,9 @@ def list_custom(maps_dir: Path) -> list:
             continue
         try:
             bbox = [float(value) for value in decode_json(path.read_bytes())["bbox"]]
-        except (OSError, KeyError, TypeError, ValueError):
+            if not valid_bbox(bbox):
+                bbox = None
+        except (OSError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
             bbox = None
         layers = _layers_on_disk(maps_dir, bbox) if bbox else []
         out.append({"pack": path.name, "bbox": bbox, "pack_bytes": path.stat().st_size, "layers": layers})
@@ -146,33 +151,45 @@ def list_downloads(maps_dir: Path) -> dict:
     return {"files": len(files), "bytes": sum(path.stat().st_size for path in files)}
 
 
+def _source_problem(pending: Path, coast: Path, *, selected, offline, osm_file) -> str | None:
+    if pending.is_symlink():
+        return f"invalid import marker {pending.name}"
+    if osm_file is None and pending.is_file() and pending.read_bytes() == b"osm-file":
+        return "retry the unfinished local import with --osm-file"
+    if "coast" in selected and (offline or osm_file is not None) and not coast.is_file():
+        return "--coast with --offline or --osm-file needs the saved coast download"
+    return None
+
+
 def plan(maps_dir: Path, bbox, *, selected=(), replace=False, refresh=False, offline=False, osm_file=None) -> list:
     """What building a map would download and write, as lines, from the files on disk."""
     path, raw = pack_path(maps_dir, bbox), fetch.cache_path(maps_dir, bbox)
+    pending, coast = path.with_suffix(".layers-pending"), fetch.coast_cache_path(maps_dir, bbox)
+    problem = _source_problem(pending, coast, selected=selected, offline=offline, osm_file=osm_file)
+    if problem:
+        return [f"FAIL: {problem}"]
     missing = not path.is_file()
-    pending = path.with_suffix(".layers-pending").is_file()
-    new_pack = missing or pending or (replace and not selected)
+    rebuild = pending.is_file() or (not selected and (replace or refresh or osm_file is not None))
+    new_pack = rebuild or load_pack(bbox, maps_dir) is None
     present = _layers_on_disk(maps_dir, bbox)
-    layers = [
-        layer
-        for layer in LAYERS
-        if pending or missing or replace and not selected or layer in selected or not selected and layer not in present
-    ]
+    layers = [layer for layer in LAYERS if new_pack or layer in selected or not selected and layer not in present]
+    needs_coast = "coast" in layers
+    if needs_coast:
+        layers.remove("coast")
     # (a missing rail layer alone is left out: some maps have no railway, and it is no reason to download)
     if layers == ["rail"] and not selected and not raw.is_file() and not refresh and osm_file is None:
         layers = []
     lines = []
-    if osm_file is not None:
+    if osm_file is not None and (new_pack or layers):
         lines.append(f"read {osm_file.name}; no download")
     elif refresh or (new_pack or layers) and not raw.is_file():
         area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
         what = f"a new OpenStreetMap extract ({area:.5f} square degrees)"
         if offline:
-            lines.append(f"FAIL: needs {what}, and --offline is set")
-        elif area > fetch.MAX_AREA_DEG2:
-            lines.append(f"FAIL: needs {what}; the most is {fetch.MAX_AREA_DEG2:g}")
-        else:
-            lines.append(f"download {what}")
+            return [f"FAIL: needs {what}, and --offline is set"]
+        if area > fetch.MAX_AREA_DEG2:
+            return [f"FAIL: needs {what}; the most is {fetch.MAX_AREA_DEG2:g}"]
+        lines.append(f"download {what}")
     elif new_pack or layers:
         age = (time.time() - raw.stat().st_mtime) / 86400
         lines.append(f"read the saved download {raw.name} ({raw.stat().st_size / 1e6:.1f} MB, {age:.0f} days old)")
@@ -180,12 +197,33 @@ def plan(maps_dir: Path, bbox, *, selected=(), replace=False, refresh=False, off
         lines.append(f"{'write' if missing else 'replace'} the street pack {path.name}")
     for layer in layers:
         lines.append(f"{'replace' if layer in present else 'write'} the {layer} layer")
-    return lines or ["nothing to do: every file is prepared (--force rebuilds them)"]
+    if needs_coast:
+        online = "coast" in selected and not offline and osm_file is None
+        saved = not (online and replace) and fetch.read_cached_coast(bbox, maps_dir, lines.append) is not None
+        if "coast" in selected and not online and not saved:
+            return [f"FAIL: cannot read the saved coast download {coast.name}"]
+        download = online and not saved
+        if download:
+            bounds = coast_bbox(bbox)
+            area = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1])
+            if not valid_bbox(bounds) or area > fetch.MAX_AREA_DEG2:
+                return [f"FAIL: the wider coast box must be W,S,E,N within {fetch.MAX_AREA_DEG2:g} square degrees"]
+            lines.append(f"download the coast for the wider box ({area:.5f} square degrees) to {coast.name}")
+        elif saved:
+            lines.append(f"read the saved coast download {coast.name}")
+        if download or saved:
+            lines.append(f"{'replace' if 'coast' in present else 'write'} the coast layer")
+        elif "coast" in present:
+            lines.append("remove the stale coast layer (no saved coast download)")
+    return lines or ["nothing to do (--force rebuilds prepared files)"]
 
 
 def read_prepared(maps_dir: Path, bbox) -> tuple:
     """(pack, {layer: data or None}) from prepared files only; OSError or ValueError names the file."""
     path = pack_path(maps_dir, bbox)
+    pending = path.with_suffix(".layers-pending")
+    if pending.exists() or pending.is_symlink():
+        raise ValueError(f"{path.name}: retry the unfinished map import")
     try:
         pack = decode_json(path.read_bytes())
     except FileNotFoundError:
@@ -195,9 +233,8 @@ def read_prepared(maps_dir: Path, bbox) -> tuple:
     if not isinstance(pack, dict):
         raise ValueError(f"{path.name}: not a map pack (a JSON object)")
     layers = {}
-    for layer, (_, layer_path, labels) in LAYERS.items():
-        paths = [layer_path(maps_dir, bbox, version=v) for v in ("2", "1")] if layer == "crossings" else []
-        found = next((p for p in paths or [layer_path(maps_dir, bbox)] if p.is_file()), None)
+    for layer, (_, _, labels) in LAYERS.items():
+        found = _prepared_path(maps_dir, bbox, layer)
         if found is None:
             layers[layer] = None
             continue
@@ -266,9 +303,7 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="route sample trips across a prepared map and report any that find no route, then stop",
     )
-    parser.add_argument(
-        "--trips", type=int, default=40, metavar="N", help="sample trips for --route-check (1 to 500, default 40)"
-    )
+    parser.add_argument("--trips", type=int, metavar="N", help="sample trips for --route-check (1 to 500, default 40)")
     audit_options = parser.add_argument_group("read-only audit")
     audit_options.add_argument(
         "--audit", action="store_true", help="check prepared files without reading raw OSM or writing"
@@ -296,12 +331,40 @@ def main(argv: list[str]) -> int:
             for token in argv[1:]
         ]
     )
-    building = [args.force, args.refresh_osm, args.osm_file is not None]
-    if args.dry_run and (args.list or args.audit or args.stats or args.route_check):
-        parser.error("--dry-run describes a build; --list, --audit, --stats and --route-check never write")
+    selected = {
+        layer
+        for option, (_, companions) in LAYER_OPTIONS.items()
+        if getattr(args, option)
+        for layer in (option, *companions)
+    }
+    building = args.force or args.refresh_osm or args.osm_file is not None or args.offline or args.dry_run
+    if sum((args.list, args.audit, args.stats, args.route_check)) > 1:
+        parser.error("choose one of --list, --audit, --stats and --route-check")
+    if args.trips is not None and not args.route_check:
+        parser.error("--trips needs --route-check")
+    if args.trips is None:
+        args.trips = 40
+    if not 1 <= args.trips <= 500:
+        parser.error("--trips must be from 1 to 500")
+    if args.require_rail and not args.audit:
+        parser.error("--require-rail needs --audit")
+    if args.against is not None:
+        if not (args.audit or args.stats):
+            parser.error("--against needs --audit or --stats")
+        if not args.against.is_dir():
+            parser.error("--against must name an existing reference directory")
+    if args.all and not (args.audit or args.stats or args.route_check):
+        parser.error("--all needs --audit, --stats or --route-check")
+    if args.all and args.area is not None:
+        parser.error("--all cannot be combined with an explicit AREA")
+    if args.json and not (args.list or args.audit or args.stats or args.route_check):
+        parser.error("--json needs --list, --audit, --stats or --route-check")
+    if args.audit and building:
+        parser.error("--audit cannot be combined with build options")
+    if (args.stats or args.route_check) and (building or selected):
+        parser.error("--stats and --route-check read prepared files only")
     if args.list:
-        others = [args.area is not None, args.audit, args.stats, args.route_check, *building]
-        if any(others) or any(getattr(args, option) for option in LAYER_OPTIONS):
+        if args.area is not None or building or selected:
             parser.error("--list takes only --maps-dir and --json")
         if args.json:
             print(json.dumps(list_presets_data(args.maps_dir), indent=2))
@@ -328,19 +391,7 @@ def main(argv: list[str]) -> int:
             "AREA must be ordered W,S,E,N in degrees or a preset name (%s)%s"
             % (", ".join(PRESET_BBOXES), "; did you mean %s?" % close if close else "; %s" % why if why else "")
         )
-    if args.trips != 40 and not args.route_check:
-        parser.error("--trips needs --route-check")
     if args.stats or args.route_check:
-        if args.stats and args.route_check:
-            parser.error("choose one of --stats and --route-check")
-        if args.audit or any(building) or any(getattr(args, option) for option in LAYER_OPTIONS):
-            parser.error("--stats and --route-check read prepared files only; they take AREA, --all and --json")
-        if args.all and args.area is not None:
-            parser.error("--all cannot be combined with an explicit AREA")
-        if not 1 <= args.trips <= 500:
-            parser.error("--trips must be from 1 to 500")
-        if args.against is not None and (args.route_check or not args.against.is_dir()):
-            parser.error("--against with --stats must name an existing reference directory")
         areas = PRESET_BBOXES if args.all else {args.area or "configured": bbox}
         reports, ok = {}, True
         for name, bounds in areas.items():
@@ -372,23 +423,9 @@ def main(argv: list[str]) -> int:
         return 0 if ok else 1
     if args.osm_file is not None and not args.osm_file.is_file():
         parser.error("--osm-file must name an existing OSM XML or .osm.gz file")
-    if args.audit and (args.force or args.refresh_osm or args.osm_file is not None):
-        parser.error("--audit cannot be combined with --force, --refresh-osm or --osm-file")
-    if not args.audit and (args.all or args.json or args.require_rail or args.against is not None):
-        parser.error("--all, --json, --require-rail and --against require --audit (--all and --json also --stats)")
-    if args.all and args.area is not None:
-        parser.error("--all cannot be combined with an explicit AREA")
-    if args.against is not None and not args.against.is_dir():
-        parser.error("--against must name an existing reference directory")
     if args.refresh_osm and (args.offline or args.osm_file is not None):
         parser.error("--refresh-osm cannot be combined with --offline or --osm-file")
 
-    selected = {
-        layer
-        for option, (_, companions) in LAYER_OPTIONS.items()
-        if getattr(args, option)
-        for layer in (option, *companions)
-    }
     layer_only = bool(selected)
     maps_dir = args.maps_dir
     if args.audit:
@@ -407,7 +444,9 @@ def main(argv: list[str]) -> int:
         output, ok = render(audits, references, machine=args.json)
         print(output)
         return 0 if ok else 1
-    refresh = not (args.offline or args.osm_file is not None) and (
+    local = args.offline or args.osm_file is not None
+    replace = args.force or args.refresh_osm
+    refresh = not local and (
         args.refresh_osm
         or args.transit
         or args.restrictions
@@ -417,19 +456,11 @@ def main(argv: list[str]) -> int:
         )
     )
 
-    if args.dry_run:
-        forced = args.force or refresh or args.osm_file is not None
-        options = {"offline": args.offline, "osm_file": args.osm_file}
-        lines = plan(maps_dir, bbox, selected=selected, replace=forced, refresh=refresh, **options)
-        print("\n".join(lines))
-        return int(lines[0].startswith("FAIL"))
-
     @cache
     def source():
         if args.osm_file is not None:
             return fetch.read_xml(args.osm_file)
-        path = fetch.fetch_osm_xml(bbox, maps_dir, force=refresh, offline=args.offline, log=print)
-        return fetch.read_xml(path)
+        return fetch.fetch_osm(bbox, maps_dir, force=refresh, offline=args.offline, log=print)[1]
 
     def coast_source():
         # (the coast has its own download of a wider box, jev/osm/coast.py, made only for --coast online:
@@ -437,38 +468,47 @@ def main(argv: list[str]) -> int:
         # read the saved one too, and --coast fails without it)
         if not args.coast:
             return fetch.read_cached_coast(bbox, maps_dir, print)
-        local = args.offline or args.osm_file is not None
-        path = fetch.fetch_coast_xml(
+        _, osm = fetch.fetch_coast(
             bbox,
             maps_dir,
             coast_bbox(bbox),
-            force=(args.force or args.refresh_osm) and not local,
+            force=replace and not local,
             offline=local,
             log=print,
         )
-        return fetch.read_xml(path)
+        return osm
 
-    if args.coast and (args.offline or args.osm_file is not None):
-        # (checked before the pack is written, so a missing coast leaves no unfinished import)
-        if not fetch.coast_cache_path(maps_dir, bbox).is_file():
-            print("error: --coast with --offline or --osm-file needs the saved coast download")
-            return 1
-
-    print("bbox W,S,E,N = %s" % ",".join("%.5f" % v for v in bbox))
     try:
+        options = {"selected": selected, "offline": args.offline, "osm_file": args.osm_file}
+        if args.dry_run:
+            lines = plan(maps_dir, bbox, replace=replace, refresh=refresh, **options)
+            print("\n".join(lines))
+            return int(lines[0].startswith("FAIL"))
+        pending = pack_path(maps_dir, bbox).with_suffix(".layers-pending")
+        retry = pending.is_file()
+        problem = _source_problem(pending, fetch.coast_cache_path(maps_dir, bbox), **options)
+        if problem:
+            print(f"error: {problem}")
+            return 1
+        print("bbox W,S,E,N = %s" % ",".join("%.5f" % v for v in bbox))
         if refresh:
             source()
-        pending = pack_path(maps_dir, bbox).with_suffix(".layers-pending")
-        # A failed import leaves this marker so a retry rebuilds the pack and all layers together.
+        rebuilt = False
+
+        def start_replacement():
+            nonlocal rebuilt
+            # Local imports leave the raw cache untouched, so a retry needs the local source again.
+            write_bytes(pending, b"osm-file" if args.osm_file is not None else b"cli", replace=retry)
+            rebuilt = True
+
         pack = build_pack(
             bbox,
             maps_dir,
-            force=pending.is_file() or ((args.force or refresh or args.osm_file is not None) and not layer_only),
+            force=retry or (not layer_only and (replace or refresh or args.osm_file is not None)),
             log=print,
-            before_publish=pending.touch,
+            before_publish=start_replacement,
             load_osm=source,
         )
-        rebuilt = pending.is_file()
         if layer_only and rebuilt:
             print("map: rebuilding all layers for the replacement pack")
         deferred_rail = False

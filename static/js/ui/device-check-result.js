@@ -75,7 +75,8 @@ function missed(timing, goal, verdict) {
 // Why a finished drive cannot be used as evidence, in the reader's words.
 function doubts(record, { software }) {
   const out = [];
-  if (software) out.push("This browser draws with the processor instead of a graphics chip.");
+  if (record.graphics ? softwareRenderer(record.graphics) : software)
+    out.push("This browser draws with the processor instead of a graphics chip.");
   if (record.shortened) out.push("The drive was shortened for a test.");
   if (record.drive.distance_m < (MIN_M_PER_MINUTE * record.timing.elapsed_s) / 60) out.push("The car hardly moved.");
   return out;

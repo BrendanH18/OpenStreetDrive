@@ -3,7 +3,7 @@
 // the user's layout reports (ui/input.js honours the layout the same way), and every binding is
 // validated on load, so a corrupt or hand-edited preference falls back to the defaults.
 
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { preference } from "./preferences.js";
 
 export const DRIVE_ACTIONS = Object.freeze(["throttle", "brake", "left", "right", "hardBrake"]);
@@ -124,7 +124,7 @@ export function validateBindings(raw, shortcutKeys = []) {
     const list = [];
     for (const key of keys) {
       const normal = normalizeKey(key);
-      if (normal !== key) errors.push(`${action}: ${JSON.stringify(key)} cannot be bound`);
+      if (normal === null || normal !== key) errors.push(`${action}: ${JSON.stringify(key)} cannot be bound`);
       else if (reserved.has(key)) errors.push(`${action}: ${keyLabel(key)} is a shortcut`);
       else if (seen.has(key)) errors.push(`${action}: ${keyLabel(key)} is already ${seen.get(key)}`);
       else {
@@ -172,23 +172,23 @@ export function rebind(bindings, action, slot, key, shortcutKeys = [], { swap = 
     return { bindings: next };
   }
   const conflict = bindingConflict(bindings, action, slot, key, shortcutKeys);
-  if (conflict?.kind === "drive" && swap) {
+  if (conflict?.kind === "drive") {
     const normal = normalizeKey(key);
     const otherSlot = next[conflict.action].indexOf(normal);
     const mine = next[action][slot] ?? null;
     if (mine == null && otherSlot === 0)
-      return { error: `${keyLabel(normal)} is the only key for ${ACTION_LABELS[conflict.action].toLowerCase()}.` };
+      return {
+        error: `${spokenKey(normal)} is the first key for ${ACTION_LABELS[conflict.action]}. You cannot swap it with an empty slot.`,
+      };
+    if (!swap) return { error: conflict.message, conflict };
     if (mine == null) next[conflict.action].splice(otherSlot, 1);
     else next[conflict.action][otherSlot] = mine;
-    if (slot === 1 && next[action].length < 1) next[action].push(normal);
-    else next[action][Math.min(slot, next[action].length)] = normal;
+    next[action][Math.min(slot, next[action].length)] = normal;
     return { bindings: next, swapped: conflict.action };
   }
   if (conflict) return { error: conflict.message, conflict };
-  const normal = normalizeKey(key);
   const keys = next[action];
-  if (slot === 1 && !keys.length) keys.push(normal);
-  else keys[Math.min(slot, keys.length)] = normal;
+  keys[Math.min(slot, keys.length)] = normalizeKey(key);
   return { bindings: next };
 }
 
@@ -224,15 +224,11 @@ export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [
   const status = h("p", { class: "binding-status setting-status", role: "status", "aria-live": "polite" });
   const rows = new Map();
   let capturing = null;
-  const label = (action, slot) => {
-    const key = getBindings()[action][slot];
-    return key == null ? "Add key" : keyLabel(key);
-  };
   const refresh = () => {
     for (const [action, buttons] of rows) {
       buttons.forEach((button, slot) => {
         const key = getBindings()[action][slot];
-        button.textContent = label(action, slot);
+        button.textContent = key == null ? "Add key" : keyLabel(key);
         button.setAttribute(
           "aria-label",
           `${ACTION_LABELS[action]}, ${slot ? "second" : "first"} key: ${key == null ? "none" : spokenKey(key)}. Activate to change.`,
@@ -309,17 +305,13 @@ export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [
       return h("div", { class: "binding-row" }, h("span", { class: "binding-action" }, ACTION_LABELS[action]), buttons);
     }),
   );
-  const reset = h(
-    "button",
-    {
-      type: "button",
-      class: "button",
-      onclick: () => {
-        setBindings(copyBindings());
-        stop("Driving keys reset to WASD, the arrow keys and Space.");
-      },
-    },
+  const reset = actionButton(
     "Reset driving keys",
+    () => {
+      setBindings(copyBindings());
+      stop("Driving keys reset to WASD, the arrow keys and Space.");
+    },
+    "button",
   );
   const preset = h(
     "select",
@@ -336,9 +328,8 @@ export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [
     Object.entries(BINDING_PRESETS).map(([name, p]) => h("option", { value: name }, p.label)),
     h("option", { value: "custom", disabled: true }, "Custom"),
   );
-  const baseRefresh = refresh;
   const refreshAll = () => {
-    baseRefresh();
+    refresh();
     preset.value = matchBindingPreset(getBindings()) ?? "custom";
   };
   refreshAll();

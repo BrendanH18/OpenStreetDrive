@@ -9,7 +9,7 @@
 // again, and where the browser can share files a Share button sends the photo. The last look is
 // remembered for next time.
 
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { TIME_PRESETS, formatClock } from "../sim/world-clock.js";
 import { driveIcon } from "./drive-icons.js";
 import { PhotoEncoder } from "./photo-encoder.js";
@@ -79,7 +79,18 @@ export const SAVE_SCALES = Object.freeze([1, 2]);
 export const MAX_SAVE_PX = 8192;
 export function saveScale(scale, width, height) {
   if (!SAVE_SCALES.includes(scale) || scale === 1) return 1;
-  return Math.max(width, height) * scale <= MAX_SAVE_PX ? scale : 1;
+  return Math.floor(Math.max(width, height) * scale) <= MAX_SAVE_PX ? scale : 1;
+}
+
+// Three floors the dimensions after scaling the pixel ratio. Doubling the rounded
+// live canvas instead can undercount a pixel, even at the 8192 px limit.
+function captureBuffer({ renderer, rendererSize }, requested) {
+  const ratio = renderer.getPixelRatio?.() ?? 1;
+  const size = renderer.getSize?.(rendererSize);
+  const width = size ? size.x * ratio : renderer.domElement.width;
+  const height = size ? size.y * ratio : renderer.domElement.height;
+  const scale = saveScale(requested, width, height);
+  return { ratio, scale, width: Math.floor(width * scale), height: Math.floor(height * scale) };
 }
 // The time-of-day jumps.
 export const TIME_JUMPS = Object.freeze([
@@ -502,7 +513,6 @@ export class PhotoMode {
       { type: "button", class: "chip-button", hidden: true, onclick: () => this.emptyGallery() },
       "Clear photos",
     );
-    this.clockStyle = clockPreference().read();
     this.carCheck = h("input", {
       type: "checkbox",
       checked: true,
@@ -528,7 +538,6 @@ export class PhotoMode {
     const field = (label, control) =>
       h("label", { class: "photo-field" }, h("span", { class: "label" }, label), control);
     const check = (box, text) => h("label", { class: "check" }, box, ` ${text}`);
-    const chip = (text, act) => h("button", { type: "button", class: "chip-button", onclick: act }, text);
     this.copyButton = h(
       "button",
       { type: "button", class: "button quiet", hidden: !canCopyImages(), onclick: () => this.copy() },
@@ -574,12 +583,12 @@ export class PhotoMode {
         h("div", { class: "photo-times", role: "group", "aria-label": "Time of day" }, this.timeButtons),
         slider("Time of day", this.timeInput, this.timeOutput),
         this.weather && field("Weather", this.weather),
-        chip("Reset conditions", () => this.resetConditions()),
+        actionButton("Reset conditions", () => this.resetConditions()),
       ],
       look: [
         h("div", { class: "photo-presets", role: "group", "aria-label": "Look presets" }, this.presetButtons),
         sliders.slice(1),
-        chip("Reset look", () => this.resetLook()),
+        actionButton("Reset look", () => this.resetLook()),
       ],
       frame: [
         field("Guides", this.guide),
@@ -718,13 +727,13 @@ export class PhotoMode {
     this.clockStyle = clockPreference().read();
     document.body.classList.add("photo-mode");
     this.panel.hidden = false;
+    this.syncConditions();
     this.collapse(false);
     this.setGuide(this.guide.value);
     this.setFov(0);
     this.setStop(0);
     this.focusOn("car");
     this.watch();
-    this.syncConditions();
     // (the look from the last photo session, if one was kept)
     const remembered = this.lookPreference.read();
     const look =
@@ -742,6 +751,7 @@ export class PhotoMode {
     if (!this.active) return;
     this.active = false;
     this.session++;
+    this.shareButton.disabled = false;
     this.encoder.close();
     this.cancelTimer(false);
     this.lookPreference.write({ ...this.view.look });
@@ -763,6 +773,7 @@ export class PhotoMode {
   }
 
   updateTimeLabel(hour) {
+    this.hour = hour;
     this.timeOutput.textContent = formatClock(hour);
     this.timeInput.setAttribute("aria-valuetext", this.timeOutput.textContent);
     this.layOut();
@@ -808,17 +819,29 @@ export class PhotoMode {
     this.sizes?.observe(this.panel);
     globalThis.addEventListener?.("resize", () => this.layOut(), { signal });
     const canvas = this.view.renderer?.domElement;
-    let from = null;
-    canvas?.addEventListener?.("pointerdown", (ev) => (from = ev.button ? null : [ev.clientX, ev.clientY]), { signal });
-    canvas?.addEventListener?.(
-      "pointerup",
-      (ev) => {
-        const still = from && Math.hypot(ev.clientX - from[0], ev.clientY - from[1]) < TAP_PX;
-        from = null;
-        if (still) this.focusAtPoint(ev.clientX, ev.clientY);
-      },
-      { signal },
-    );
+    const pointers = new Set();
+    let tap = null;
+    const clear = () => {
+      pointers.clear();
+      tap = null;
+    };
+    const track = (ev) => {
+      if (ev.type === "pointerdown") {
+        pointers.add(ev.pointerId);
+        tap = !ev.button && pointers.size === 1 ? ev : null;
+        return;
+      }
+      if (ev.type !== "pointermove") pointers.delete(ev.pointerId);
+      if (!tap || tap.pointerId !== ev.pointerId) return;
+      const still = Math.hypot(ev.clientX - tap.clientX, ev.clientY - tap.clientY) < TAP_PX;
+      if (still && ev.type === "pointermove") return;
+      tap = null;
+      if (still && ev.type === "pointerup") this.focusAtPoint(ev.clientX, ev.clientY);
+    };
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"])
+      canvas?.addEventListener?.(type, track, { signal, capture: true });
+    globalThis.addEventListener?.("blur", clear, { signal });
+    document.addEventListener("visibilitychange", clear, { signal });
     this.layOut();
   }
 
@@ -826,6 +849,7 @@ export class PhotoMode {
   layOut() {
     const canvas = this.view.renderer?.domElement;
     if (!this.active || !canvas?.style || !this.mount) return;
+    this.showSize();
     const [width, height] = [window.innerWidth, window.innerHeight];
     const box = { x: 0, y: 0, width, height };
     const open = !this.panel.hidden;
@@ -882,7 +906,7 @@ export class PhotoMode {
 
   // What is written on a photo: over a corner, or in a print's foot.
   words() {
-    const hour = Number(this.timeInput.value);
+    const { hour } = this;
     const caption = this.captionInput.value;
     const detail = [
       caption.trim() ? this.place : "",
@@ -1001,7 +1025,6 @@ export class PhotoMode {
       corner: this.cornerSelect.value,
       caption: this.captionInput.value.slice(0, CAPTION_MAX),
     });
-    this.showSize();
     this.layOut();
   }
 
@@ -1009,8 +1032,8 @@ export class PhotoMode {
   showSize() {
     const canvas = this.view?.renderer?.domElement;
     if (!canvas || !this.sizeNote) return null;
-    const size = outputSize(canvas.width, canvas.height, {
-      scale: Number(this.scaleSelect.value),
+    const { width, height } = captureBuffer(this.view, Number(this.scaleSelect.value));
+    const size = outputSize(width, height, {
       guide: this.guide.value,
       crop: this.cropCheck.checked,
       frame: this.frameSelect.value,
@@ -1088,7 +1111,6 @@ export class PhotoMode {
     this.guidePreference.write(guide);
     this.grid.className = `photo-grid photo-guide-${guide}`;
     this.grid.hidden = !this.active || guide === "none";
-    this.showSize();
     this.layOut();
     return guide;
   }
@@ -1174,8 +1196,7 @@ export class PhotoMode {
   }
 
   resetLook() {
-    const defaults = this.view.setLook({ exposure: 0, contrast: 0, saturation: 0, vignette: 0 });
-    this.syncLook(defaults);
+    this.syncLook(this.view.setLook({ ...LOOK_PRESETS.natural.look }));
   }
 
   // Render a fresh frame and put it on the clipboard as a PNG (where the browser allows images there).
@@ -1208,8 +1229,7 @@ export class PhotoMode {
   compose() {
     const renderer = this.view.renderer;
     const canvas = renderer.domElement;
-    const ratio = renderer.getPixelRatio?.() ?? 1;
-    const scale = saveScale(Number(this.scaleSelect.value), canvas.width, canvas.height);
+    const { ratio, scale } = captureBuffer(this.view, Number(this.scaleSelect.value));
     const crop = this.cropCheck.checked && Object.hasOwn(CROPS, this.guide.value);
     const stamp = this.stampCheck.checked;
     const frame = this.frameSelect.value;
@@ -1382,19 +1402,23 @@ export class PhotoMode {
   share() {
     if (!this.active || this.shareButton.disabled || !canShareFiles()) return;
     const session = this.session;
+    const title = stampText(this.place, this.hour, "", this.clockStyle);
+    const name = photoFilename(this.place);
     this.shareButton.disabled = true;
     const done = (message) => {
+      if (session !== this.session) return;
       this.shareButton.disabled = false;
-      if (session === this.session && message) this.status.textContent = message;
+      if (message) this.status.textContent = message;
     };
     try {
       const { source } = this.compose();
       const send = (blob) => {
+        if (session !== this.session) return;
         if (!blob?.size) return done(t("photo.shareFailed"));
-        const file = new File([blob], photoFilename(this.place), { type: "image/png" });
+        const file = new File([blob], name, { type: "image/png" });
         if (!navigator.canShare({ files: [file] })) return done(t("photo.shareFailed"));
         navigator
-          .share({ files: [file], title: stampText(this.place, Number(this.timeInput.value)) })
+          .share({ files: [file], title })
           .then(() => done(t("photo.shared")))
           .catch((err) => done(err?.name === "AbortError" ? "" : t("photo.shareFailed")));
       };

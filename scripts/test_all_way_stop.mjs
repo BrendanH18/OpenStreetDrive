@@ -1,28 +1,20 @@
-// Stop signs: the order vehicles go in at an all-way stop, for the driven car and for traffic, and
-// left turns at a stop sign yielding to oncoming traffic. The queue's rules (first to stop goes
-// first, right before left on a tie, opposite sides together, a left turn waiting, four at once),
-// what the car senses and models are told, closed-loop drives with traffic, and the audit.
-// node --experimental-default-type=module scripts/test_all_way_stop.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt, headingAt, wrapAngle } = await import("../static/js/map/mapdata.js");
+import { bareMap } from "./drive_lab_maps.mjs";
+import { stopPack, westRoutes } from "./junction_fixtures.mjs";
+import { approachingCar, westApproach } from "./junction_drives.mjs";
+const { MapData, pointAt, wrapAngle } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { AllWayStops, TIE_S } = await import("../static/js/sim/all-way.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { decide, drive, withFleet } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
 const { DeadlockDetector } = await import("../static/js/brain/safety.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { rng } = await import("../static/js/common.js");
-const fs = await import("node:fs");
 
 // Two-way streets crossing at the origin, one lane each way 3.2 m wide, a stop sign on every arm
 // (`allWay`: false makes it a two-way stop on the east-west street only) with its line 8 m before
@@ -30,119 +22,24 @@ const fs = await import("node:fs");
 const ARM = 150,
   LINE = ARM - 8,
   HALF = 1.6;
-const ARMS = { w: 180, e: 0, n: 90, s: -90 };
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
 function junction({ allWay = true } = {}) {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [],
-    stops = [];
-  for (const [arm, deg] of Object.entries(ARMS))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const [arm] of Object.entries(ARMS))
-    for (const [id, from, to, inbound] of [
-      [`${arm}_in`, arm, "c", true],
-      [`${arm}_out`, "c", arm, false],
-    ]) {
-      const pts = [ends[from], ends[to]],
-        [rx, ry] = right(...pts);
-      const signed = inbound && (allWay || arm === "w" || arm === "e");
-      if (signed) stops.push({ id: `stop_${arm}`, edge: id, s_line: LINE, all_way: allWay, junction: "c" });
-      edges.push({
-        id,
-        from,
-        to,
-        pts,
-        length: ARM,
-        lanes: 1,
-        lane_width: 3.2,
-        lane_offsets: [HALF],
-        asphalt: [-3.2, 3.2],
-        parking: [0, 0],
-        cls: "residential",
-        limit: 11.1,
-        oneway: false,
-        name: arm === "w" || arm === "e" ? "West Street" : "North Street",
-        ...(signed ? { control: { type: "stop", id: `stop_${arm}`, s_line: LINE, all_way: allWay } } : {}),
-      });
-      lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
-    }
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [],
-    stops,
-    buildings: [],
-  });
-  // routes from the west arm: straight on, left (north) or right (south)
-  const routeData = (exit) => ({
-    id: `to_${exit}`,
-    polyline: resample(joinLanes(map.lane("w_in", 0).pts, map.lane(exit, 0).pts)),
-    edges: ["w_in", exit],
-    turns: exit === "e_out" ? [] : [{ at_m: ARM, dir: exit === "n_out" ? "left" : "right" }],
-    start_s: 0,
-    goal_s: 120,
-  });
-  return { map, routeData };
-}
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
+  const map = new MapData(stopPack(ARM, LINE, { allWay, stops: ["w", "e"] }));
+  return { map, routeData: westRoutes(map, ARM) };
 }
 const { map, routeData } = junction();
 const STRAIGHT = routeData("e_out"),
   LEFT = routeData("n_out");
-const FRONT = (() => {
-  const c = new Vehicle(0, 0, 0, 0);
-  return c.spec.length - c.spec.rearOverhang;
-})();
+const FRONT = CAR.length - CAR.rearOverhang;
 // where the car's front bumper is `toLine` metres short of its line
 const egoX = (toLine) => -8 - toLine - FRONT;
 
 function setup({ x = egoX(20), v = 6, route = STRAIGHT, on = map } = {}) {
-  setWeather("dry");
-  const world = new World(on, { parked: 0, pedestrians: 0 });
-  Object.assign(world.ego, { x, y: -HALF, psi: 0, v });
-  world.resetContactHistory();
-  world.route = new Route(route, on);
-  world.destination = world.route.endPoint();
-  world.npcs = [];
-  world._road = world.roadInfo();
-  return world;
+  return westApproach(on, route, x, v, HALF);
 }
 // A traffic car on `arm`'s inbound lane, `toLine` metres (front bumper) short of its line, planning
 // to leave by `exit` ("e_out", ...). With a fleet, it drives itself.
-function npc(world, id, arm, toLine, { v = 0, exit = null, fleet = null, react = 0.5 } = {}) {
-  const lane = world.map.lane(`${arm}_in`, 0),
-    s = LINE - toLine - FRONT,
-    p = pointAt(lane.pts, lane.cum, s);
-  const n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
-  const out = exit || { w: "e_out", e: "w_out", n: "s_out", s: "n_out" }[arm];
-  Object.assign(n, {
-    id,
-    v0: 11,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react, lcRate: 0 },
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-  });
-  n.path = new NpcPath(world.map, fleet?.random || rng(1));
-  n.path.start(`${arm}_in`, 0, s, [[out, 0]]);
-  (fleet ? fleet.vehicles : world.npcs).push(n);
-  return n;
+function npc(world, id, arm, toLine, options) {
+  return approachingCar(world, id, arm, LINE - toLine - FRONT, options);
 }
 // Put a vehicle in the queue as having stopped at its line at time `t`.
 function arrive(world, n, edge, t, turn = "straight") {
@@ -151,11 +48,6 @@ function arrive(world, n, edge, t, turn = "straight") {
   world.t = t;
   world.allWay.note(n, control, edge, turn, 1, 0, world);
   world.t = was;
-}
-function decide(world) {
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  return { snap, candidates, ...simulateAll(candidates, snap, world) };
 }
 // Stop the car at its line for a full second, as the audit sees it, without moving anything else.
 function stopAtLine(world) {
@@ -200,7 +92,6 @@ function refresh(world) {
   // a vehicle that never stopped is not in the queue
   q.note(c, map.edges.get("n_in").control, "n_in", "straight", 3, 5, world);
   assert.equal(q.status(c, world), null);
-  console.log("✓ the first vehicle to stop goes first, and the next goes once it has crossed the junction");
 }
 
 {
@@ -220,7 +111,6 @@ function refresh(world) {
   arrive(world2, a, "w_in", 10);
   arrive(world2, b, "s_in", 10 + TIE_S * 1.2);
   assert.ok(world2.allWay.status(a, world2).go && !world2.allWay.status(b, world2).go);
-  console.log("✓ two that stop together go right before left; a later one waits wherever it is");
 }
 
 {
@@ -238,18 +128,14 @@ function refresh(world) {
   assert.deepEqual(pair(10, "left", 10.5, "straight"), [false, true], "a left turn waits for the other side on a tie");
   assert.deepEqual(pair(10, "left", 12, "straight"), [true, false], "but goes first if it stopped first");
   assert.deepEqual(pair(10, "left", 10, "left"), [true, true], "opposing left turns pass in front of each other");
-  console.log("✓ from opposite sides vehicles go together, unless one turns left, which waits on a tie");
 }
 
 {
   // four at once, each with one on its right: the first to stop goes, then the rest in turn
   const world = new World(map, { parked: 0, pedestrians: 0 }),
     q = world.allWay;
-  const cars = ["w", "s", "e", "n"].map((arm, i) => {
-    const n = { id: arm };
-    arrive(world, n, `${arm}_in`, 10 + i * 0.1);
-    return n;
-  });
+  const cars = ["w", "s", "e", "n"].map((id) => ({ id }));
+  for (const [i, n] of [...cars.entries()].reverse()) arrive(world, n, `${n.id}_in`, 10 + i * 0.1);
   assert.deepEqual(
     cars.map((n) => q.status(n, world).go),
     [true, false, false, false],
@@ -261,7 +147,13 @@ function refresh(world) {
     [false, false, true],
     "then the one it held up, and so on round",
   );
-  console.log("✓ four vehicles stopping together do not deadlock: the first to stop goes, then the rest");
+  const tied = new World(map, { parked: 0, pedestrians: 0 });
+  for (const n of cars.toSorted((a, b) => b.id.localeCompare(a.id))) arrive(tied, n, `${n.id}_in`, 10);
+  assert.deepEqual(
+    cars.filter((n) => tied.allWay.status(n, tied).go).map((n) => n.id),
+    ["e"],
+    "the lowest ID breaks an exact four-way tie even when inserted last",
+  );
 }
 
 {
@@ -278,8 +170,17 @@ function refresh(world) {
   assert.equal(snap.target.v, 0);
   assert.ok(snap.target.reasons.includes("waiting its turn"));
   assert.ok(rejected.fails_to_yield > 0, JSON.stringify(rejected));
-  assert.ok(eligible.every((c) => !c.sim.crosses_stop_line));
-  assert.equal(new RulesBrain().decideSync(snap, eligible).motion, "stop");
+  assert.ok(
+    eligible.some((c) => c.id === "stop_at_line"),
+    "a stop at the line remains available",
+  );
+  for (const c of eligible) assert.equal(c.sim.crosses_stop_line, false, c.id);
+  const choice = new RulesBrain().decideSync(snap, eligible);
+  assert.equal(choice.motion, "stop");
+  assert.ok(
+    choice.candidateId && eligible.some((c) => c.id === choice.candidateId && Math.abs(c.sim.end_speed) < 0.2),
+    "Rules selected an eligible stop",
+  );
   // once it has gone, it is the car's turn
   world.allWay.forget(other);
   world.npcs = [];
@@ -292,14 +193,13 @@ function refresh(world) {
     "drives on",
   );
   assert.equal(new RulesBrain().decideSync(after.snap, after.eligible).motion, "drive");
-  console.log("✓ stopped at an all-way stop after a car on its right, the car waits for it, then goes");
 }
 
 {
   // what decision models and LLMs see
   const world = setup({ x: egoX(0.8), v: 0 });
-  arrive(world, npc(world, "first", "e", 0.8), "e_in", -5, "left");
   arrive(world, npc(world, "second", "s", 0.8), "s_in", -4);
+  arrive(world, npc(world, "first", "e", 0.8), "e_in", -5, "left");
   stopAtLine(world);
   const { snap, candidates, eligible } = decide(world);
   const state = toJevState(snap, candidates, {}, "test");
@@ -334,9 +234,6 @@ function refresh(world) {
   assert.equal(plain.snap.intersection.priority, null);
   assert.equal(toJevState(plain.snap, plain.candidates, {}, "test").intersection.priority, undefined);
   assert.ok(!buildQuestions(plain.snap, plain.eligible).questions.motion.criteria.stop.includes("all-way"));
-  console.log(
-    "✓ models get the car's place in the queue, a situation line and a motion criterion while it waits its turn",
-  );
 }
 
 {
@@ -350,7 +247,6 @@ function refresh(world) {
   const { snap } = decide(world);
   assert.equal(snap.intersection.priority.go, true);
   assert.equal(world.allWay.status(world.ego, world).go, false, "though it is not the car's turn");
-  console.log("✓ a vehicle the car cannot see does not hold it at an all-way stop");
 }
 
 {
@@ -372,23 +268,25 @@ function refresh(world) {
   world.visibleObstaclesNear = (x, y, r) => world.obstaclesNear(x, y, r).filter((o) => !hidden.has(o));
   const { snap } = decide(world);
   assert.deepEqual([snap.intersection.priority.go, snap.intersection.priority.wait_for], [false, "visible_right"]);
-  console.log("✓ the car's turn is worked out from the vehicles it can see, not from hidden ones");
 }
 
 {
   // the audit: going out of turn fails to yield, seen or not; on its turn it does not
+  function advance(world, v) {
+    world.ego.v = v;
+    world.ego.x += v / 30;
+    world.tick++;
+    world.t += 1 / 30;
+    refresh(world);
+    world.audit(1 / 30, world.roadInfo());
+  }
   const run = (first) => {
     const world = setup({ x: egoX(0.8), v: 0 });
     const other = npc(world, "other", "s", 0.8);
     arrive(world, other, "s_in", first ? -5 : world.t + 0.5 + TIE_S * 2);
     stopAtLine(world);
     for (let k = 0; k < 45; k++) {
-      world.ego.v = 4;
-      world.ego.x += 4 / 30;
-      world.tick++;
-      world.t += 1 / 30;
-      refresh(world);
-      world.audit(1 / 30, world.roadInfo());
+      advance(world, 4);
       if (world.events.some((e) => e.type === "failed_to_yield"))
         return world.events.filter((e) => e.type === "failed_to_yield");
     }
@@ -402,24 +300,14 @@ function refresh(world) {
   // a car that overshot the line and made its stop past it, then went out of turn, counts too
   const over = setup({ x: egoX(-0.8), v: 0 });
   arrive(over, npc(over, "first", "s", 0.8), "s_in", -5);
-  for (let i = 0; i < 30; i++) {
-    over.tick++;
-    over.t += 1 / 30;
-    refresh(over);
-    over.audit(1 / 30, over.roadInfo());
-  }
+  for (let i = 0; i < 30; i++) advance(over, 0);
   assert.ok(
     over.egoStop.completed && over.allWay.status(over.ego, over).go === false,
     "stopped past the line, not its turn",
   );
   const counted = [];
   for (let k = 0; k < 45; k++) {
-    over.ego.v = 4;
-    over.ego.x += 4 / 30;
-    over.tick++;
-    over.t += 1 / 30;
-    refresh(over);
-    over.audit(1 / 30, over.roadInfo());
+    advance(over, 4);
     counted.push(...over.events.filter((e) => e.type === "failed_to_yield").map((e) => [e.to, e.with]));
   }
   assert.deepEqual(counted, [["all-way stop", "first"]]);
@@ -431,12 +319,7 @@ function refresh(world) {
   for (let k = 0; k < 150; k++) {
     // 0.4 m/s for 3 s, then stop and go, twice
     const v = k < 90 ? 0.4 : ([1, 0, 1, 0, 2][Math.floor((k - 90) / 12)] ?? 2);
-    creep.ego.v = v;
-    creep.ego.x += v / 30;
-    creep.tick++;
-    creep.t += 1 / 30;
-    refresh(creep);
-    creep.audit(1 / 30, creep.roadInfo());
+    advance(creep, v);
     crept.push(...creep.events.filter((e) => e.type === "failed_to_yield").map((e) => [e.to, e.with, k < 90]));
   }
   assert.deepEqual(crept, [["all-way stop", "first", true]]);
@@ -448,12 +331,7 @@ function refresh(world) {
   for (let k = 0; k < 90; k++) {
     if (k === 45) ended.route = null;
     const v = k < 45 ? 0.8 : k < 60 ? 0 : 2; // over the line, stop past it, route ends, go
-    ended.ego.v = v;
-    ended.ego.x += v / 30;
-    ended.tick++;
-    ended.t += 1 / 30;
-    refresh(ended);
-    ended.audit(1 / 30, ended.roadInfo());
+    advance(ended, v);
     again.push(...ended.events.filter((e) => e.type === "failed_to_yield").map((e) => e.with));
   }
   assert.deepEqual(again, ["first"]);
@@ -463,18 +341,10 @@ function refresh(world) {
   stopAtLine(ended);
   const replaced = [];
   for (let k = 0; k < 45; k++) {
-    ended.ego.v = 2;
-    ended.ego.x += 2 / 30;
-    ended.tick++;
-    ended.t += 1 / 30;
-    refresh(ended);
-    ended.audit(1 / 30, ended.roadInfo());
+    advance(ended, 2);
     replaced.push(...ended.events.filter((e) => e.type === "failed_to_yield").map((e) => e.with));
   }
   assert.deepEqual(replaced, ["first"]);
-  console.log(
-    "✓ going out of turn at an all-way stop counts as a failure to yield once, also after a stop made past the line; on the car's turn it does not",
-  );
 }
 
 {
@@ -512,7 +382,6 @@ function refresh(world) {
     false,
     "the route's left turn takes precedence over an indicator",
   );
-  console.log("✓ manual left turns use the indicator for all-way priority, while routed turns use the route");
 }
 
 {
@@ -546,26 +415,8 @@ function refresh(world) {
     detector.update(world, snap, 13);
     assert.equal(world.stuckFor, 0, `still stopping at line distance ${bumper}`);
   }
-  console.log("✓ a retained stop behind the car permits stall recovery, while stops and oncoming waits still hold");
 }
 
-// closed loop with real traffic drivers
-function drive(world, fleet, { seconds = 40, watch = () => {} } = {}) {
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const dt = 1 / 30;
-  for (let i = 0; i < seconds / dt && world.route; i++) {
-    stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-    watch(world, autopilot);
-  }
-  return autopilot;
-}
-function withFleet(world) {
-  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 3 });
-  fleet.nextPull = fleet.nextPark = 1e9;
-  return fleet;
-}
 // the order vehicles enter the junction (front within 5 m of the centre), and any two from
 // crossing approaches inside it together
 function junctionLog(_world) {
@@ -607,7 +458,6 @@ for (const allWay of [true, false]) {
   assert.ok(forgotten > 5, `${forgotten} decisions past the line with the stop forgotten`);
   assert.deepEqual([world.route === null, world.violations.stop_signs_run], [true, 0]);
 }
-console.log("✓ past a stop line, models are told to clear the junction, not to hold for the stop");
 
 {
   // a car from the right stops just before the car and is slow to move off: it goes first all the same
@@ -655,7 +505,6 @@ for (const [arm, exit] of [
   assert.deepEqual([world.violations.collisions, world.violations.failed_to_yield], [0, 0]);
   assert.ok(world.route === null, "arrived");
 }
-console.log("✓ traffic that stops after the car, on any side, waits while the car turns left");
 
 {
   // four arrivals close together: everyone gets through, none in the junction with crossing traffic
@@ -680,6 +529,10 @@ console.log("✓ traffic that stops after the car, on any side, waits while the 
   // a left turn at a two-way stop: an oncoming car pulling away from its own stop is waited for
   const two = junction({ allWay: false }),
     route = two.routeData("n_out");
+  assert.equal(two.map.stops.size, 2);
+  assert.equal(two.map.stops.get("stop_w")?.all_way, false);
+  assert.equal(map.stops.size, 4);
+  assert.equal(map.stops.get("stop_w")?.all_way, true, "the original junction still has an all-way stop");
   const world = setup({ x: egoX(0.8), v: 0, on: two.map, route });
   stopAtLine(world);
   const p = pointAt(two.map.lane("e_in", 0).pts, two.map.lane("e_in", 0).cum, LINE - 3);
@@ -701,9 +554,6 @@ console.log("✓ traffic that stops after the car, on any side, waits while the 
   stopAtLine(ahead);
   ahead.npcs = world.npcs;
   assert.equal(decide(ahead).snap.intersection.oncoming, null);
-  console.log(
-    "✓ turning left at a stop sign, the car waits for an oncoming car pulling away, once its own stop is made",
-  );
 }
 
 function auditDrive(world, path, seconds = 3) {
@@ -756,9 +606,6 @@ function auditDrive(world, path, seconds = 3) {
       );
       assert.equal(world.lastSignal?.exit ?? null, null, "the old left-turn audit context was cleared");
     }
-  console.log(
-    "✓ straight and right stop departures do not mislabel through traffic, including manual drives with a misleading indicator",
-  );
 }
 
 {
@@ -784,9 +631,6 @@ function auditDrive(world, path, seconds = 3) {
           `${manual ? "manual" : "routed"} ${turn} with signal ${signal}`,
         );
       }
-  console.log(
-    "✓ routed and manual left turns and U-turns at stop signs are audited with no indicator or a misleading right indicator",
-  );
 }
 
 {
@@ -821,16 +665,13 @@ function auditDrive(world, path, seconds = 3) {
     events.map((e) => [e.to, e.with]),
     [["oncoming traffic", "oncoming"]],
   );
-  console.log("✓ turning left at a stop sign in front of an oncoming car counts as a failure to yield");
 }
 
 {
   // Real maps: traffic alone, many cars, at The Annex's all-way stops (Toronto has the most). Two
   // cars from crossing approaches (read from their paths) are never both moving in a junction box,
   // and the queues drain.
-  const real = new MapData(
-    JSON.parse(fs.readFileSync(new URL("../data/maps/4a96d42cb3f2.v6.pack.json", import.meta.url))),
-  );
+  const real = bareMap("4a96d42cb3f2.v7.pack.json");
   const world = new World(real, { parked: 0, pedestrians: 0 });
   world.ego.x = 1e5;
   world.ego.y = 1e5; // out of the way
@@ -839,9 +680,9 @@ function auditDrive(world, path, seconds = 3) {
   const junctions = new Map();
   for (const st of real.stops.values()) if (st.all_way) junctions.set(st.junction, real.nodes.get(st.junction));
   let together = 0,
-    entries = 0,
     longest = 0;
-  const seen = new Set();
+  const seen = new Set(),
+    claims = new Set();
   const dt = 1 / 20;
   for (let k = 0; k < 180 / dt; k++) {
     fleet.step(dt);
@@ -849,11 +690,7 @@ function auditDrive(world, path, seconds = 3) {
     world.tick++;
     for (const node of junctions.values()) {
       const inside = fleet.vehicles.filter((n) => Math.hypot(n.x - node.x, n.y - node.y) < 6 && n.v > 0.5);
-      for (const n of inside)
-        if (!seen.has(`${n.id}@${node.id}`)) {
-          seen.add(`${n.id}@${node.id}`);
-          entries++;
-        }
+      for (const n of inside) seen.add(`${n.id}@${node.id}`);
       const from = (n) => n.path.edges.find((e) => e.to === node.id && e.sEnd > n.path.s - 25);
       for (const a of inside)
         for (const b of inside)
@@ -862,17 +699,26 @@ function auditDrive(world, path, seconds = 3) {
             if (rel > Math.PI / 4 && rel < (Math.PI * 3) / 4) together++;
           }
     }
-    for (const e of world.allWay.entries.values()) longest = Math.max(longest, world.t - e.arrived);
+    for (const e of world.allWay.entries.values()) {
+      claims.add(e);
+      longest = Math.max(longest, world.t - e.arrived);
+    }
   }
-  assert.ok(entries > 100, `${entries} entries into all-way junctions`);
+  assert.ok(seen.size > 100, `${seen.size} entries into all-way junctions`);
   assert.equal(together, 0, `${together} ticks with crossing cars moving in a junction together`);
+  const earlier = [...claims].filter((e) => e.arrived <= world.t - 30);
+  assert.ok(earlier.length > 0, "observed queue claims with time to clear");
+  for (const e of earlier) {
+    const visit = `${e.vehicle.id}@${e.junction}`;
+    assert.equal(e.going, true, `${visit} set off on its turn`);
+    assert.ok(world.allWay.entries.get(e.vehicle) !== e, `${visit} left the queue`);
+    assert.ok(seen.has(visit), `${visit} drove through the junction`);
+  }
   assert.ok(longest < 30, `the longest wait in a queue was ${longest.toFixed(1)} s`);
   console.log(
-    `✓ in 3 minutes of Toronto traffic, ${entries} entries into all-way stops, never two crossing cars moving inside together (longest wait ${longest.toFixed(1)} s)`,
+    `✓ in 3 minutes of Toronto traffic, ${seen.size} junction visits, ${claims.size} queue claims, no crossing conflicts (longest wait ${longest.toFixed(1)} s)`,
   );
 }
-
-console.log("All all-way stop checks passed.");
 
 // The Autopilot is done with: end here, as every check that builds one does (AGENTS.md).
 process.exit(0);

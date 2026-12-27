@@ -1,30 +1,42 @@
-// Node 22: node --experimental-default-type=module scripts/test_k3_sim-brain_map.mjs
-// The map and route reports (static/js/map/map-report.js, static/js/map/route-report.js) on Kitsilano and
-// on a routed drive there: each report's numbers against the map and route they read, the errors for a
-// bad argument, and that reading every report leaves the route's tracking hint where it was.
-import { performance } from "node:perf_hooks";
-import assert from "./safe_assert.mjs";
-const { drive, map, started } = await import("./k2_sim_brain_fixture.mjs");
+import { test } from "./named_checks.mjs";
+import assert, { assertFields, near } from "./safe_assert.mjs";
+const { drive, map } = await import("./k2_sim_brain_fixture.mjs");
 const m = await import("../static/js/map/map-report.js");
 const r = await import("../static/js/map/route-report.js");
 const { signalTimetable } = await import("../static/js/sim/signal-timetable.js");
 const { explainSight } = await import("../static/js/sim/sight-report.js");
 const { approachPhase } = await import("../static/js/sim/signals.js");
+const { MapData } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { browserRoute } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 const sum = (rows, field) => rows.reduce((n, row) => n + row[field], 0);
 
 const { world } = drive();
 const route = world.route;
 const hintBefore = route.hint;
 const firstEdge = route.edges[0];
+const edgeData = () =>
+  Array.from(map.edges, ([key, e]) => {
+    const { id, from, to, name, cls, length, limit, lanes, oneway, control } = e;
+    return [key, id, from, to, name, cls, length, limit, lanes, oneway, control?.type, control?.id, control?.s_line];
+  });
+const edgesBefore = edgeData();
+
+// One-way roads in a straight chain, with one lane and a 10 m/s speed limit.
+function chain(...lengths) {
+  const nodes = [{ id: "n0", x: 0, y: 0 }];
+  const profile = { oneway: true, lanes: 1, lane_offsets: [0], asphalt: [-2, 2], limit: 10 };
+  const edges = lengths.map((length, i) => {
+    const a = nodes[i],
+      b = { id: `n${i + 1}`, x: a.x + length, y: 0 };
+    nodes.push(b);
+    const pts = [a.x, b.x].map((x) => [x, 0]);
+    return { ...profile, id: `e${i}`, name: `Road ${i}`, from: a.id, to: b.id, length, pts };
+  });
+  const lanes = edges.map(({ id, pts }) => ({ edge: id, idx: 0, pts }));
+  return new MapData({ nodes, edges, lanes, intersections: [], stops: [], buildings: [] });
+}
 
 test("mapSummary counts what the map holds", () => {
   const s = m.mapSummary(map);
@@ -76,8 +88,9 @@ test("turnOptions gives the ways on with the routers' verdict on each", () => {
     assert.ok(taken?.drivable, "the route's own next edge is drivable");
   }
   for (const w of ways) {
-    assert.ok(Math.abs(w.angle_deg) <= 180);
-    assert.equal(w.drivable, Math.abs(w.angle_deg) <= 130);
+    const angle = map.turnAngle(firstEdge, w.edge);
+    near(w.angle_deg, (angle * 180) / Math.PI, 0.05);
+    assert.equal(w.drivable, Math.abs(angle) <= m.SHARP_TURN_RAD);
     assert.ok(["straight", "left", "right", "uturn"].includes(w.turn));
   }
   assert.throws(() => m.turnOptions(map, "no-such-edge"), /the map has no road no-such-edge/);
@@ -87,7 +100,7 @@ test("sharpTurns lists only joins over 130 degrees, the sharpest first", () => {
   const sharp = m.sharpTurns(map);
   assert.ok(sharp.length > 0);
   for (const [i, t] of sharp.entries()) {
-    assert.ok(Math.abs(t.angle_deg) > 130);
+    assert.ok(Math.abs(map.turnAngle(t.from, t.to)) > m.SHARP_TURN_RAD);
     if (i) assert.ok(Math.abs(sharp[i - 1].angle_deg) >= Math.abs(t.angle_deg));
   }
   assert.ok(
@@ -98,6 +111,7 @@ test("sharpTurns lists only joins over 130 degrees, the sharpest first", () => {
 });
 
 test("deadEnds, reachableFrom and connectivity agree on how the streets connect", () => {
+  assert.deepEqual(m.deadEnds(chain(10, 20, 30)), { starts: ["e0"], ends: ["e2"] });
   const dead = m.deadEnds(map);
   for (const id of dead.ends)
     assert.equal(
@@ -145,10 +159,18 @@ test("streetIndex and findStreet find a street by part of its name", () => {
 });
 
 test("shortEdges lists the junction links, the shortest first", () => {
-  const short = m.shortEdges(map, 8);
-  assert.ok(short.every((row) => row.length_m < 8));
-  for (let i = 1; i < short.length; i++) assert.ok(short[i - 1].length_m <= short[i].length_m);
-  assert.ok(m.shortEdges(map, 1000).length >= short.length);
+  const links = m.shortEdges(chain(7.999, 8, 8.001, 4), 8);
+  assert.deepEqual(
+    links.map((row) => row.edge),
+    ["e3", "e0"],
+  );
+  assert.equal(links[1].length_m, 8);
+  for (const limit of [8, 1000]) {
+    const short = m.shortEdges(map, limit);
+    const ids = [...map.edges.values()].filter((e) => e.length < limit).map((e) => e.id);
+    assert.deepEqual(short.map((row) => row.edge).sort(), ids.sort());
+    for (let i = 1; i < short.length; i++) assert.ok(short[i - 1].length_m <= short[i].length_m);
+  }
   assert.throws(() => m.shortEdges(map, 0), /above 0/);
 });
 
@@ -168,7 +190,7 @@ test("describeEdge and describeJunction say one street and one junction as data"
   assert.ok(j.streets.length >= 1);
   assert.throws(() => m.describeJunction(map, "n-nowhere"), /no node n-nowhere/);
   const signal = map.intersections.values().next().value;
-  const vertex = [...map.junctionNodes(signal)][0];
+  const vertex = signal.vertices[0];
   assert.equal(m.describeJunction(map, vertex).signal, signal.id);
 });
 
@@ -176,15 +198,16 @@ test("locate and locateWords say where the car is", () => {
   const { x, y, psi } = world.ego;
   const at = m.locate(map, x, y, psi);
   const road = world.roadInfo();
-  assert.equal(at.on_road, true);
-  assert.equal(at.edge, road.lane.edge);
-  assert.equal(at.lane, road.lane.idx);
+  assertFields(at, { on_road: true, edge: road.lane.edge, lane: road.lane.idx });
   assert.ok(Math.abs(at.lateral_m) < 0.5 && Math.abs(at.heading_error_deg) < 5);
   assert.ok(at.junction.distance_m >= 0);
   const words = m.locateWords(map, x, y, psi);
   assert.match(words, /^on .+ \(e\d+, lane \d of \d\), \d+\.\d m along/);
   assert.equal(m.locate(map, 1e6, 1e6).edge, null);
-  assert.match(m.locateWords(map, 1e6, 1e6), /^no lane within 60 m/);
+  const street = chain(100);
+  assert.match(m.locateWords(street, 10, 30), /^28 m off Road 0 /);
+  assert.match(m.locateWords(street, 10, 50), /^off Road 0 \(e0, lane 1 of 1\), 10\.0 m along, 50\.00 m left/);
+  assert.match(m.locateWords(street, 10, 61), /^no lane within 60 m/);
   assert.throws(() => m.locate(map, NaN, 0), /finite metres/);
   assert.throws(() => m.locate(map, 0, 0, "north"), /heading in radians/);
   console.log(`  ${words}`);
@@ -219,8 +242,7 @@ test("routeControlsTable and routeLaneMoves list the controls and lane moves in 
 test("routeSummary counts what the route asks of a driver", () => {
   const s = r.routeSummary(route);
   assert.ok(Math.abs(s.length_m - route.length) < 0.1);
-  assert.equal(s.turn_count, route.turns.length);
-  assert.equal(s.control_count, route.controls.length);
+  assertFields(s, { turn_count: route.turns.length, control_count: route.controls.length });
   assert.equal(
     Object.values(s.turns).reduce((a, b) => a + b, 0),
     route.turns.length,
@@ -259,26 +281,30 @@ test("routeSpeedPlan and freeFlowTime bound how fast the route can be driven", (
 });
 
 test("timeLost says on which stretch of the route a drive lost its time", () => {
-  // Driven at the speed plan, but for 20 s stood still 250 m along.
+  // Drive 400 m at 10 m/s, waiting 20 seconds at the 250 m mark.
+  const polyline = [0, 200, 400].map((x) => [x, 0]);
+  const straight = new Route({ edges: ["e0"], polyline }, chain(400));
+  assert.equal(r.freeFlowTime(straight).seconds, 40);
   const rows = [];
-  let t = 0,
-    s = 0,
-    stood = 0;
-  while (s < Math.min(390, route.length - 1)) {
-    const [x, y] = route.pointAt(s);
-    rows.push({ t, x, y });
-    t += 0.1;
-    if (s >= 250 && stood < 20) stood += 0.1;
-    else s += 0.1 * r.routeSpeedPlan(route, { step: 5 })[Math.floor(s / 5)].speed_mps;
+  for (let t = 0, x = 0; t <= 60; t++) {
+    rows.push({ t, x, y: 0 });
+    if (t < 25 || t >= 45) x += 10;
   }
-  const lost = r.timeLost(route, rows);
-  assert.equal(lost[0].from_m, 200);
-  assert.ok(Math.abs(lost[0].lost_s - 20) < 1.5, `lost ${lost[0].lost_s} s`);
-  assert.ok(Math.abs(lost[0].stood_s - 20) < 0.5);
-  for (const row of lost.slice(1)) assert.ok(Math.abs(row.lost_s) < 1.5, `${row.from_m} m: ${row.lost_s} s`);
-  assert.equal(r.timeLost(route, rows, { top: 1 }).length, 1);
-  const away = rows.map((row) => ({ ...row, x: row.x + 5000 }));
-  assert.equal(r.timeLost(route, away).length, 0);
+  const lost = r.timeLost(straight, rows);
+  assert.deepEqual(
+    lost.map((row) => row.from_m),
+    [200, 0, 100, 300],
+  );
+  for (const row of lost) {
+    const pause = row.from_m === 200 ? 20 : 0;
+    assert.equal(row.free_s, 10);
+    assert.equal(row.taken_s, 10 + pause);
+    assertFields(row, { lost_s: pause, stood_s: pause });
+  }
+  assert.deepEqual(r.timeLost(straight, rows, { top: 1 }), [lost[0]]);
+  const away = rows.map((row) => ({ ...row, y: 50 }));
+  assert.equal(r.timeLost(straight, away).length, 0);
+  assert.equal(straight.hint, 0);
   assert.throws(() => r.timeLost(route, rows, { stretch: 0 }), /stretch must be metres above 0/);
   assert.throws(() => r.timeLost(route, null), TypeError);
 });
@@ -302,9 +328,7 @@ test("routeProgress says how far along a drive is", () => {
   assert.equal(start.edge, firstEdge);
   if (route.controls.length) assert.equal(start.next_control.type, route.controls[0].control.type);
   const end = r.routeProgress(route, route.length + 50);
-  assert.equal(end.share, 1);
-  assert.equal(end.remaining_m, 0);
-  assert.equal(end.next_turn, null);
+  assertFields(end, { share: 1, remaining_m: 0, next_turn: null });
   const mid = r.routeProgress(route, route.length / 2);
   assert.ok(mid.share > 0.49 && mid.share < 0.51);
   assert.throws(() => r.routeProgress(route, NaN), /finite distance along the route/);
@@ -327,7 +351,7 @@ test("routeDivergence says where two routes part, and routeRevisits what a route
       break;
     }
   }
-  assert.ok(other, "a second route");
+  assert.ok(other !== null, "a second route");
   const d = r.routeDivergence(route, other);
   assert.equal(d.same, false);
   assert.equal(d.shared_from_start + d.only_first.length + d.shared_to_end, route.edges.length);
@@ -346,18 +370,32 @@ test("routeDivergence says where two routes part, and routeRevisits what a route
 
 test("routeGeoJSON gives the line, the controls and the turns", () => {
   const g = r.routeGeoJSON(route);
-  assert.equal(g.type, "FeatureCollection");
-  assert.equal(g.crs, "local metres");
+  assertFields(g, { type: "FeatureCollection", crs: "local metres" });
   const line = g.features[0];
   assert.equal(line.geometry.type, "LineString");
   assert.equal(line.geometry.coordinates.length, Math.ceil(route.length / 5) + 1);
   assert.equal(g.features.filter((f) => f.properties.kind === "control").length, route.controls.length);
   assert.equal(g.features.filter((f) => f.properties.kind === "turn").length, route.turns.length);
-  const origin = map.pack.origin;
-  const ll = r.routeGeoJSON(route, { lonLat: true, everyM: 20 });
-  for (const [lon, lat] of ll.features[0].geometry.coordinates) {
-    assert.ok(Math.abs(lon - origin.lon) < 0.05 && Math.abs(lat - origin.lat) < 0.05);
+  const local = { pack: { origin: { lon: -100, lat: 60 } }, edges: new Map() };
+  const points = [
+    [-556.6, 1105.74],
+    [556.6, -1105.74],
+  ];
+  const path = new Route({ edges: [], polyline: points }, local);
+  const ll = r.routeGeoJSON(path, { lonLat: true, everyM: 3000 });
+  assert.equal(ll.crs, "lon/lat");
+  const coords = ll.features[0].geometry.coordinates;
+  assert.equal(coords.length, 2);
+  for (const [i, sign] of [-1, 1].entries()) {
+    near(coords[i][0], -100 + sign * 0.01, 5e-8);
+    near(coords[i][1], 60 - sign * 0.01, 5e-8);
   }
+  const spot = new Route({ edges: [], polyline: [points[0]] }, local);
+  assert.deepEqual(r.routeGeoJSON(spot).features[0].geometry, { type: "Point", coordinates: points[0] });
+  assert.deepEqual(r.routeGeoJSON(spot, { lonLat: true }).features[0].geometry, {
+    type: "Point",
+    coordinates: [-100.01, 60.01],
+  });
   assert.equal(JSON.parse(JSON.stringify(g)).features.length, g.features.length);
   assert.throws(() => r.routeGeoJSON(route, { everyM: 0 }), /everyM must be metres above 0/);
 });
@@ -368,8 +406,7 @@ test("signalTimetable lists what each light of a junction shows and every change
   const edges = junction.approaches.map((a) => a.edge);
   for (const edge of edges) {
     const own = rows.filter((row) => row.approach === edge);
-    assert.equal(own[0].in_s, 0);
-    assert.equal(own[0].t, 5);
+    assertFields(own[0], { in_s: 0, t: 5 });
     assert.ok(
       ["green", "yellow", "red"].every((shows) => own.some((row) => row.shows === shows)),
       `${edge}`,
@@ -395,9 +432,7 @@ test("explainSight says why a point or a road user cannot be seen", () => {
   });
   assert.equal(explainSight(w, at(12)).reason, "clear");
   const far = explainSight(w, at(300));
-  assert.equal(far.reason, "range");
-  assert.equal(far.limited_by, "distance");
-  assert.equal(far.range_m, 80);
+  assertFields(far, { reason: "range", limited_by: "distance", range_m: 80 });
   w.visibility.setNight(1);
   assert.equal(explainSight(w, at(60, Math.PI)).limited_by, "darkness");
   w.visibility.glare = () => 15;
@@ -417,8 +452,7 @@ test("explainSight says why a point or a road user cannot be seen", () => {
 
 test("reading every report leaves the route's tracking hint and the map as they were", () => {
   assert.equal(route.hint, hintBefore);
-  assert.equal(map.edges.size, m.mapSummary(map).edges);
+  assert.deepEqual(edgeData(), edgesBefore);
 });
 
-console.log(`${checks} checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

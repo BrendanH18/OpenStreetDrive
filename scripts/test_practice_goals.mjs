@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
+import { memoryStorage as storage } from "../static/tests/storage-fixtures.js";
 import { CHALLENGES, COMPOUND_DRIVES, challengeById, challengeConfig } from "../static/js/lab/challenges.js";
 import { ROAD_TESTS } from "../static/js/lab/road-tests.js";
 import {
@@ -25,14 +26,6 @@ const drives = [...CHALLENGES, ...COMPOUND_DRIVES, ...ROAD_TESTS];
 const goal = (objective, scope = "all", target = 1) => makeGoal(drives, { objective, scope, target });
 const first = "2026-12-01T23:59:00Z";
 const next = "2026-12-02T00:01:00Z";
-function storage() {
-  const entries = new Map();
-  return {
-    getItem: (key) => entries.get(key) ?? null,
-    setItem: (key, value) => entries.set(key, value),
-    removeItem: (key) => entries.delete(key),
-  };
-}
 function report(drive, started_at = first, changes = {}) {
   const coach = new DriveScore(
     { ego: { v: 0 }, violations: {} },
@@ -117,7 +110,12 @@ test("counts UTC days from unchanged manual reports, using their authored map ID
     door = challengeById("door-zone"),
     road = ROAD_TESTS[0],
     compound = COMPOUND_DRIVES[0];
-  const reports = [report(road, first), report(door, next), report(compound, "2026-12-02T02:01:00+02:00")];
+  const reports = [
+    report(road, first),
+    report(door, next),
+    report(compound, next),
+    report(compound, "2026-12-03T00:01:00+02:00"),
+  ];
   const extra = "2026-12-03T00:00:00Z";
   for (const change of [
     { modified: true },
@@ -129,7 +127,7 @@ test("counts UTC days from unchanged manual reports, using their authored map ID
     { status: "active" },
   ])
     reports.push(report(door, extra, change));
-  for (const r of reports) saveDrive(r, s);
+  for (const r of reports) assert.ok(saveDrive(r, s));
   assert.equal(goalCount(goal("days"), drives, s), 2);
   assert.equal(goalCount(goal("days", door.id), drives, s), 1);
   assert.equal(goalCount(goal("days", compound.id), drives, s), 1);

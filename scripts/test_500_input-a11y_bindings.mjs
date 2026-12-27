@@ -1,7 +1,4 @@
-// Remappable driving keys (static/js/ui/key-bindings.js) and the keyboard path through them
-// (ui/input.js): validation, conflicts, persistence, the analog invariants and source guards.
-//   node --experimental-default-type=module scripts/test_500_input-a11y_bindings.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -99,8 +96,14 @@ assert.equal(prefs.write(azerty), true);
 assert.equal(prefs.read().throttle[0], "z");
 prefs.write(copyBindings());
 assert.equal(entries.size, 0, "saving the defaults removes the stored keys");
-entries.set("jev-fsd-ui-driving-keys", JSON.stringify({ ...azerty, brake: ["z"] }));
-assert.ok(sameBindings(prefs.read(), DEFAULT_BINDINGS), "a conflicting stored table is not used");
+const invalid = [
+  { ...azerty, brake: ["z"] },
+  { ...azerty, hardBrake: [null] },
+];
+for (const table of invalid) {
+  entries.set("jev-fsd-ui-driving-keys", JSON.stringify(table));
+  assert.deepEqual(prefs.read(), DEFAULT_BINDINGS, "a corrupt stored table restores the defaults including Space");
+}
 
 // Input drives with the remapped keys, and the old ones stop driving.
 function key(type, value, options = {}) {
@@ -112,6 +115,10 @@ function key(type, value, options = {}) {
 let statusReads = 0;
 const input = new Input({ status: () => statusReads++ });
 assert.equal(input.setBindings(azerty), true);
+for (const table of invalid) {
+  assert.equal(input.setBindings(table), false);
+  assert.deepEqual(input.bindings, azerty, "a rejected edit keeps the active layout");
+}
 assert.equal(key("keydown", "Z", { code: "KeyW" }), true);
 assert.equal(input.throttle, 1);
 key("keyup", "z", { code: "KeyW" });
@@ -123,8 +130,6 @@ key("keydown", "ArrowUp");
 assert.equal(input.setBindings(copyBindings()), true);
 assert.equal(input.throttle, 0, "changing keys releases anything held");
 key("keyup", "ArrowUp");
-assert.equal(input.setBindings({ throttle: ["c"] }), false, "an invalid table is refused");
-assert.equal(input.bindings.throttle[0], "w", "and the keys in use stay");
 assert.equal(key("keydown", "k"), true);
 assert.equal(statusReads, 1, "K reads the driving status");
 
@@ -132,10 +137,7 @@ assert.equal(statusReads, 1, "K reads the driving status");
 const boolInput = new Input({});
 boolInput.addSource({ state: { steer: true, throttle: true, brake: false, hardBrake: true } });
 boolInput.poll();
-assert.equal(boolInput.throttle, 1);
-assert.equal(boolInput.brake, 0);
-assert.equal(boolInput.right, 1);
-assert.equal(boolInput.hardBrake, true);
+assertFields(boolInput, { throttle: 1, brake: 0, right: 1, hardBrake: true });
 const numInput = new Input({});
 numInput.addSource({ state: { steer: 1, throttle: 1, brake: 0, hardBrake: 1 } });
 numInput.poll();
@@ -151,5 +153,3 @@ assert.throws(() => boolInput.addSource(7), TypeError);
 assert.throws(() => boolInput.addSource({ poll: "yes" }), /poll must be a function/);
 assert.throws(() => boolInput.addSource({ state: {}, release: 1 }), /release must be a function/);
 assert.equal(boolInput.sources.length, 1);
-
-console.log("Driving key bindings, remapped keyboard input and input source guards passed.");

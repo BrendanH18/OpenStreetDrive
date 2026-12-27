@@ -1,18 +1,14 @@
-// The drive workers of /bench and /arena: the pool that hands drives to them (bench/drive-pool.js), with
-// stand-in workers, and what a worker does with a drive (bench/drive-host.js), which must give the
-// result the page's own runner gives.
-import assert from "./safe_assert.mjs";
-
-globalThis.document = { querySelector: () => null };
-const { DrivePool, driveAll, drivesAnywhere, poolSize } = await import("../static/js/bench/drive-pool.js");
-const { DriveHost } = await import("../static/js/bench/drive-host.js");
-const { registerAgent } = await import("../static/js/brain/registry.js");
-const { mapFingerprint } = await import("../static/js/brain/recording.js");
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { runScenario } = await import("../static/js/bench/runner.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
-const { evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { readPreparedMap } = await import("./drive_lab_maps.mjs");
+// A worker and the page must give the same drive result.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { DrivePool, driveAll, drivesAnywhere, poolSize } from "../static/js/bench/drive-pool.js";
+import { DriveHost } from "../static/js/bench/drive-host.js";
+import { registerAgent } from "../static/js/brain/registry.js";
+import { mapFingerprint } from "../static/js/brain/recording.js";
+import { MapData } from "../static/js/map/mapdata.js";
+import { runScenario, yieldNow } from "../static/js/bench/runner.js";
+import { CHALLENGES, challengeScenario } from "../static/js/lab/challenges.js";
+import { evaluateChallenge } from "../static/js/lab/evaluation.js";
+import { readPreparedMap } from "./drive_lab_maps.mjs";
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -60,7 +56,6 @@ assert.equal(poolSize(0, { cores: 8, asked: null, workers: true }), 1);
 assert.equal(poolSize(40, { cores: 8, asked: null, workers: true, fits: 4 }), 4);
 assert.equal(poolSize(40, { cores: 2, asked: null, workers: true, fits: 4 }), 2);
 assert.equal(poolSize(40, { cores: 8, asked: 6, workers: true, fits: 4 }), 6);
-console.log("✓ a pool is as large as the drives, the cores, the memory and ?jobs allow, and 1 without workers");
 
 // Which drives go the same anywhere.
 assert.equal(drivesAnywhere("rules", "lockstep"), true);
@@ -72,7 +67,6 @@ assert.equal(drivesAnywhere("decision:one", "lockstep"), false);
 registerAgent({ id: "loaded-by-hand", label: "Loaded", create: () => ({}) });
 assert.equal(drivesAnywhere("loaded-by-hand", "lockstep"), false);
 assert.equal(drivesAnywhere("nobody", "lockstep"), false);
-console.log("✓ only the bundled offline drivers on the lockstep clock leave the page");
 
 // Seven drives over three workers: three at once, in order, each result to its own drive.
 {
@@ -114,7 +108,6 @@ console.log("✓ only the bundled offline drivers on the lockstep clock leave th
     Stand.all.every((w) => w.ended),
     true,
   );
-  console.log("✓ drives go to the workers in order, as many at once as there are workers");
 }
 
 // Drives of different lengths: the one the page waits for is always under way, and the other workers
@@ -149,7 +142,6 @@ console.log("✓ only the bundled offline drivers on the lockstep clock leave th
     ["r0", "r1", "r2", "r3", "r4", "r5"].map((result) => ({ result })),
   );
   p.close();
-  console.log("✓ the drive a page waits for is under way, and the longest of the others go first");
 }
 
 // No more workers than drives.
@@ -166,7 +158,6 @@ console.log("✓ only the bundled offline drivers on the lockstep clock leave th
   Stand.all[0].finish("late");
   assert.equal(await more, "late");
   p.close();
-  console.log("✓ a pool starts no more workers than it has drives for");
 }
 
 // A worker that cannot load: nothing is driven off the page, and each drive says so.
@@ -195,7 +186,6 @@ for (const [name, options] of [
     true,
   );
   p.close();
-  console.log("✓ a worker that never loads is given up after its time");
 }
 
 // A worker that fails under way: its drive gets one more try, on another worker.
@@ -224,7 +214,6 @@ for (const [name, options] of [
   taker.say({ type: "error", id: taker.drive.id, message: "Scenario s1-1 has no starting lane on this map." });
   await assert.rejects(refused, /no starting lane/);
   p.close();
-  console.log("✓ a drive whose worker fails is tried once more, then left to the page");
 }
 
 // Stopping: the drives under way end where they are, the rest are dropped.
@@ -235,13 +224,11 @@ for (const [name, options] of [
   p.stop();
   assert.deepEqual(await outcomes[2], { result: null });
   assert.deepEqual(await outcomes[3], { result: null });
-  assert.equal(
-    Stand.all.every((w) => w.heard.at(-1).type === "stop"),
-    true,
-  );
-  Stand.all[0].finish({ stopped: true });
-  Stand.all[1].finish({ stopped: true });
-  assert.deepEqual(await outcomes[0], { result: { stopped: true } });
+  for (const w of Stand.all) {
+    assert.equal(w.heard.at(-1).type, "stop");
+    w.finish({ stopped: true, n: w.drive.n });
+  }
+  for (const n of [0, 1]) assert.deepEqual(await outcomes[n], { result: { stopped: true, n } });
   assert.equal(await p.run({ n: 4 }), null);
   assert.equal(Stand.all.length, 2);
   p.close();
@@ -251,7 +238,6 @@ for (const [name, options] of [
   await turn();
   q.close();
   assert.equal(await left, null);
-  console.log("✓ a stopped pool ends its drives and starts no more");
 }
 
 // A page that keeps the maps hands a worker each one before its first drive there, and never twice.
@@ -308,7 +294,6 @@ for (const [name, options] of [
   );
   assert.deepEqual(asked, ["/a", "/a", "/b"]);
   p.close();
-  console.log("✓ a page's pool hands each worker a map once, before its first drive on it");
 }
 
 // A map the page cannot get: the drive is left to the page, which reports it, and the worker goes on.
@@ -384,7 +369,6 @@ for (const [name, load] of [
   Stand.all[1].finish("r0");
   assert.equal(await left, "r0");
   q.close();
-  console.log("✓ a drive waiting for its map is dropped by a stop and survives a lost worker");
 }
 
 // What a worker does with a drive: the result of the page's own runner.
@@ -412,8 +396,9 @@ const host = new DriveHost((reply) => replies.push(reply), {
   },
 });
 const sha = mapFingerprint(page);
-await host.receive({ type: "drive", id: 7, kind: "scenario", map: path, sha, scenario, options });
-await host.receive({ type: "drive", id: 8, kind: "scenario", map: path, sha, scenario, options });
+const scenarioDrive = { type: "drive", kind: "scenario", map: path, sha, scenario, options };
+await host.receive({ ...scenarioDrive, id: 7 });
+await host.receive({ ...scenarioDrive, id: 8 });
 await host.receive({
   type: "drive",
   id: 9,
@@ -444,7 +429,6 @@ assert.equal(told(replies[2].result) === told(attempt), true);
 // (and a result crosses to the page whole: nothing a structured clone drops)
 assert.equal(told(structuredClone(replies[0].result)) === told(here), true);
 assert.equal(told(structuredClone(replies[2].result)) === told(attempt), true);
-console.log("✓ a worker's route and challenge results are the page's own");
 
 // What the scores are computed from, when a runner asks for it: the attempt itself is the same.
 {
@@ -463,7 +447,6 @@ console.log("✓ a worker's route and challenge results are the page's own");
   assert.equal(own.distance_m > 50, true);
   assert.equal(JSON.stringify(given) === JSON.stringify(own), true);
   assert.equal(told(rest) === told(attempt), true);
-  console.log("✓ a worker measures what the scores need when a runner asks for it");
 }
 
 // A worker handed its map by the page asks nobody for it.
@@ -471,34 +454,28 @@ console.log("✓ a worker's route and challenge results are the page's own");
   const handed = [];
   const given = new DriveHost((reply) => handed.push(reply), { load: () => assert.fail("the page keeps the maps") });
   given.receive({ type: "pack", path, pack: structuredClone(pack) });
-  await given.receive({ type: "drive", id: 1, kind: "scenario", map: path, sha, scenario, options });
+  await given.receive({ ...scenarioDrive, id: 1 });
   assert.equal(handed[0].type, "result");
   assert.equal(told(handed[0].result) === told(here), true);
-  console.log("✓ a worker drives on the map its page hands it");
 }
 
-await host.receive({ type: "drive", id: 10, kind: "scenario", map: path, sha: "another-map", scenario, options });
+await host.receive({ ...scenarioDrive, id: 10, sha: "another-map" });
 assert.equal(replies[3].type, "error");
 assert.match(replies[3].message, /other map data/);
 await host.receive({ type: "drive", id: 11, kind: "challenge", map: path, challenge: "no-such-drive", options: {} });
 assert.match(replies[4].message, /cannot drive no-such-drive/);
-await host.receive({
-  type: "drive",
-  id: 12,
-  kind: "scenario",
-  map: path,
-  sha,
-  scenario: { ...scenario, start: {} },
-  options,
-});
+await host.receive({ ...scenarioDrive, id: 12, scenario: { ...scenario, start: {} } });
 assert.match(replies[5].message, /no starting lane/);
-console.log("✓ a drive a worker cannot give is refused, for the page to drive");
 
+const running = host.receive({ ...scenarioDrive, id: 13 });
+await yieldNow(); // The cached map loads in microtasks, then the runner yields to messages mid-drive.
 host.receive({ type: "stop" });
-await host.receive({ type: "drive", id: 13, kind: "scenario", map: path, sha, scenario, options });
-assert.equal(replies[6].result.stopped, true);
-assert.equal(replies[6].result.arrived, false);
-console.log("✓ a stopped worker ends its drive where it is");
+await running;
+const interrupted = replies[6].result;
+assertFields(interrupted, { stopped: true, arrived: false });
+assert.ok(interrupted.distance_m > 0 && interrupted.distance_m < here.distance_m, "stopped partway along the route");
+await host.receive({ ...scenarioDrive, id: 14 });
+assertFields(replies[7].result, { stopped: true, arrived: false, distance_m: 0 });
 
 // (bench/runner.js keeps Node alive through its MessageChannel)
 process.exit(0);

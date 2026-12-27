@@ -1,8 +1,5 @@
 """CI report helpers: the soak summary's JSON verdicts and the replay-drift tape table."""
 
-from __future__ import annotations
-
-import importlib.util
 import json
 import subprocess
 import sys
@@ -13,14 +10,9 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401 (puts the repository on sys.path)
-from scripts import report_replay_drift
+from helpers import ROOT, temp_dir
+from scripts import report_replay_drift, soak_summary
 from scripts.report_replay_drift import duration_text, matrix_markdown, replay_matrix
-
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("soak_summary_500", ROOT / "scripts" / "soak_summary.py")
-soak_summary = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(soak_summary)
 
 TREE = "0123456789abcdef0123456789abcdef01234567"
 
@@ -95,21 +87,20 @@ class SoakSummaryJsonTest(unittest.TestCase):
         )
 
     def test_markdown_lists_reasons_over_all_legs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name, failures in (("x", ["red light"]), ("y", ["red light", "stop sign"])):
-                (root / name).mkdir()
-                (root / name / "run.json").write_text(
-                    json.dumps({"results": [{"id": "r", "pass": False, "arrived": True, "failures": failures}]})
-                )
-            out = StringIO()
-            with (
-                patch.object(soak_summary, "expected_legs", return_value=["x", "y"]),
-                patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}),
-                redirect_stdout(out),
-            ):
-                soak_summary.main(root)
-            self.assertIn("Failure reasons over all legs: red light (2), stop sign (1).", out.getvalue())
+        root = temp_dir(self)
+        for name, failures in (("x", ["red light"]), ("y", ["red light", "stop sign"])):
+            (root / name).mkdir()
+            (root / name / "run.json").write_text(
+                json.dumps({"results": [{"id": "r", "pass": False, "arrived": True, "failures": failures}]})
+            )
+        out = StringIO()
+        with (
+            patch.object(soak_summary, "expected_legs", return_value=["x", "y"]),
+            patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}),
+            redirect_stdout(out),
+        ):
+            soak_summary.main(root)
+        self.assertIn("Failure reasons over all legs: red light (2), stop sign (1).", out.getvalue())
 
     def test_an_unwritable_json_path_is_a_warning_not_a_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -173,32 +164,29 @@ class ReplayDurationTest(unittest.TestCase):
         self.assertEqual(duration_text(3725), "1 h 2 min")
 
     def test_a_finished_replay_reports_its_wall_time(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            tape = root / "tape.json.gz"
-            tape.touch()
-            (root / "scripts").mkdir()
-            (root / "scripts" / "arena_node.mjs").touch()
-            out = StringIO()
-            with (
-                patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}),
-                patch.object(report_replay_drift, "run_replay", return_value=("Exact", "2 drives matched")),
-                patch.object(report_replay_drift.time, "monotonic", side_effect=[100.0, 342.5]),
-                redirect_stdout(out),
-            ):
-                status = report_replay_drift.main(
-                    ["run", str(root), str(tape), "arena_node.mjs", "2", "main", "--json"]
-                )
-            self.assertEqual(status, 0)
-            verdict = json.loads(out.getvalue())
-            self.assertEqual(verdict["seconds"], 242.5)
+        root = temp_dir(self)
+        tape = root / "tape.json.gz"
+        tape.touch()
+        (root / "scripts").mkdir()
+        (root / "scripts" / "arena_node.mjs").touch()
+        out = StringIO()
+        with (
+            patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}),
+            patch.object(report_replay_drift, "run_replay", return_value=("Exact", "2 drives matched")),
+            patch.object(report_replay_drift.time, "monotonic", side_effect=[100.0, 342.5]),
+            redirect_stdout(out),
+        ):
+            status = report_replay_drift.main(["run", str(root), str(tape), "arena_node.mjs", "2", "main", "--json"])
+        self.assertEqual(status, 0)
+        verdict = json.loads(out.getvalue())
+        self.assertEqual(verdict["seconds"], 242.5)
 
     def test_a_replay_that_never_ran_has_no_time(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            out = StringIO()
-            with patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}), redirect_stdout(out):
-                report_replay_drift.main(["run", str(Path(tmp) / "none"), "x.json.gz", "arena_node.mjs", "1", "main"])
-            self.assertNotIn(" s)", out.getvalue())
+        root = temp_dir(self)
+        out = StringIO()
+        with patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}), redirect_stdout(out):
+            report_replay_drift.main(["run", str(root / "none"), "x.json.gz", "arena_node.mjs", "1", "main"])
+        self.assertNotIn(" s)", out.getvalue())
 
 
 if __name__ == "__main__":

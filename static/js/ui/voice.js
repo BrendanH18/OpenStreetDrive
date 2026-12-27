@@ -13,15 +13,19 @@ export const VOICE_RATES = Object.freeze({ slow: 0.85, normal: 1, fast: 1.25 });
 export const CALL_FAR_M = 250;
 export const CALL_NEAR_M = 35;
 
-const spoken = (distance) =>
-  distance.replace(/ km$/, " kilometres").replace(/ mi$/, " miles").replace(/ m$/, " metres").replace(/ ft$/, " feet");
+export const spokenDistance = (metres, units) =>
+  formatDistanceIn(metres, units)
+    .replace(/ km$/, " kilometres")
+    .replace(/ mi$/, " miles")
+    .replace(/ m$/, " metres")
+    .replace(/ ft$/, " feet");
 
 // What to say for a turn: "In 200 metres, turn left onto Yew Street", or just the turn when near.
 export function turnCall(nav, stage, units = "kmh") {
   if (!nav?.next_turn || nav.next_turn === "none") return "";
   const action = stepAction({ dir: nav.next_turn, exit: nav.exit, street: nav.turn_street });
   if (stage === "near") return action;
-  return `In ${spoken(formatDistanceIn(nav.turn_in_m, units))}, ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+  return `In ${spokenDistance(nav.turn_in_m, units)}, ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
 }
 
 // Decides what to say from each frame's guidance, each line once: a turn when it comes within the

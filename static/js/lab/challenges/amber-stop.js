@@ -1,6 +1,5 @@
 // Room to stop: the light on West 4th Avenue at Maple Street turns amber with room to stop
 // (shared/amber.js, shared with Keep going safely).
-import { amberScenario, installAmber } from "./shared/amber.js";
 
 export const challenge = {
   id: "amber-stop",
@@ -19,8 +18,4 @@ export const challenge = {
     "Start braking as soon as you judge a safe stop is possible. Allow for grip and braking response, stop before the line, and hold there until the light changes.",
 };
 
-export const scenario = amberScenario;
-
-export function install(world, _fleet, _challenge, scenario) {
-  installAmber(world, scenario);
-}
+export { amberScenario as scenario, install } from "./shared/amber.js";

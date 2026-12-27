@@ -9,7 +9,6 @@ import {
   FOLLOW_M as CYCLIST_FOLLOW_M,
   LEAD_M as CYCLIST_LEAD_M,
   LOOK_M as CYCLIST_LOOK_M,
-  MIN_EASE_M,
   PASS_DECEL as CYCLIST_PASS_DECEL,
   RETURN_M as CYCLIST_RETURN_M,
   isCyclistPass,
@@ -25,6 +24,7 @@ import {
   queuedBehind,
   ridingIn,
   sightFor as cyclistSight,
+  tooCloseToPass,
   wayClear as cyclistWayClear,
 } from "../cyclist-pass.js";
 
@@ -125,9 +125,7 @@ function auditCyclistPasses(world, road) {
   }
 }
 
-// Whether `b` is a cyclist near enough to `n` for it to decide on passing it.
-const mayPass = (n, b) =>
-  b.kind === "bike" && !(Math.abs(b.x - n.x) > CP_DECIDE_M + 10 || Math.abs(b.y - n.y) > CP_DECIDE_M + 10);
+const mayPass = (n, b) => !(Math.abs(b.x - n.x) > CP_DECIDE_M + 10 || Math.abs(b.y - n.y) > CP_DECIDE_M + 10);
 
 // The cyclists among `all`, the list of everyone moving that each driver is handed in a step (sim/npc.js makes a new
 // one every step): picked out once for all of them.
@@ -152,7 +150,7 @@ function passInTraffic(world, n, pe, all, dt, held, driver) {
     riders = ridersAmong(all);
   if (n.cycWait > 0) n.cycWait -= dt;
   if (!n.cyc) {
-    if (n.cycWait > 0 || held) return null;
+    if (n.cycWait > 0) return null;
     let near = false;
     for (let i = 0; i < riders.length && !near; i++) near = mayPass(n, riders[i]);
     if (!near) return null;
@@ -173,7 +171,7 @@ function passInTraffic(world, n, pe, all, dt, held, driver) {
       n.cpShift = 0;
       return null;
     }
-    bon = bike && on?.same ? ridingIn(e, bike) : null;
+    bon = on?.same ? ridingIn(e, bike) : null;
   } else {
     if (!on?.same) return null;
     let best = Infinity;
@@ -301,7 +299,7 @@ function cyclistPass(world, p, lane, executing) {
   if (!going && !behind) return null;
   const way = plan.possible ? cyclistWayClear(world, plan, others, cyclistSight(world, plan)) : null;
   const queued = going ? null : queuedBehind(e, front, plan, ego, others);
-  const tooClose = !going && plan.possible && plan.full - front < MIN_EASE_M;
+  const tooClose = !going && tooCloseToPass(plan);
   const go = going ? !behind || (plan.possible && way.clear) : plan.possible && way.clear && !queued && !tooClose;
   let detour = null;
   // (past it, or abreast of a cyclist that has sped up so the pass no longer works out: keep the marks

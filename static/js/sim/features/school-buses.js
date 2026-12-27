@@ -3,6 +3,7 @@ import { headingAt, pointAt, projectPoint } from "../../map/mapdata.js";
 import { CORNER_STILL_MPS, cornerSpeed, cornerWait, turnSweeps } from "../corner-sweep.js";
 import { isEmergency } from "../emergency.js";
 import { StopMemory } from "../signals.js";
+import { pickSpawnLane } from "../traffic-geometry.js";
 import { TrafficVehicle } from "../traffic-vehicle.js";
 import { SCHOOL_BUS } from "../vehicle.js";
 import {
@@ -93,7 +94,6 @@ class SchoolBuses {
     this.list = [];
     for (let i = 0; i < enabled; i++) this.spawn(SCHOOL_START_M);
     this.next = this.world.t + SCHOOL_EVERY_S[0];
-    this.list = this.fleet.vehicles.filter(isSchoolBus);
   }
 
   // Place one in the curb lane of a street `away[0]` to `away[1]` metres from the car, clear of other
@@ -107,15 +107,7 @@ class SchoolBuses {
     ));
     const total = lanes.reduce((a, l) => a + l.length, 0);
     for (let attempt = 0; lanes.length && attempt < 40; attempt++) {
-      let pick = this.random() * total,
-        lane = lanes[0];
-      for (const l of lanes) {
-        pick -= l.length;
-        if (pick <= 0) {
-          lane = l;
-          break;
-        }
-      }
+      const lane = pickSpawnLane(lanes, total, this.random);
       const s = 5 + this.random() * (lane.length - 10),
         p = pointAt(lane.pts, lane.cum, s),
         d = Math.hypot(p[0] - ego.x, p[1] - ego.y);
@@ -193,11 +185,11 @@ class SchoolBuses {
         this.world.t + SCHOOL_EVERY_S[0] + this.random() * (SCHOOL_EVERY_S[1] - SCHOOL_EVERY_S[0]),
       );
     }
-    if (vehicles.filter(isSchoolBus).length < this.target && this.world.t >= this.next) {
+    this.list = vehicles.filter(isSchoolBus);
+    if (this.list.length < this.target && this.world.t >= this.next) {
       if (!this.spawn(SCHOOL_LATER_M)) this.next = this.world.t + 5;
       else this.next = this.world.t + SCHOOL_EVERY_S[0];
     }
-    this.list = vehicles.filter(isSchoolBus);
   }
 
   // Where along one's path its front stops for `stop` ({ edge, s }: metres along the edge's centreline),
@@ -338,12 +330,21 @@ class SchoolBuses {
     }
     if (world.t - h.since < CORNER_GIVE_UP_S) return false;
     n.cornerHeld = null;
-    // (each other way it can take from the lane it stands in, tried on a path of its own, so the bus keeps
-    // its own if none will do, and takes the one checked)
-    const from = path.edges[j],
+    return this.otherCorner(n, path.edges[j], { waiting: o });
+  }
+
+  // Try each turn on its own path. Only a clear one replaces the plan and advances its random stream.
+  // A bus already waiting at the corner has to turn from the lane it stands in.
+  otherCorner(n, from, { waiting = null, preview = false } = {}) {
+    const path = n.path,
+      cur = path.currentEdge(),
+      i = path.edges.indexOf(cur),
+      j = path.edges.indexOf(from),
       lane = this.map.lane(cur.id, cur.lane),
       at = projectPoint(lane.pts, lane.cum, [n.x, n.y]).s,
-      tried = new Set([next.id]);
+      tried = new Set([path.edges[j + 1].id]),
+      random = waiting ? null : path.random.clone?.(),
+      probe = n.clone();
     const planned = (other) => [
       ...path.edges.slice(i + 1, j + 1).map((e) => [e.id, e.lane]),
       [other, path.laneInto(from.id, from.lane, other)],
@@ -354,21 +355,26 @@ class SchoolBuses {
       other = this.fleet.otherWay(path, from.id, tried)
     ) {
       tried.add(other);
-      const turn = this.map.classifyTurn(this.map.turnAngle(from.id, other)),
-        want = turn === "left" ? 0 : turn === "right" ? this.map.edges.get(from.id).lanes - 1 : from.lane;
-      if (want !== from.lane) continue;
-      const trial = this.makePath(this.map, () => 0, {});
+      if (waiting) {
+        const turn = this.map.classifyTurn(this.map.turnAngle(from.id, other)),
+          want = turn === "left" ? 0 : turn === "right" ? this.map.edges.get(from.id).lanes - 1 : from.lane;
+        if (want !== from.lane) continue;
+      }
+      const trial = this.makePath(this.map, random ?? (() => 0), {});
       trial.closures = path.closures;
       trial.start(cur.id, cur.lane, at, planned(other));
       trial.s = projectPoint(trial.pts, trial.cum, [n.x, n.y]).s;
-      n.path = trial;
-      const pe = trial.edges[j - i],
-        sweeps =
-          turnSweeps(n, pe, [o], Math.max(2.5, Math.min(n.v0, cornerSpeed(trial, pe.sEnd)))) ||
-          turnSweepsParked(world, this.fleet, n, pe);
-      n.path = path;
-      if (sweeps) continue;
-      Object.assign(path, { edges: trial.edges, pts: trial.pts, cum: trial.cum, length: trial.length, s: trial.s });
+      probe.path = trial;
+      const pe = trial.edges[j - i];
+      if (waiting) {
+        const speed = Math.max(2.5, Math.min(n.v0, cornerSpeed(trial, pe.sEnd)));
+        if (turnSweeps(probe, pe, [waiting], speed)) continue;
+      }
+      if (turnSweepsParked(this.world, this.fleet, probe, pe)) continue;
+      if (preview) return true;
+      if (random) path.random.setState(random.getState());
+      const { edges, pts, cum, length, s, blockedTurn } = trial;
+      Object.assign(path, { edges, pts, cum, length, s, blockedTurn });
       if (j === i) n.cornerChecked = `${cur.id}:${cur.lane}:${other}`;
       return true;
     }
@@ -383,38 +389,21 @@ class SchoolBuses {
       cur = path.currentEdge(),
       next = path.edges[path.edges.indexOf(cur) + 1];
     if (!next || !turnSweepsParked(this.world, this.fleet, n, cur)) return false;
-    return cur.sEnd - path.s <= 12 || this.fleet.otherWay(path, cur.id, new Set([next.id])) === null;
+    return cur.sEnd - path.s <= 12 || !this.otherCorner(n, cur, { preview: true });
   }
 
   // A school bus whose next turn would sweep its body over a car parked by the corner cannot make it,
   // and would stand in the junction for good (Calgary: 11 Avenue SW left into 7 Street SW). Once its lane
   // changes are done, while there is room, it goes the gentlest other way instead. True when it did.
   avoidCorner(n) {
-    const world = this.world,
-      path = n.path,
+    const path = n.path,
       cur = path.currentEdge(),
       next = path.edges[path.edges.indexOf(cur) + 1];
     const key = next && `${cur.id}:${cur.lane}:${next.id}`;
     if (!(next && n.cornerChecked !== key && cur.sEnd - path.s > 12)) return false;
+    if (turnSweepsParked(this.world, this.fleet, n, cur)) return this.otherCorner(n, cur);
     n.cornerChecked = key;
-    if (!turnSweepsParked(world, this.fleet, n, cur)) return false;
-    const lane = this.map.lane(cur.id, cur.lane),
-      at = projectPoint(lane.pts, lane.cum, [n.x, n.y]).s;
-    const tried = new Set([next.id]);
-    let replanned = false;
-    for (
-      let other = this.fleet.otherWay(path, cur.id, tried);
-      other;
-      other = this.fleet.otherWay(path, cur.id, tried)
-    ) {
-      tried.add(other);
-      path.start(cur.id, cur.lane, at, [[other, path.laneInto(cur.id, cur.lane, other)]]);
-      path.s = projectPoint(path.pts, path.cum, [n.x, n.y]).s;
-      replanned = true;
-      n.cornerChecked = `${cur.id}:${cur.lane}:${other}`;
-      if (!turnSweepsParked(world, this.fleet, n, path.currentEdge())) break;
-    }
-    return replanned;
+    return false;
   }
 }
 
@@ -429,7 +418,7 @@ function auditSchoolBuses(world) {
     let rec = world.schoolCalls.get(key);
     // (decided when the car first sees the reds, still short of the bus)
     if (!rec) {
-      if (r.ahead_m <= 0 || !world.visibility.sees(ego, bus)) continue;
+      if (r.ahead_m <= 0 || !world.sees(ego, bus)) continue;
       world.schoolCalls.set(
         key,
         (rec = {
@@ -455,7 +444,6 @@ function auditSchoolBuses(world) {
 // decided once a stop and remembered in `world.schoolYields`. With none, the nearest showing its ambers
 // (about to stop: `lights` "amber"), or null.
 function schoolBusStop(world, route, frontS, visibleNpcs) {
-  world.schoolYields ||= new Map();
   let red = null,
     amber = null;
   for (const bus of visibleNpcs) {
@@ -496,9 +484,7 @@ export default {
     read(world, _autopilot, _views, _previous, fleet) {
       const bus = fleet?.schoolBuses?.list.find((b) => {
         const r = redsOn(b) && schoolBusRelation(world.ego, b);
-        return (
-          r && r.ahead_m > 0 && r.ahead_m < 70 && Math.abs(r.right_m) < SIDE_M && world.visibility.sees(world.ego, b)
-        );
+        return r && r.ahead_m > 0 && r.ahead_m < 70 && Math.abs(r.right_m) < SIDE_M && world.sees(world.ego, b);
       });
       return bus ? { key: `${bus.id}:${bus.school.stops}`, text: "SCHOOL BUS · RED LIGHTS FLASHING · STOP" } : null;
     },
@@ -644,9 +630,9 @@ export default {
   },
   outcome: {
     at: "ids",
-    run: (c, snap) =>
+    run: (c, snap, stopOutcome) =>
       c.id === "stop_for_school_bus" && snap.school_bus
-        ? `clear, stops ${Math.max(0, r1(snap.school_bus.bumper_to_stop_m - c.sim.progress_m))} m short of the school bus`
+        ? stopOutcome(c, snap.school_bus.gap_m, "the school bus")
         : null,
   },
   clause: {

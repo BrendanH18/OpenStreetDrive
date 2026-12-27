@@ -4,11 +4,10 @@ import { boxGap, corridorQuery, obbOverlap, pointBoxDist, polygonBounds } from "
 import { Visibility } from "../static/js/sim/visibility.js";
 import { BIKE, BUS, CAR, Vehicle, bodyWithin } from "../static/js/sim/vehicle.js";
 import { setWeather } from "../static/js/sim/weather.js";
-globalThis.document = { querySelector: () => null };
-const { StaticObstacles, obbCircleOverlap } = await import("../static/js/sim/static-obstacles.js");
-const { segmentHitsBox } = await import("../static/js/sim/crosswalk.js");
-const { fixtureWorld } = await import("../static/tests/jev-fixtures.js");
-const { MapData, cumulative, projectPoint, wrapAngle } = await import("../static/js/map/mapdata.js");
+import { StaticObstacles, obbCircleOverlap } from "../static/js/sim/static-obstacles.js";
+import { segmentHitsBox } from "../static/js/sim/crosswalk.js";
+import { fixtureWorld } from "../static/tests/jev-fixtures.js";
+import { MapData, cumulative, projectPoint, wrapAngle } from "../static/js/map/mapdata.js";
 
 const rect = (x0, y0, x1, y1) => [
   [x0, y0],
@@ -67,8 +66,23 @@ test("Treat tangent box bodies as contact and distinguish a positive gap", () =>
 });
 
 test("Split collision clearance margins equally between two vehicle footprints", () => {
-  assert.equal(obbOverlap(box(0, 0), box(0, 2.25), 0.25), true);
-  assert.equal(obbOverlap(box(0, 0), box(0, 2.25), 0.24), false);
+  const level = box(0, 0);
+  assert.equal(obbOverlap(level, box(0, 2.25), 0.25), true);
+  assert.equal(obbOverlap(level, box(0, 2.25), 0.24), false);
+  // At 45 degrees the projected reach is 3.42 m, or only 3.37 m if the level box gets all the padding.
+  const tilted = box(0, 3.4, 2, 1, Math.PI / 4);
+  assert.equal(obbOverlap(level, tilted, 0.25), true);
+  assert.equal(obbOverlap(tilted, level, 0.25), true);
+});
+
+test("Keep diagonal corner contacts beyond the sum of the half-lengths", () => {
+  const car = (x, y) => box(x, y, CAR.length / 2, CAR.width / 2);
+  const ego = car(0, 0);
+  assert.equal(obbOverlap(ego, car(4.4, 1.8)), true);
+  assert.equal(obbOverlap(ego, car(4.51, 1.8)), false);
+  assert.equal(obbOverlap(ego, car(4.7, 2.1)), false);
+  assert.equal(obbOverlap(ego, car(4.7, 2.1), 0.3), true);
+  assert.equal(obbOverlap(ego, box(2.4, 1.35, 0.45, 0.2, Math.PI / 2)), true);
 });
 
 test("Measure point clearance in the rotated box frame", () => {
@@ -107,19 +121,22 @@ test("Ignore malformed polygon vertices when indexing sightline obstructions", (
   assert.equal(sight.grid.size, 0);
 });
 
-test("Visit static obstacle cells in coordinate order across zero even if the buildings were inserted in reverse", () => {
+test("Visit obstacle cells in coordinate order and same-cell buildings in insertion order, once each", () => {
   const index = new StaticObstacles({
     pack: {
       buildings: [
-        { id: "east", pts: rect(25, -2, 35, 2), h: 8 },
-        { id: "west", pts: rect(-35, -2, -25, 2), h: 8 },
+        { id: "east", pts: rect(25, 1, 35, 3), h: 8 },
+        { id: "west", pts: rect(-35, 1, -32, 3), h: 8 },
+        { id: "span", pts: rect(-34, 1, 30, 3), h: 8 },
+        { id: "west2", pts: rect(-33, 1, -29, 3), h: 8 },
       ],
     },
   });
   assert.deepEqual(
     index.query([-40, -3, 40, 3]).map((o) => o.id),
-    ["building:west", "building:east"],
+    ["building:west", "building:span", "building:west2", "building:east"],
   );
+  assert.equal(index.touching({ x: -34, y: 2, psi: 0 }, CAR)?.id, "building:west");
 });
 
 test("Avoid unbounded static grid iteration on non-finite or unsafe pose bounds", () => {
@@ -140,6 +157,7 @@ test("Find visibility blockers across negative and positive spatial grid cells",
   const sight = sightWith(rect(-30, -26, -28, 26));
   assert.equal(sight.occluded([-60, -26], [30, 26]), true);
   assert.equal(sight.occluded([-60, 27], [30, 27]), false);
+  assert.equal(sightWith(rect(-80, 3, 80, 4)).occluded([1, 0], [1, 10]), true);
 });
 
 test("Treat a ray endpoint inside a building as an obstruction even without a wall crossing", () => {
@@ -249,30 +267,30 @@ const random = () => {
 };
 const spread = (metres) => (random() - 0.5) * metres;
 // A building: a box turned any way, some of them long enough to reach over many cells.
-const building = () => {
+const building = (_, id) => {
   const x = spread(900),
     y = spread(900),
     h = random() * 6.28,
     l = 4 + random() * (random() < 0.1 ? 300 : 30),
     w = 4 + random() * 20;
-  return [
+  const pts = [
     [l, w],
     [-l, w],
     [-l, -w],
     [l, -w],
   ].map(([a, b]) => [x + (a * Math.cos(h) - b * Math.sin(h)) / 2, y + (a * Math.sin(h) + b * Math.cos(h)) / 2]);
+  return { id, pts, h: 6, footprint: box(x, y, l / 2, w / 2, h) };
 };
 
 test("Sight lines are blocked by the same buildings as when every building is tried", () => {
-  const all = Array.from({ length: 160 }, building);
-  const city = new Visibility({ pack: { buildings: all.map((pts) => ({ pts, h: 6 })) } }),
-    alone = all.map((pts) => sightWith(pts));
+  const buildings = Array.from({ length: 160 }, building);
+  const city = new Visibility({ pack: { buildings } });
   let blocked = 0,
     wrong = 0;
   for (let i = 0; i < 3000; i++) {
     const from = [spread(1000), spread(1000)],
       to = [from[0] + spread(300), from[1] + spread(300)];
-    const plain = alone.some((one) => one.occluded(from, to));
+    const plain = buildings.some(({ footprint }) => segmentHitsBox(from, to, footprint));
     if (plain) blocked++;
     if (city.occluded(from, to) !== plain) wrong++;
   }
@@ -281,8 +299,7 @@ test("Sight lines are blocked by the same buildings as when every building is tr
 });
 
 test("An obstacle query gives every obstacle whose bounds meet it once, in the order its cells hold them", () => {
-  const all = Array.from({ length: 160 }, building);
-  const obstacles = new StaticObstacles({ pack: { buildings: all.map((pts, id) => ({ id, pts, h: 6 })) } });
+  const obstacles = new StaticObstacles({ pack: { buildings: Array.from({ length: 160 }, building) } });
   const { list } = obstacles;
   let found = 0,
     wrong = 0;

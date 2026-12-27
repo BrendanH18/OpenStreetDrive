@@ -4,10 +4,10 @@ Montréal's Plateau, Toronto's Annex and many other neighbourhoods let bicycles 
 one-way street's traffic: with a painted contraflow lane (`cycleway=opposite_lane`,
 `cycleway:left=lane` + `cycleway:left:oneway=-1`, ...) or just by sharing the street
 (`oneway:bicycle=no`, `cycleway=opposite`). This layer maps those ways onto the pack's one-way
-edges. `kind` is "lane" (a painted lane or a track against the traffic) or "shared"; `side` is the
-side of the street the contraflow cyclist rides on, seen from a driver going the one-way's way
+edges. `kind` is "lane" for a painted lane, "track" for a cycle track or "shared" for mixed traffic.
+`side` is the side the cyclist rides on as seen by a driver following the one-way direction
 (the driver's left in Canada, unless the tags put the lane on the right). The sim
-(static/js/sim/contraflow.js) puts contraflow cyclists on these edges; nothing else reads it.
+(static/js/sim/contraflow.js) puts cyclists on these edges. The renderer and map reports use them too.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
 
 LANE_VALUES = {"lane", "track", "opposite_lane", "opposite_track"}
 SHARED_VALUES = {"opposite", "opposite_share_busway", "shared_lane", "share_busway"}
@@ -32,13 +32,9 @@ def load_contraflow(bbox, maps_dir, *, log=lambda _msg: None):
 
 def build_contraflow(bbox, maps_dir, pack, force=False, log=lambda m: None, *, load_osm=None):
     path = contraflow_path(maps_dir, bbox)
-    if not force:
-        cached = load_contraflow(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_contraflow, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     layer = contraflow_from_osm(osm, pack)
     write_json(path, layer)
     log("map: built %s (%d contraflow edges)" % (path.name, len(layer["edges"])))
@@ -56,6 +52,7 @@ def way_contraflow(tags):
         traffic = 1  # (a one-way edge from a way with no oneway tag: implied, as on a motorway ramp)
     if (tags.get("bicycle") or "").strip().lower() in ("no", "use_sidepath"):
         return None
+    default_side = "left" if traffic == 1 else "right"
     # a lane or track against the traffic, on one side
     for side in ("left", "right", "both"):
         val = (tags.get("cycleway:" + side) or "").strip()
@@ -65,21 +62,19 @@ def way_contraflow(tags):
         two_way = (tags.get("cycleway:%s:oneway" % side) or "").strip().lower() == "no"
         if val.startswith("opposite") or two_way or (lane_dir is not None and lane_dir != traffic):
             kind = "track" if "track" in val else "lane"
-            where = "left" if side == "both" else side
             # (`both` lanes that run both ways: the contraflow one is on the driver's left)
-            if side == "both" and traffic == -1:
-                where = "right"
+            where = default_side if side == "both" else side
             return kind, where, "cycleway:%s=%s" % (side, val)
     val = (tags.get("cycleway") or "").strip()
-    if val in ("opposite_lane", "opposite_track"):
-        return ("track" if "track" in val else "lane"), ("left" if traffic == 1 else "right"), "cycleway=" + val
-    if val in ("opposite", "opposite_share_busway"):
-        return "shared", ("left" if traffic == 1 else "right"), "cycleway=" + val
+    if val in LANE_VALUES and val.startswith("opposite"):
+        return ("track" if "track" in val else "lane"), default_side, "cycleway=" + val
+    if val in SHARED_VALUES and val.startswith("opposite"):
+        return "shared", default_side, "cycleway=" + val
     if (tags.get("oneway:bicycle") or "").strip().lower() == "no":
-        return "shared", ("left" if traffic == 1 else "right"), "oneway:bicycle=no"
+        return "shared", default_side, "oneway:bicycle=no"
     against = "bicycle:backward" if traffic == 1 else "bicycle:forward"
     if (tags.get(against) or "").strip().lower() in ("yes", "designated", "permissive"):
-        return "shared", ("left" if traffic == 1 else "right"), "%s=%s" % (against, tags[against])
+        return "shared", default_side, "%s=%s" % (against, tags[against])
     return None
 
 
@@ -127,6 +122,9 @@ def contraflow_from_osm(osm, pack):
         if match is None:
             continue
         w, (kind, side, tag), forward = match
+        # A loop's closing node also occurs at station zero. Its first index reverses the last edge.
+        if w["nodes"][0] == w["nodes"][-1]:
+            forward = WAY_DIR.get((w["tags"].get("oneway") or "").strip().lower()) != -1
         # (the side is the way's; along an edge drawn against the way, it is the other one)
         if not forward:
             side = "right" if side == "left" else "left"

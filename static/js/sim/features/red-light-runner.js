@@ -198,7 +198,7 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "wait_for_runner" && snap.red_light_runner)
-        return `clear, waits ${Math.max(0, r1(snap.red_light_runner.bumper_to_stop_m - c.sim.progress_m))} m ahead, at the line, for the car running the red`;
+        return `clear, ends ${r1(c.sim.progress_m)} m ahead, yielding to the car running the red`;
       return null;
     },
   },

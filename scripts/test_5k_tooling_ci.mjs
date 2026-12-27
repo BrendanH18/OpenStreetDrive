@@ -1,9 +1,11 @@
+import { fails } from "./check_support.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseYaml } from "./workflow_tools.mjs";
 
 const workflows = fileURLToPath(new URL("../.github/workflows/", import.meta.url));
 const boat = fileURLToPath(new URL("./boat-check.sh", import.meta.url));
@@ -52,8 +54,6 @@ try {
   assert.match(demo, /--github --json checks\.json --summary "\$GITHUB_STEP_SUMMARY"/);
   assert.match(demo, /name: node-checks-\$\{\{ matrix\.shard \}\}/);
   assert.match(demo, /python -m unittest discover -s tests/);
-  assert.match(demo, /needs: demo-passed/);
-  assert.match(bench, /--json benchmark\.json/);
   assert.match(bench, /--require-count --check 1 --json benchmark\.json/);
   assert.match(bench, /name: benchmark-\$\{\{ matrix\.features \}\}-\$\{\{ matrix\.weather \}\}/);
   assert.match(yaml.get("soak.yml"), /continue-on-error: true/);
@@ -65,11 +65,11 @@ try {
   assert.match(replay, /steps\.published\.outcome == 'success'/);
   // (the demo build runs beside the checks: the gate waits for both, and only main uploads the site)
   assert.match(demo, /\n {2}build:\n {4}name: Build the browser demo\n {4}runs-on: /);
-  assert.match(
-    demo,
-    /upload-pages-artifact@\S+ # v[\d.]+\n\s+if: github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'/,
-  );
-  assert.match(demo, /github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'/);
+  const { build, deploy } = parseYaml(demo).jobs;
+  const mainOnly = "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'";
+  assert.equal(build.steps.find((s) => s.uses?.startsWith("actions/upload-pages-artifact@"))?.if, mainOnly);
+  assert.equal(deploy.if, mainOnly);
+  assert.equal(deploy.needs, "demo-passed");
   assert.match(demo, /pages: write\n\s+id-token: write/);
   assert.match(demo, /group: pages\n\s+cancel-in-progress: false/);
   assert.match(demo, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
@@ -185,12 +185,14 @@ esac
   assert.equal(missing.status, 7, missing.stderr);
   assert.match(missing.stderr, /without a valid command exit/);
   assert.match(missing.stderr, /sending the 2 changed paths/);
-  const bad = fixture({ ...env, MOCK_FRAMES: '{"type":"exit","exitCode":256}\n' }, "--", "true");
-  assert.equal(bad.status, 1, bad.stderr);
-  assert.match(bad.stderr, /without a valid command exit/);
-  const unknown = fixture({ ...env, MOCK_INFO: '{"sandbox":{"state":"future","type":"default"}}' }, "--", "true");
-  assert.equal(unknown.status, 1);
-  assert.match(unknown.stderr, /unrecognized sandbox state future/);
+  fails(
+    fixture({ ...env, MOCK_FRAMES: '{"type":"exit","exitCode":256}\n' }, "--", "true"),
+    /without a valid command exit/,
+  );
+  fails(
+    fixture({ ...env, MOCK_INFO: '{"sandbox":{"state":"future","type":"default"}}' }, "--", "true"),
+    /unrecognized sandbox state future/,
+  );
   const noWorktree = run("bash", [boat, "--status"], env);
   assert.match(noWorktree.stderr, /run this from a Git working tree/);
   assert.match(

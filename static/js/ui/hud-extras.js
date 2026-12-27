@@ -13,14 +13,16 @@ import { getVehicleModel } from "../sim/vehicle-models.js";
 import { currentStep, directionsText, routeSteps, routeSummary } from "./directions.js";
 import { downloadBlob } from "./export.js";
 import { etaSeconds, formatEta } from "./guidance.js";
-import { bindNoticePosition } from "./hud-layout.js";
+import { bindNoticePosition, incidentCount } from "./hud-layout.js";
 import { ManualAssists } from "./manual-assists.js";
 import { edgePointer, zoomButtons } from "./minimap-tools.js";
 import { filterLog, logFilename, logSummary, logText, sentenceCase } from "./notice-tools.js";
 import { formatStamp, logRows } from "./notices.js";
-import { Places } from "./places.js";
+import { PINNED_MAX, Places, isPinned } from "./places.js";
 import { preference } from "./preferences.js";
 import {
+  BACKUP_MAX_BYTES,
+  BACKUP_TOO_LARGE,
   backupNote,
   backupText,
   clearPreferences,
@@ -122,12 +124,7 @@ export function pilotTotals(latencies, totals = {}, fallbacks = 0) {
     .join(" · ");
 }
 
-// The incidents the Incidents tab counts, from the World's counters.
-export const incidentCount = (violations) =>
-  (violations?.collisions || 0) +
-  (violations?.red_lights_run || 0) +
-  (violations?.stop_signs_run || 0) +
-  (violations?.failed_to_yield || 0);
+export { incidentCount };
 
 // "1.5 incidents per km" once the car has gone 200 m, else "".
 export function incidentRate(incidents, distanceM, units = "kmh") {
@@ -167,7 +164,6 @@ export class HudExtras {
   constructor({
     root = document,
     hud,
-    insights = null,
     input = null,
     audio = null,
     minimap = null,
@@ -183,7 +179,7 @@ export class HudExtras {
     voice = new Voice(),
   } = {}) {
     const find = (selector) => $(selector, root);
-    Object.assign(this, { root, hud, insights, input, audio, minimap, map, worldName, setDestination, togglePause });
+    Object.assign(this, { root, hud, input, audio, minimap, map, worldName, setDestination, togglePause });
     this.storage = storage;
     this.search = new URLSearchParams(search);
     // (an answer the driver asked for by key is also said by the voice, when voice guidance is on)
@@ -348,6 +344,25 @@ export class HudExtras {
     apply(value);
   }
 
+  percentage(control, output, name, min, apply) {
+    const saved = preference(name, 100, this.storage, { valid: (v) => v >= min && v <= 100 });
+    const show = (value) => {
+      setText(output, `${value}%`);
+      control?.setAttribute("aria-valuetext", `${value} percent`);
+      apply(value / 100);
+    };
+    const value = saved.read();
+    if (control) {
+      control.value = String(value);
+      control.addEventListener("input", () => {
+        const next = Math.max(min, Math.min(100, Number(control.value) || 100));
+        saved.write(next);
+        show(next);
+      });
+    }
+    show(value);
+  }
+
   initUnits() {
     // (a link can ask for a unit for this visit, as ?units=mph, without changing the saved choice)
     const asked = this.search.get("units");
@@ -370,7 +385,7 @@ export class HudExtras {
     const flag = (name) => (on) => body?.classList.toggle(name, on);
     this.check(this.el.showInputs, "show-inputs", false, (on) => {
       this.showInputs = on;
-      setHidden(this.el.inputBars, !on);
+      if (!on) setHidden(this.el.inputBars, true);
     });
     this.check(this.el.showClock, "show-clock", false, (on) => {
       this.showClock = on;
@@ -392,21 +407,9 @@ export class HudExtras {
       this.focusPause = on;
     });
     this.check(this.el.keepAwake, "keep-awake", false, (on) => this.setKeepAwake(on));
-    const opacity = preference("hud-opacity", 100, this.storage, { valid: (v) => v >= 40 && v <= 100 });
-    const applyOpacity = (value) => {
-      this.el.hud?.style.setProperty("--hud-opacity", String(value / 100));
-      setText(this.el.hudOpacityValue, `${value}%`);
-      this.el.hudOpacity?.setAttribute("aria-valuetext", `${value} percent`);
-    };
-    if (this.el.hudOpacity) {
-      this.el.hudOpacity.value = String(opacity.read());
-      this.el.hudOpacity.addEventListener("input", () => {
-        const value = Math.max(40, Math.min(100, Number(this.el.hudOpacity.value) || 100));
-        opacity.write(value);
-        applyOpacity(value);
-      });
-    }
-    applyOpacity(opacity.read());
+    this.percentage(this.el.hudOpacity, this.el.hudOpacityValue, "hud-opacity", 40, (opacity) => {
+      this.el.hud?.style.setProperty("--hud-opacity", String(opacity));
+    });
     const places = ["auto", "top", "bottom"];
     this.select(
       this.el.noticePosition,
@@ -459,8 +462,10 @@ export class HudExtras {
     this.keepAwake = !!on;
     const lock = globalThis.navigator?.wakeLock;
     if (!this.keepAwake) {
-      await this.wakeLock?.release?.().catch(() => {});
+      this.wakeRequest = null;
+      const held = this.wakeLock;
       this.wakeLock = null;
+      await held?.release().catch(() => {});
       return false;
     }
     if (!lock) return false;
@@ -470,18 +475,27 @@ export class HudExtras {
         if (this.keepAwake && !globalThis.document.hidden) this.setKeepAwake(true);
       });
     }
-    try {
-      this.wakeLock = await lock.request("screen");
+    if (this.wakeLock && !this.wakeLock.released) return true;
+    if (this.wakeRequest) return this.wakeRequest;
+    const acquire = async () => {
+      const sentinel = await lock.request("screen");
+      if (this.wakeRequest !== request) {
+        await sentinel.release();
+        return false;
+      }
+      this.wakeLock = sentinel;
       return true;
-    } catch {
-      return false; // (refused: a hidden page, low battery or no permission; the drive goes on)
-    }
+    };
+    const request = acquire().catch(() => false);
+    this.wakeRequest = request;
+    const active = await request;
+    if (this.wakeRequest === request) this.wakeRequest = null;
+    return active;
   }
 
   initTrip() {
     this.el.tripCopy?.addEventListener("click", async () => {
       const text = tripText(this.trip, this.units, { world: this.worldName(), odometer: this.odometer.total });
-      this.lastCopied = text;
       const copied = await copyText(text);
       this.flashLabel(this.el.tripCopy, copied ? "Copied" : "Blocked", "Copy");
     });
@@ -492,7 +506,6 @@ export class HudExtras {
     });
     this.el.directionsCopy?.addEventListener("click", async () => {
       const text = directionsText(this.steps, { units: this.units, heading: `Directions · ${this.summary}` });
-      this.lastCopied = text;
       const copied = await copyText(text);
       this.flashLabel(this.el.directionsCopy, copied ? "Copied" : "Blocked", "Copy");
     });
@@ -553,6 +566,7 @@ export class HudExtras {
       // again in another unit is not news)
       const news = route !== this.announcedRoute;
       this.announcedRoute = route;
+      if (news) this.voiceCues.reset();
       if (route && news && this.summary) {
         const line = `Route set: ${this.summary.replaceAll(" · ", ", ")}.`;
         this.announce(line);
@@ -575,6 +589,10 @@ export class HudExtras {
   // The notice log's filter, summary and Save: ui/hud.js draws the log, and this narrows what it drew.
   initLog() {
     const { noticeLogFilter: filter, noticeLogSave: save } = this.el;
+    if (this.hud) {
+      this.hud.onLogRender = () => this.applyLogFilter();
+      if (this.hud.logShowing) this.applyLogFilter();
+    }
     filter?.addEventListener("input", () => this.applyLogFilter());
     filter?.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || !filter.value) return;
@@ -585,9 +603,9 @@ export class HudExtras {
     });
     save?.addEventListener("click", () => {
       const rows = filterLog(logRows(this.hud.noticeLog.entries, this.hud.logAlertsOnly), filter?.value);
-      const text = logText(rows, `Notices · ${this.worldName() || "OpenStreetDrive"}`);
-      this.lastSaved = { name: logFilename(this.worldName()), text };
-      downloadBlob(this.lastSaved.name, new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const name = this.worldName();
+      const text = logText(rows, `Notices · ${name || "OpenStreetDrive"}`);
+      downloadBlob(logFilename(name), new Blob([text], { type: "text/plain;charset=utf-8" }));
     });
   }
 
@@ -606,22 +624,35 @@ export class HudExtras {
       filtered ? `${shown.size} of ${all.length} shown` : logSummary(hud.noticeLog.entries),
     );
     if (this.el.noticeLogSave) this.el.noticeLogSave.disabled = !shown.size;
-    this.logVersion = `${hud.noticeLog.version}|${hud.logAlertsOnly}|${query}|${list.children.length}`;
   }
 
   initMap() {
     const { mapZoomIn: zoomIn, mapZoomOut: zoomOut } = this.el;
     zoomIn?.addEventListener("click", () => this.minimap?.zoomBy(-1));
     zoomOut?.addEventListener("click", () => this.minimap?.zoomBy(1));
+    if (this.el.mapPlacesList && this.minimap) {
+      this.placeStatus = h("div", { class: "muted", role: "status" });
+      this.el.mapPlacesList.before(this.placeStatus);
+    }
     this.el.mapPlacesPin?.addEventListener("click", () => {
       if (!this.destination) return;
-      this.places.toggle(this.namedPlace(this.destination));
+      const { changed, on, persisted, full } = this.places.toggleResult(this.namedPlace(this.destination));
+      setText(
+        this.placeStatus,
+        full
+          ? `You can save up to ${PINNED_MAX} places on this map. Remove one to save another.`
+          : changed && !persisted
+            ? `${on ? "Saved" : "Removed"} for this visit only. The browser couldn't update your saved places.`
+            : "",
+      );
       this.placesVersion = null;
     });
     this.el.mapPlacesClear?.addEventListener("click", () => {
       this.places.clearRecents();
+      if (!this.places.unsaved) setText(this.placeStatus, "");
       this.placesVersion = null;
-      this.el.mapPlacesPin?.focus({ preventScroll: true });
+      const target = this.destination ? this.el.mapPlacesPin : this.el.minimap;
+      target?.focus({ preventScroll: true });
     });
   }
 
@@ -667,6 +698,7 @@ export class HudExtras {
       this.destinationKey = key;
       this.destination = destination ? { x: destination.x, y: destination.y } : null;
       if (destination) this.places.visit(this.namedPlace(destination));
+      setText(this.placeStatus, this.places.unsaved ? "Changes to your places last for this visit only." : "");
       this.placesVersion = null;
     }
     this.renderPlaces(ego, expanded);
@@ -681,17 +713,21 @@ export class HudExtras {
     const version = `${rows.map((r) => `${r.x},${r.y},${r.pinned},${Math.round((r.distance ?? 0) / 10)}`).join(";")}|${this.destinationKey}|${this.units}`;
     if (version === this.placesVersion) return;
     this.placesVersion = version;
-    const pinned =
-      !!this.destination &&
-      rows.some((r) => r.pinned && Math.hypot(r.x - this.destination.x, r.y - this.destination.y) <= 15);
+    const pinned = isPinned(this.places.pinned, this.destination);
     if (this.el.mapPlacesPin) {
       setHidden(this.el.mapPlacesPin, !this.destination);
       this.el.mapPlacesPin.setAttribute("aria-pressed", String(pinned));
-      setText(this.el.mapPlacesPin, pinned ? "Saved ★" : "Save destination");
+      const label = this.places.unsaved ? "Pinned ★" : "Saved ★";
+      setText(this.el.mapPlacesPin, pinned ? label : "Save destination");
     }
     setHidden(this.el.mapPlacesClear, !this.places.recents.length);
-    this.el.mapPlacesList.replaceChildren(
-      ...rows.map((row) =>
+    // Keep a focused button attached while the car moves and its distance changes.
+    const list = this.el.mapPlacesList;
+    const items = new Map();
+    for (const [index, row] of rows.entries()) {
+      const key = JSON.stringify([row.x, row.y, row.name, row.pinned]);
+      const item =
+        this.placeItems?.get(key) ??
         h(
           "li",
           {},
@@ -710,17 +746,24 @@ export class HudExtras {
               },
             },
             `${row.pinned ? "★ " : ""}${row.name}`,
-            row.distance !== null ? h("small", {}, ` · ${formatDistanceIn(row.distance, this.units)}`) : "",
+            h("small"),
           ),
-        ),
-      ),
-    );
+        );
+      items.set(key, item);
+      const distance = row.distance === null ? "" : ` · ${formatDistanceIn(row.distance, this.units)}`;
+      setText(item.querySelector("small"), distance);
+      const current = list.children[index];
+      if (item !== current) list.insertBefore(item, current ?? null);
+    }
+    while (list.children.length > rows.length) list.lastElementChild.remove();
+    this.placeItems = items;
   }
 
   initSettingsSearch() {
     const { settingsSearch: box, settingsSearchResults: list, settings } = this.el;
     if (!box || !list || !settings) return;
     const close = () => {
+      this.found = [];
       setHidden(list, true);
       list.replaceChildren();
     };
@@ -758,7 +801,7 @@ export class HudExtras {
       setHidden(list, false);
     });
     box.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && this.found?.length) {
+      if (event.key === "Enter" && !list.hidden && this.found?.length) {
         event.preventDefault();
         choose(this.found[0]);
       } else if (event.key === "Escape" && box.value) {
@@ -775,14 +818,12 @@ export class HudExtras {
 
   initBackup() {
     const { prefsExport, prefsImport, prefsImportFile: file, prefsReset, prefsBackupStatus: status } = this.el;
-    const store = this.storage ?? globalThis.localStorage;
+    const store = this.storage;
     const say = (text) => setText(status, text);
     say(backupNote(collectPreferences(store)));
     prefsExport?.addEventListener("click", () => {
       const values = collectPreferences(store);
-      const text = backupText(values);
-      this.lastSaved = { name: "jev-fsd-settings.json", text };
-      downloadBlob(this.lastSaved.name, new Blob([text], { type: "application/json;charset=utf-8" }));
+      downloadBlob("jev-fsd-settings.json", new Blob([backupText(values)], { type: "application/json;charset=utf-8" }));
       say(`Exported ${backupNote(values).replace(" on this device", "")}`);
     });
     prefsImport?.addEventListener("click", () => file?.click());
@@ -790,6 +831,7 @@ export class HudExtras {
       const chosen = file.files?.[0];
       file.value = "";
       if (!chosen) return;
+      if (chosen.size > BACKUP_MAX_BYTES) return say(BACKUP_TOO_LARGE);
       say(this.importBackup(await chosen.text()));
     });
     prefsReset?.addEventListener("click", () => {
@@ -816,7 +858,7 @@ export class HudExtras {
   importBackup(text) {
     const { preferences, skipped, error } = parseBackup(text);
     if (error) return error;
-    const stored = restorePreferences(preferences, this.storage ?? globalThis.localStorage);
+    const stored = restorePreferences(preferences, this.storage);
     this.reload();
     return `Imported ${stored} choice${stored === 1 ? "" : "s"}${skipped ? `, skipped ${skipped}` : ""}. Reloading…`;
   }
@@ -837,9 +879,10 @@ export class HudExtras {
     };
     box.addEventListener("input", apply);
     box.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || !box.value) return;
+      if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
+      if (!box.value) return this.hud.toggleKeys(false);
       box.value = "";
       apply();
     });
@@ -889,26 +932,19 @@ export class HudExtras {
     });
     // (the engine and the road quieten while the voice speaks)
     voice.onSpeaking = (on) => this.audio?.setVoiceDuck?.(on);
-    const volume = preference("voice-volume", 100, this.storage, { valid: (v) => v >= 10 && v <= 100 });
-    const applyVolume = (value) => {
-      voice.volume = value / 100;
-      setText(this.el.voiceVolumeValue, `${value}%`);
-      this.el.voiceVolume?.setAttribute("aria-valuetext", `${value} percent`);
-    };
-    if (this.el.voiceVolume) {
-      this.el.voiceVolume.value = String(volume.read());
-      this.el.voiceVolume.disabled = !voice.available;
-      this.el.voiceVolume.addEventListener("input", () => {
-        const value = Math.max(10, Math.min(100, Number(this.el.voiceVolume.value) || 100));
-        volume.write(value);
-        applyVolume(value);
-      });
-    }
-    applyVolume(volume.read());
+    if (this.el.voiceVolume) this.el.voiceVolume.disabled = !voice.available;
+    this.percentage(this.el.voiceVolume, this.el.voiceVolumeValue, "voice-volume", 10, (volume) => {
+      voice.volume = volume;
+    });
     if (this.el.voiceAlerts) this.el.voiceAlerts.disabled = !voice.available;
     this.check(this.el.voiceAlerts, "voice-alerts", false, (on) => {
       this.voiceAlerts = on;
     });
+    if (this.hud) {
+      this.hud.onAlert = (text) => {
+        if (this.voiceAlerts && voice.enabled) this.speak(sentenceCase(text));
+      };
+    }
   }
 
   // Says a line with the voice (when voice guidance is on) and captions it, so the words can be read.
@@ -1000,7 +1036,6 @@ export class HudExtras {
         href: globalThis.location?.href,
         userAgent: globalThis.navigator?.userAgent,
       });
-      this.lastCopied = text;
       const copied = await copyText(text);
       this.flashLabel(copyReport, copied ? "Copied" : "Blocked", "Copy report");
     });
@@ -1107,8 +1142,20 @@ export class HudExtras {
     this.voiceCues.reset();
     this.assists.cruise.cancel();
     this.examiner = false;
-    this.stepsFor = this.announcedRoute = this.chimeTurn = this.lastNotice = undefined;
+    this.stepsFor = this.announcedRoute = this.chimeTurn = undefined;
     this.pausedByBlur = false;
+  }
+
+  // Once per completed physics step. A render frame can contain several steps or none.
+  sampleTrip({ ego, _road, violations }, dt, autopilot) {
+    const before = this.trip.distance;
+    this.trip.sample(ego, dt, { limit: _road?.limit, grace: SPEED_GRACE_MPS, autopilot });
+    const driven = this.trip.distance - before;
+    const total = this.odometer.total;
+    this.odometer.add(driven);
+    this.incidents.note(incidentCount(violations), driven);
+    const mark = odometerMark(total, this.odometer.total, this.units);
+    if (mark) this.hud?.badge(`Odometer: ${mark} driven on this device`, "", 2500);
   }
 
   // Once a frame, after the HUD's own update.
@@ -1151,16 +1198,7 @@ export class HudExtras {
       this.input.rawThrottle - this.input.throttle > 0.02;
     setHidden(this.el.limiterLamp, !easing);
     this.hud?.look?.setHour?.(clockHour);
-    if (!reviewing) {
-      const before = this.trip.distance;
-      this.trip.sample(ego, dt, { limit, grace: SPEED_GRACE_MPS, autopilot, paused });
-      const total = this.odometer.total;
-      const driven = this.trip.distance - before;
-      this.odometer.add(driven);
-      this.incidents.note(incidentCount(violations), driven);
-      const mark = odometerMark(total, this.odometer.total, this.units);
-      if (mark) this.hud?.badge(`Odometer: ${mark} driven on this device`, "", 2500);
-    }
+    if (paused || reviewing) this.trip.sample(ego, 0, { paused: true });
     this.renderTrip();
     this.renderDirections(route, nav, limit);
     // (the world keeps a destination as [x, y])
@@ -1168,15 +1206,11 @@ export class HudExtras {
     this.renderMap(ego, [target?.x, target?.y].every(Number.isFinite) ? target : null);
     if (this.voice.enabled && !this.examiner && !paused && !reviewing)
       for (const line of this.voiceCues.frame(nav, { speed, units: this.units })) this.speak(line);
-    // (collisions and rules broken, said as they are logged, when chosen)
-    const newest = this.hud?.noticeLog.entries[0];
-    if (newest !== this.lastNotice || newest?.count !== this.lastNoticeCount) {
-      this.lastNotice = newest;
-      this.lastNoticeCount = newest?.count;
-      if (this.voiceAlerts && newest?.kind === "alert" && this.voice.enabled) this.speak(sentenceCase(newest.text));
-    }
     this.chime(nav, speed, manual && !paused);
-    if (this.showInputs && controls) this.renderInputs(controls);
+    if (this.showInputs) {
+      setHidden(this.el.inputBars, !manual || !controls);
+      if (manual && controls) this.renderInputs(controls);
+    }
     if (this.showClock) setText(this.el.clusterClock, formatClockIn(clockHour, this.clockStyle));
     if (this.showFps) {
       const fps = this.frameRate.sample(dt);
@@ -1202,11 +1236,6 @@ export class HudExtras {
       );
     if (!paused) this.pausedByBlur = false;
     this.renderPilot(totals, violations);
-    const log = this.hud?.noticeLog;
-    if (log && this.hud.logShowing) {
-      const version = `${log.version}|${this.hud.logAlertsOnly}|${this.el.noticeLogFilter?.value ?? ""}|${this.el.noticeLog?.children.length}`;
-      if (version !== this.logVersion) this.applyLogFilter();
-    }
     this.showVehicleDetails?.();
   }
 
@@ -1255,10 +1284,12 @@ export class HudExtras {
       setHidden(this.el.pilotTotals, !line);
       setText(this.el.pilotTotals, line);
     } else if (layout.insightsTab === "incidents") {
-      const alert = this.hud.noticeLog.entries.find((entry) => entry.kind === "alert");
-      const ago = alert ? Math.max(0, this.hud.noticeTime() - alert.t) : null;
-      setHidden(this.el.lastIncident, !alert);
-      if (alert) setText(this.el.lastIncident, `Last: ${sentenceCase(alert.text)} · ${formatStamp(ago)} ago`);
+      const incident = incidentCount(violations) ? this.hud.lastIncident : null;
+      setHidden(this.el.lastIncident, !incident);
+      if (incident) {
+        const ago = Math.max(0, this.hud.noticeTime() - incident.t);
+        setText(this.el.lastIncident, `Last: ${sentenceCase(incident.text)} · ${formatStamp(ago)} ago`);
+      }
       const { count, distance, lastAt } = this.incidents;
       const streak = count ? cleanStreak(distance, lastAt, this.units) : "";
       setHidden(this.el.cleanStreak, !streak);

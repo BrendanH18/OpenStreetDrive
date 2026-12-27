@@ -5,6 +5,7 @@ or school and playground areas (jev/osm/zones.py), or parks and water (jev/osm/p
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+import zlib
 from gzip import open as gzip_open
 from math import isfinite
 from pathlib import Path
@@ -54,16 +55,20 @@ def parse_xml(source: Union[Path, str, bytes]) -> OsmData:
                 root = ET.parse(stream).getroot()
         else:
             root = ET.parse(source).getroot()
-    except (ET.ParseError, LookupError, ValueError) as err:
+    except (ET.ParseError, LookupError, ValueError, zlib.error) as err:
         raise ValueError(f"Invalid OSM XML: {err}") from err
     if root.tag != "osm":
         raise ValueError(f"Expected an OSM XML document, got <{root.tag}>")
-    for element in ("error", "remark"):
+    notices = ("error", "remark")
+    if all(next(root.iter(tag), None) is None for tag in notices):
+        return parse_records(root)
+    # Preserve the provider's top-level diagnostic even when it contains nested markup.
+    for element in notices:
         notice = root.find(element)
         if notice is not None:
             message = " ".join("".join(notice.itertext()).split())[:200]
             raise ValueError(f"OSM reported an error: {message or element}")
-    return parse_records(root)
+    raise ValueError("the query did not finish")
 
 
 def _attribute(element: ET.Element, name: str) -> str:

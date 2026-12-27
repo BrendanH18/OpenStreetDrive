@@ -1,13 +1,12 @@
 import json
-import tempfile
 import unittest
-from pathlib import Path
 
 import helpers  # noqa: F401
 from jev.config import MAPS_DIR, PRESET_BBOXES
-from jev.osm.contraflow import build_contraflow, contraflow_from_osm, contraflow_path, load_contraflow, way_contraflow
+from jev.osm.contraflow import build_contraflow, contraflow_from_osm, load_contraflow, way_contraflow
 from jev.osm.parse import OsmData
 from jev.osm.pack import pack_path
+from test_streets import cached_street_layer
 
 
 class WayTagTests(unittest.TestCase):
@@ -96,15 +95,16 @@ class MappingTests(unittest.TestCase):
 
 
 class LayerTests(unittest.TestCase):
-    def test_build_uses_the_raw_download_and_caches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            maps = Path(tmp)
-            bbox = (-73.59, 45.516, -73.574, 45.528)
-            self.assertIsNone(build_contraflow(bbox, maps, {"edges": []}))
-            path = contraflow_path(maps, bbox)
-            path.write_text(json.dumps({"contraflow_version": "1", "edges": [{"edge": "e1"}]}))
-            self.assertEqual(build_contraflow(bbox, maps, {"edges": []})["edges"], [{"edge": "e1"}])
-            self.assertEqual(load_contraflow(bbox, maps)["edges"], [{"edge": "e1"}])
+    def test_cached_loop_keeps_the_cyclist_on_the_drivers_left(self):
+        loop = [(0, 0), (80, 0), (40, 40), (0, 0)]
+        for direction in ("yes", "-1"):
+            tags = {"highway": "residential", "oneway": direction, "oneway:bicycle": "no"}
+            layer = cached_street_layer(self, "contraflow", build_contraflow, load_contraflow, (loop, tags))
+            self.assertEqual(
+                [(e["edge"], e["kind"], e["side"]) for e in layer["edges"]],
+                [("e0", "shared", "left"), ("e1", "shared", "left")],
+                direction,
+            )
 
     def test_bundled_layers_match_their_packs(self):
         for name, bbox in PRESET_BBOXES.items():

@@ -18,7 +18,8 @@ import { flashPhase, syncBrakeMaterial, syncHeadMaterial } from "./actor-motion.
 
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { box } from "./coachwork.js";
+import { mergeParts as merge } from "./vehicle-parts.js";
 import { HERITAGE_STREETCAR } from "../sim/vehicle.js";
 import { GONG_M, RAIL_HALF_M, alongStreet, railIndex } from "../sim/rail.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
@@ -40,12 +41,6 @@ const RAIL_HEAD = new THREE.Color(0xc2c6ca),
   RAIL_RUST = new THREE.Color(0x6e4a34),
   TIE = new THREE.Color(0xffffff);
 const BALLAST_LAYER = LAYER.water + 1; // (above the grass, under every street surface)
-const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
-const merge = (parts) =>
-  mergeGeometries(
-    parts.map((p) => p.toNonIndexed()),
-    false,
-  );
 const shared = {
   maroon: snowable(
     new THREE.MeshPhysicalMaterial({ color: 0x6e1a1c, metalness: 0.05, roughness: 0.45, clearcoat: 0.5 }),
@@ -118,7 +113,6 @@ export function createTrainMesh(id = "train") {
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
     g.add(mesh);
-    return mesh;
   };
   // the body: maroon below the windows and at the ends, cream between them, the platforms at each end
   // a little narrower
@@ -385,13 +379,8 @@ export function buildRail(map) {
     root.add(mesh);
   }
   if (!wire.empty) root.add(new THREE.Mesh(wire.toGeometry(), shared.wire));
-  if (hoods.length) {
-    const mesh = new THREE.Mesh(merge(hoods), shared.black);
-    mesh.name = "crossing-lamp-boards";
-    mesh.castShadow = true;
-    root.add(mesh);
-  }
-  for (const [parts, material, name] of [
+  for (const [parts, material, name, receiveShadow = true] of [
+    [hoods, shared.black, "crossing-lamp-boards", false],
     [poles, shared.pole, "rail-poles"],
     [posts, shared.post, "crossbuck-posts"],
     [boards, shared.white, "crossbucks"],
@@ -401,7 +390,7 @@ export function buildRail(map) {
     const mesh = new THREE.Mesh(merge(parts), material);
     mesh.name = name;
     mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = receiveShadow;
     root.add(mesh);
   }
   if (lamps.length) {

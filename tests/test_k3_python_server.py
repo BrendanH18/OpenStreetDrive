@@ -1,11 +1,7 @@
 """Third-thousand batch (06, python): the server's command line, startup messages, request errors and diagnostics."""
 
-from __future__ import annotations
-
-import contextlib
 import errno
 import http.client
-import io
 import json
 import tempfile
 import threading
@@ -16,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 from jev import envfile, serving
@@ -33,20 +29,13 @@ ENTRY = {
 def run_main(*argv, environ=None, env_file=None):
     """(exit code, stdout, stderr) of `server.py ARGV` with settings of its own."""
     settings = Settings(environ or {}, env_file or Path("/nonexistent/.env"))
-    out, err = io.StringIO(), io.StringIO()
     with (
         patch.object(server, "settings", settings),
         patch.object(server.llm_registry, "problems", []),
         patch.object(server.decision_registry, "problems", []),
         patch.object(server, "load_map", return_value=ENTRY),
-        contextlib.redirect_stdout(out),
-        contextlib.redirect_stderr(err),
     ):
-        try:
-            code = server.main(list(argv))
-        except SystemExit as exc:
-            code = exc.code
-    return code, out.getvalue(), err.getvalue()
+        return helpers.run(server.main, *argv)
 
 
 class CommandLineTests(unittest.TestCase):
@@ -167,19 +156,18 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Jev FSD %s is already running there" % server.VERSION, err)
 
-    def serve(self, budget, **options):
-        httpd = Mock(server_port=8322)
-        out = io.StringIO()
-        guard = SimpleNamespace(budget_usd=budget)
+    def serve(self, budget, *args):
         with (
-            patch.object(server, "load_map", return_value=ENTRY),
+            patch.object(server, "_listen") as listen,
             patch.object(server, "_start_preload"),
             patch.object(server, "_warm_up"),
-            patch.object(server.client, "guard", guard),
-            contextlib.redirect_stdout(out),
+            patch.object(server.client, "guard", SimpleNamespace(budget_usd=budget)),
         ):
-            server._serve(httpd, **options)
-        return out.getvalue()
+            listen.return_value.server_port = 9007
+            code, out, err = run_main("--port", "9005", "--free-port", *args)
+        self.assertEqual(code, 0, err)
+        listen.assert_called_once_with(9005, free_port=True)
+        return out
 
     def test_the_banner_says_when_there_is_no_budget(self):
         self.assertIn("spend guard OFF, no limit", self.serve(0.0))
@@ -188,9 +176,9 @@ class StartupTests(unittest.TestCase):
     def test_open_opens_the_app_at_the_port_it_got(self):
         opened = threading.Event()
         with patch.object(server.webbrowser, "open", side_effect=lambda url: opened.set()) as browser:
-            self.serve(2.0, open_browser=True)
+            self.serve(2.0, "--open")
             self.assertTrue(opened.wait(5))
-        browser.assert_called_once_with("http://localhost:8322")
+        browser.assert_called_once_with("http://localhost:9007")
 
     def test_spending_the_budget_is_logged_once_at_each_mark(self):
         spend = {"budget_usd": 2.0, "spent_usd": 0.0, "live_calls": 7}

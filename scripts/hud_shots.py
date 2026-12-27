@@ -46,13 +46,16 @@ FRAME = """() => {
 SETUP = """async () => {
   const app = window.__jev;
   if (app.lab?.dialog?.open) app.lab.dialog.close();
+  if (app.autopilot.brainName !== 'rules') document.querySelector('#brain-rules').click();
+  if (app.autopilot.brainName !== 'rules') return false;
   const ego = app.world.ego, points = [...app.map.intersections.values()];
   // (a destination a few hundred metres away, so guidance shows a turn)
   points.sort((a, b) => Math.abs(Math.hypot(a.x - ego.x, a.y - ego.y) - 420) - Math.abs(Math.hypot(b.x - ego.x, b.y - ego.y) - 420));
   for (const p of points.slice(0, 6)) { await app.setDestination([p.x, p.y]); if (app.world.route) break; }
-  if (app.world.route && !app.autopilot.enabled) document.querySelector('#autopilot').click();
+  if (!app.world.route) return false;
+  if (!app.autopilot.enabled) document.querySelector('#autopilot').click();
   app.advance(4, 5);
-  return !!app.world.route;
+  return !!app.world.route && app.autopilot.enabled && app.autopilot.brainName === 'rules';
 }"""
 
 OPEN = {
@@ -100,7 +103,12 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--out", required=True)
     parser.add_argument("--prefix", default="after")
-    parser.add_argument("--only", action="append", help="state names to take (default: all)")
+    parser.add_argument(
+        "--only",
+        action="append",
+        choices=[name for name, _, _ in STATES],
+        help="state names to take (default: all)",
+    )
     args = parser.parse_args()
     # (imported here so `--help` and the script checks work where Playwright is not installed)
     from playwright.sync_api import sync_playwright
@@ -121,7 +129,11 @@ def main():
             page.goto(f"{args.url.rstrip('/')}/?drive=manual&seed=1&quality=low", wait_until="domcontentloaded")
             page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
             page.evaluate(STILL)
-            routed = page.evaluate(SETUP)
+            if not page.evaluate(SETUP):
+                print(f"{name}: capture needs a route and active Rules autopilot", file=sys.stderr)
+                ok = False
+                page.close()
+                continue
             if action:
                 page.evaluate(OPEN[action])
             page.evaluate(FRAME)
@@ -131,7 +143,7 @@ def main():
             ext = "jpg" if "jpeg" in kind else "png"
             path = out / f"{args.prefix}-{name}.{ext}"
             path.write_bytes(base64.b64decode(data))
-            print(f"{path} {path.stat().st_size} bytes, route {'set' if routed else 'missing'}", flush=True)
+            print(f"{path} {path.stat().st_size} bytes, route set", flush=True)
             if errors:
                 ok = False
                 print(f"  page errors: {errors}", flush=True)

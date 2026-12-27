@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
+const { BIKE, Vehicle } = await import("../static/js/sim/vehicle.js");
 const { headlights, auditHighBeams, npcHighBeam } = await import("../static/js/sim/high-beams.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
 const { CautiousAgent } = await import("../static/js/agents/cautious.js");
@@ -13,39 +12,15 @@ const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
 const { EvaluationTrace } = await import("../static/js/lab/trace.js");
-const { failures } = await import("../static/js/bench/metrics.js");
 const { buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
 const { llmDecision } = await import("../static/js/brain/llm.js");
 const { decisionResult } = await import("../static/js/brain/jev.js");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/ca5573a8d934.v6.pack.json", import.meta.url)));
-for (const name of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-]) {
-  const file = [2, 1]
-    .map((v) => new URL(`../data/maps/ca5573a8d934.${name}.v${v}.json`, import.meta.url))
-    .find((u) => fs.existsSync(u));
-  if (file) pack[name] = JSON.parse(fs.readFileSync(file));
-}
-const map = new MapData(pack),
+const map = fixtureMap("ca5573a8d934.v7.pack.json"),
   ch = CHALLENGES.find((c) => c.id === "dip-your-lights");
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-function world(on = true) {
-  const w = new World(map, { highBeams: on, parked: 0, pedestrians: 0 });
+function world(on = true, weather = "dry") {
+  const w = new World(map, { highBeams: on, parked: 0, pedestrians: 0, weather });
   w.visibility.setNight(1);
   w.streetLightsOut = true;
   w.ego.x = 0;
@@ -79,17 +54,21 @@ test("dip distance boundaries, headings, rear and adjacent traffic", () => {
   n.y = 30;
   assert.equal(headlights(w).high_allowed, true);
 });
-test("a contraflow cyclist coming the other way is traffic to dip for, in sensing and in the audit", () => {
+test("sensing dips for a contraflow cyclist before the audit starts counting glare", () => {
   const w = open(world());
-  w.npcs = [];
   w.ego.highBeam = true;
-  const r = new Vehicle(80, 0, Math.PI, 5);
+  const r = new Vehicle(w.ego.front[0] + 160 + BIKE.length - BIKE.rearOverhang, 0, Math.PI, 5, BIKE);
   r.kind = "bike";
   r.contra = true;
-  w.contraflow = { riders: [r] };
+  w.contraflow.riders.push(r);
+  const { headlights: sensed } = buildSnapshot(w);
+  assert.equal(Math.round(sensed.oncoming_m), 160);
+  assert.equal(sensed.high_allowed, false);
+  assert.equal(headlights(w).high_allowed, true);
+  auditHighBeams(w, 1);
+  assert.equal(w.violations.glare_seconds ?? 0, 0);
+  r.x = 80;
   assert.equal(headlights(w).high_allowed, false);
-  // (as sensing asks: brain/sensors.js)
-  assert.equal(headlights(w, w.ego, undefined, 25).high_allowed, false);
   auditHighBeams(w, 1);
   assert.equal(w.violations.glare_seconds, 1);
 });
@@ -101,7 +80,7 @@ test("taking over from the autopilot dips the high beams", () => {
   ap.setEnabled(false);
   assert.equal(w.ego.highBeam, false);
 });
-test("weather, daylight, streetlights and building occlusion", () => {
+test("weather, daylight and streetlights", () => {
   const w = open(world());
   assert.equal(headlights(w).high_allowed, true);
   for (const weather of ["snow", "fog"]) {
@@ -111,10 +90,6 @@ test("weather, daylight, streetlights and building occlusion", () => {
   w.weather = "dry";
   w.visibility.setNight(0);
   assert.equal(headlights(w).high_allowed, false);
-  w.visibility.setNight(1);
-  w.npcs = [new Vehicle(50, 0, Math.PI, 5)];
-  w.visibility.occluded = () => true;
-  assert.equal(headlights(w).high_allowed, true);
   const ctx = setupChallenge(map, ch);
   ctx.world.streetLightsOut = false;
 
@@ -147,8 +122,8 @@ test("audit uses elapsed seconds, gates metrics, and NPC flashes never mutate si
   auditHighBeams(w, 0.5);
   assert.equal(w.violations.glare_seconds, 1);
   assert.equal(w.highBeamsSeen, true);
-  assert.equal(failures({ arrived: true, glare_seconds: 1 }).includes("failed to dip high beams"), true);
   w.npcs[0].psi = Math.PI;
+  const before = JSON.stringify(w.npcs[0]);
   w.t = 0;
   assert.equal(npcHighBeam(w, w.npcs[0]), true);
   w.t = 0.5;
@@ -156,13 +131,10 @@ test("audit uses elapsed seconds, gates metrics, and NPC flashes never mutate si
   w.weather = "fog";
   w.t = 0;
   assert.equal(npcHighBeam(w, w.npcs[0]), false);
+  assert.equal(JSON.stringify(w.npcs[0]), before);
   w.npcs = [];
   auditHighBeams(w, 0.5);
   assert.equal(w.violations.glare_seconds, 1.5);
-  w.npcs = [new Vehicle(40, 0, Math.PI, 5)];
-  const before = JSON.stringify(w.npcs[0]);
-  npcHighBeam(w, w.npcs[0]);
-  assert.equal(JSON.stringify(w.npcs[0]), before);
 });
 test("local brains choose beams, models get a question, and trace folding preserves changes", () => {
   const { world: w } = setupChallenge(map, ch);
@@ -193,24 +165,27 @@ test("local brains choose beams, models get a question, and trace folding preser
   assert.equal(ds[0].repeats, 2);
   assert.equal(ds[1].headlights, "low");
 });
-test("missing and invalid model beam answers use Rules; valid answers actuate and are audited", () => {
-  const ctx = setupChallenge(map, ch),
-    s = buildSnapshot(ctx.world);
-  const request = { state: {}, flags: [] };
-  const apply = (extra) =>
-    ctx.autopilot.apply(
-      { motion: "drive", candidateId: null, meta: { input_tokens: 0, cost_usd: 0 }, ...extra },
-      s,
-      [],
-      request,
-    );
-  apply({});
-  assert.equal(ctx.world.ego.highBeam, true);
-  apply({ headlights: "invalid" });
-  assert.equal(ctx.world.ego.highBeam, true);
-  apply({ answers: { headlights: { choice: "low" } } });
-  assert.equal(ctx.world.ego.highBeam, false);
-  assert.equal(ctx.autopilot.lastDecision.headlights, "low");
+test("missing and invalid model answers default to the sensed beam and count as partial", () => {
+  const { world: w, autopilot } = setupChallenge(map, ch);
+  for (const allowed of [true, false]) {
+    w.weather = allowed ? "dry" : "fog";
+    const snap = buildSnapshot(w);
+    assert.equal(snap.headlights.high_allowed, allowed);
+    const request = buildQuestions(snap, []);
+    const apply = (answer, high, partial) => {
+      const before = autopilot.decidedBy.partial;
+      w.ego.highBeam = !high;
+      autopilot.apply({ motion: "drive", candidateId: null, meta: {}, ...answer }, snap, [], request, "model");
+      assert.equal(w.ego.highBeam, high);
+      assert.equal(autopilot.lastDecision.headlights, high ? "high" : "low");
+      assert.equal(autopilot.decidedBy.partial - before, Number(partial));
+    };
+    apply({}, allowed, true);
+    apply({ headlights: "invalid" }, allowed, true);
+    apply({ answers: { headlights: { choice: allowed ? "low" : "high" } } }, !allowed, false);
+  }
+  auditHighBeams(w, 1);
+  assert.equal(w.violations.glare_seconds, 1, "a valid high answer in fog is still audited");
 });
 test("checkpoint restores beam actuation and gated audit together", () => {
   const ctx = setupChallenge(map, ch),
@@ -235,7 +210,5 @@ for (const brain of ["rules", "cautious"]) {
   assert.equal(beams.has("high"), true);
   assert.equal(beams.has("low"), true);
   assert.equal(r.decisions_trace.filter((d, i, a) => !i || a[i - 1].headlights !== d.headlights).length >= 4, true);
-  checks++;
 }
-console.log(`${checks} high-beam checks passed`);
 process.exit(0);

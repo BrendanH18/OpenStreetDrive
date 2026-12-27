@@ -171,7 +171,7 @@ Add a read-only audit for prepared map artifacts, harden imports and drive-lab f
 167. Skip unchanged requests to an endpoint after a permanent HTTP error. Validated by: `tests/test_5k_maps_import.py`.
 168. Include each attempted source once per distinct error in final OSM download diagnostics. Validated by: `tests/test_5k_maps_import.py`.
 169. Reject duplicate edge identifiers before modifying a legacy pack. Validated by: `tests/test_5k_maps_import.py`.
-170. Reject nonregular migration inputs before publication and roll back outputs after a serialization failure. Validated by: `tests/test_5k_maps_import.py`.
+170. Reject nonregular migration inputs before publication and roll back outputs after a serialization failure. Validated by: `tests/test_5k_maps_import.py` and `tests/test_map_tools.py`.
 171. Reject legacy migration filenames missing a map identifier. Validated by: `tests/test_5k_maps_import.py`.
 172. Include Québec City in the drive-lab map catalog. Validated by: `scripts/test_5k_maps_lab_loader.mjs` (0.04 s on Boat).
 173. Prevent mutation of the drive-lab preset lookup. Validated by: `scripts/test_5k_maps_lab_loader.mjs` (0.04 s on Boat).

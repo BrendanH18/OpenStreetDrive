@@ -17,8 +17,8 @@
 .vc-field { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; min-width: 0; }
 .viewer-check .vc-field > label { font-size: 14px; color: var(--text); display: block; }
 .viewer-check :is(input[type="text"], textarea, select) {
-  font: inherit; font-size: 15px; color: var(--text); background: var(--lab-field);
-  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 8px 10px; max-width: 100%; min-height: 40px;
+  font: inherit; font-size: 15px; color: var(--text); background-color: var(--lab-field);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding-block: 8px; max-width: 100%; min-height: 40px;
 }
 .viewer-check textarea { width: 100%; resize: vertical; line-height: 1.5; }
 .viewer-check :is(input, textarea, select, button, video):focus-visible { outline: 2px solid var(--lab); outline-offset: 2px; }
@@ -66,8 +66,5 @@
   .viewer-check main { padding: 16px; }
   .vc-step { padding: 16px; }
   .vc-nav .toggle { flex: 1 1 auto; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .viewer-check * { scroll-behavior: auto !important; transition: none !important; }
 }
 @media (pointer: coarse) { .viewer-check :is(input[type="text"], select, .vc-choice, .vc-field > label.vc-unclear) { min-height: 44px; } }

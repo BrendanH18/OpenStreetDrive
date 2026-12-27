@@ -64,10 +64,13 @@ class OpenTrackFlags(unittest.TestCase):
         self.assertIsNone(flags.flag_metrics(empty_drive, "runs_flagger_stop")["flags_for_check_per_1000_decisions"])
 
     def test_invalid_or_missing_flag_counter_fails_instead_of_becoming_zero(self):
-        for counts in (None, {"unknown_check": 5}, {"runs_stop": 1}, {"runs_stop": True}):
-            asset = copy.deepcopy(self.asset)
-            publication = next(p for p in asset["publications"] if p["id"] == "haiku-open")
-            publication["drives"][0]["flagged_by_check"] = counts
+        asset = copy.deepcopy(self.asset)
+        publication = next(p for p in asset["publications"] if p["id"] == "haiku-open")
+        drive = next(d for d in publication["drives"] if d["id"] == "door-zone")
+        drive.update(flagged_choices=1, flagged_by_check={"runs_stop": 1})
+        flags.load_publications(asset)
+        for counts in (None, {"unknown_check": 1}, {"runs_stop": 2}, {"runs_stop": True}):
+            drive["flagged_by_check"] = counts
             with self.subTest(counts=counts), self.assertRaisesRegex(ValueError, "invalid flags"):
                 flags.load_publications(asset)
 

@@ -9,9 +9,9 @@
 // for benchmark routes says which kind of route goes with a lower score. Several reports of one driver
 // are its repeats. Held-out runs are refused: their routes are never looked at one by one.
 import { markdownCell, markdownTable } from "../static/js/bench/report.js";
-import { driveScores } from "../static/js/bench/scores.js";
+import { unroundedScores } from "../static/js/bench/scores.js";
 import { spearman } from "../static/js/bench/stats.js";
-import { isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
+import { isMain, parseOptions, runCliSync, wholeNumber } from "./cli_tools.mjs";
 import { driveKey } from "./compare_runs.mjs";
 import {
   appendText,
@@ -35,6 +35,12 @@ const TAGS = {
 };
 const round = (x, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
 const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length;
+
+// Keep mixed verdicts distinct from unanimous ones even at the limits of the display precision.
+function shownRate(rate) {
+  const rounded = round(rate, 2);
+  return rounded === 0 || rounded === 1 ? rate : rounded;
+}
 
 // Every matched drive with each driver's pass rate and mean score on it, most telling first.
 export function routeDifficulty(entries, { anyConditions = false } = {}) {
@@ -62,18 +68,18 @@ export function routeDifficulty(entries, { anyConditions = false } = {}) {
       const results = runs.map((run) => run.get(id));
       return {
         driver,
-        pass_rate: round(mean(results.map((result) => Number(Boolean(result.pass)))), 2),
-        score: round(mean(results.map((result) => driveScores(result).score))),
+        pass_rate: results.filter((result) => result.pass).length / results.length,
+        score: mean(results.map((result) => unroundedScores(result).score)),
       };
     });
     const rates = drivers.map((d) => d.pass_rate);
     const scores = drivers.map((d) => d.score);
     return {
       id,
-      pass_rate: round(mean(rates), 2),
-      score: round(mean(scores)),
-      pass_gap: round(Math.max(...rates) - Math.min(...rates), 2),
-      score_gap: round(Math.max(...scores) - Math.min(...scores)),
+      pass_rate: mean(rates),
+      score: mean(scores),
+      pass_gap: Math.max(...rates) - Math.min(...rates),
+      score_gap: Math.max(...scores) - Math.min(...scores),
       drivers,
       tags: tables[0].runs[0].get(id).tags ?? null,
     };
@@ -89,9 +95,20 @@ export function routeDifficulty(entries, { anyConditions = false } = {}) {
     drivers: tables.map((t) => t.driver),
     drives: drives.length,
     telling: telling.filter((drive) => drive.pass_gap > 0).length,
-    all_passed: drives.filter((drive) => drive.pass_rate === 1).length,
-    all_failed: drives.filter((drive) => drive.pass_rate === 0).length,
-    ranked: telling.map(({ tags: _tags, ...drive }) => drive),
+    all_passed: drives.filter(({ drivers }) => drivers.every((driver) => driver.pass_rate === 1)).length,
+    all_failed: drives.filter(({ drivers }) => drivers.every((driver) => driver.pass_rate === 0)).length,
+    ranked: telling.map((drive) => ({
+      id: drive.id,
+      pass_rate: shownRate(drive.pass_rate),
+      score: round(drive.score),
+      pass_gap: shownRate(drive.pass_gap),
+      score_gap: round(drive.score_gap),
+      drivers: drive.drivers.map(({ driver, pass_rate, score }) => ({
+        driver,
+        pass_rate: shownRate(pass_rate),
+        score: round(score),
+      })),
+    })),
     hardest: hardest.map((drive) => drive.id),
     // (the rank correlation of a route's mean score with each of its tags: negative where more of it
     // goes with a lower score)
@@ -108,7 +125,7 @@ export function routeDifficulty(entries, { anyConditions = false } = {}) {
   };
 }
 
-const pct = (x) => `${Math.round(x * 100)}%`;
+const pct = (x) => (x < 0.01 ? "<1%" : x > 0.99 ? ">99%" : `${Math.round(x * 100)}%`);
 const headline = (d) =>
   `${d.drivers.join(", ")} on ${d.drives} drives: ${d.telling} tell them apart by verdict, ${d.all_passed} every driver passed, ${d.all_failed} every driver failed`;
 const tagLine = (d) =>
@@ -165,21 +182,16 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
   }
   if (!paths.length) throw new Error("Name the saved reports of at least two drivers. Use --help for usage.");
   const top = wholeNumber("top", args.top, 10, { min: 1 });
-  const difficulty = routeDifficulty(loadReports(paths), { anyConditions: Boolean(args["any-conditions"]) });
+  const slice = args.slice === undefined ? null : wholeNumber("slice", args.slice, 0, { min: 1 });
+  if (slice && args.json === "-") throw new Error("Choose either --slice or --json - for stdout.");
+  const difficulty = routeDifficulty(loadReports(paths, args), { anyConditions: Boolean(args["any-conditions"]) });
   if (args.json) writeJsonReport(args.json, difficulty);
   if (args.summary) appendText(args.summary, difficultyMarkdown(difficulty, { top }));
-  if (args.slice) {
-    const slice = difficulty.ranked.slice(0, wholeNumber("slice", args.slice, 0, { min: 1 }));
-    out(`--only ${slice.map((drive) => drive.id).join(",")}\n`);
+  if (slice) {
+    const ids = difficulty.ranked.slice(0, slice).map((drive) => drive.id);
+    out(`--only ${ids.join(",")}\n`);
   } else if (args.json !== "-") out(difficultyMarkdown(difficulty, { top }));
   return 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

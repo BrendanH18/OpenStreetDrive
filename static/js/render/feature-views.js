@@ -9,7 +9,7 @@
 // A view (every field optional; `order` places it among the other features' and is unique within a field):
 //   scenery     { order, build(map) }               scenery of the map alone, added before the World exists
 //   mount       { order, run({ view, scene, world, map }), frame?(mounted, { view, world, fleet, people,
-//               camera, dt, lightsOn }), signals?(mounted), end?(mounted) }   its scene objects for this World:
+//               camera, dt, lightsOn, t, seek, drawDt, cut }), signals?(mounted), end?(mounted) }
 //               `run` returns null while the feature is off, or what it mounted, kept under the record's key for
 //               its notices to read; `frame` then runs once a frame, and `signals` as the signal lamps change.
 //               What it adds to `scene`, then or later, goes with the drive (drive-stage.js); `end` takes away
@@ -119,8 +119,11 @@ function viewProblem(key, view) {
       const unknown = Object.keys(value).find((name) => !ORDERED[field].includes(name));
       if (unknown) return `${field} has an unknown field "${unknown}"`;
       if (!Number.isSafeInteger(value.order)) return `${field}.order must be an integer`;
-      for (const name of REQUIRED[field] ?? [])
+      for (const name of ORDERED[field]) {
+        if (name === "order" || name === "flag" || name === "minimap") continue;
+        if (value[name] === undefined && !REQUIRED[field]?.includes(name)) continue;
         if (typeof value[name] !== "function") return `${field} needs a ${name} function`;
+      }
       if (field === "parked") {
         if (!value.create !== !value.flag) return "parked needs a flag and a create function together";
         if (value.flag !== undefined && (typeof value.flag !== "string" || !value.flag))
@@ -201,8 +204,8 @@ export function mountFeatureViews(view, world, stage = new DriveStage(view)) {
     end() {
       for (const { mount, mounted } of live.splice(0)) mount.end?.(mounted);
     },
-    update(fleet, people, dt, lightsOn) {
-      const frame = { view, world, fleet, people, camera: view.camera, dt, lightsOn };
+    update(fleet, people, dt, lightsOn, { t = world.t, seek = false, drawDt = dt, cut = false } = {}) {
+      const frame = { view, world, fleet, people, camera: view.camera, dt, lightsOn, t, seek, drawDt, cut };
       for (const { mount, mounted } of live) mount.frame?.(mounted, frame);
     },
   };
@@ -387,6 +390,7 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
   }
   let reconciled = null;
   let lastVehicleTime = world.t;
+  let resetNewActors = false;
   const doorMeshes = new Map();
   const previousCars = new Map(),
     previousPeople = new Map();
@@ -414,7 +418,7 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
     for (const car of current.values()) {
       const mesh = createParkedActor(car, world, bodySeed(car));
       addVehicle(mesh);
-      parkedMeshes.set(car.id, { mesh, look: parkedLook(car) });
+      parkedMeshes.set(car.id, { mesh, look: parkedLook(car), individual: hasIndividualMesh(car) });
     }
     const { list, revision } = world.parked;
     reconciled = { list, length: list.length, revision };
@@ -441,6 +445,7 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
           previousCars.delete(n.id);
         }
         const mesh = adapter === carView ? departingCar(n) : adapter.create(n, world.weather);
+        if (resetNewActors) resetActorMotion(mesh);
         if (adapter !== bikeView) addHeadGlare(mesh);
         addVehicle(mesh);
         npcMeshes.set(n.id, { adapter, mesh, look: vehicleLook(n) });
@@ -468,6 +473,7 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
         retireActor(m);
         doorMeshes.delete(id);
       }
+    resetNewActors = false;
   };
   const reach = new Reach(view);
   const beside = []; // the road users features keep outside the fleet, as last drawn
@@ -487,6 +493,7 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
   function placeVehicles() {
     posed.clear();
     unseen.clear();
+    joinEgo();
     for (const n of fleet.vehicles) {
       const { mesh, adapter } = npcMeshes.get(n.id);
       if (!shows(mesh, reachOf(adapter, mesh))) continue;
@@ -508,7 +515,9 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
       trafficBatches.addBike(mesh);
       posed.add(mesh);
     }
-    for (const { mesh } of parkedMeshes.values()) if (shows(mesh, REACH_M)) trafficBatches.thin(mesh);
+    // A feature can place parts in world space under an untranslated root. Cull those parts individually.
+    for (const { mesh, individual } of parkedMeshes.values())
+      if (individual || shows(mesh, REACH_M)) trafficBatches.thin(mesh);
     trafficBatches.flush();
   }
 
@@ -522,7 +531,6 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
     if (!placed || !unseen.size || !reach.look()) return;
     for (const mesh of unseen)
       if (reach.sees(mesh.position.x, mesh.position.z, POOL_REACH_M)) {
-        joinEgo();
         placeVehicles();
         return;
       }
@@ -570,6 +578,7 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
     },
     restore(egoMesh, seek = true) {
       if (seek || world.t < lastVehicleTime || world.t - lastVehicleTime > 1) {
+        resetNewActors = true;
         if (egoMesh) resetActorMotion(egoMesh);
         for (const { mesh } of npcMeshes.values()) resetActorMotion(mesh);
         for (const { mesh } of parkedMeshes.values()) resetActorMotion(mesh);
@@ -587,7 +596,6 @@ export function mountActorViews(view, world, fleet, batch = null, stage = new Dr
       updateRoadEffects(world, egoMesh, renderEgo, dt);
       // (the driven car's parts join the traffic batches, flushed with the fleet in updateVehicles)
       ego = reach.lamp = egoMesh;
-      joinEgo();
       return renderEgo;
     },
     updateVehicles(dt, lightsOn, alpha, replayNext, replayAlpha, visitRoadVehicle, replay = !!replayNext) {

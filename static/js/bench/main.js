@@ -5,6 +5,7 @@
 
 import { api, $, h, appUrl, copyText } from "../common.js";
 import { downloadBlob, downloadCsv, downloadJson } from "../ui/export.js";
+import { saveWatchReplay } from "../ui/replay-link.js";
 import { MapData } from "../map/mapdata.js";
 import { buildSuite } from "./scenarios.js";
 import { runScenario, yieldNow, suiteOptions, benchmarkConfig } from "./runner.js";
@@ -33,7 +34,7 @@ import {
   settingsFromConfig,
   validateRunInputs,
 } from "./view-options.js";
-import { agentDefinitions, agentOptionLabel, agentAvailable } from "../brain/registry.js";
+import { agentDefinition, agentDefinitions, agentOptionLabel, agentAvailable } from "../brain/registry.js";
 import { stackTable } from "../ui/stacked-table.js";
 import { registerLlmAgents, checkLlmEndpoints } from "../brain/llm.js";
 import { registerDecisionAgents, checkDecisionEndpoints } from "../brain/decision.js";
@@ -47,8 +48,6 @@ import {
   checkMap,
   driverKind,
 } from "../brain/recording.js";
-
-// (the columns, cards and their formats are shared with the offline tools: bench/columns.js)
 
 let map = null,
   mapPath = null, // the API path that served it, which names the map to the drive workers
@@ -120,7 +119,6 @@ async function boot() {
     if (lastRun) render(lastRun);
   });
   $("#bench-columns").addEventListener("change", () => lastRun && render(lastRun));
-  // (fills the form with the shown run's conditions, so the same suite can be driven again or changed)
   $("#bench-settings").addEventListener("click", () => {
     const { config } = lastRun;
     // (a run saved by the Node runner names the map's id, one saved by this page its pack)
@@ -137,11 +135,11 @@ async function boot() {
     syncHeldout();
     syncCity();
     showMoreSettings();
-    $("#status").textContent =
-      $("#brain").value === config.brain
-        ? "The form has this run's settings."
-        : `The form has this run's settings, but the driver ${config.brain} is not available here.`;
-    if ($("#brain").value !== config.brain) $("#brain").value = "rules";
+    const available = [...$("#brain").options].some((option) => option.value === config.brain && !option.disabled);
+    if (!available) $("#brain").value = "rules";
+    $("#status").textContent = available
+      ? "The form has this run's settings."
+      : `The driver ${config.brain} is not available here. The form uses Rules with this run's other settings.`;
     showCostEstimate();
   });
   $("#bench-newest").addEventListener("click", () => {
@@ -149,7 +147,6 @@ async function boot() {
     if (newest) chooseRun($("#saved-run"), newest.name);
     $("#benchmark-results").focus({ preventScroll: true });
   });
-  // (the compared run becomes the shown one and the other way round)
   $("#bench-swap").addEventListener("click", () => {
     const [shown, compared] = [$("#saved-run").value, $("#compare").value];
     chooseRun($("#compare"), shown);
@@ -158,14 +155,14 @@ async function boot() {
   // (a report from another machine or from bench_node.mjs --json, read in the page and never uploaded)
   const openFile = async (file) => {
     if (!file || running) return;
+    const request = ++savedRunRequest;
     try {
-      const data = JSON.parse(await file.text());
-      validateSavedRun(data);
-      savedRunRequest++;
-      $("#saved-run").value = "";
-      showRun(data);
+      const text = await file.text();
+      if (request !== savedRunRequest || running) return;
+      showRun(JSON.parse(text));
       $("#status").textContent = `Viewing ${file.name}`;
     } catch (error) {
+      if (request !== savedRunRequest || running) return;
       $("#status").textContent = `Could not open ${file.name}: ${error.message}`;
     }
   };
@@ -213,10 +210,9 @@ async function boot() {
   restoreView();
   $("#bench-csv").addEventListener("click", () => {
     const rows = tableRows(lastRun).filter(({ result }) => result);
-    // (the route tags and the score's progress and pace go with the page's columns: bench/columns.js)
     const { headers, rows: cells } = csvTable(
       rows.map(({ result }) => result),
-      { tagsOf: (result) => rows.find((row) => row.result === result)?.scenario.tags ?? result.tags },
+      { tagsOf: (result, i) => rows[i].scenario.tags ?? result.tags },
     );
     // (with a matching compared run, each route's verdict there and its score change as well)
     const compared = rows.some(({ change }) => change);
@@ -234,22 +230,15 @@ async function boot() {
     );
   });
   const buildRunMarkdown = (state, { scoreBreakdown = false } = {}) => {
-    const { config, results, suite_version } = state;
-    const stopped = state.stopped || config.stopped;
     // (with a matching compared run, the routes whose verdict moved are named too)
     const changes = comparedRoutes(state);
-    const moved = changes
-      ? [...changes].filter(([, change]) => change.status !== "same" && change.status !== "new")
-      : [];
+    const moved = changes ? [...changes].filter(([, change]) => change.status !== "same") : [];
     const notes = changes
       ? [
           `Compared with ${$("#compare").value}: ${moved.length ? moved.map(([id, change]) => `${id} ${change.status}`).join(", ") : "no verdict changed"}`,
         ]
       : [];
-    return savedRunMarkdown(
-      { config, results, suite_version, ...(stopped ? { stopped: "stopped early" } : {}) },
-      { notes, scoreBreakdown },
-    );
+    return savedRunMarkdown(exportRun(state), { notes, scoreBreakdown });
   };
   $("#bench-markdown").addEventListener("click", () => {
     const text = buildRunMarkdown(lastRun);
@@ -282,37 +271,20 @@ async function boot() {
     return copyOr(text, `Copied ${rows.length} routes as a table.`, "Clipboard unavailable: use Export CSV instead.");
   });
   $("#bench-command").addEventListener("click", () => {
-    const command = rerunCommand(lastRun.config, [], commandMaps);
+    const command = rerunCommand(lastRun.config, [], commandMaps, lastRun.results);
+    if (!command) return;
     return copyOr(command, `Copied: ${command}`, `Drive this suite with: ${command}`);
   });
-  $("#bench-only").addEventListener("click", async () => {
+  $("#bench-only").addEventListener("click", () => {
     const ids = tableRows(lastRun)
       .filter(({ result }) => result && !result.pass)
       .map(({ result }) => result.id);
-    const command = onlyOption(ids) && rerunCommand(lastRun.config, ids, commandMaps);
+    const command = onlyOption(ids) && rerunCommand(lastRun.config, ids, commandMaps, lastRun.results);
     if (!command) return;
-    try {
-      await navigator.clipboard.writeText(command);
-      $("#status").textContent = `Copied: ${command}`;
-    } catch {
-      $("#status").textContent = `Rerun the failed routes with: ${command}`;
-    }
+    return copyOr(command, `Copied: ${command}`, `Rerun the failed routes with: ${command}`);
   });
   $("#bench-json").addEventListener("click", () => {
-    const { config, summary, results, suite_version } = lastRun;
-    const stopped = lastRun.stopped || config.stopped;
-    downloadJson(downloadName(lastRun, "json"), {
-      config,
-      summary,
-      results,
-      suite_version,
-      ...(stopped ? { stopped } : {}),
-      ...(lastRun.complete === false ? { stopped: "exported while running" } : {}),
-      ...(lastRun.manifest ? { manifest: lastRun.manifest } : {}),
-      // (a saved run keeps its name and time, so the file says which run it is)
-      ...(lastRun.name ? { name: lastRun.name } : {}),
-      ...(lastRun.saved_at ? { saved_at: lastRun.saved_at } : {}),
-    });
+    downloadJson(downloadName(lastRun, "json"), exportRun(lastRun));
   });
   $("#saved-run").addEventListener("change", async (ev) => {
     const name = ev.target.value;
@@ -321,8 +293,7 @@ async function boot() {
     try {
       const data = await api(`/api/bench/runs?name=${encodeURIComponent(name)}`);
       if (request !== savedRunRequest || running) return;
-      validateSavedRun(data);
-      showRun(data);
+      showRun(data, name);
       $("#status").textContent = `Viewing saved run ${name}`;
     } catch (error) {
       if (request === savedRunRequest && !running) $("#status").textContent = error.message;
@@ -393,11 +364,29 @@ function showMoreSettings() {
     .join(", ");
 }
 
-function showRun(data) {
-  lastRun = { ...data, suite: data.results.map((r) => ({ id: r.id, tags: r.tags || {} })) };
-  render(lastRun);
+function showRun(data, name = "") {
+  validateSavedRun(data);
+  const state = { ...data, suite: data.results.map((r) => ({ id: r.id, tags: r.tags || {} })) };
+  $("#saved-run").value = name;
+  render(state);
+  lastRun = state;
   // (the estimate can come from the run on show)
   showCostEstimate();
+}
+
+function exportRun(state) {
+  const { config, summary, results, suite_version, manifest, name, saved_at } = state;
+  const stopped = state.complete === false ? "exported while running" : state.stopped || config.stopped;
+  return {
+    config: stopped === true ? { ...config, stopped } : config,
+    summary,
+    results,
+    suite_version,
+    ...(stopped ? { stopped } : {}),
+    ...(manifest ? { manifest } : {}),
+    ...(name ? { name } : {}),
+    ...(saved_at ? { saved_at } : {}),
+  };
 }
 
 const downloadName = (state, extension) =>
@@ -490,8 +479,6 @@ function replaceOldestRuns() {
   );
 }
 
-// heldout: the map's held-out routes (bench/heldout.js) instead of count and seed; never debug against
-// them (docs/rules-baseline.md).
 function stop() {
   if (!running) return false;
   stopRequested = true;
@@ -521,6 +508,7 @@ export async function run(options) {
     $("#run").textContent = "Run";
     $("#run").className = "primary-action";
     $("#run").disabled = false;
+    if (lastRun) render(lastRun);
     $("#bench-progress").hidden = true;
     document.title = PAGE_TITLE;
     // (a run that ended in a background tab says so in the tab bar until the tab is looked at)
@@ -563,6 +551,7 @@ async function runBenchmark({
   if (replaying) {
     const b = replaying.header.bench;
     if (!b) throw new Error("Choose a benchmark recording for replay.");
+    if (isHeldoutRun(replaying)) throw new Error("Held-out routes cannot be replayed.");
     if (b.bbox && b.bbox.join(",") !== map.routingBbox.join(","))
       throw new Error(
         `The recording was made on ${b.map || b.bbox.join(",")}; open /bench?map=${b.map || b.bbox.join(",")} to replay it.`,
@@ -573,6 +562,8 @@ async function runBenchmark({
     brain = replaying.header.driver;
   }
   validateRunInputs({ count, npcs, seed, mode, weather, heldout }, Object.keys(WEATHER));
+  if (diagnostics && isHeldoutRun({ config: { heldout, seed } }))
+    throw new Error("Incident diagnostics require a tuned benchmark.");
   if (!replaying && !agentAvailable(brain)) throw new Error(`Benchmark driver "${brain}" is unavailable.`);
   if ((record || replaying) && mode !== "lockstep")
     throw new Error("Model recordings record and replay only on the lockstep clock.");
@@ -584,11 +575,16 @@ async function runBenchmark({
     count = plan.seeds.length * plan.count;
     seed = plan.seeds[0];
   }
-  const definition = agentDefinitions().find((a) => a.id === brain),
-    endpoint = definition?.decision || definition?.llm;
+  const definition = replaying ? null : agentDefinition(brain);
+  const endpoint = definition?.decision || definition?.llm;
+  const model = replaying
+    ? (replaying.header.model ?? replaying.header.endpoint?.model ?? replaying.header.bench.model)
+    : endpoint?.model;
+  const address = replaying ? replaying.header.bench.endpoint : endpoint?.endpoint;
   const config = {
     brain,
-    ...(endpoint ? { model: endpoint.model, endpoint: endpoint.endpoint } : {}),
+    ...(model ? { model } : {}),
+    ...(address ? { endpoint: address } : {}),
     count,
     npcs,
     seed,
@@ -698,6 +694,7 @@ async function runBenchmark({
         r.model_recording.same_result = replaying.results[suite[i].id]
           ? sameResult(r, replaying.results[suite[i].id])
           : null;
+      r.suite_version = state.suite_version;
       state.results.push(r);
       state.summary = aggregate(state.results);
       render(state);
@@ -715,7 +712,6 @@ async function runBenchmark({
     ? state.results.length === suite.length &&
       state.results.every((r) => r.model_recording.exact && r.model_recording.same_result === true)
     : null;
-  for (const result of state.results) result.suite_version = state.suite_version;
   const counts = `${state.results.length}/${suite.length} planned · ${state.results.filter((r) => r.pass).length} passed`;
   const planningNote = !state.stopped && suite.length < config.count ? ` · ${config.count} requested` : "";
   let saved = null,
@@ -754,14 +750,19 @@ async function runBenchmark({
       );
     }
     if (saved) {
+      state.name = saved.name;
       try {
         await loadRuns();
+        const entry = $("#compare")._runs.find((run) => run.name === saved.name);
+        if (entry) {
+          state.saved_at = entry.saved_at;
+          $("#saved-run").value = entry.name;
+        }
       } catch (error) {
         setStatus(`Saved ${saved.saved}. Could not refresh saved runs: ${error.message}`);
       }
     }
   } else setStatus(`${state.stopped ? "Stopped" : "Done"} · ${counts}${planningNote}`);
-  render(state);
   return {
     suite_version: state.suite_version,
     config,
@@ -785,17 +786,24 @@ async function runBenchmark({
   };
 }
 
-// The run list carries summaries only, so a compared run's scores come from its results, once.
 function validateSavedRun(saved) {
-  if (!saved?.config || !Array.isArray(saved.results)) throw new Error("Saved run needs a config and drive results.");
+  const config = saved?.config;
+  if (!config || typeof config !== "object" || Array.isArray(config) || !Array.isArray(saved.results))
+    throw new Error("Saved run needs a config and drive results.");
+  for (const key of ["without", "seeds", "bbox"])
+    if (config[key] != null && !Array.isArray(config[key])) throw new Error(`Saved run needs a list for ${key}.`);
+  if (config.engine != null && typeof config.engine !== "string") throw new Error("Saved run needs a text engine.");
   const ids = new Set();
   for (const result of saved.results) {
     if (typeof result?.id !== "string" || !result.id || ids.has(result.id))
       throw new Error("Saved run contains a missing or repeated route ID.");
+    if (result.failures != null && !Array.isArray(result.failures))
+      throw new Error(`Saved route ${result.id} needs a list of failures.`);
     ids.add(result.id);
   }
 }
 
+// The run list carries summaries only, so a compared run's scores come from its results, once.
 async function loadCompareScores(name) {
   if (!name || compareScores.has(name)) return;
   if (compareRequests.has(name)) return compareRequests.get(name);
@@ -837,7 +845,7 @@ function delta(cur, prev, better, f) {
 
 // The newest saved run (other than the one shown) made under the shown run's conditions.
 function newestMatchingRun(state) {
-  const shown = $("#saved-run").value;
+  const shown = state.name ?? $("#saved-run").value;
   return matchingRuns(state, $("#compare")._runs || []).find((run) => run.name !== shown)?.name ?? null;
 }
 
@@ -899,6 +907,7 @@ function chooseRun(select, name) {
 function comparedRoutes(state) {
   const baseline = compareScores.get($("#compare").value);
   if (!baseline || compareError || state.complete === false || comparisonIssue(state, baseline)) return null;
+  if (isHeldoutRun(state) || isHeldoutRun(baseline)) return null;
   return routeChanges(state.results, baseline.results);
 }
 
@@ -924,6 +933,7 @@ function tableRows(state, changes = comparedRoutes(state)) {
   };
   const query = $("#bench-search").value;
   const failuresOnly = $("#bench-failures").checked;
+  const heldout = isHeldoutRun(state);
   // ("changed" keeps the routes whose verdict moved or whose score changed against the compared run)
   const changedOnly = Boolean(changes) && $("#bench-changed").checked;
   return rows
@@ -931,7 +941,7 @@ function tableRows(state, changes = comparedRoutes(state)) {
       ({ scenario, result, change }) =>
         (!failuresOnly || result?.pass === false) &&
         (!changedOnly || (change && (change.status !== "same" || change.score_delta))) &&
-        routeMatches(query, scenario, result),
+        routeMatches(query, scenario, result, heldout),
     )
     .sort((a, b) => {
       const x = value(a),
@@ -1008,7 +1018,9 @@ function stepFailure(step) {
 function showCostEstimate() {
   const listed = $("#compare")._runs || [];
   const runs = lastRun?.name && !listed.some((run) => run.name === lastRun.name) ? [...listed, lastRun] : listed;
-  const text = $("#heldout").checked ? "" : costEstimateText(runs, $("#brain").value, $("#count").valueAsNumber);
+  const plan = $("#heldout").checked ? heldoutPlan(status.map.id) : null;
+  const count = plan ? plan.seeds.length * plan.count : $("#count").valueAsNumber;
+  const text = costEstimateText(runs, $("#brain").value, count);
   $("#bench-cost").textContent = text;
   $("#bench-cost").hidden = !text;
 }
@@ -1023,8 +1035,6 @@ function goToRoute(id) {
 
 // "was FAIL · +3.2": the route's verdict in the compared run when it moved, and its score change.
 function comparedCell(change, beforeResult, afterResult) {
-  if (!change) return h("td", {}, "");
-  if (change.status === "new") return h("td", { class: "left muted" }, "not in compared run");
   const moved = change.status !== "same";
   const d = change.score_delta;
   const cls = moved
@@ -1039,8 +1049,7 @@ function comparedCell(change, beforeResult, afterResult) {
   const text = [moved ? `was ${change.was}` : null, d === null ? null : `${d > 0 ? "+" : ""}${d.toFixed(1)}`]
     .filter(Boolean)
     .join(" · ");
-  const detail =
-    beforeResult && afterResult ? `${change.status}: ${scoreDeltaText(beforeResult, afterResult)}` : change.status;
+  const detail = `${change.status}: ${scoreDeltaText(beforeResult, afterResult)}`;
   return h("td", { class: "left" }, h("span", { class: `delta ${cls}`, title: detail }, text || "same"));
 }
 
@@ -1053,17 +1062,16 @@ function render(state) {
   const changes = prev ? comparedRoutes(state) : null;
   $("#bench-empty").hidden = true;
   $("#bench-shown").hidden = false;
-  const baselineById = prev && baseline ? new Map(baseline.results.map((result) => [result.id, result])) : null;
+  const baselineById = changes ? new Map(baseline.results.map((result) => [result.id, result])) : null;
   // (a comparable run says at once how many verdicts moved and what moved scores, before any row is read)
   const moved = changes
     ? [...changes.values()].filter((c) => c.status === "newly failing" || c.status === "newly passing")
     : [];
-  const scoreDelta =
-    baselineById && !isHeldoutRun(state)
-      ? meanScoreDelta(
-          state.results.filter((result) => !result.stopped).map((result) => [baselineById.get(result.id), result]),
-        )
-      : null;
+  const scoreDelta = baselineById
+    ? meanScoreDelta(
+        state.results.filter((result) => !result.stopped).map((result) => [baselineById.get(result.id), result]),
+      )
+    : null;
   const scoreNote = scoreDelta ? ` · ${meanScoreDeltaText(scoreDelta)}` : "";
   const summaryNote = changes
     ? `Compared with ${compare.value}: ${moved.length ? `${moved.filter((c) => c.status === "newly failing").length} routes newly failing, ${moved.filter((c) => c.status === "newly passing").length} newly passing` : "no verdict changed"}${scoreNote}.`
@@ -1178,8 +1186,10 @@ function render(state) {
         (k === "safety_brakes" && v > 0);
       const bad = ["collisions", "at_fault", "red_lights", "stop_signs"].includes(k) && v > 0;
       // (the score's cell explains it: progress, pace, comfort, margin, point losses and pace split)
-      const why = k === "score" && !heldout ? [scoreLossText(r), pacePartsText(r)] : [];
-      const title = k === "score" ? [scoresText(scored), scorePartsText(r), ...why].filter(Boolean).join("\n") : null;
+      const title =
+        k === "score" && !heldout
+          ? [scoresText(scored), scorePartsText(r), scoreLossText(r), pacePartsText(r)].filter(Boolean).join("\n")
+          : null;
       return h("td", { class: bad ? "failed" : warn ? "warn" : minor(k), title }, fmt(v, f));
     });
     return h(
@@ -1195,18 +1205,18 @@ function render(state) {
         },
         r.pass ? "PASS" : r.failures?.join(", ") || "FAIL",
       ),
-      ...(changes ? [comparedCell(change, heldout ? null : baselineById?.get(r.id), r)] : []),
+      ...(changes ? [comparedCell(change, baselineById.get(r.id), r)] : []),
       ...cells,
       h(
         "td",
         {},
-        sc.route &&
+        canWatch(sc, state, heldout) &&
           h(
             "button",
             {
               class: "toggle watch",
               title: "Replay this scenario in the 3D sim",
-              onclick: () => watch(sc, state.config),
+              onclick: () => watch(sc, state),
             },
             "watch",
           ),
@@ -1228,8 +1238,8 @@ function render(state) {
   $("#bench-settings").disabled = !state.config || running || heldout;
   $("#bench-swap").disabled = running || !$("#saved-run").value || !compare.value;
   // (none for a held-out run or an unknown map, and the Node runner has only the lockstep clock)
-  const command = state.config && rerunCommand(state.config, [], commandMaps);
-  $("#bench-command").disabled = !command || state.config.mode === "realtime";
+  const command = state.config && rerunCommand(state.config, [], commandMaps, state.results);
+  $("#bench-command").disabled = !command;
   // (never for a held-out run: its routes are not rerun to debug them)
   $("#bench-only").disabled = !command || !visible.some(({ result }) => result && !result.pass);
   const foot = s
@@ -1249,24 +1259,30 @@ function render(state) {
   if (foot) table.append(h("tfoot", {}, foot));
 }
 
-function watch(sc, config) {
+// The simulator receives the scenario but has no tape, so a model driver would make live requests.
+function canWatch(sc, state, heldout = isHeldoutRun(state)) {
+  return sc.route && !heldout && !driverKind(state.config.brain);
+}
+
+function watch(sc, state) {
+  if (state !== lastRun || !canWatch(sc, state)) return;
+  const { config } = state;
+  const bbox = config.bbox || map.routingBbox;
+  let replay;
   try {
-    localStorage.setItem(
-      "jev-fsd-replay",
-      JSON.stringify({
-        scenario: sc,
-        brain: config.brain,
-        npcs: config.npcs,
-        weather: config.weather,
-        ...benchmarkConfig(config),
-        bbox: config.bbox || map.routingBbox,
-      }),
-    );
+    replay = saveWatchReplay({
+      scenario: sc,
+      brain: config.brain,
+      npcs: config.npcs,
+      weather: config.weather,
+      ...benchmarkConfig(config),
+      bbox,
+    });
   } catch (error) {
     $("#status").textContent = `Could not prepare the scenario to watch: ${error.message}`;
     return;
   }
-  window.open(appUrl("", { replay: 1, bbox: (config.bbox || map.routingBbox).join(",") }), "_blank", "noopener");
+  window.open(appUrl("", { replay, bbox: bbox.join(",") }), "_blank", "noopener");
 }
 
 window.__bench = {

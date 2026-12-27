@@ -17,7 +17,7 @@ def clock(hour: float) -> str:
 
 class HardCityDocsTest(unittest.TestCase):
     def test_the_documented_table_is_the_pinned_slice(self):
-        suite = json.loads((ROOT / "data" / "suites" / "hard-city-v1.json").read_text(encoding="utf-8"))
+        suite = json.loads((ROOT / "data" / "suites" / "hard-city-v2.json").read_text(encoding="utf-8"))
         section = BENCHMARKS.split("### Hard city slice", 1)[1].split("\n## ", 1)[0]
         rows = re.findall(r"^\| `(s\d+-\d+)` \| ([^|]+) \|", section, re.M)
         expected = [

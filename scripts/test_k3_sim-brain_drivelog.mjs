@@ -1,23 +1,12 @@
-// Node 22: node --experimental-default-type=module scripts/test_k3_sim-brain_drivelog.mjs
-// The drive recorder (static/js/sim/drive-log.js) and the cross-engine comparison tools
-// (static/js/sim/digest-log.js): a logged city drive against its unlogged twin, each reading of the log on
-// that drive and on a crafted one, and digest logs and first differences on twin and altered Worlds.
-import { performance } from "node:perf_hooks";
-import assert from "./safe_assert.mjs";
-const { drive, run, state, started } = await import("./k2_sim_brain_fixture.mjs");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run, state } = await import("./k2_sim_brain_fixture.mjs");
 const { DriveLog, compareDriveLogs, DRIVE_LOG_COLUMNS, DRIVE_LOG_FORMAT } = await import(
   "../static/js/sim/drive-log.js"
 );
 const d = await import("../static/js/sim/digest-log.js");
 const { NearMissLog } = await import("../static/js/sim/near-miss-log.js");
 const { worldDigest } = await import("../static/js/sim/determinism.js");
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 // A World-shaped object for crafted logs: only what DriveLog.sample reads.
 const fake = (t, tick, v, extra = {}) => ({
@@ -50,8 +39,18 @@ await run(logged, 25, () => {
   misses.note(logged.world);
   digests.note(logged.world);
 });
+const observed = [];
+let previous;
 await run(plain, 25, () => {
   twinDigests.note(plain.world);
+  const { t, tick, violations } = plain.world;
+  if (previous) {
+    for (const [counter, to] of Object.entries(violations)) {
+      const from = previous[counter] ?? 0;
+      if (to !== from) observed.push({ t, tick, counter, from, to });
+    }
+  }
+  previous = { ...violations };
 });
 
 await test("a logged drive plays out as its unlogged twin", () => {
@@ -68,9 +67,7 @@ await test("rows carry the car's pose, the limit and the distance off the road a
   const rows = log.rows();
   assert.deepEqual(Object.keys(rows[0]), [...DRIVE_LOG_COLUMNS]);
   const last = rows.at(-1);
-  assert.equal(last.tick, logged.world.tick);
-  assert.equal(last.x, logged.world.ego.x);
-  assert.equal(last.v, logged.world.ego.v);
+  assertFields(last, { tick: logged.world.tick, x: logged.world.ego.x, v: logged.world.ego.v });
   assert.ok(rows.every((row) => row.limit > 0 && row.off_road_m === 0));
   for (let i = 1; i < rows.length; i++) assert.equal(rows[i].tick, rows[i - 1].tick + 1);
   // (copies: changing one changes nothing in the log)
@@ -89,10 +86,10 @@ await test("kinematics measures the distance, the time standing and the peaks", 
   console.log(`  ${JSON.stringify(k)}`);
   // A crafted drive: 2 s at 5 m/s, then stopped for 3 s.
   const c = crafted([...Array(21).fill(5), ...Array(30).fill(0)]).kinematics();
-  assert.ok(Math.abs(c.distance_m - 10) < 0.01, `${c.distance_m}`);
-  assert.equal(c.standing_s, 3);
-  assert.equal(c.max_speed_mps, 5);
-  assert.equal(c.peak_brake_mps2, 50);
+  assertFields(c, { distance_m: 10, standing_s: 3, max_speed_mps: 5, peak_brake_mps2: 50 });
+  const rounded = crafted([0, 3.456, 3.456, 0]).kinematics();
+  assertFields(rounded, { distance_m: 0.69, standing_share: 0.333 });
+  assert.equal(crafted([0, Number.MAX_VALUE]).kinematics().peak_accel_mps2, null);
   assert.throws(() => log.kinematics({ standingMps: -1 }), /standingMps/);
 });
 
@@ -100,10 +97,14 @@ await test("stops lists where the car stood still, for how long", () => {
   const c = crafted([...Array(10).fill(4), ...Array(25).fill(0), ...Array(10).fill(4), ...Array(5).fill(0)]);
   const stops = c.stops({ minS: 1 });
   assert.equal(stops.length, 1);
-  assert.equal(stops[0].from_s, 1);
-  assert.equal(stops[0].seconds, 2.4);
+  assertFields(stops[0], { from_s: 1, seconds: 2.4 });
   assert.equal(c.stops({ minS: 0 }).length, 2);
-  for (const stop of log.stops()) assert.ok(stop.seconds >= 1);
+  const short = new DriveLog();
+  short.sample(fake(0, 0, 0));
+  short.sample(fake(0.996, 1, 0));
+  assert.equal(short.stops({ minS: 1 }).length, 0);
+  short.sample(fake(1.001, 2, 0));
+  assert.equal(short.stops({ minS: 1.001 })[0].seconds, 1);
   assert.throws(() => c.stops({ minS: NaN }), /minS/);
 });
 
@@ -115,14 +116,12 @@ await test("hardBrakes finds braking over a threshold with its peak and the spee
     ...Array(10).fill(4),
   ];
   const c = crafted(speeds);
-  const brakes = c.hardBrakes({ decel: 3.5 });
-  assert.equal(brakes.length, 1);
-  assert.ok(Math.abs(brakes[0].peak_mps2 - 6) < 0.01);
-  assert.equal(brakes[0].from_mps, 10);
-  assert.equal(brakes[0].to_mps, 4);
+  assert.deepEqual(c.hardBrakes({ decel: 3.5 }), [
+    { from_s: 0.9, to_s: 1.9, seconds: 1, peak_mps2: 6, from_mps: 10, to_mps: 4 },
+  ]);
+  assert.equal(crafted([5, 4]).hardBrakes()[0].seconds, 0.1);
   assert.equal(c.hardBrakes({ decel: 7 }).length, 0);
   assert.throws(() => c.hardBrakes({ decel: 0 }), /above 0/);
-  assert.ok(Array.isArray(log.hardBrakes()));
 });
 
 await test("reversing, speeding and offRoad find their stretches", () => {
@@ -135,8 +134,7 @@ await test("reversing, speeding and offRoad find their stretches", () => {
   assert.ok(Math.abs(back[0].distance_m - 0.4) < 0.01);
   const fast = c.speeding();
   assert.equal(fast.length, 1);
-  assert.equal(fast[0].limit_mps, 10);
-  assert.equal(fast[0].peak_over_mps, 4);
+  assertFields(fast[0], { limit_mps: 10, peak_over_mps: 4 });
   assert.equal(c.speeding({ marginMps: 5 }).length, 0);
   const off = c.offRoad();
   assert.equal(off.length, 1);
@@ -145,37 +143,47 @@ await test("reversing, speeding and offRoad find their stretches", () => {
   assert.equal(log.reversing().length, 0);
 });
 
-await test("counterTimeline says which counter changed when, and eventLog keeps each step's events", () => {
+await test("counter changes and events survive saving, slicing and appending", () => {
+  assert.deepEqual(log.counterTimeline(), observed);
   const c = new DriveLog();
-  c.sample(fake(0, 0, 5));
-  c.sample(
-    fake(0.1, 1, 5, {
-      violations: { collisions: 0, red_lights_run: 1 },
-      events: [{ type: "red_light", id: "sig3", lane: { big: true } }],
-    }),
-  );
-  c.sample(fake(0.2, 2, 5, { violations: { collisions: 1, red_lights_run: 1, off_road_s: 0.1 } }));
-  const all = c.counterTimeline();
-  assert.deepEqual(
-    all.map((x) => [x.t, x.counter, x.from, x.to]),
-    [
-      [0.1, "red_lights_run", 0, 1],
-      [0.2, "collisions", 0, 1],
-      [0.2, "off_road_s", 0, 0.1],
-    ],
-  );
-  assert.equal(c.counterTimeline({ counter: "collisions" }).length, 1);
-  const events = c.eventLog();
-  assert.deepEqual(events, [{ t: 0.1, tick: 1, type: "red_light", id: "sig3" }]);
-  assert.equal(c.eventLog({ type: "stop_sign" }).length, 0);
+  const start = { collisions: 0, red_lights_run: 0, stop_signs: 3 };
+  const red = { ...start, red_lights_run: 1 };
+  const hit = { ...red, collisions: 1, off_road_s: 0.1 };
+  const light = { type: "red_light", id: "sig3", lane: { big: true } };
+  c.sample(fake(0, 0, 5, { violations: start }));
+  c.sample(fake(0.1, 1, 5, { violations: red, events: [light] }));
+  c.sample(fake(0.2, 2, 5, { violations: hit, events: [{ type: "collision" }] }));
+  const changes = [
+    { t: 0.1, tick: 1, counter: "red_lights_run", from: 0, to: 1 },
+    { t: 0.2, tick: 2, counter: "collisions", from: 0, to: 1 },
+    { t: 0.2, tick: 2, counter: "off_road_s", from: 0, to: 0.1 },
+  ];
+  const events = [
+    { t: 0.1, tick: 1, type: "red_light", id: "sig3" },
+    { t: 0.2, tick: 2, type: "collision" },
+  ];
+  assert.deepEqual(c.counterTimeline({ counter: "collisions" }), [changes[1]]);
+  assert.deepEqual(c.eventLog({ type: "collision" }), [events[1]]);
+  assert.deepEqual(c.eventLog({ type: "stop_sign" }), []);
   assert.throws(() => c.counterTimeline({ counter: 3 }), /counter's name/);
-  // The live drive: every change it logged is a rise in a counter the World has, and they add up.
-  const totals = {};
-  for (const change of log.counterTimeline()) {
-    assert.ok(Object.hasOwn(logged.world.violations, change.counter));
-    totals[change.counter] = change.to;
+  const saved = JSON.parse(JSON.stringify(c.export()));
+  const back = DriveLog.fromExport(saved);
+  const { lastCounters, ...legacy } = back.export();
+  const end = back.window(0.2, 0.2);
+  const next = fake(0.3, 3, 5, { violations: { ...hit, collisions: 2 }, events: [{ type: "collision" }] });
+  c.sample(next);
+  const middle = c.window(0.1, 0.2);
+  assert.deepEqual([lastCounters, end.export().lastCounters, middle.export().lastCounters], [hit, hit, hit]);
+  for (const copy of [back, end, middle, DriveLog.fromExport(legacy)]) {
+    const first = copy === end ? 1 : 0;
+    assert.deepEqual(copy.counterTimeline(), changes.slice(first));
+    assert.deepEqual(copy.eventLog(), events.slice(first));
+    copy.sample(next);
+    assert.deepEqual(copy.counterTimeline(), [
+      ...changes.slice(first),
+      { t: 0.3, tick: 3, counter: "collisions", from: 1, to: 2 },
+    ]);
   }
-  for (const [name, value] of Object.entries(totals)) assert.equal(logged.world.violations[name], value);
 });
 
 await test("at gives the pose between two samples, path the line driven and window the seconds round a moment", () => {
@@ -206,8 +214,9 @@ await test("the log exports to CSV and JSON and reads back the same", () => {
   const back = DriveLog.fromExport(saved);
   assert.equal(back.size, log.size);
   assert.equal(compareDriveLogs(log, back), null);
-  assert.equal(JSON.stringify(back.kinematics()), JSON.stringify(log.kinematics()));
-  assert.equal(back.counterTimeline().length, log.counterTimeline().length);
+  assert.deepEqual(back.kinematics(), log.kinematics());
+  assert.deepEqual(back.counterTimeline(), observed);
+  assert.deepEqual(back.eventLog(), log.eventLog());
   assert.throws(() => DriveLog.fromExport({ format: "something else" }), /Not a drive log export/);
   assert.throws(() => DriveLog.fromExport({ ...saved, version: 99 }), /version 99 is not supported/);
   assert.throws(() => DriveLog.fromExport({ ...saved, rows: [[0, 0, 0]] }), /row 0 does not have 8 values/);
@@ -221,10 +230,13 @@ await test("compareDriveLogs finds the first sample at which two logs part", () 
   const a = crafted(Array(20).fill(5));
   const b = crafted(Array(20).fill(5), (i) => (i >= 12 ? { psi: 1e-9 } : {}));
   const diff = compareDriveLogs(a, b);
-  assert.equal(diff.index, 12);
-  assert.equal(diff.field, "psi");
-  assert.equal(diff.second, 1e-9);
+  assertFields(diff, { index: 12, field: "psi", second: 1e-9 });
   assert.equal(compareDriveLogs(a, b, { tolerance: 1e-6 }), null);
+  const stopped = crafted([-0]);
+  const restored = DriveLog.fromExport(JSON.parse(JSON.stringify(stopped.export())));
+  assert.equal(stopped.rows()[0].v, -0);
+  assert.equal(restored.rows()[0].v, 0);
+  assert.equal(compareDriveLogs(stopped, restored), null);
   const shorter = crafted(Array(15).fill(5));
   assert.equal(compareDriveLogs(a, shorter).field, "length");
   assert.throws(() => compareDriveLogs(a, {}), /two DriveLog objects/);
@@ -255,14 +267,16 @@ await test("NearMissLog keeps the closest pass of each road user with its time, 
   const made = new NearMissLog();
   for (ego.x = 0; ego.x <= 40; ego.x += 0.5) made.note({ t: ego.x / 10, ego, obstaclesNear: () => [bike] });
   const [pass] = made.report({ underM: 1, kind: "cyclist" });
-  assert.equal(pass.gap_m, 0.8);
-  assert.equal(pass.car_kmh, 36);
-  assert.equal(pass.other_kmh, 18);
-  assert.equal(pass.id, "c1");
+  assertFields(pass, { gap_m: 0.8, car_kmh: 36, other_kmh: 18, id: "c1" });
   assert.ok(pass.t >= 1.6 && pass.t <= 2.4, `passed at ${pass.t} s`);
   assert.equal(made.report({ underM: 0.5 }).length, 0);
   made.clear();
   assert.equal(made.size, 0);
+  // The moving pass can first reach its minimum gap while the cyclist is still ahead.
+  ego.x = 20;
+  const left = { ...bike, id: "c2", obb: () => body(20, 2.1, 0.9, 0.3) };
+  made.note({ t: 2, ego, obstaclesNear: () => [bike, left] });
+  assert.deepEqual(Object.fromEntries(made.report().map((p) => [p.id, p.side])), { c1: "right", c2: "left" });
   assert.throws(() => made.note({}), /takes a World with a car/);
   assert.throws(() => new NearMissLog({ reachM: 0 }), /reachM must be metres above 0/);
 });
@@ -284,9 +298,8 @@ await test("floatHex and hexFloat carry a double's exact bits, and ulpDistance c
 await test("partValues and firstDifference name the first value on which two Worlds differ", () => {
   assert.equal(d.firstDifference(logged.world, plain.world), null);
   const traffic = d.partValues(logged.world, "traffic");
-  assert.equal(traffic[0].name, "traffic.count");
-  assert.equal(traffic[0].value, logged.world.npcs.length);
-  assert.equal(traffic.length, 1 + 5 * logged.world.npcs.length);
+  assertFields(traffic[0], { name: "traffic.count", value: logged.world.npcs.length });
+  assert.equal(traffic.length, 1 + 6 * logged.world.npcs.length);
   assert.throws(() => d.partValues(logged.world, "weather"), /no part "weather"; parts: clock, ego/);
   // (one more unit in the last place of one traffic vehicle's x)
   const n = plain.world.npcs[3];
@@ -295,8 +308,7 @@ await test("partValues and firstDifference name the first value on which two Wor
   const diff = d.firstDifference(logged.world, plain.world);
   assert.equal(diff.part, "traffic");
   assert.equal(diff.name, `traffic[3:${n.id}].x`);
-  assert.equal(diff.ulps, 1);
-  assert.equal(diff.first, was);
+  assertFields(diff, { ulps: 1, first: was });
   assert.notEqual(diff.first_bits, diff.second_bits);
   n.x = was;
   assert.equal(d.firstDifference(logged.world, plain.world), null);
@@ -309,8 +321,7 @@ await test("worldCensus counts what a World holds", () => {
     Object.values(c.traffic).reduce((a, b) => a + b, 0),
     c.traffic_total,
   );
-  assert.equal(c.people, logged.world.crowd.list.length);
-  assert.equal(c.parked, logged.world.parked.list.length);
+  assertFields(c, { people: logged.world.crowd.list.length, parked: logged.world.parked.list.length });
   assert.ok(c.route_m > 300);
   assert.ok(Object.values(c.counters).every((v) => v));
   assert.throws(() => d.worldCensus(null), /requires a World/);
@@ -318,11 +329,17 @@ await test("worldCensus counts what a World holds", () => {
 });
 
 await test("DigestLog keeps a drive's fingerprints at a cadence, and twin drives' logs agree", () => {
-  assert.equal(digests.size, 50);
-  assert.equal(digests.every, 30);
+  assertFields(digests, { size: 50, every: 30 });
   const entries = digests.entries();
   assert.equal(entries[0].step, 30);
-  assert.equal(entries.at(-1).fingerprint, worldDigest(logged.world).fingerprint);
+  const original = worldDigest(logged.world);
+  assert.equal(entries.at(-1).fingerprint, original.fingerprint);
+  const single = new d.DigestLog({ every: 1, parts: true });
+  single.note(logged.world).parts.ego = "changed";
+  const [entry] = single.entries();
+  assert.equal(entry.parts.ego, original.parts.ego);
+  entry.parts.ego = "changed again";
+  assert.equal(single.export().entries[0].parts.ego, original.parts.ego);
   assert.equal(d.compareDigestLogs(digests, twinDigests), null);
   const saved = JSON.parse(JSON.stringify(digests.export({ engine: "node" })));
   assert.equal(saved.label.engine, "node");
@@ -334,12 +351,11 @@ await test("DigestLog keeps a drive's fingerprints at a cadence, and twin drives
 
 await test("compareDigestLogs names the step and the parts where two logs part", () => {
   const other = JSON.parse(JSON.stringify(twinDigests.export()));
-  other.entries[20].fingerprint = "0000000000000000";
   other.entries[20].parts.crowd = "0000000000000000";
+  assert.deepEqual(d.compareDigestLogs(digests, other)?.parts, ["crowd"]);
+  other.entries[20].fingerprint = "0000000000000000";
   const diff = d.compareDigestLogs(digests, other);
-  assert.equal(diff.index, 20);
-  assert.equal(diff.step, 630);
-  assert.equal(diff.last_agreed_step, 600);
+  assertFields(diff, { index: 20, step: 630, last_agreed_step: 600 });
   assert.deepEqual(diff.parts, ["crowd"]);
   const sparse = new d.DigestLog({ every: 60 });
   assert.throws(() => d.compareDigestLogs(digests, sparse), /every 30 and every 60 steps cannot be compared/);
@@ -350,5 +366,4 @@ await test("compareDigestLogs names the step and the parts where two logs part",
   assert.equal(d.digestLogOverlap(digests, other).first_only, 40);
 });
 
-console.log(`${checks} checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

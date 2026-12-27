@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { segmentHitsBox } from "../sim/crosswalk.js";
 import { atOnce } from "../slices.js";
 import { multiDrawAvailable } from "./batching.js";
+import { shaderNoise } from "./shader-noise.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
 import { IndexedGeoBuilder, Room, hash01, planarUV } from "./geo.js";
@@ -44,7 +45,7 @@ import { chimney, dormers, frameOn, frontColors, oriel, plexOverDoors, porch } f
 import { chance, lookOf, pick } from "./house-looks.js";
 import { NearTrim } from "./near-trim.js";
 import { dressShop, drawMarket, lobbyFront, shopFront, shopSign, shopTexture } from "./storefronts.js";
-import { buildingShapes, minRect } from "../map/building-scenery.js";
+import { area, buildingShapes, minRect } from "../map/building-scenery.js";
 import { outskirtsOf } from "./surroundings.js";
 import {
   streetHouses,
@@ -420,11 +421,13 @@ export const FACADE_ROOMS = `
         // late and shops' closing closed (atmosphere.js lighting); shop 1 for a shop window.
         vec4 facadeRoomLight( float roomSeed, float shop, float night, float late, float closed, float time ) {
           // about two rooms in five are in use tonight; each switches on at its own point in the dusk
-          float inUse = step( fract( roomSeed * 11.3 ), 0.42 );
+          float occupancy = fract( roomSeed * 11.3 );
+          float inUse = step( occupancy, 0.42 );
           float onAt = fract( roomSeed * 17.9 ) * 0.7;
           // after 23:00 people go to bed one by one, until about one room in five is still lit
           float bedtime = fract( roomSeed * 31.7 ) * 0.8;
-          inUse *= 1.0 - smoothstep( bedtime, bedtime + 0.05, late );
+          float overnight = step( occupancy, 0.20 ) * ( 1.0 - shop );
+          inUse = mix( inUse, overnight, smoothstep( bedtime, bedtime + 0.05, late ) );
           // shop windows dim to a night light once the shop has closed
           // (each window as bright as its shop keeps it, and one in nine already shut for the day)
           float shopLit = shop * step( 0.12, night ) * mix( 0.6 + 0.5 * fract( roomSeed * 53.9 ), 0.22, max( closed, step( fract( roomSeed * 37.3 ), 0.11 ) ) );
@@ -628,7 +631,6 @@ const DOOR_DRAW = `
                 // dark glass over a sheer curtain, with the sky's sheen up high
                 nearCol = mix( paint * shade * worn, glassCol * ( 1.0 + 0.4 * smoothstep( 1.3, 1.9, p.y ) ), glass );
                 nearRough = mix( 0.5, 0.1, glass );
-                if ( glass > 0.5 ) leafN = vec3( 0.0, 0.0, 1.0 );
                 vec2 knob = p - vec2( 0.385, 0.98 );
                 float r = length( knob );
                 if ( r < 0.032 ) {
@@ -1123,12 +1125,7 @@ function roofMoss(material) {
         `#include <common>
         varying vec3 vRoofW;
         #define SNOW_TRACK (gl_FrontFacing ? 1.0 : 0.0) // (none under the overhang)
-        float mossHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
-        float mossNoise( vec2 p ) {
-          vec2 i = floor( p ), f = fract( p );
-          f = f * f * ( 3.0 - 2.0 * f );
-          return mix( mix( mossHash( i ), mossHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( mossHash( i + vec2( 0.0, 1.0 ) ), mossHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-        }`,
+        ${shaderNoise("moss")}`,
       )
       .replace(
         "#include <map_fragment>",
@@ -1181,12 +1178,7 @@ function roofPonding(material) {
         `#include <common>
         uniform float pondWet;
         varying vec2 vPondXZ;
-        float pondHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
-        float pondNoise( vec2 p ) {
-          vec2 i = floor( p ), f = fract( p );
-          f = f * f * ( 3.0 - 2.0 * f );
-          return mix( mix( pondHash( i ), pondHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( pondHash( i + vec2( 0.0, 1.0 ) ), pondHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-        }`,
+        ${shaderNoise("pond")}`,
       )
       .replace(
         "#include <map_fragment>",
@@ -1236,20 +1228,22 @@ function beaconMaterial() {
     shader.uniforms.beaconNight = lighting.night;
     shader.uniforms.beaconTime = lighting.time;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBeaconW;")
       .replace(
-        "#include <project_vertex>",
-        "#include <project_vertex>\nvBeaconW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;",
-      );
+        "#include <common>",
+        "#include <common>\nattribute float aBeaconPhase;\nflat varying float vBeaconPhase;",
+      )
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvBeaconPhase = aBeaconPhase;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float beaconNight, beaconTime;\nvarying vec3 vBeaconW;")
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform float beaconNight, beaconTime;\nflat varying float vBeaconPhase;",
+      )
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         {
-          vec2 site = floor( vBeaconW.xz / 60.0 );
-          float phase = fract( sin( dot( site, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-          float flash = smoothstep( 0.0, 0.08, fract( beaconTime * 0.5 + phase ) ) * ( 1.0 - smoothstep( 0.3, 0.42, fract( beaconTime * 0.5 + phase ) ) );
+          float cycle = fract( beaconTime * 0.5 + vBeaconPhase );
+          float flash = smoothstep( 0.0, 0.08, cycle ) * ( 1.0 - smoothstep( 0.3, 0.42, cycle ) );
           totalEmissiveRadiance += vec3( 1.0, 0.12, 0.05 ) * ( 0.15 + 3.0 * flash ) * beaconNight;
         }`,
       );
@@ -1280,8 +1274,7 @@ class Chunk {
       b.uvScale = 1 / FACADE_TILE;
       return b;
     };
-    // Untextured trim, porch lights and beacons use vertex colour and world position.
-    const solid = (room) => new IndexedGeoBuilder({ colors: true, uvs: false, room });
+    const solid = (room, attributes) => new IndexedGeoBuilder({ colors: true, uvs: false, room, attributes });
     Object.assign(this, whole, { house: facade(true), detail: Object.assign(solid(rooms.detail), { thin: FINE_M }) });
     if (whole) return;
     this.block = facade(false);
@@ -1293,14 +1286,13 @@ class Chunk {
     this.glow = new IndexedGeoBuilder({ colors: true, room: rooms.glow });
     this.glow.uvScale = 0; // white corner of the shop atlas for all unlettered lights
     this.solar = new IndexedGeoBuilder();
-    this.beacon = solid(rooms.beacon);
+    this.beacon = solid(rooms.beacon, { aBeaconPhase: 1 });
     this.snow = []; // what carries a depth of snow in winter (roof-snow.js)
     this.fronts = []; // the fine parts of each building, drawn only near the car (near-trim.js)
     this.porchLamps = [];
   }
 }
 
-const DOOR_PAINT = DOOR_COLORS.map((c) => new THREE.Color(c));
 const WHITE = new THREE.Color(0xf4f2ec);
 const HEDGE = [0x6f9a50, 0x7fa85a, 0x648c48];
 const PORCH_LAMP = new THREE.Color(0xffd28c),
@@ -1485,7 +1477,7 @@ function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, 
 // The details of a house with a street in front: its porch or stoop, the bay over it, its door and lamp and
 // its hedge. `doors` (houseDoors): a door the facade shader draws (`on`) has no box; a box door takes a colour
 // of `doorColors`. `wall`: what is over the door's wall (house-fronts.js porch).
-function houseFront(chunk, kit, wall, boxes, doors = [], doorColors = null, bayAt = null) {
+function houseFront(chunk, kit, wall, boxes, doors, doorColors, bayAt) {
   const { key, wallH, look } = kit;
   const over = porch(kit, boxes, wall);
   let bay = false;
@@ -1507,8 +1499,7 @@ function houseFront(chunk, kit, wall, boxes, doors = [], doorColors = null, bayA
     if (part !== "door") continue;
     const front = doors.find((d) => d.box === box);
     const drawn = front?.on ? front : null;
-    const paints = doorColors ?? DOOR_PAINT;
-    if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, paints[doorIndex(key) % paints.length]);
+    if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, doorColors[doorIndex(key) % doorColors.length]);
     // a porch lamp beside the door, toward the wall's end, on at night at about two houses in three
     const tx = -uy,
       ty = ux;
@@ -1612,10 +1603,7 @@ function stoopBoxes(fronts, i, pathFrom, clear) {
   return null;
 }
 
-// A footprint's walls. On a house each wall carries (aWall) its distance along itself to its start and
-// its end where they are corners (cornerTurns; NOT_A_CORNER where not): the facade shader draws a corner
-// board there and leaves out a window the corner would cut.
-export function cornerTurns(pts) {
+function mapTurns(pts, test) {
   const n = pts.length;
   return pts.map((p, k) => {
     const a = pts[(k + n - 1) % n],
@@ -1626,24 +1614,20 @@ export function cornerTurns(pts) {
       vy = c[1] - p[1];
     const lu = Math.hypot(ux, uy),
       lv = Math.hypot(vx, vy);
-    return lu >= CORNER_EDGE && lv >= CORNER_EDGE && (ux * vx + uy * vy) / (lu * lv) < Math.cos(CORNER_TURN);
+    return lu > 0 && lv > 0 && test((ux * vx + uy * vy) / (lu * lv), lu, lv);
   });
+}
+// A footprint's walls. On a house each wall carries (aWall) its distance along itself to its start and
+// its end where they are corners (cornerTurns; NOT_A_CORNER where not): the facade shader draws a corner
+// board there and leaves out a window the corner would cut.
+export function cornerTurns(pts) {
+  const limit = Math.cos(CORNER_TURN);
+  return mapTurns(pts, (cos, lu, lv) => lu >= CORNER_EDGE && lv >= CORNER_EDGE && cos < limit);
 }
 // The vertices of an outline where it runs straight on (it turns by less than STRAIGHT_TURN).
 export function straightOn(pts) {
-  const n = pts.length,
-    cos = Math.cos(STRAIGHT_TURN);
-  return pts.map((p, k) => {
-    const a = pts[(k + n - 1) % n],
-      c = pts[(k + 1) % n];
-    const ux = p[0] - a[0],
-      uy = p[1] - a[1],
-      vx = c[0] - p[0],
-      vy = c[1] - p[1];
-    const lu = Math.hypot(ux, uy),
-      lv = Math.hypot(vx, vy);
-    return lu > 0 && lv > 0 && (ux * vx + uy * vy) / (lu * lv) > cos;
-  });
+  const limit = Math.cos(STRAIGHT_TURN);
+  return mapTurns(pts, (cos) => cos > limit);
 }
 // The plane of a wall through p with outward normal n, in whole half metres: the third coordinate of
 // the seed of the rooms behind its windows (FACADE_ROOMS facadeRoom).
@@ -1859,8 +1843,7 @@ function wallBand(look, form, key, style, wallH, wallCol) {
 // down it to a kick-out at the foot. Colours: `trim` for the soffit and fascia, `gutter` for the rest.
 export const GUTTER = { out: 0.11, foot: 0.1, top: 0.03 }; // its depth out of the fascia, and its foot and top about the eave
 export const DOWNSPOUT = { at: 0.12, half: 0.04, off: 0.02, deep: 0.06, bend: 0.45, kick: 0.3 };
-function eaves(detail, r, zE, hip, key, trim, gutter, front = null, spout = gutter) {
-  const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
+function eaves(detail, r, P, zE, hip, key, { trim, gutter, front, spout }) {
   const trough = gutter.clone().multiplyScalar(0.35);
   const sides = hip ? [-1, 1, -2, 2] : [-1, 1];
   const { out, foot, top } = GUTTER;
@@ -1946,21 +1929,19 @@ function eaves(detail, r, zE, hip, key, trim, gutter, front = null, spout = gutt
 // of a far chunk).
 export const RAKE = 0.18;
 export const RIDGE_CAP = { half: 0.13, over: 0.015, rise: 0.05 };
-function roofTrim(detail, r, section, top, trim, roofCol) {
-  const { hip, zE } = section;
-  const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
+function roofTrim(detail, r, P, section, ridge, trim, roofCol) {
+  const { hip, top, zE } = section;
   const run = r.hw + EAVE,
     slope = (top - zE) / run;
   const fine = detail.fine;
   detail.fine = true;
   if (!hip)
     for (const e of [-1, 1]) {
-      const u = e * (r.hl + EAVE),
+      const u = e * ridge,
         face = [e * r.ux, e * r.uy, 0];
       for (const v of [-run, run])
         detail.quad(P(u, v, zE), P(u, 0, top), P(u, 0, top - RAKE), P(u, v, zE - RAKE), null, trim, face);
     }
-  const ridge = hip ? Math.max(0, r.hl - r.hw) : r.hl + EAVE;
   if (ridge > 0.2) {
     const { half, over, rise } = RIDGE_CAP;
     const cap = roofCol.clone().multiplyScalar(0.8),
@@ -2113,11 +2094,12 @@ export function gablePieces(kind, style, c, hw, wallH, top, origin = 0) {
   const half = (z) => hw * Math.max(0, 1 - (z - wallH) / rise);
   const fits = (x0, x1, z) => z <= top && x0 >= c - half(z) + GABLE_CLEAR && x1 <= c + half(z) - GABLE_CLEAR;
   // each opening as the texture paints it (textures.js facadeTile): the frame round the glass, on
-  // brick a lintel over it, on wood a head board over the casing, and the wider sill under it
+  // masonry a lintel over it, on wood a head board over the casing, and the wider sill under it
   const frame = casingWidth(style),
     board = headBoard(style),
-    head = style === "brick" ? 3 * frame : frame + board,
-    jamb = style === "brick" ? 2 * frame : board ? frame + 0.03 : frame,
+    masonry = isMasonry(style),
+    head = masonry ? 3 * frame : frame + board,
+    jamb = masonry ? 2 * frame : board ? frame + 0.03 : frame,
     sill = 1.6 * frame;
   const floors = new Map();
   for (const w of facadeLayout(kind, style)) {
@@ -2157,13 +2139,7 @@ export function gablePieces(kind, style, c, hw, wallH, top, origin = 0) {
   bands.sort((a, b) => a[0] - b[0]);
   const pieces = [];
   const add = (pts, plain) => {
-    let area = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const [x0, z0] = pts[i],
-        [x1, z1] = pts[(i + 1) % pts.length];
-      area += x0 * z1 - x1 * z0;
-    }
-    if (Math.abs(area) > 1e-6) pieces.push({ pts, plain });
+    if (Math.abs(area(pts)) > 5e-7) pieces.push({ pts, plain });
   };
   const slab = (z0, z1) => clipPolygon(clipPolygon(whole, 1, z0, 1), 1, z1, -1);
   let z = wallH;
@@ -2200,21 +2176,7 @@ function clipPolygon(pts, axis, value, sign) {
 }
 
 // `gable`: { finish, color } its gable ends take in place of the wall's own (shingles over the eaves), or null.
-function pitchedRoof(
-  chunk,
-  wallsB,
-  r,
-  wallH,
-  key,
-  wallCol,
-  roofCol,
-  section,
-  kind,
-  style,
-  trim,
-  edges = null,
-  gable = null,
-) {
+function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, style, trim, edges, gable) {
   const { hw, hl } = r;
   const { hip, top, zE } = section;
   const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
@@ -2223,52 +2185,37 @@ function pitchedRoof(
     B = P(hl + EAVE, -hw - EAVE, zE);
   const C = P(hl + EAVE, hw + EAVE, zE),
     D = P(-hl - EAVE, hw + EAVE, zE);
+  const rl = hip ? Math.max(0, hl - hw) : hl + EAVE;
+  const R1 = P(-rl, 0, top),
+    R2 = P(rl, 0, top);
+  chunk.roof.quad(A, B, R2, R1, null, roofCol, up);
+  chunk.roof.quad(C, D, R1, R2, null, roofCol, up);
   if (hip) {
-    const rl = Math.max(0, hl - hw);
-    const R1 = P(-rl, 0, top),
-      R2 = P(rl, 0, top);
-    chunk.roof.quad(A, B, R2, R1, null, roofCol, up);
-    chunk.roof.quad(C, D, R1, R2, null, roofCol, up);
     chunk.roof.tri(B, C, R2, null, roofCol, up);
     chunk.roof.tri(D, A, R1, null, roofCol, up);
   } else {
-    const R1 = P(-hl - EAVE, 0, top),
-      R2 = P(hl + EAVE, 0, top);
-    chunk.roof.quad(A, B, R2, R1, null, roofCol, up);
-    chunk.roof.quad(C, D, R1, R2, null, roofCol, up);
     // gable ends, in the wall material, with no window cut off by the slope (gablePieces). The
     // face's planar u is s * (c0 + v) metres, so a piece's x maps back to v = s * x - c0. Over a run of
     // walls of the house's outline (gableWall) a gable carries that run's corner distances and plane
-    // (aWall), so the shader lays its bays and seeds its rooms as on the wall under it; elsewhere, and
-    // on a block, they run on in world space (a house's gable with the plane of its own face).
+    // (aWall), so the shader lays its bays and seeds its rooms as on the wall under it. Elsewhere
+    // the bays run on in world space and the rooms take the plane of the gable's own face.
     const c0 = r.cy * r.ux - r.cx * r.uy;
-    const house = kind === "house";
     if (gable) wallsB.use("aFinish", [gable.finish, NO_EAVE]);
     for (const s of [-1, 1]) {
       const out = [s * r.ux, s * r.uy, 0];
-      const under = house ? gableWall(edges, r, s) : null;
+      const under = gableWall(edges, r, s);
       const plane = under?.plane ?? wallPlane(P(s * hl, 0, 0), out[0], out[1]);
-      for (const { pts, plain } of gablePieces(kind, style, s * c0, hw, wallH, top, gableOrigin(under, key))) {
+      for (const { pts, plain } of gablePieces("house", style, s * c0, hw, wallH, top, gableOrigin(under, key))) {
         const at = pts.map(([x, z]) => P(s * hl, s * x - c0, z));
         // (a plain piece keeps the wall's own texture coordinates; aWall's negative start moves only
         // its window texture to the pier, in the shader)
-        const wallAt = ([x]) => {
+        const flags = pts.map(([x]) => {
           const from = under ? x - under.xp + under.s0 : WORLD_LAID,
             to = under ? under.xq - x + under.s1 : WORLD_LAID;
-          const wall = [plain ? -1 - Math.max(0, from) : from, to];
-          return { aWall: house ? [...wall, plane] : wall };
-        };
-        const flags = house || plain ? pts.map(wallAt) : null;
+          return { aWall: [plain ? -1 - Math.max(0, from) : from, to, plane] };
+        });
         for (let j = 1; j + 1 < at.length; j++)
-          wallsB.tri(
-            at[0],
-            at[j],
-            at[j + 1],
-            null,
-            gable?.color ?? wallCol,
-            out,
-            flags && [flags[0], flags[j], flags[j + 1]],
-          );
+          wallsB.tri(at[0], at[j], at[j + 1], null, gable?.color ?? wallCol, out, [flags[0], flags[j], flags[j + 1]]);
       }
       // the belt board under the shingles
       if (gable) beltBoard(chunk.detail, P(s * hl, -s * hw, 0), P(s * hl, s * hw, 0), wallH, trim.trim);
@@ -2276,10 +2223,9 @@ function pitchedRoof(
     if (gable) wallsB.use("aFinish", null);
     if (chunk.solar) solarPanels(chunk.solar, r, zE, top, key, P);
   }
-  roofTrim(chunk.detail, r, section, top, trim.trim, roofCol);
+  roofTrim(chunk.detail, r, P, section, rl, trim.trim, roofCol);
   chunk.snow.push({ key, r, hip, top, zE, eave: EAVE, gutter: GUTTER.out + 0.03 });
-  eaves(chunk.detail, r, zE, hip, key, trim.trim, trim.gutter, trim.front, trim.spout);
-  return top;
+  eaves(chunk.detail, r, P, zE, hip, key, trim);
 }
 // A board across a wall from p to q (the outside on its right), its top at z.
 const BELT = 0.14;
@@ -2638,12 +2584,8 @@ export const BALCONY = { half: 1.2, depth: 1.2, rail: 1.05 };
 export const BALCONY_DEPTH = { projecting: 1.2, inset: 0.5, juliet: 0.14 };
 const STACK_PATTERNS = [[1], [1, 0], [1, 1, 0], [1, 0, 0], [0, 1, 1, 0]];
 export function balconyScheme(key, style) {
-  const pick = (salt, weights) => {
-    let r = hash01(key, salt) * weights.reduce((a, [, w]) => a + w, 0);
-    for (const [value, w] of weights) if ((r -= w) < 0) return value;
-    return weights[weights.length - 1][0];
-  };
-  const pattern = pick(111, [
+  const choose = (salt, weights) => pick(weights, key, salt);
+  const pattern = choose(111, [
     [0, 0.2],
     [1, 0.35],
     [2, 0.2],
@@ -2651,7 +2593,7 @@ export function balconyScheme(key, style) {
     [4, 0.12],
   ]);
   const stacks = STACK_PATTERNS[pattern];
-  const type = pick(112, [
+  const type = choose(112, [
     ["projecting", 0.5],
     ["inset", 0.3],
     ["juliet", 0.2],
@@ -2663,7 +2605,7 @@ export function balconyScheme(key, style) {
   const front =
     style === "curtain"
       ? "glass"
-      : pick(115, [
+      : choose(115, [
           ["steel", 0.5],
           ["panel", 0.25],
           ["glass", 0.25],
@@ -2745,16 +2687,14 @@ function balconyFront(detail, at, b, d, sides) {
       detail.box(sx, sy, nx, ny, d / 2, 0.02, z + rail - 0.05, z + rail, RAILING);
     }
 }
-function balcony(detail, b, style) {
-  const { x, y, ux, uy, nx, ny, z } = b;
-  const type = b.type ?? "projecting",
-    front = b.front ?? (style === "curtain" ? "glass" : "steel");
+function balcony(detail, b) {
+  const { x, y, ux, uy, nx, ny, z, type } = b;
   const { half } = BALCONY;
   const depth = BALCONY_DEPTH[type];
   const at = (s, d) => [x + ux * s + nx * d, y + uy * s + ny * d];
   if (type === "juliet") {
     // a glazing rail across the lower part of the window, just off the wall
-    balconyFront(detail, at, { ...b, front }, depth, false);
+    balconyFront(detail, at, b, depth, false);
     return;
   }
   const [cx, cy] = at(0, depth / 2);
@@ -2766,10 +2706,10 @@ function balcony(detail, b, style) {
       const [sx, sy] = at(s * (half + 0.06), depth / 2);
       detail.box(sx, sy, nx, ny, depth / 2, 0.06, z - 0.16, z + 2.84, FIN);
     }
-    balconyFront(detail, at, { ...b, front }, depth - 0.03, false);
+    balconyFront(detail, at, b, depth - 0.03, false);
     return;
   }
-  balconyFront(detail, at, { ...b, front }, depth - 0.03, true);
+  balconyFront(detail, at, b, depth - 0.03, true);
 }
 
 // The main entrance of an apartment block without shops: in the middle bay of its longest street
@@ -3018,6 +2958,7 @@ export function* buildingSteps(
     const kit = house
       ? houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim: trim.trim, gable, clear })
       : null;
+    const near = house ? kit.near : [];
     // (the window spill lays its light by the same walls: userData.facadeWalls)
     const faces = facadeWalls(shape, doorOf, edges);
     if (path) {
@@ -3084,10 +3025,9 @@ export function* buildingSteps(
         roofDetails(chunk, kit, r, wallH, section.top, flue, chimneys);
         gableTrim(kit, r, section, wallH);
       }
-      if (kit.near.length) chunk.fronts.push({ x: cx, y: cy, draw: kit.near });
     }
     if (pitched) {
-      pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, kind, style, trim, edges, gable);
+      pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, style, trim, edges, gable);
       if (!section.hip && solarSlope(r, i)) counts.solar++;
     } else {
       const roofZ = flatRoof(chunk, pts, top, i, wallCol);
@@ -3135,8 +3075,6 @@ export function* buildingSteps(
         cornice(chunk.detail, pts, top, "render", trim.trim, { depth: 0.12, tall: 0.07, on });
       }
       if (kind === "block") {
-        const near = [];
-        chunk.fronts.push({ x: cx, y: cy, draw: near });
         cornice(chunk.detail, pts, top, style, wallCol.clone().lerp(WHITE, 0.35));
         const fabric = new THREE.Color(AWNING_COLORS[Math.floor(hash01(i, 82) * AWNING_COLORS.length)]);
         const striped = hash01(i, 83) < STRIPED_SHARE;
@@ -3145,14 +3083,16 @@ export function* buildingSteps(
           if (a.sign !== undefined) {
             dressShop(chunk, paths, a, map, sites, awning);
             counts.shopfronts++;
+            counts.awnings++;
           } else {
             // (each shop its own canvas, and some none)
             const own = `${i}:shop:${n}`;
-            if (hash01(own, 84) < AWNING_SHARE)
+            if (hash01(own, 84) < AWNING_SHARE) {
               awning(chunk.detail, a, n % 2 ? color(AWNING_COLORS, own, 85) : fabric, striped);
+              counts.awnings++;
+            }
             shopFront(chunk, near, a, i, n, { lang: look.signs });
           }
-          counts.awnings++;
           counts.signs++;
         });
         const lobby = shops.length ? null : lobbyDoor(map, pts);
@@ -3167,14 +3107,15 @@ export function* buildingSteps(
           counts.masonryWindows += masonryWindows(chunk.detail, streetWalls(map, pts), index, top, ledges);
         }
         for (const b of ledges) {
-          balcony(chunk.detail, b, style);
+          balcony(chunk.detail, b);
           counts.balconies++;
         }
       }
       if (h >= BEACON_MIN_H) {
         // red aircraft-warning lamps on short masts at the roof's corners
         const rr = minRect(pts);
-        if (rr)
+        if (rr) {
+          chunk.beacon.use("aBeaconPhase", hash01(i, 141));
           for (const [a, b] of [
             [-1, -1],
             [1, -1],
@@ -3188,8 +3129,10 @@ export function* buildingSteps(
             chunk.beacon.box(x, y, rr.ux, rr.uy, 0.12, 0.12, top + 0.9, top + 1.12, BEACON);
             counts.beacons++;
           }
+        }
       }
     }
+    if (near.length) chunk.fronts.push({ x: cx, y: cy, draw: near });
     const drawn = boxes === shape.boxes && !kit?.ground.length ? shape : { ...shape, boxes: boxes.concat(kit.ground) };
     facadeWallsOf.set(drawn, faces);
     return drawn;
@@ -3261,25 +3204,28 @@ export function* buildingSteps(
   const NO_SHADOW = new Set(["glow", "solar", "beacon"]);
   // (the facades keep the normals in floats: their shader works out the plane of a wall from them)
   const LAID_BY_NORMAL = new Set(["house", "block"]);
-  // (what a corner shares is drawn with its chunk, and empty after that)
-  for (const chunk of [...chunks.values(), ...corners.values()]) {
-    for (const name of Object.keys(makeMaterial)) {
-      const b = chunk[name];
-      const geometry = b.empty
-        ? null
-        : b.toGeometry({ smallNormals: !LAID_BY_NORMAL.has(name), own: multiDrawAvailable() });
-      b.release();
-      if (!geometry) continue;
-      mats[name] ??= makeMaterial[name]();
-      const mesh = new THREE.Mesh(geometry, mats[name]);
-      // (lamps, signs, beacons and the panels lying on a roof cast no shadow worth a shadow draw)
-      mesh.castShadow = !NO_SHADOW.has(name);
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      group.add(mesh);
-      yield;
-    }
-  }
+  // Corners own only their house walls and trim. Their chunk draws and releases the rest.
+  for (const [cells, names] of [
+    [chunks, Object.keys(makeMaterial)],
+    [corners, ["house", "detail"]],
+  ])
+    for (const chunk of cells.values())
+      for (const name of names) {
+        const b = chunk[name];
+        const geometry = b.empty
+          ? null
+          : b.toGeometry({ smallNormals: !LAID_BY_NORMAL.has(name), own: multiDrawAvailable() });
+        b.release();
+        if (!geometry) continue;
+        mats[name] ??= makeMaterial[name]();
+        const mesh = new THREE.Mesh(geometry, mats[name]);
+        // (lamps, signs, beacons and the panels lying on a roof cast no shadow worth a shadow draw)
+        mesh.castShadow = !NO_SHADOW.has(name);
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        group.add(mesh);
+        yield;
+      }
   for (const room of Object.values(rooms)) room.letGo(); // (the houses' drawing functions hold them too: near-trim.js)
   if (!paths.empty) {
     const material = snowable(

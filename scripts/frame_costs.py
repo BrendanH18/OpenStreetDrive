@@ -21,11 +21,10 @@ import argparse
 import json
 import math
 import statistics
-import subprocess
 import sys
-import tempfile
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -33,8 +32,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from browser_driving_view import MANUAL_FRAMES
 from frame_spikes import RETARGET, SKIP_DRAWS, percentile
-from render_profile import hide_multi_draw, parse_size, parse_url
-from screen_shots import ROOT, serve
+from render_profile import check_server_names, hide_multi_draw, parse_size, parse_url
+from screen_shots import comparison_servers
+from startup_times import profile_label
 
 TIMEOUT_MS = 300_000
 FLAGS = [
@@ -42,7 +42,6 @@ FLAGS = [
     "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader",
     "--enable-precise-memory-info",
-    "--js-flags=--expose-gc",
 ]
 
 # Time the parts of a frame by wrapping what the frame loop calls on the app's own objects.
@@ -70,10 +69,10 @@ SETUP = """() => {
 }"""
 
 # Frames by hand at a steady rate. Resolves with each frame's wall time and the parts' totals.
-STEP = """async ([frames, fps, sync]) => {
+STEP = """async ([frames, fps]) => {
   const app = window.__jev, { world, autopilot } = app;
   const asking = () => autopilot.inFlight || autopilot.rerouting || autopilot.detourRouting;
-  const gl = app.view.renderer.getContext(), pixel = new Uint8Array(4);
+  const gl = app.view.renderer.getContext();
   const parts = window.__parts;
   for (const name in parts) parts[name] = 0;
   const spans = [];
@@ -81,7 +80,6 @@ STEP = """async ([frames, fps, sync]) => {
     const t0 = performance.now();
     app.advance(1 / fps, fps - 0.00001);
     spans.push(performance.now() - t0);
-    if (sync) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     if (app.simulationError || world.paused) break;
     const since = performance.now();
     while (asking() && performance.now() - since < 20000) await new Promise((resolve) => setTimeout(resolve, 1));
@@ -233,21 +231,14 @@ def cpu_sites(profile, frames, top=70):
     for node, delta in zip(profile["samples"], profile["timeDeltas"], strict=False):
         self_us[node] += delta
 
-    def name(node):
-        frame = node["callFrame"]
-        module = frame["url"].rsplit("/js/", 1)[-1].split("?")[0] if frame["url"] else "(native)"
-        if "/vendor/" in frame["url"]:
-            module = "vendor/" + frame["url"].rsplit("/", 1)[-1]
-        return f"{frame['functionName'] or '(anonymous)'} {module}:{frame['lineNumber'] + 1}", module
-
     by_self, by_total, by_module = Counter(), Counter(), Counter()
     for node_id, us in self_us.items():
-        label, module = name(nodes[node_id])
+        label, module = profile_label(nodes[node_id])
         by_self[label] += us
         by_module[module] += us
         seen, at = set(), node_id
         while at is not None:
-            label, _ = name(nodes[at])
+            label, _ = profile_label(nodes[at])
             if label not in seen:
                 seen.add(label)
                 by_total[label] += us
@@ -264,12 +255,7 @@ def allocation_sites(profile, frames, top=60):
     by_self, by_total, by_module = Counter(), Counter(), Counter()
 
     def walk(node, path):
-        frame = node["callFrame"]
-        url = frame.get("url", "")
-        module = url.rsplit("/js/", 1)[-1].split("?")[0] if url else "(native)"
-        if "/vendor/" in url:
-            module = "vendor/" + url.rsplit("/", 1)[-1]
-        label = f"{frame.get('functionName') or '(anonymous)'} {module}:{frame.get('lineNumber', -1) + 1}"
+        label, module = profile_label(node)
         size = node.get("selfSize", 0)
         owner = label if module != "(native)" else f"{label} <- {path[-1] if path else ''}"
         by_self[owner] += size
@@ -295,13 +281,17 @@ def allocation_sites(profile, frames, top=60):
     }
 
 
+def frame_slices(seconds, options):
+    frames = round(seconds * options.fps)
+    for start in range(0, frames, options.slice):
+        yield min(options.slice, frames - start)
+
+
 class Side:
     """One server's page, driving."""
 
-    def __init__(
-        self, playwright, name, url, case, options, modules=False, skip=SKIP_DRAWS, multi_draw=True, extra=None
-    ):
-        self.name, self.options, self.turn, self.t = name, options, 0, 0.0
+    def __init__(self, playwright, name, url, case, options, modules=False, skip=SKIP_DRAWS, multi_draw=True):
+        self.name, self.options, self.turn = name, options, 0
         self.browser = playwright.chromium.launch(headless=True, args=FLAGS)
         width, height = options.size
         self.page = self.browser.new_page(viewport={"width": width, "height": height}, bypass_csp=True)
@@ -310,12 +300,11 @@ class Side:
             hide_multi_draw(self.page)
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        city, quality, weather, *rest = case.split(":")
+        city, quality, weather, *rest = case.split(":", 3)
         query = dict(map=city, seed=1, traffic=40, drive="rules", quality=quality, weather=weather)
         query["time"] = rest[0] if rest else "15:30"
         if modules:
             query["modules"] = 1
-        query.update(extra or {})
         self.page.goto(f"{url}/?{urlencode(query)}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
         self.page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=TIMEOUT_MS)
         self.page.evaluate(SETUP)
@@ -324,7 +313,7 @@ class Side:
         self.cdp = self.page.context.new_cdp_session(self.page)
 
     def step(self, frames):
-        result = self.page.evaluate(STEP, [frames, self.options.fps, False])
+        result = self.page.evaluate(STEP, [frames, self.options.fps])
         if self.errors or result["error"] or result["gl_error"] or result["paused"]:
             raise RuntimeError(f"{self.name} stopped at {result['t']:.2f} s: {self.errors or result}")
         self.end = {key: result[key] for key in ("t", "x", "y", "v")}
@@ -334,8 +323,7 @@ class Side:
         return result
 
     def drive(self, seconds):
-        for _ in range(round(seconds * self.options.fps / self.options.slice)):
-            self.step(self.options.slice)
+        return sum(len(self.step(n)["spans"]) for n in frame_slices(seconds, self.options))
 
 
 def allocated(side, frames):
@@ -383,10 +371,9 @@ def run_case(job):
             # time: alternate slices, the order swapped each turn
             spans, parts = defaultdict(list), defaultdict(Counter)
             slices = defaultdict(list)
-            turns = round(options.seconds * options.fps / options.slice)
-            for turn in range(turns):
+            for turn, count in enumerate(frame_slices(options.seconds, options)):
                 for side in sides if turn % 2 else sides[::-1]:
-                    result = side.step(options.slice)
+                    result = side.step(count)
                     spans[side.name] += result["spans"]
                     slices[side.name].append(sum(result["spans"]))
                     parts[side.name].update(result["parts"])
@@ -399,6 +386,8 @@ def run_case(job):
             first = sides[0].name
             for side in sides[1:]:
                 pairs = [b / a for a, b in zip(slices[first], slices[side.name], strict=True) if a > 0]
+                if not pairs:
+                    raise RuntimeError(f"{first} had no positive frame times to compare")
                 record["servers"][side.name]["time"]["paired_ratio"] = statistics.median(pairs)
             for side in sides:
                 out = record["servers"][side.name]
@@ -408,9 +397,9 @@ def run_case(job):
                 side.browser.start_tracing(
                     page=side.page, categories=["devtools.timeline", "v8", "disabled-by-default-v8.gc"]
                 )
-                side.drive(options.trace)
+                frames = side.drive(options.trace)
                 trace = json.loads(side.browser.stop_tracing())
-                out["browser"] = gc_and_layout(trace, options.trace * options.fps)
+                out["browser"] = gc_and_layout(trace, frames)
                 out["allocated_bytes_per_frame"] = allocated(side, 300)
                 counts = side.page.evaluate(COUNT, [options.count, options.fps])
                 frames = counts["frames"]
@@ -439,11 +428,10 @@ def run_case(job):
                 side = Side(p, name, url, case, options, modules=True)
                 try:
                     side.drive(options.warmup)
-                    frames = round(options.trace * options.fps)
                     side.cdp.send("Profiler.enable")
                     side.cdp.send("Profiler.setSamplingInterval", {"interval": 200})
                     side.cdp.send("Profiler.start")
-                    side.drive(options.trace)
+                    frames = side.drive(options.trace)
                     profile = side.cdp.send("Profiler.stop")["profile"]
                     record["servers"][name]["cpu"] = cpu_sites(profile, frames)
                     side.cdp.send("HeapProfiler.enable")
@@ -455,7 +443,7 @@ def run_case(job):
                             "includeObjectsCollectedByMinorGC": True,
                         },
                     )
-                    side.drive(options.trace)
+                    frames = side.drive(options.trace)
                     heap = side.cdp.send("HeapProfiler.stopSampling")["profile"]
                     record["servers"][name]["allocations"] = allocation_sites(heap, frames)
                 finally:
@@ -504,28 +492,20 @@ def main():
     parser.add_argument("--jobs", type=int, default=1, help="cases at the same time (timings get noisier)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    check_server_names(parser, args.url)
+    if args.fps < 1 or args.slice < 1 or args.count < 1:
+        parser.error("--fps, --slice and --count must be positive")
+    for name in ("seconds", "trace"):
+        frames = getattr(args, name) * args.fps
+        if not math.isfinite(frames) or round(frames) < 1:
+            parser.error(f"--{name} must be finite and cover at least one frame")
+    if not math.isfinite(args.warmup) or args.warmup < 0:
+        parser.error("--warmup must be finite and nonnegative")
     cases = args.case or ["kitsilano:high:dry"]
     args.out.mkdir(parents=True, exist_ok=True)
-    servers = []
-    with tempfile.TemporaryDirectory() as temporary:
-        base = Path(temporary) / "base"
-        try:
-            if not args.url:
-                args.url, trees = [], [("after", ROOT)]
-                if args.base:
-                    subprocess.run(["git", "worktree", "add", "--detach", "-f", base, args.base], cwd=ROOT, check=True)
-                    trees.insert(0, ("before", base))
-                for name, tree in trees:
-                    process, url = serve(tree)
-                    servers.append(process)
-                    args.url.append((name, url))
-            with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-                records = list(pool.map(run_case, [(case, args) for case in cases]))
-        finally:
-            for process in servers:
-                process.terminate()
-            if base.exists():
-                subprocess.run(["git", "worktree", "remove", "--force", base], cwd=ROOT, check=False)
+    servers = nullcontext(args.url) if args.url else comparison_servers(args.base)
+    with servers as args.url, ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        records = list(pool.map(run_case, [(case, args) for case in cases]))
     for record in records:
         path = args.out / f"{record['case'].replace(':', '-')}.json"
         path.write_text(json.dumps(record, indent=1) + "\n")

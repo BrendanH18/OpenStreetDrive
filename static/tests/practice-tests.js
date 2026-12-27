@@ -1,20 +1,13 @@
 // Run on /tests: await import('/tests/practice-tests.js').then(m => m.runPracticeTests()).
 // Mount a minimal HUD fixture; manual-progress fixtures never write to browser storage.
-import { DriveLab } from "../js/ui/lab.js";
-import { DriveReport } from "../js/ui/drive-report.js";
 import { CHALLENGES, challengeConfig } from "../js/lab/challenges.js";
-import { readPractice, practiceStatus } from "../js/lab/practice.js";
+import { PRACTICE_KEY } from "../js/lab/practice.js";
+import { authoredLink, captureDownloads, closeLab, withLab } from "./lab-fixtures.js";
 
 export async function runPracticeTests() {
   const results = [],
     check = (name, ok) => results.push({ name, ok: !!ok });
-  const fixture = document.createElement("div");
-  fixture.innerHTML =
-    '<div class="hud-top-left"></div><div id="hud-right"></div><div id="hud-left"></div><div id="settings"></div>';
-  document.body.prepend(fixture);
-  const noop = () => {},
-    previousFocus = document.activeElement;
-  let lab, driveReport;
+  const previousFocus = document.activeElement;
   const completed = CHALLENGES[0],
     attempted = CHALLENGES.find((c) => c.id === "rain-crossing");
   const record = (challenge, clean) => ({
@@ -24,33 +17,11 @@ export async function runPracticeTests() {
     best_score: clean ? 95 : null,
     last_at: "2026-11-07T10:00:00Z",
   });
-  const authoredLink = (anchor, challenge, driver) => {
-    if (anchor?.tagName !== "A") return false;
-    const url = new URL(anchor.href),
-      expected = challengeConfig(challenge);
-    return (
-      url.searchParams.get("drive") === driver &&
-      ["challenge", "map", "seed", "weather", "time", "traffic", "car", "clock"].every(
-        (key) => url.searchParams.get(key) === String(expected[key]),
-      )
+  await withLab(async ({ lab, driveReport, storage, removeLab }) => {
+    storage.setItem(
+      PRACTICE_KEY,
+      JSON.stringify({ [completed.id]: record(completed, true), [attempted.id]: record(attempted, false) }),
     );
-  };
-  try {
-    lab = new DriveLab({
-      city: { city: "Vancouver" },
-      demo: true,
-      onScenic: noop,
-      onPause: noop,
-      onSeek: noop,
-      onBranch: noop,
-      onLive: noop,
-      onAgent: noop,
-      onPerception: noop,
-    });
-    lab.practice = {
-      records: { [completed.id]: record(completed, true), [attempted.id]: record(attempted, false) },
-      available: false,
-    };
     lab.home();
     const crossing = [...lab.dialog.querySelectorAll(".title-crossing a")].map(
       (link) => new URL(link.href).searchParams,
@@ -171,19 +142,27 @@ export async function runPracticeTests() {
       "Practice search, city, skill, weather and progress filters combine",
       cards().length === 1 && cards()[0].dataset.challenge === attempted.id,
     );
-    lab.dialog.close();
-    // (closing steps back through the browser's history, which takes a moment)
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    const library = lab.library.element;
+    lab.dialog.querySelector("#library-tab-tests").click();
+    await closeLab(lab);
+    lab.challengeFilters = null; // Read the saved filters again, as on a new page.
     lab.challenges();
     check(
-      "Reopening the library preserves search and filter choices",
-      search().value === "montreal" &&
+      "Reopening the library restores the selected tab, search and filters on fresh controls",
+      lab.dialog.open &&
+        lab.library.element !== library &&
+        !library.isConnected &&
+        lab.dialog.querySelector("#library-tab-tests").getAttribute("aria-selected") === "true" &&
+        search() !== input &&
+        search().value === "montreal" &&
         control("Filter by city").value === "Montréal" &&
         skill(attempted.difficulty).getAttribute("aria-pressed") === "true" &&
         control("Filter by weather").value === attempted.weather &&
         control("Filter by progress").value === "attempted" &&
-        cards().length === 1,
+        cards().length === 1 &&
+        cards()[0].dataset.challenge === attempted.id,
     );
+    lab.dialog.querySelector("#library-tab-challenges").click();
     type("no matching challenge qvzt");
     const empty = lab.dialog.querySelector(".challenge-empty");
     check(
@@ -210,9 +189,7 @@ export async function runPracticeTests() {
       "Challenge result counts announce changes to assistive technology",
       announced.getAttribute("role") === "status" && announced.getAttribute("aria-live") === "polite",
     );
-    lab.dialog.close();
-
-    driveReport = new DriveReport({ onFinish: noop, onNewDrive: noop });
+    await removeLab();
     const report = {
       title: completed.title,
       map: completed.map,
@@ -239,18 +216,7 @@ export async function runPracticeTests() {
       authoredLink(retry, completed, "manual"),
     );
     const next = links().find((anchor) => anchor.textContent.startsWith("Practise next:"));
-    const records = readPractice().records;
-    const remaining = CHALLENGES.some((c) => c.id !== completed.id && practiceStatus(c, records) !== "completed");
-    const nextChallenge = next && CHALLENGES.find((c) => c.id === new URL(next.href).searchParams.get("challenge"));
-    check(
-      "Report next links select remaining authored manual practice",
-      remaining
-        ? !!nextChallenge &&
-            nextChallenge.id !== completed.id &&
-            practiceStatus(nextChallenge, records) !== "completed" &&
-            authoredLink(next, nextChallenge, "manual")
-        : !next,
-    );
+    check("Report next links select the remaining attempted drive", authoredLink(next, attempted, "manual"));
     check(
       "AI reports explain their separation from manual practice",
       driveReport.dialog
@@ -299,10 +265,46 @@ export async function runPracticeTests() {
         document.activeElement === driveReport.dialog.querySelector(".challenge-verdict") &&
         [...driveReport.dialog.querySelectorAll("details")].every((fold) => !fold.open),
     );
-    driveReport.show(clean, false);
+    const unsaved = { ...clean, score: 92, tips: ["Leave more room."] };
+    driveReport.show(unsaved, false);
+    const problem = driveReport.dialog.querySelector(".report-storage");
+    const button = problem?.querySelector("button");
+    const { files, clicks } = captureDownloads(() => button?.click());
     check(
-      "A report that could not be saved says so and offers its export",
-      driveReport.dialog.querySelector(".report-storage")?.textContent.includes("not kept. Export the report"),
+      "The storage warning exports the unsaved report as JSON",
+      problem?.textContent.includes("not kept. Export the report") &&
+        button?.textContent === "Export the report" &&
+        clicks.length === 1 &&
+        clicks[0].download.endsWith(".json") &&
+        files[0]?.type.startsWith("application/json") &&
+        JSON.stringify(JSON.parse(await files[0].text())) === JSON.stringify(unsaved),
+    );
+    const rain = {
+      ...clean,
+      title: attempted.title,
+      map: attempted.map,
+      config: challengeConfig(attempted),
+      started_at: "2026-11-07T12:00:00Z",
+      practice: { outcome: "completed", saved: true },
+    };
+    const newsAfter = (version) => {
+      const earlier = { ...record(attempted, true), version, best_score: 75 };
+      storage.setItem(PRACTICE_KEY, JSON.stringify({ [attempted.id]: earlier }));
+      driveReport.remember();
+      driveReport.show(rain);
+      return driveReport.dialog.querySelector(".report-news")?.textContent;
+    };
+    const news = newsAfter(1);
+    check(
+      "An older Rain check completion leaves the current version's first clean arrival intact",
+      news?.includes("Your first clean arrival here") &&
+        !news.includes("New best") &&
+        !driveReport.dialog.querySelector(".debrief-attempt"),
+    );
+    check(
+      "A current Rain check completion still counts toward best score and attempts",
+      newsAfter(attempted.version)?.includes("New best, 20 points above 75") &&
+        driveReport.dialog.querySelector(".debrief-attempt")?.textContent.includes("1 recorded attempt"),
     );
     driveReport.show({ ...clean, score: 100, red_lights: 1, pothole_hits: 1, status: "finished" });
     check(
@@ -373,14 +375,8 @@ export async function runPracticeTests() {
         driveReport.dialog.open &&
         driveReport.dialog.querySelectorAll(".incident-replay").length === 0,
     );
-  } finally {
-    lab?.dialog.close();
-    lab?.dialog.remove();
-    lab?.replay.remove();
-    driveReport?.dialog.close();
-    driveReport?.dialog.remove();
-    fixture.remove();
+  }).finally(() => {
     if (previousFocus?.isConnected) previousFocus.focus();
-  }
+  });
   return results;
 }

@@ -20,7 +20,7 @@ import { LAYER, groundLayer } from "./scene.js";
 import { waterGeometry, waterMaterial } from "./water.js";
 import { snowable } from "./weather.js";
 import { APRON_ROW_M, harbourShore } from "../map/waterfront.js";
-import { seaBodies } from "../map/waters.js";
+import { area, seaBodies } from "../map/waters.js";
 
 export {
   APRON_REACH_M,
@@ -58,12 +58,6 @@ const HULLS = [0xf1efe8, 0x1f2c3c, 0x8c2a22, 0x2a4a3a, 0xe9e5d6];
 
 // A point `lat` meters to the right of a quay row (negative: inland), at height z.
 const at = (r, lat, z = 0) => [r.x + r.nx * lat, r.y + r.ny * lat, z];
-
-function signedArea(ring) {
-  let a = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
-  return a / 2;
-}
 
 // Positions every `step` meters along a quay, from `offset`, each as a row (interpolated).
 export function along(rows, step, offset = 0) {
@@ -156,7 +150,7 @@ function deckMaterial() {
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        if ( vDeck > 0.5 ) {
+        if ( vDeck > 0.5 && vDeck < 1.5 ) {
           float plank = vDeckUv.x / 0.16;
           float fw = max( fwidth( plank ), 1e-4 );
           float seam = 1.0 - smoothstep( 0.0, 0.12 + fw, abs( fract( plank ) - 0.5 ) * 2.0 - ( 1.0 - 0.12 ) );
@@ -164,8 +158,7 @@ function deckMaterial() {
           // (seams and plank tones fade where a pixel spans several planks)
           float near = 1.0 - smoothstep( 0.35, 0.9, fw );
           diffuseColor.rgb *= mix( 1.0, tone * ( 1.0 - 0.45 * seam ), near );
-        }
-        if ( vDeck > 1.5 ) {
+        } else if ( vDeck > 1.5 ) {
           // granite setts in running bond, 0.6 by 0.3 m (uv: meters east and north)
           vec2 g = vDeckUv / vec2( 0.6, 0.3 );
           g.x += 0.5 * mod( floor( g.y ), 2.0 );
@@ -237,14 +230,12 @@ function boatInto(b, boat) {
     b.box(cx, cy, ux, uy, L * 0.16, B * 0.3, free, free + 0.7, white);
     const [mx, my] = P(L * 0.08);
     b.box(mx, my, ux, uy, 0.07, 0.07, free, free + L * 1.25, IRON);
-    const [bx, by] = P(-L * 0.08);
-    b.box(bx, by, ux, uy, L * 0.16, 0.05, free + 1.4, free + 1.5, IRON);
+    b.box(cx, cy, ux, uy, L * 0.16, 0.05, free + 1.4, free + 1.5, IRON);
   } else if (kind === "workboat") {
     const [cx, cy] = P(-L * 0.05);
     b.box(cx, cy, ux, uy, L * 0.14, B * 0.36, free, free + 2.4, white);
     b.box(cx, cy, ux, uy, L * 0.15, B * 0.38, free + 2.4, free + 2.55, IRON);
-    const [mx, my] = P(-L * 0.05);
-    b.box(mx, my, ux, uy, 0.08, 0.08, free + 2.55, free + 5.5, IRON);
+    b.box(cx, cy, ux, uy, 0.08, 0.08, free + 2.55, free + 5.5, IRON);
   } else {
     // a two-masted schooner: deckhouse, masts and a bowsprit
     const [cx, cy] = P(-L * 0.12);
@@ -268,7 +259,6 @@ export function harbourPlan(map, { sea: mappedSea = true } = {}) {
     bollards = [],
     lamps = [],
     boats = [];
-  const taken = [];
   const open = (boat) => {
     const { x, y, ux, uy, L, B } = boat;
     for (const [a, c] of [
@@ -276,14 +266,14 @@ export function harbourPlan(map, { sea: mappedSea = true } = {}) {
       [L / 2, -B / 2 - 1],
       [-L / 2, B / 2 + 1],
       [L / 2, B / 2 + 1],
-      [0, B / 2 + 4],
+      [0, -B / 2 - 4], // beyond the seaward side
       [0, 0],
     ]) {
       const px = x + ux * a - uy * c,
         py = y + uy * a + ux * c;
       if (!wet(px, py) || onPier(px, py)) return false;
     }
-    return !taken.some((t) => Math.hypot(t.x - x, t.y - y) < (t.L + L) / 2 + 2);
+    return !boats.some((t) => Math.hypot(t.x - x, t.y - y) < (t.L + L) / 2 + 2);
   };
   quays.forEach((rows) => {
     const id = rows.id;
@@ -315,10 +305,7 @@ export function harbourPlan(map, { sea: mappedSea = true } = {}) {
       const key = `${id}:${Math.round(r.x)}:${Math.round(r.y)}`;
       if (hash01(key, 20) < 0.45) continue;
       const boat = boatAt(key, r);
-      if (open(boat)) {
-        boats.push(boat);
-        taken.push(boat);
-      }
+      if (open(boat)) boats.push(boat);
     }
   });
   // lamp standards along the apron's land edge (its kerb), about every LAMP_M
@@ -337,8 +324,8 @@ export function harbourPlan(map, { sea: mappedSea = true } = {}) {
   }
   const pierBollards = [];
   piers.forEach((ring, p) => {
-    const ccw = signedArea(ring) > 0;
-    let carry = 6;
+    const ccw = area(ring) > 0;
+    let s = 6;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i],
         b = ring[(i + 1) % ring.length];
@@ -349,7 +336,8 @@ export function harbourPlan(map, { sea: mappedSea = true } = {}) {
       // outward: right of travel round a counter-clockwise ring
       const nx = ccw ? uy : -uy,
         ny = ccw ? -ux : ux;
-      for (let s = carry; s < len; s += 12) {
+      // A station exactly on a vertex belongs to the incoming edge, including at the ring's end.
+      for (; s <= len; s += 12) {
         const x = a[0] + ux * s,
           y = a[1] + uy * s;
         if (!wet(x + nx * 3, y + ny * 3)) continue;
@@ -357,13 +345,10 @@ export function harbourPlan(map, { sea: mappedSea = true } = {}) {
         if (len >= 14 && hash01(`${p}:${i}:${Math.round(s)}`, 24) < 0.4) {
           const key = `pier:${p}:${i}:${Math.round(s)}`;
           const boat = boatAt(key, { x, y, nx, ny });
-          if (open(boat)) {
-            boats.push(boat);
-            taken.push(boat);
-          }
+          if (open(boat)) boats.push(boat);
         }
       }
-      carry = Math.max(0, 12 - ((len - carry) % 12));
+      s -= len;
     }
   });
   return { sea, quays, piers, apron, posts, rails, bollards: [...bollards, ...pierBollards], lamps, boats };
@@ -458,9 +443,9 @@ export function buildHarbour(map, options = {}) {
     }
   }
   // the waterfront apron: granite setts, a low kerb on the land side and a stone edge to the water
-  decks.use("aDeck", [2]);
   for (const { a, b, wet0, wet1 } of apronPieces(plan.apron)) {
     const top = (x, y) => [x, y, APRON_Z];
+    decks.use("aDeck", [2]);
     decks.quad(
       top(a.x0, a.y),
       top(a.x1, a.y),
@@ -487,14 +472,12 @@ export function buildHarbour(map, options = {}) {
         0,
       ]);
     }
-    decks.use("aDeck", [2]);
   }
-  decks.use("aDeck", [0]);
   for (const ring of plan.piers) {
     decks.use("aDeck", [1]);
     decks.polygon(ring, PIER_Z, { color: WOOD });
     decks.use("aDeck", [0]);
-    const ccw = signedArea(ring) > 0;
+    const ccw = area(ring) > 0;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i],
         b = ring[(i + 1) % ring.length];

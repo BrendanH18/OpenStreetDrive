@@ -3,10 +3,10 @@
 // sheet no longer marks, the sheet as CSV, your saved attempts at the test and what recurs in them,
 // and how much of the route is left while it is driven. Pure functions of a sheet from
 // lab/examiner.js `examine`; the verdict is only ever the examiner's (sheet.pass).
+import { plural } from "../spelling.js";
 import { MAX_REPEAT, MINOR_TYPES } from "./examiner.js";
 
 const finite = (value) => Number.isFinite(value) && value >= 0;
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 // The category with the most to fix: fails first, then demerits, in the sheet's own order on a tie.

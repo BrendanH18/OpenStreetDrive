@@ -1,70 +1,21 @@
-// A child who picks the ball up beside a stopped car's side walks straight back to the kerb, away from
-// it (Kitsilano city dry, seed 1, s1-9, West 5th Avenue). The ball came to rest against the side of an
-// oncoming car that had stopped for the child; the child picked it up there, their body 0.04 m from the
-// car. Before the fix, the moment the pickup ended the child planned a walk round that car
-// (sim/ball-chase.js `walkRound`), because their way back started within its margin, though it led away
-// from it. The way round ran along the car's side, which the crowd's `threat` (sim/pedestrians.js)
-// would not let them take, so they stood there for good. The car waited for the child, the driven car
-// waited for the child, and traffic queued behind both until the drive timed out. Now the child walks
-// round only once a standing vehicle has actually held them up for BACK_HELD_S, and a way round from
-// beside a body first steps out from its side.
-// node --experimental-default-type=module scripts/test_ball_child_standoff.mjs
+// Kitsilano dry s1-9, West 5th Avenue. A child collected the ball beside a stopped car, then waited for
+// the very car that had stopped for them.
 import assert from "./safe_assert.mjs";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { curbOffset } = await import("../static/js/sim/roadside.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
+import { ballStreet } from "./drive_setup.mjs";
+import { headingAt } from "../static/js/map/mapdata.js";
+import { CAR } from "../static/js/sim/vehicle.js";
+import { stepWorld } from "../static/js/sim/step.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
 
-const root = new URL("../data/maps/", import.meta.url);
-const KITS = new MapData(JSON.parse(fs.readFileSync(new URL("623b012bc8b5.v6.pack.json", root))));
-const scenario = challengeScenario(
-  KITS,
-  CHALLENGES.find((c) => c.id === "chasing-the-ball"),
-);
-const E = KITS.edges.get(scenario.ball.edge),
-  AT = scenario.ball.at;
-const lane = KITS.lane(E.id, E.lanes - 1),
-  k = lane.length / E.length;
+const { setup, E, AT, lane, k } = await ballStreet("623b012bc8b5.v7.pack.json");
 
 // `side`: how far the child's centre is from the side of the car stood beside them once they have the
 // ball (metres), or null for no car. The car faces the other way along the street, as oncoming traffic
 // stopped for them would. With `side` > 0 it is on the far side of them from the gap, so their way back
 // leads away from it; with `side` < 0 it stands between them and the gap, across their way back.
 function run(side) {
-  setWeather("dry");
-  const world = new World(KITS, { seed: 3, parked: 0, pedestrians: 0, balls: true });
-  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
-  world.parked.nextDoor = 1e9;
-  fleet.nextPark = 1e9;
-  fleet.nextPull = 1e9;
-  world.balls.target = 0;
-  const ctx = { world, fleet, autopilot: { enabled: false, step() {} } };
-  world.placeOnLane(lane, (AT - 140) * k);
-  const lat = curbOffset(E, CAR);
-  for (const rear of [AT + 1.1, AT + 6.9, AT + 12.7, AT - 5.5, AT - 11.3, AT - 17.1, AT - 22.9]) {
-    const s = rear + CAR.rearOverhang,
-      p = pointAt(E.pts, E.cum, s),
-      h = headingAt(E.pts, E.cum, s);
-    world.parked.add(
-      Object.assign(new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0), {
-        id: `kerb_${rear}`,
-        curb: "right",
-        edge: E.id,
-        stay: true,
-      }),
-    );
-  }
-  const b = world.balls.place(
-    { edge: E.id, s: AT, lat: lat - CAR.width / 2 + 0.6, side: 1 },
-    { speed: 4.4, drift: 0, delay: 1.2, childSpeed: 2.5 },
-  );
+  const { ctx, b } = setup();
+  const { world } = ctx;
   let placed = null,
     home = null,
     touched = false,

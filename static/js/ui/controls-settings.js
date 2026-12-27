@@ -36,21 +36,17 @@ const RANGE_LABELS = { quick: "Quick (short slide)", standard: "Standard", gentl
 
 export const vibrationPreference = preference("vibration", true);
 export const speedingChimePreference = preference("speeding-chime", true);
-export const alertVolumePreference = preference("alert-volume", 100, undefined, {
-  valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
-});
 export const touchRangePreference = preference("touch-steer-range", "standard", undefined, {
   valid: (v) => Object.hasOwn(STEER_RANGES, v),
 });
-export const ambienceVolumePreference = preference("ambience-volume", 100, undefined, {
-  valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
-});
-export const streetVolumePreference = preference("street-volume", 100, undefined, {
-  valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
-});
-export const weatherVolumePreference = preference("weather-volume", 100, undefined, {
-  valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
-});
+const volumePreference = (name) =>
+  preference(name, 100, undefined, {
+    valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
+  });
+export const alertVolumePreference = volumePreference("alert-volume");
+export const ambienceVolumePreference = volumePreference("ambience-volume");
+export const streetVolumePreference = volumePreference("street-volume");
+export const weatherVolumePreference = volumePreference("weather-volume");
 // "Engine and road volume" once set the street and the weather too. Give both its level the first time, so that
 // someone who had turned it down does not find them loud; from then on each is its own.
 export function splitSoundLevels(storage = undefined) {
@@ -75,8 +71,7 @@ export const padButtonsPreference = preference("gamepad-buttons", {}, undefined,
   valid: (v) => !!v && typeof v === "object" && !Array.isArray(v),
 });
 // The saved gamepad button table, validated (the defaults when missing or broken).
-export const readPadButtons = () =>
-  validateButtonActions({ ...BUTTON_ACTIONS, ...padButtonsPreference.read() }).actions;
+export const readPadButtons = () => validateButtonActions(padButtonsPreference.read()).actions;
 
 let sectionCount = 0;
 const title = (name) => name[0].toUpperCase() + name.slice(1);
@@ -85,7 +80,7 @@ const title = (name) => name[0].toUpperCase() + name.slice(1);
 // `setBindings` and `shortcutKeys` drive the key rows; `onTouchRange(px)`, the volumes (0..1),
 // `onPadButtons(table)` and `onTouch(options)` apply those settings at once; `padFamily()` names the pad in
 // use; `wheel` is the steering wheel source and `tilt` the tilt steering source (either may be null);
-// `testSound()` plays the sample and returns whether sound was on.
+// `testSound()` returns true for playback, false for sound off, or the reason playback is unavailable.
 export function controlsSettings({
   getBindings,
   setBindings,
@@ -242,7 +237,7 @@ export function controlsSettings({
   );
 
   // Steering wheel: rotation, lock and pedals.
-  const steering = wheelSettings();
+  const steering = wheel?.settings ?? wheelSettings();
   const wheelStatus = settingStatus();
   const rotation = select(
     "rotation",
@@ -268,9 +263,13 @@ export function controlsSettings({
     if (!started) wheelStatus.textContent = "Connect a steering wheel and turn it or press a pedal first.";
   });
   const forget = settingButton("Forget pedals", () => {
-    wheelStatus.textContent = wheel?.clearPedals()
-      ? "Pedal set-up cleared for this wheel."
-      : "No steering wheel is connected.";
+    const cleared = wheel?.clearPedals();
+    wheelStatus.textContent =
+      cleared == null
+        ? "No steering wheel is connected."
+        : cleared
+          ? "Pedal set-up cleared for this wheel."
+          : "Pedal set-up cleared for this session only. The saved set-up could not be removed.";
   });
 
   // Touch and tilt.
@@ -357,9 +356,14 @@ export function controlsSettings({
   const autostart = saved("autostart", soundAutostartPreference);
   const soundStatus = settingStatus();
   const test = settingButton("Play test sound", () => {
-    soundStatus.textContent = testSound?.()
-      ? "Playing a chime and an engine rev."
-      : "Sound is off. Turn it on with Sound or M first.";
+    const result = testSound?.();
+    if (result === "muted") soundStatus.textContent = "Volume is at zero. Turn it up to hear the test sound.";
+    else if (result === "levels") soundStatus.textContent = "Turn up Alert volume or Engine and road volume.";
+    else if (result === "unavailable") soundStatus.textContent = "The audio device is unavailable. Try again.";
+    else
+      soundStatus.textContent = result
+        ? "Playing a chime and an engine rev."
+        : "Sound is off. Turn it on with Sound or M first.";
   });
   const keys = drivingKeysSettings({ getBindings, setBindings, shortcutKeys });
   const sliderRow = ({ input, output }, name, help) => settingRow(input, name, help, { output });

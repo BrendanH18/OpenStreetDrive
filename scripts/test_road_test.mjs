@@ -1,11 +1,7 @@
-// Road tests (lab/road-tests.js, lab/examiner.js): the authored routes, the examiner's scoring and
-// directions, manual-attempt eligibility and storage, a full Rules and cautious-agent run of each test,
-// and what a run of them adds to saved arena history (lab/history.js).
-// node --experimental-default-type=module scripts/test_road_test.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { strictMap as load } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
 globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { CHALLENGES, challengeById, challengeConfig, challengeScenario } = await import(
   "../static/js/lab/challenges.js"
@@ -32,48 +28,16 @@ const { DriveScore } = await import("../static/js/sim/drive-score.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { validateEvaluation, EVALUATION_SCHEMA } = await import("../static/js/lab/history.js");
 
-const names = { kitsilano: "623b012bc8b5", toronto: "4a96d42cb3f2", ottawa: "d25b07def0d2" };
-// (with every layer, as the server serves it)
-const load = (id) => {
-  const at = (name) => new URL(`../data/maps/${names[id]}.${name}`, import.meta.url);
-  const pack = JSON.parse(fs.readFileSync(at("v6.pack.json")));
-  for (const [key, file] of [
-    ["transit", "transit.v1.json"],
-    ["zones", "zones.v1.json"],
-    ["rail", "rail.v1.json"],
-  ])
-    if (fs.existsSync(at(file))) pack[key] = JSON.parse(fs.readFileSync(at(file)));
-  const crossings = ["crossings.v2.json", "crossings.v1.json"].map(at).find((u) => fs.existsSync(u));
-  if (crossings) pack.crossings = JSON.parse(fs.readFileSync(crossings));
-  for (const name of [
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ])
-    if (fs.existsSync(at(`${name}.v1.json`))) pack[name] = JSON.parse(fs.readFileSync(at(`${name}.v1.json`)));
-  return new MapData(pack);
-};
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`✓ ${name}`);
-};
+const roadTestMaps = ["kitsilano", "toronto", "ottawa"];
 
 // --- authored tests and routes
 test("road tests are authored apart from the challenges, on committed maps, in BC and Ontario", () => {
   assert.ok(ROAD_TESTS.length >= 2);
   for (const t of ROAD_TESTS) {
-    assert.ok(names[t.map], t.id);
+    assert.ok(roadTestMaps.includes(t.map), t.id);
     assert.ok(!CHALLENGES.some((c) => c.id === t.id));
     assert.equal(challengeById(t.id)?.id, t.id);
-    assert.equal(t.roadTest, true);
-    assert.equal(t.park, true);
+    assertFields(t, { roadTest: true, park: true });
     assert.ok(Number.isInteger(t.version) && t.version > 0);
     assert.equal(challengeConfig(t).challenge, t.id);
   }
@@ -121,11 +85,29 @@ for (const t of ROAD_TESTS) {
     assert.ok(ctx.world.crowd.list.length >= 20);
   });
   test(`${t.id}: the examiner directs every turn, stop, lane change, zone and the parking in order`, () => {
-    for (const x of turns)
-      assert.ok(script.some((l) => l.kind === "turn" && l.at === x.at_m && l.text.includes(x.dir)));
+    for (let i = 1; i < script.length; i++) assert.ok(script[i - 1].at <= script[i].at, script[i].text);
+    const instruction = (kind, at) => {
+      const matches = script.filter((l) => l.kind === kind && l.at === at);
+      assert.equal(matches.length, 1, `${kind} at ${at} m`);
+      return matches[0].text;
+    };
+    for (const x of turns) assert.ok(instruction("turn", x.at_m).includes(x.dir));
     assert.ok(script.some((l) => l.kind === "turn" && /^At the lights, turn left onto /.test(l.text)));
-    assert.ok(script.some((l) => l.kind === "lane" && /move into the left lane/.test(l.text)));
-    assert.ok(script.some((l) => l.kind === "zone"));
+    for (const { turn, control, sRoute } of route.controls) {
+      if (turn !== "straight") continue;
+      if (control.type === "stop") assert.match(instruction("straight", sRoute), /stop.*straight/i);
+      if (control.type === "signal") assert.match(instruction("straight", sRoute), /straight.*lights/i);
+    }
+    for (const { at, by } of route.laneShifts())
+      assert.ok(instruction("lane", at).includes(`move into the ${by < 0 ? "left" : "right"} lane`));
+    const zones = new Map(route.zoneMarks.map(({ zone }) => [zone.id, zone]));
+    const notices = script.filter((l) => l.kind === "zone");
+    assert.equal(notices.length, zones.size);
+    for (const [i, { kind, name }] of [...zones.values()].entries()) {
+      const { text } = notices[i];
+      assert.ok(text.toLowerCase().includes(`${kind} zone`), text);
+      if (name) assert.ok(text.includes(name), text);
+    }
     assert.equal(script.at(-1).kind, "park");
     assert.equal(instructionAt(script, 0).kind, "start");
     const turn = turns.find((x) => x.control === "signal");
@@ -162,7 +144,6 @@ const report = (overrides = {}) => ({
   ...overrides,
 });
 const incident = (type, message = type, at_s = 10) => ({ type, message, at_s, at_m: 100 });
-// Lab validation additions
 test("Tell drivers when an eligible road-test verdict could not be saved", () => {
   for (const outcome of ["passed", "failed"]) {
     const note = roadTestNote(kits, { practice: { outcome, saved: false } });
@@ -173,13 +154,11 @@ test("Tell drivers when an eligible road-test verdict could not be saved", () =>
 });
 test("Check that a road-test result at the exact demerit allowance still passes", () => {
   const sheet = examine({ ...kits, maxDemerits: 1 }, report({ speeding_s: 1 }));
-  assert.equal(sheet.demerits, 1);
-  assert.equal(sheet.pass, true);
+  assertFields(sheet, { demerits: 1, pass: true });
 });
 test("Check that a coaching score of zero does not change a clean examiner verdict", () => {
   const sheet = examine(kits, report({ score: 0, qualified: false }));
-  assert.equal(sheet.pass, true);
-  assert.equal(sheet.demerits, 0);
+  assertFields(sheet, { pass: true, demerits: 0 });
 });
 test("Check that an ordinary street kerb contact does not count as a parking demerit", () => {
   const sheet = examine(kits, report({ parking: undefined, incidents: [incident("kerb")] }));
@@ -215,8 +194,7 @@ test("Check that following-gap demerits accumulate with exposure and cap at thre
 test("Check that minor speeding becomes a dangerous violation only above ten seconds", () => {
   const boundary = examine(kits, report({ speeding_s: 10 }));
   const after = examine(kits, report({ speeding_s: 10.1 }));
-  assert.equal(boundary.demerits, 3);
-  assert.equal(boundary.pass, true);
+  assertFields(boundary, { demerits: 3, pass: true });
   assert.ok(after.fails.some((f) => f.reason === "speeding"));
 });
 test("Check that a brief road-edge excursion is a demerit and one second is a failure", () => {
@@ -233,8 +211,7 @@ test("Check that either direction of parking misalignment can earn a demerit", (
 });
 test("Check that a completed test retains a clean pass at each parking demerit boundary", () => {
   const sheet = examine(kits, report({ parking: { ...report().parking, angle_deg: -4, kerb_m: 0.2, legs: 5 } }));
-  assert.equal(sheet.demerits, 0);
-  assert.equal(sheet.pass, true);
+  assertFields(sheet, { demerits: 0, pass: true });
 });
 test("Check that queuing away from the line does not mask a later stop over it", () => {
   const observer = new RoadTestObserver();
@@ -260,13 +237,10 @@ test("Check that the first valid stop governs even when the driver stops again p
   observer.stops(route, 113, 0, 3, score);
   assert.equal(observer.control, 1);
 });
-// End lab validation additions
 
 test("a clean drive passes with no demerits, and every category is on the sheet", () => {
   const sheet = examine(kits, report());
-  assert.equal(sheet.available, true);
-  assert.equal(sheet.pass, true);
-  assert.equal(sheet.demerits, 0);
+  assertFields(sheet, { available: true, pass: true, demerits: 0 });
   assert.equal(sheet.fails.length, 0);
   assert.deepEqual(
     sheet.categories.map((c) => c.key),
@@ -412,36 +386,25 @@ test("speeding briefly, following closely and a parking attempt that needs corre
   assert.equal(by("steering"), 1);
   assert.equal(by("parking"), 4);
 });
+const examinerIncidents = [
+  "turn_no_signal",
+  "lane_change_no_signal",
+  "late_stop",
+  "turn_too_fast",
+  "wide_turn",
+  "lane_position",
+  "lane_change_space",
+  "hesitation",
+];
 test("more demerits than the test allows fails it", () => {
-  const types = [
-    "turn_no_signal",
-    "lane_change_no_signal",
-    "late_stop",
-    "turn_too_fast",
-    "wide_turn",
-    "lane_position",
-    "lane_change_space",
-    "hesitation",
-  ];
-  const many = types.flatMap((type) => [1, 2].map((i) => incident(type, type, i)));
+  const many = examinerIncidents.flatMap((type) => [1, 2].map((i) => incident(type, type, i)));
   const sheet = examine(kits, report({ incidents: many }));
-  assert.equal(sheet.demerits, 16);
-  assert.equal(sheet.pass, false);
+  assertFields(sheet, { demerits: 16, pass: false });
   assert.equal(sheet.fails.at(-1).reason, "demerits");
   assert.equal(examine({ ...kits, maxDemerits: 20 }, report({ incidents: many })).pass, true);
 });
 test("every examiner remark type is a known minor error and unknown incidents are not marked", () => {
-  for (const type of [
-    "turn_no_signal",
-    "lane_change_no_signal",
-    "late_stop",
-    "turn_too_fast",
-    "wide_turn",
-    "lane_position",
-    "lane_change_space",
-    "hesitation",
-  ])
-    assert.ok(MINOR_TYPES.includes(type), type);
+  for (const type of examinerIncidents) assert.ok(MINOR_TYPES.includes(type), type);
   assert.equal(examine(kits, report({ incidents: [incident("snowbank_brush", "Brushed a snowbank")] })).demerits, 0);
 });
 test("a report without the audit counters cannot be marked", () => {
@@ -490,10 +453,8 @@ test("results are kept by test id and version, with attempts, passes and the bes
   );
   save(report({ started_at: "2026-11-07T13:00:00Z", red_lights: 1 }));
   const r = readRoadTests(s).records[kits.id];
-  assert.equal(r.attempts, 4);
-  assert.equal(r.passes, 2);
-  assert.equal(r.version, kits.version);
-  assert.equal(r.last_at, "2026-11-07T13:00:00Z");
+  assertFields(r, { attempts: 4, passes: 2 });
+  assertFields(r, { version: kits.version, last_at: "2026-11-07T13:00:00Z" });
   assert.deepEqual(r.best, { pass: true, demerits: 1, fails: 0, at: "2026-11-07T12:00:00Z" });
   assert.equal(roadTestStatus(kits, readRoadTests(s).records), "passed");
   assert.equal(roadTestStatus({ ...kits, version: kits.version + 1 }, readRoadTests(s).records), "untried");
@@ -505,16 +466,26 @@ test("malformed road test storage is ignored and blocked storage still returns a
     JSON.stringify({ [kits.id]: { version: 1, attempts: 0, passes: 0, best: null, last_at: "x" } }),
   ])
     assert.equal(Object.keys(readRoadTests(storage(raw)).records).length, 0);
+  const store = storage();
+  const other = ROAD_TESTS[1];
+  const prior = report({ config: challengeConfig(other) });
+  saveRoadTest(other, prior, examine(other, prior), store);
+  let writes = 0;
   const blocked = {
-    getItem: () => {
-      throw new Error("blocked");
+    getItem() {
+      this.getItem = store.getItem;
+      throw new Error("read blocked");
     },
-    setItem: () => {
-      throw new Error("blocked");
+    setItem(key, value) {
+      writes++;
+      store.setItem(key, value);
     },
   };
-  assert.equal(readRoadTests(blocked).available, false);
-  assert.equal(saveRoadTest(kits, report(), examine(kits, report()), blocked).outcome, "passed");
+  const result = saveRoadTest(kits, report(), examine(kits, report()), blocked);
+  assertFields(result, { available: false, outcome: "passed" });
+  assert.equal(result.records[kits.id].passes, 1);
+  assert.equal(writes, 0);
+  assert.equal(roadTestStatus(other, readRoadTests(blocked).records), "passed");
 });
 
 // --- the observer, on a real drive: a Rules drive with its indicators hidden from the examiner
@@ -554,8 +525,7 @@ for (const t of ROAD_TESTS)
       assert.equal(result.report.status, "arrived");
       assert.equal(result.report.parking.result, "parked");
       assert.ok(result.pass, JSON.stringify(result.failures));
-      assert.equal(sheet.available, true);
-      assert.equal(sheet.pass, true);
+      assertFields(sheet, { available: true, pass: true });
       assert.ok(sheet.demerits <= t.maxDemerits);
       assert.ok(
         result.report.incidents.every(
@@ -592,5 +562,4 @@ test("two saved runs of the road tests stay a small part of the history budget",
 console.log(
   `Road test history: ${bytes} bytes, ${((bytes / (9 * 1024 * 1024)) * 100).toFixed(1)}% of the 9 MB cap for ${ROAD_TESTS.length} road tests with two drivers, twice`,
 );
-console.log(`${passed} road test checks passed`);
 process.exit(0);

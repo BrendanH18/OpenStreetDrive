@@ -1,5 +1,6 @@
 // The top of the leaderboard (ui/results.js): who drives best, every drive side by side, and the drives
 // that caught drivers out, to watch or to try. The numbers are lab/results-standing.js's.
+import { plural } from "../spelling.js";
 import { appUrl, h } from "../common.js";
 import { moneyText } from "../lab/results.js";
 import {
@@ -18,7 +19,6 @@ const TRACK_TEXT = {
   open: "The driver may pick a move that breaks a road rule, and has to live with it.",
   challenges: "A safety filter takes away every move that breaks a road rule before the driver chooses.",
 };
-const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const andList = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 function measure(label, value, note, bar = null) {

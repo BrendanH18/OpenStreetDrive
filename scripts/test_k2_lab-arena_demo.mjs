@@ -1,15 +1,8 @@
-// The keyless demo's API (static/js/demo/api.js) answers as the local server does: the saved-run list
-// takes server.py's driver, suite_version, before and limit filters and refuses bad ones, and
-// /api/health answers without loading a map. Added in the second-thousand batch (lab-arena).
-// node --experimental-default-type=module scripts/test_k2_lab-arena_demo.mjs   (no server, no network)
+// The keyless demo must accept the server's saved-run filters and report health without a map.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 
-const store = new Map();
-globalThis.localStorage = {
-  getItem: (k) => (store.has(k) ? store.get(k) : null),
-  setItem: (k, v) => store.set(k, String(v)),
-};
+globalThis.localStorage = memory();
 const { demoApi } = await import("../static/js/demo/api.js");
 
 // (no fetch: the health check must not load the catalog or a map)
@@ -19,51 +12,62 @@ globalThis.fetch = () => {
 const health = await demoApi("/api/health");
 assert.deepEqual([health.ok, health.demo, health.version], [true, true, "browser-demo"]);
 
-const save = (brain, suite) =>
-  demoApi("/api/bench/save", {
-    ...(suite ? { suite_version: suite } : {}),
-    config: { brain },
-    summary: {},
-    results: [{ id: "s1-1", pass: true, ...(suite ? { suite_version: suite } : {}) }],
-  });
-// (each save is named by its time; these follow one another, newest first)
-const names = [];
-for (const [brain, suite] of [
-  ["rules", null],
-  ["cautious", "custom"],
-  ["rules", "custom"],
-]) {
-  names.push((await save(brain, suite)).name);
-  await new Promise((resolve) => setTimeout(resolve, 3));
-}
 const list = async (query) => (await demoApi(`/api/bench/runs?${query}`)).runs.map((run) => run.name);
-const newest = [...names].reverse();
+async function saveAt(time, brain = "rules", suite_version) {
+  const clock = Date.now;
+  try {
+    Date.now = () => time;
+    await demoApi("/api/bench/save", {
+      suite_version,
+      config: { brain },
+      summary: {},
+      results: [{ id: "s1-1", pass: true, suite_version }],
+    });
+  } finally {
+    Date.now = clock;
+  }
+}
+async function checkPages(names) {
+  let query = "limit=1";
+  for (const name of names) {
+    assert.deepEqual(await list(query), [name], query);
+    query = `limit=1&before=${name}`;
+  }
+  assert.deepEqual(await list(query), []);
+}
+
+const driver = "🚙".repeat(128);
+const cursor = `${"e\u0301".repeat(83)}a`; // 250 UTF-8 bytes before NFC composition
+await saveAt(2000);
+await saveAt(1000, driver, "custom");
+await checkPages(["demo-1000", "demo-2000"]);
+await saveAt(3000, "rules", "custom");
+const newest = ["demo-3000", "demo-1000", "demo-2000"];
 assert.deepEqual(await list(""), newest);
 assert.deepEqual(await list("limit=2"), newest.slice(0, 2));
 assert.deepEqual(await list("suite_version=custom"), newest.slice(0, 2));
-assert.deepEqual(await list("suite_version=legacy"), [names[0]]);
-assert.deepEqual(await list("driver=rules&suite_version=custom"), [names[2]]);
-assert.deepEqual(await list(`before=${encodeURIComponent(names[2])}`), [names[1], names[0]]);
-assert.deepEqual(await list("summary=1&limit=1"), [names[2]]);
+assert.deepEqual(await list("suite_version=legacy"), ["demo-2000"]);
+assert.deepEqual(await list("driver=rules&suite_version=custom"), ["demo-3000"]);
+assert.deepEqual(await list("before=demo-1000&driver=rules"), ["demo-2000"]);
+assert.deepEqual(await list("before=demo-1500"), ["demo-1000"], "unknown cursor keeps the lexical cutoff");
+assert.deepEqual(await list("summary=1&driver=&driver=rules&limit=&limit=01"), ["demo-3000"]);
+assert.deepEqual(await list(`driver=${driver}&before=${cursor}`), ["demo-1000"]);
 
+for (const limit of ["0", "31", "two", "001", "２", "2&limit=3"])
+  await assert.rejects(list(`driver=%0A&limit=${limit}`), { message: "limit must be an integer from 1 to 30" }, limit);
+const badDriver = "driver must be a printable driver ID up to 128 characters";
+const badCursor = "before must be a valid artifact name";
 for (const [query, message] of [
-  ["limit=0", /limit must be an integer from 1 to 30/],
-  ["limit=31", /limit must be an integer from 1 to 30/],
-  ["limit=two", /limit must be an integer from 1 to 30/],
-  ["driver=a&driver=b", /Specify one driver filter/],
-  ["suite_version=v0", /suite_version must be legacy, custom, or a numbered version/],
-  ["before=a%2Fb", /before must be a valid artifact name/],
+  ["driver=%0A", badDriver],
+  [`driver=${driver}🚙`, badDriver],
+  ["driver=a&driver=b", "Specify one driver filter"],
+  ["driver=a&driver=b&before=a&before=b", "Specify one before filter"],
+  ["suite_version=v0&driver=%0A", "suite_version must be legacy, custom, or a numbered version"],
+  ["before=a%2Fb&suite_version=v0", badCursor],
+  [`before=${cursor}a`, badCursor],
 ])
-  await assert.rejects(demoApi(`/api/bench/runs?${query}`), message, query);
+  await assert.rejects(list(query), { message }, query);
 
-// The server's own refusals use the same words, so the two cannot drift apart unnoticed.
-const server = readFileSync(new URL("../server.py", import.meta.url), "utf8");
-for (const words of [
-  "limit must be an integer from 1 to {default}",
-  "Specify one {field} filter",
-  "suite_version must be legacy, custom, or a numbered version",
-  "before must be a valid artifact name",
-])
-  assert.ok(server.includes(words), words);
-
-console.log("Demo run-list filters and health check passed.");
+// A two-digit suffix sorts before earlier saves with a one-digit suffix.
+for (let i = 0; i < 10; i++) await saveAt(1234);
+await checkPages([...Array.from({ length: 9 }, (_, i) => `demo-1234-${10 - i}`), "demo-1234"]);

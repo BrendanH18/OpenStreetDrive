@@ -162,9 +162,9 @@ export const HOUSE_LOOKS = Object.freeze({
 // `name`: a key of HOUSE_LOOKS (city-identity.js CITY_STYLES `look`).
 export const lookOf = (name) => ({ ...PLAIN, ...(Object.hasOwn(HOUSE_LOOKS, name) ? HOUSE_LOOKS[name] : null) });
 
-// One of `shares` ({ name: weight }) for a house.
+// Pick from { name: weight } or ordered [value, weight] pairs that preserve numeric values.
 export function pick(shares, key, salt) {
-  const entries = Object.entries(shares);
+  const entries = Array.isArray(shares) ? shares : Object.entries(shares);
   let r = hash01(key, salt) * entries.reduce((sum, [, w]) => sum + w, 0);
   for (const [name, w] of entries) if ((r -= w) < 0) return name;
   return entries.at(-1)[0];

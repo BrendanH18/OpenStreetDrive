@@ -1,6 +1,3 @@
-// The HUD's layout store, docked-region attributes and readout helpers (ui/hud-layout.js), and the
-// minimap's zoom and HiDPI helpers (render/minimap.js), without a browser.
-// node --experimental-default-type=module scripts/test_500_hud_layout.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CHALLENGES, COMPOUND_DRIVES } from "../static/js/lab/challenges.js";
@@ -26,13 +23,7 @@ import { FOLLOW_SPANS_M, minimapPixelRatio, scaleBar } from "../static/js/render
 import { noticeHoldMs } from "../static/js/ui/readouts.js";
 import { api } from "../static/js/common.js";
 import { ROUTE_TIMEOUT_MS, RouteRequest } from "../static/js/ui/route-request.js";
-
-let passed = 0;
-const test = async (name, fn) => {
-  await fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
+import { testAsync as test } from "./named_checks.mjs";
 
 await test("the store notifies subscribers only when a value changes", () => {
   const store = createStore(HUD_DEFAULTS);
@@ -70,6 +61,7 @@ await test("every challenge and compound drive has a short action in the driving
   const ids = [...CHALLENGES, ...COMPOUND_DRIVES].map((c) => c.id);
   assert.deepEqual(Object.keys(CHALLENGE_CUES).sort(), ids.sort());
   for (const cue of Object.values(CHALLENGE_CUES)) assert.ok(cue.length > 0 && cue.length <= 40, cue);
+  assert.equal(CHALLENGE_CUES["goose-crossing"], "Wait for the last goose");
 });
 
 await test("layout attributes name every docked region and reject unknown replay states", () => {
@@ -206,8 +198,13 @@ await test("compact controls toggle, restore focus and leave the saved desktop l
   assert.equal(store.get().tools, false);
   assert.equal(store.get().tripMore, true);
   compact.matches = true;
+  find("#skip-drive-map").click();
   find("#skip-drive-settings").click();
-  assert.equal(store.get().tools, true);
+  compact.dispatchEvent(new Event("change"));
+  assert.deepEqual([store.get().tools, store.get().mapOverview], [true, false]);
+  store.set({ insights: true });
+  find("#skip-drive-settings").click();
+  assert.deepEqual([store.get().tools, store.get().insights], [true, false]);
 });
 
 await test("short phones keep the live notice below the trip unless the driver chooses the instruments", () => {
@@ -244,16 +241,16 @@ await test("short phones keep the live notice below the trip unless the driver c
 
 await test("the replay deck's state follows its hidden flags, observed without polling", () => {
   const controls = { hidden: true };
-  const deck = { hidden: true, querySelector: () => controls };
+  const deck = { hidden: false, querySelector: (selector) => (selector === ".replay-controls" ? controls : null) };
   assert.equal(replayState(null, null), "none");
-  assert.equal(replayState(deck, controls), "none");
   let notify = null,
     options = null;
   class FakeObserver {
     constructor(fn) {
       notify = fn;
     }
-    observe(_target, opts) {
+    observe(target, opts) {
+      assert.equal(target, deck);
       options = opts;
     }
     disconnect() {
@@ -262,14 +259,14 @@ await test("the replay deck's state follows its hidden flags, observed without p
   }
   const store = createStore(HUD_DEFAULTS);
   const stop = watchReplayDeck(deck, store, FakeObserver);
-  assert.deepEqual(options.attributeFilter, ["hidden"]);
-  assert.equal(options.subtree, true);
-  deck.hidden = false;
-  notify();
+  assert.deepEqual(options, { attributes: true, attributeFilter: ["hidden"], subtree: true });
   assert.equal(store.get().replay, "deck");
   controls.hidden = false;
   notify();
   assert.equal(store.get().replay, "controls");
+  deck.hidden = true;
+  notify();
+  assert.equal(store.get().replay, "none");
   stop();
   assert.equal(notify, null);
   assert.equal(typeof watchReplayDeck(null, store, FakeObserver), "function");
@@ -411,5 +408,3 @@ await test("a route goes to whoever installs it with who drives it", async () =>
     ],
   );
 });
-
-console.log(`${passed} HUD layout checks passed`);

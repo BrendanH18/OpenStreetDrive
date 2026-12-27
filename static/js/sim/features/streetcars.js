@@ -68,7 +68,7 @@ function streetcarPlan(world, runs, n, front, dt) {
   const t = n.transit,
     crowd = world.crowd;
   let stopAt = null;
-  const last = n.path.edges.find((e) => e.id === t.edges[t.edges.length - 1]);
+  const last = runs.runEdge(n, t.edges.length - 1);
   if (last) {
     stopAt = last.sEnd - front - 1;
     // (stopped there, short of it by the driver's standstill gap)
@@ -78,12 +78,7 @@ function streetcarPlan(world, runs, n, front, dt) {
     stopAt = stopAt === null ? at : Math.min(stopAt, at);
   };
   if (t.phase === "drive") {
-    let stop = t.stops[t.next],
-      at = stop ? runs.stopOnPath(n, stop, front) : null;
-    while (stop && (at === null || at - front < -2)) {
-      stop = t.stops[++t.next];
-      at = stop ? runs.stopOnPath(n, stop, front) : null;
-    }
+    const { stop, at } = runs.nextStop(n, front);
     if (stop && at - front < Math.max(BUS_SIGNAL_M, (n.v * n.v) / (2 * STREETCAR_DECEL) + 10))
       Object.assign(t, { phase: "in", stop });
   }
@@ -167,7 +162,7 @@ function auditStreetcars(world) {
     let rec = world.streetcarCalls.get(key);
     // (decided when the car first sees the doors open, still short of where it must stop)
     if (!rec) {
-      if (r.ahead_m <= 0 || !world.visibility.sees(ego, car)) continue;
+      if (r.ahead_m <= 0 || !world.sees(ego, car)) continue;
       world.streetcarCalls.set(key, (rec = { owed: canStopFor(ego.v, r.ahead_m), counted: false }));
     }
     if (rec.owed && !rec.counted && r.ahead_m <= HOLD_M - STOP_M && ego.v > AUDIT_STREETCAR_MOVING_MPS) {
@@ -188,7 +183,6 @@ function auditStreetcars(world) {
 // remembered in `world.streetcarYields`. With none, the nearest slowing for its stop (`doors` false,
 // `stopping` true), or null.
 function streetcarStop(world, route, frontS, visibleNpcs) {
-  world.streetcarYields ||= new Map();
   let open = null,
     stopping = null;
   for (const car of visibleNpcs) {
@@ -242,7 +236,7 @@ export default {
           r.ahead_m < 70 &&
           r.right_m > -IN_LANE_M &&
           r.right_m < SIDE_M &&
-          world.visibility.sees(world.ego, c)
+          world.sees(world.ego, c)
         );
       });
       return tram
@@ -375,9 +369,13 @@ export default {
   },
   outcome: {
     at: "ids",
-    run: (c, snap) =>
+    run: (c, snap, stopOutcome) =>
       c.id === "stop_for_streetcar" && snap.streetcar
-        ? `clear, stops ${Math.max(0, r1(snap.streetcar.bumper_to_stop_m - c.sim.progress_m))} m short of the streetcar's ${snap.streetcar.beside ? "rear doors" : "rear"}`
+        ? stopOutcome(
+            c,
+            snap.streetcar.bumper_to_stop_m + STOP_M,
+            `the streetcar's ${snap.streetcar.beside ? "rear doors" : "rear"}`,
+          )
         : null,
   },
   clause: {

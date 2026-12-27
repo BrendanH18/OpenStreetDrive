@@ -45,6 +45,7 @@ from . import fetch
 from .cache import read_layer, write_json
 from .parse import OsmData
 from .project import Projection
+from .zones import _to_segment as _seg_dist
 
 COAST_VERSION = "1"
 MARGIN_M = 1500.0  # how far past the map's extent the sea is kept (a harbour's far shore)
@@ -100,6 +101,10 @@ def build_coast(
             return cached
     osm = fetch.read_cached_coast(bbox, maps_dir, log) if load_osm is None else load_osm()
     if osm is None:
+        if force and path.is_file():
+            # The old quays refer to edge ids in the previous street pack.
+            path.unlink()
+            log(f"map: removed {path.name} (no saved coast download for the replacement pack)")
         return None
     layer = coast_from_osm(osm, pack)
     write_json(path, layer)
@@ -111,13 +116,6 @@ def build_coast(
 
 
 # --- geometry ---
-
-
-def _seg_dist(p: Point, a: Point, b: Point) -> float:
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    l2 = dx * dx + dy * dy
-    t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
-    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
 
 
 def _inside(ring: Sequence[Point], p: Point) -> bool:
@@ -271,8 +269,6 @@ def clip_chain(pts: Sequence[Point], box: _Box) -> List[List[Point]]:
         return [pieces[0]]  # a whole ring inside: an island (or a lagoon)
     out = []
     for piece in pieces:
-        if len(piece) < 2:
-            continue
         if not box.on_edge(piece[0]):
             piece = [box.snap(piece[0]), *piece]
         if not box.on_edge(piece[-1]):
@@ -311,33 +307,43 @@ def sea_polygons(chains: Sequence[List[Point]], box: _Box) -> Tuple[List[dict], 
             ring += pieces[j]
             cur = ends[j]
         polygons.append(ring)
-    seas = []
+    islands = []
     for ring in rings:
-        if _area(ring) < 0:  # clockwise: water enclosed by land
+        area = _area(ring)
+        if area < 0:  # clockwise: water enclosed by land
             polygons.append(ring)
+        elif area > 0:
+            islands.append(ring)
+    if not pieces and any(not any(_inside(outer, island[0]) for outer in polygons) for island in islands):
+        # With only offshore islands, the sea extends to all four edges.
+        polygons.append([point for _, point in box.corners])
+    seas = []
     for outer in polygons:
         if abs(_area(outer)) < 100:
             continue
-        holes = [r for r in rings if _area(r) > 0 and _inside(outer, r[0])]
+        holes = [r for r in islands if _inside(outer, r[0])]
         seas.append({"outer": outer, "holes": holes})
     shores = pieces + [r + [r[0]] for r in rings]
     return seas, shores
 
 
 class _Streets:
-    """The pack's street centrelines, bucketed for nearest queries."""
+    """Street centrelines for gaps, and the asphalt on either side for clearances."""
 
     CELL = 50.0
 
     def __init__(self, pack: dict):
         self.segs: Dict[Tuple[int, int], List[tuple]] = {}
-        self.all: List[tuple] = []
+        self.asphalt: List[tuple] = []
         for e in pack.get("edges", []):
             half = float(e.get("width", 7.0)) / 2
+            left, right = e.get("asphalt") or (-half, half)
             pts = e.get("pts") or []
-            for a, b in zip(pts, pts[1:]):
-                seg = (tuple(a), tuple(b), half, e["id"])
-                self.all.append(seg)
+            middle = g.offset_polyline(pts, (left + right) / 2)
+            for a, b, u, v in zip(pts, pts[1:], middle, middle[1:]):
+                surface = (u, v, (right - left) / 2)
+                self.asphalt.append(surface)
+                seg = (a, b, e["id"], surface)
                 for key in self._cells(a, b):
                     self.segs.setdefault(key, []).append(seg)
 
@@ -347,9 +353,8 @@ class _Streets:
         y0, y1 = sorted((a[1], b[1]))
         return {(i, j) for i in range(int(x0 // c), int(x1 // c) + 1) for j in range(int(y0 // c), int(y1 // c) + 1)}
 
-    def nearest(self, p: Point, reach: float) -> Tuple[float, float, Optional[str]]:
-        """(distance to the nearest centreline, that street's half width, its edge id) within reach."""
-        c, best = self.CELL, (math.inf, 0.0, None)
+    def _nearby(self, p: Point, reach: float):
+        c = self.CELL
         r = int(math.ceil(reach / c))
         gx, gy = int(p[0] // c), int(p[1] // c)
         seen = set()
@@ -359,15 +364,20 @@ class _Streets:
                     if id(seg) in seen:
                         continue
                     seen.add(id(seg))
-                    d = _seg_dist(p, seg[0], seg[1])
-                    if d < best[0]:
-                        best = (d, seg[2], seg[3])
+                    yield seg
+
+    def nearest(self, p: Point, reach: float) -> Tuple[float, Optional[str]]:
+        """Distance to the nearest centreline and its edge id."""
+        best = (math.inf, None)
+        for a, b, edge, _ in self._nearby(p, reach):
+            d = _seg_dist(p, a, b)
+            if d < best[0]:
+                best = (d, edge)
         return best
 
     def clearance(self, p: Point) -> float:
         """How far p is from the nearest street's asphalt edge (negative on the road)."""
-        d, half, _ = self.nearest(p, 20.0)
-        return d - half
+        return min((_seg_dist(p, a, b) - half for _, _, _, (a, b, half) in self._nearby(p, 20.0)), default=math.inf)
 
 
 class _Segments:
@@ -440,7 +450,7 @@ def _quays(
 
         for k, p in enumerate(pts):
             a, b = pts[max(0, k - 1)], pts[min(len(pts) - 1, k + 1)]
-            d, _half, edge = streets.nearest(p, REACH_M)
+            d, edge = streets.nearest(p, REACH_M)
             near_beach = any(
                 _inside(r, p) or min(_seg_dist(p, r[i - 1], r[i]) for i in range(len(r))) < BEACH_M for r in beaches
             )
@@ -499,14 +509,17 @@ def _pier_rings(osm: OsmData, proj: Projection) -> List[dict]:
 def _crosses(ring: Sequence[Point], segs: Sequence[tuple]) -> bool:
     """Does any street's asphalt reach into the deck outline?"""
     xs, ys = [p[0] for p in ring], [p[1] for p in ring]
-    x0, x1, y0, y1 = min(xs) - 12, max(xs) + 12, min(ys) - 12, max(ys) + 12
-    for a, b, half, _ in segs:
-        if max(a[0], b[0]) < x0 or min(a[0], b[0]) > x1 or max(a[1], b[1]) < y0 or min(a[1], b[1]) > y1:
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    for a, b, half in segs:
+        pad = half + 0.5
+        if max(a[0], b[0]) < x0 - pad or min(a[0], b[0]) > x1 + pad:
+            continue
+        if max(a[1], b[1]) < y0 - pad or min(a[1], b[1]) > y1 + pad:
             continue
         n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) // 2))
         for k in range(n + 1):
             p = (a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
-            if _inside(ring, p) or min(_seg_dist(p, ring[i - 1], ring[i]) for i in range(len(ring))) < half + 0.5:
+            if _inside(ring, p) or min(_seg_dist(p, ring[i - 1], ring[i]) for i in range(len(ring))) < pad:
                 return True
     return False
 
@@ -525,11 +538,7 @@ def coast_from_osm(osm: OsmData, pack: dict) -> dict:
     for chain in join_chains(coast_ways):
         pts = g.dedupe_consecutive(xy(chain))
         if len(pts) >= 2:
-            closed = pts[0] == pts[-1]
-            pts = g.douglas_peucker(pts, SIMPLIFY_M)
-            if closed and pts[0] != pts[-1]:
-                pts.append(pts[0])
-            chains.append(pts)
+            chains.append(g.douglas_peucker(pts, SIMPLIFY_M))
     seas, shores = sea_polygons(chains, box)
     junctions = [(n["x"], n["y"]) for n in pack.get("nodes", [])]
     if seas and junctions:
@@ -542,8 +551,10 @@ def coast_from_osm(osm: OsmData, pack: dict) -> dict:
             seas = []  # (a coastline that would put the streets under water is broken, or reversed)
     beaches = []
     for way in osm.ways:
-        if way["tags"].get("natural") == "beach" and len(way["nodes"]) >= 4 and way["nodes"][0] == way["nodes"][-1]:
-            beaches.append(xy(way["nodes"]))
+        if way["tags"].get("natural") == "beach":
+            ring = xy(way["nodes"])
+            if len(ring) >= 4 and ring[0] == ring[-1]:
+                beaches.append(ring)
     streets, buildings = _Streets(pack), _Buildings(pack)
     works = _Segments(
         [
@@ -561,7 +572,7 @@ def coast_from_osm(osm: OsmData, pack: dict) -> dict:
         near = min(streets.nearest(p, PIER_REACH_M)[0] for p in ring)
         if near > PIER_REACH_M:
             continue
-        if not _crosses(ring, streets.all):  # a street across the deck: the deck would cover the road
+        if not _crosses(ring, streets.asphalt):  # a street across the deck: the deck would cover the road
             piers.append(pier)
 
     def ring_out(ring):

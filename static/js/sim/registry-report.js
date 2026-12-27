@@ -5,7 +5,7 @@
 //   const url = new URL("js/sim/registry-report.js", document.baseURI);
 //   const r = await import(url); r.featureCard("geese")
 
-import { FEATURES, SLOTS } from "./features/index.js";
+import { FEATURES, SLOTS, recordsAt } from "./features/index.js";
 import { requestedHookLists } from "./features/hook-lists.js";
 import { hookEntries, slotOf } from "./feature-schema.js";
 import { CORE_FLAG_TEXT } from "../brain/tracks.js";
@@ -20,9 +20,8 @@ function record(key) {
   return byKey.get(key);
 }
 
-// The features whose `name` entries sit at `slot`, in registration order (the order they run there).
-const ownersAt = (name, slot) =>
-  FEATURES.filter((f) => hookEntries(f[name]).some((entry) => slotOf(entry) === slot)).map((f) => f.key);
+// One place per owner, in dispatch order (the first notice when a feature has several at the slot).
+const ownersAt = (name, slot) => recordsAt(name, slot).map((f) => f.key);
 
 // Every hook and data field the core runs, with each slot in its declared order and the features there in
 // the order they run.
@@ -43,7 +42,7 @@ export function idleSlots() {
   return out;
 }
 
-// Slots where two or more features run: the places where registration order decides the result.
+// Slots where two or more features run.
 export function sharedSlots() {
   const out = [];
   for (const { name, slots } of slotTable())
@@ -167,10 +166,11 @@ export function registryAudit({ requested = requestedHookLists() } = {}) {
   return { features: FEATURES.length, issues };
 }
 
-// A short, stable hash of the registration order and of every hook's slot, to put beside a saved run or a
-// trace: two pages with the same fingerprint run the same features at the same places in the same order.
+// Keep every notice's slot and order in declaration order, including repeated owners in the same slot.
 export function registryFingerprint() {
-  const text = FEATURES.map((f) => `${f.key}:${featureCard(f.key).slots.join(",")}`).join(";");
+  const text = JSON.stringify(
+    FEATURES.map((f) => [f.key, featureCard(f.key).slots, hookEntries(f.notice).map((n) => [slotOf(n), n.order])]),
+  );
   let a = 0x811c9dc5 ^ text.length,
     b = 0x9747b28c;
   for (let i = 0; i < text.length; i++) {

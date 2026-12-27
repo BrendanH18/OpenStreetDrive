@@ -1,24 +1,13 @@
-// Node 22: node --experimental-default-type=module scripts/test_k2_sim-brain_inspect.mjs
-// The crowd and autopilot inspections (static/js/sim/crowd-inspection.js,
-// static/js/brain/autopilot-inspection.js) and the whole-drive report (static/js/sim/drive-inspection.js):
-// each issue code on a corrupted copy, none on a live city drive inspected every two seconds, and no effect
-// on the drive.
-import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
-const { drive, run, state, started } = await import("./k2_sim_brain_fixture.mjs");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run, state } = await import("./k2_sim_brain_fixture.mjs");
 const { inspectCrowd, CROWD_ISSUES } = await import("../static/js/sim/crowd-inspection.js");
 const { inspectAutopilot, AUTOPILOT_ISSUES } = await import("../static/js/brain/autopilot-inspection.js");
 const { inspectDrive } = await import("../static/js/sim/drive-inspection.js");
 
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 const codes = (report) => report.issues.map((i) => i.code);
 
-await test("a city drive inspects clean every two seconds and plays out as its uninspected twin", async () => {
+await test("a city drive shows only known short edge reversals and plays out as its uninspected twin", async () => {
   const inspected = drive(),
     plain = drive();
   let reports = 0;
@@ -28,18 +17,15 @@ await test("a city drive inspects clean every two seconds and plays out as its u
     const r = inspectDrive(inspected);
     // (one finding predates these tools: a traffic path that appends a short lane after a rounded corner can
     // end shorter than it was, leaving that edge's interval reversed by the trim. Changing it would change
-    // seeded results, so it is pinned here, by code and finite size, and anything else fails)
+    // seeded results, so allow only the known reversals of at most a metre)
     const other = r.total - (r.traffic?.issues.filter((i) => i.code === "path_edge_interval").length ?? 0);
     assert.equal(other, 0, JSON.stringify(r.found) + JSON.stringify(r.traffic?.issues));
     for (const issue of r.traffic?.issues ?? []) {
       const edge = inspected.fleet.vehicles[issue.vehicle_index].path.edges[issue.edge_index];
       assert.ok(Number.isFinite(edge.sStart) && Number.isFinite(edge.sEnd), issue.vehicle_id);
-      assert.ok(edge.sEnd < edge.sStart, issue.vehicle_id);
-      console.log(
-        `  t=${inspected.world.t.toFixed(1)} s: ${issue.vehicle_id} edge ${issue.edge_index} (${edge.id}) ` +
-          `runs ${edge.sStart.toFixed(3)} -> ${edge.sEnd.toFixed(3)} m`,
-      );
-      reversed.add(issue.vehicle_id);
+      const reversal = edge.sStart - edge.sEnd;
+      assert.ok(reversal > 0 && reversal <= 1 + 1e-6, `${issue.vehicle_id} ${edge.id}: ${reversal} m`);
+      reversed.add(`${issue.vehicle_id}:${edge.id}`);
     }
     assert.deepEqual(Object.keys(r.found), ["world", "parking", "crowd", "traffic", "route", "autopilot"]);
     assert.deepEqual(codes(inspected.world.inspect().crowd), []);
@@ -48,12 +34,11 @@ await test("a city drive inspects clean every two seconds and plays out as its u
   await run(plain, 24);
   assert.equal(state(inspected), state(plain));
   assert.equal(reports, 12);
-  console.log(`  reversed edge intervals on: ${[...reversed].join(", ") || "none"}`);
+  assert.deepEqual([...reversed], ["bike_8:e551"]);
   const crowd = inspectCrowd(inspected.world.crowd);
   assert.ok(crowd.people > 10 && crowd.walking > 0, JSON.stringify(crowd));
   const ap = inspectAutopilot(inspected.autopilot);
-  assert.equal(ap.driver, "rules");
-  assert.equal(ap.enabled, true);
+  assertFields(ap, { driver: "rules", enabled: true });
 });
 
 await test("each crowd issue on a corrupted copy", () => {
@@ -127,17 +112,14 @@ await test("the drive report counts each part's issues and refuses a missing wor
   ctx.autopilot.track = "sideways";
   const r = inspectDrive(ctx);
   assert.equal(r.clean, false);
-  assert.equal(r.found.crowd, 1);
-  assert.equal(r.found.autopilot, 1);
+  assertFields(r.found, { crowd: 1, autopilot: 1 });
   assert.equal(
     r.total,
     Object.values(r.found).reduce((n, x) => n + x, 0),
   );
   const bare = inspectDrive({ world: ctx.world });
-  assert.equal(bare.traffic, null);
-  assert.equal(bare.autopilot, null);
+  assertFields(bare, { traffic: null, autopilot: null });
   assert.throws(() => inspectDrive({}), /requires a world/);
 });
 
-console.log(`${checks} inspection checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

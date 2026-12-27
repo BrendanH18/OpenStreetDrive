@@ -74,6 +74,7 @@ from jev.config import (
     parse_bbox,
 )
 from jev.osm import fetch
+from jev.osm.cache import write_bytes
 from jev.osm.pack import build_pack, pack_path, synthetic_pack
 from jev.osm.bus_lanes import build_buslanes
 from jev.osm.calming import build_calming
@@ -90,7 +91,7 @@ from jev.osm.zones import build_zones
 from jev.osm.restrictions import build_restrictions
 from jev.routing import Router
 from jev.maps import MAP_CATALOG, catalog, catalog_stamp, layers_on_disk, map_identity
-from jev.drives import destinations, suggested_drives
+from jev.drives import suggested_drives
 
 STATIC = PROJECT_ROOT / "static"
 mimetypes.init()  # the system table too, as guess_type would load it (_send_asset)
@@ -113,6 +114,7 @@ MAX_RECORDING_BYTES = 32 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_RECORDING_HEADER_BYTES = 64 * 1024  # bounds what each cached recording listing holds
 MAX_RUN_BYTES = 16 * 1024 * 1024
+MAX_SNAPSHOT_BYTES = 256 * 1024
 MAX_LISTING_METADATA_BYTES = 256 * 1024
 MAX_ARTIFACT_FILENAME_BYTES = 255
 MAX_SAVE_ATTEMPTS = 16
@@ -174,6 +176,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
+            newline="",
             prefix=".save-",
             suffix=".tmp",
             dir=str(path.parent),
@@ -239,6 +242,10 @@ def _read_json_file(path: Path, limit: int):
             data = fh.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Saved file exceeds the decoded size limit")
+    return _decode_json(data)
+
+
+def _decode_json(data: bytes):
     return json.loads(
         data.decode("utf-8-sig"),
         parse_constant=_reject_json_constant,
@@ -338,7 +345,7 @@ def _listed_artifact(path: Path, recording: bool = False):
     info = _artifact_stat(path)
     if info is None:
         return None
-    signature = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    signature = preload.file_stamp(info)
     return _artifact_metadata(path, signature, recording, MAX_ARCHIVE_BYTES if recording else MAX_RUN_BYTES)
 
 
@@ -436,17 +443,34 @@ def _build_map(bbox: tuple) -> dict:
         return extract if extract is not None else fetch.read_cached_osm(bbox, MAPS_DIR, log)
 
     try:
-        pack = dict(build_pack(bbox, MAPS_DIR, log=log, load_osm=fetched))
+        pending = pack_path(MAPS_DIR, bbox).with_suffix(".layers-pending")
+        retry = pending.exists()
+        # An interrupted CLI import may have used --osm-file, leaving an unrelated raw cache.
+        if pending.is_symlink() or (retry and pending.read_bytes() != b"server"):
+            raise fetch.FetchError(f"unfinished import {pending.name}. Retry fetch_map.py with the original source.")
+
+        rebuilt = False
+
+        def start_replacement():
+            nonlocal rebuilt
+            write_bytes(pending, b"server", replace=retry)
+            rebuilt = True
+
+        pack = dict(
+            build_pack(bbox, MAPS_DIR, force=retry, log=log, load_osm=fetched, before_publish=start_replacement)
+        )
         for name, build_layer in map_layers():
             # (the coast has a download of its own: jev/osm/coast.py)
             shared = {} if name == "coast" else {"load_osm": saved}
-            layer = build_layer(bbox, MAPS_DIR, pack, log=log, **shared)
+            layer = build_layer(bbox, MAPS_DIR, pack, force=rebuilt, log=log, **shared)
             if layer:
                 pack[name] = layer
+        if rebuilt:
+            pending.unlink()
         offset = map_identity(bbox).get("utc_offset")
         if offset is not None:
             pack["utc_offset"] = offset
-    except fetch.FetchError as err:
+    except (fetch.FetchError, OSError) as err:
         log(f"map: {err}, using the synthetic grid")
         error = str(err)
         pack = synthetic_pack()
@@ -545,6 +569,15 @@ def _map_summary(key, entry, now):
     }
 
 
+def _jev_status():
+    return {
+        "configured": client.configured,
+        "key_source": client.key_source,
+        "model": client.model,
+        "backend": client.backend,
+    }
+
+
 def api_diagnostics(_body, _query):
     """Read-only server health and runtime snapshot without exposing secrets or triggering cold map loads."""
     now = time.monotonic()
@@ -579,12 +612,7 @@ def api_diagnostics(_body, _query):
         # (setting names, ranges and defaults only, never a value from .env)
         "settings_problems": settings.problems(),
         "endpoints": {
-            "jev": {
-                "configured": client.configured,
-                "key_source": client.key_source,
-                "model": client.model,
-                "backend": client.backend,
-            },
+            "jev": _jev_status(),
             "llm": llm_registry.public(),
             "decision": decision_registry.public(),
         },
@@ -608,10 +636,7 @@ def api_status(_body, query):
     pack = entry["pack"]
     return {
         "version": VERSION,
-        "configured": client.configured,
-        "key_source": client.key_source,
-        "model": client.model,
-        "backend": client.backend,
+        **_jev_status(),
         "price_per_mtok_input": PRICE_PER_INPUT_TOKEN_USD * 1_000_000,
         "spend": client.guard.snapshot(),
         "npcs": settings.npcs,
@@ -722,9 +747,7 @@ def api_drives(body, _query):
     if snap is not None and isinstance(router, Router):
         # (where the search started and how many destinations it tried, only in an empty reply)
         reply["start"] = router.snap_summary(snap)
-        reply["destinations_tried"] = (
-            tried["destinations"] if "destinations" in tried else len(destinations(router, start))
-        )
+        reply["destinations_tried"] = tried["destinations"]
     return reply
 
 
@@ -839,18 +862,10 @@ def api_route(body, _query):
     if start["heading"] is not None:
         start["heading"] = _heading(start["heading"])
     router = _routing_router(body)
-    started = time.perf_counter()
-    routes = router.routes(
-        start,
-        goal,
-        k=k,
-        restrictions=restrictions,
-        hour=hour,
-        weekday=weekday,
-        avoid=avoid,
-    )
-    reply = {"routes": routes, "compute_ms": round((time.perf_counter() - started) * 1000, 1)}
     options = {"restrictions": restrictions, "hour": hour, "weekday": weekday, "avoid": avoid}
+    started = time.perf_counter()
+    routes = router.routes(start, goal, k=k, **options)
+    reply = {"routes": routes, "compute_ms": round((time.perf_counter() - started) * 1000, 1)}
     if not routes:
         # (only for an empty reply, so a found route's reply is exactly as before)
         reply["reason"] = router.no_route_reason(start, goal, **options)
@@ -1023,22 +1038,20 @@ def api_snapshot_save(body, _query):
     safe = "".join(ch for ch in name if ch.isalnum() or ch in "-_")[:60] or "snapshot"
     try:
         req = decide.validate_request(body)
-    except decide.InvalidRequest as err:
-        raise BadRequest(str(err))
-    try:
         # (the fields scripts/verify_jev.py checks; a misspelt one would never be checked)
         expect = decide.validate_expect(body.get("expect"))
     except decide.InvalidRequest as err:
         raise BadRequest(str(err))
     path = SNAPSHOTS_DIR / ("%s.json" % safe)
     payload = {
-        "name": safe,
         "state": req["state"],
         "questions": req["questions"],
         "expect": expect or {},
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
-    path = _save_artifact(path, lambda dest: json.dumps({**payload, "name": dest.stem}, indent=2, allow_nan=False))
+    path = _save_artifact(
+        path, lambda dest: json.dumps({"name": dest.stem, **payload}, indent=2, allow_nan=False), MAX_SNAPSHOT_BYTES
+    )
     reply = {"saved": str(path.relative_to(PROJECT_ROOT)), "name": path.stem}
     # (saved anyway; these are what verify_jev.py --offline would point out)
     notes = decide.snapshot_notes(req["questions"], payload["expect"], req["state"])
@@ -1047,12 +1060,16 @@ def api_snapshot_save(body, _query):
     return reply
 
 
-MAX_SNAPSHOT_BYTES = 256 * 1024
+def _load_snapshot(path: Path):
+    data = _load_saved_object(path, MAX_SNAPSHOT_BYTES)
+    if data is None or not isinstance(data.get("questions"), dict) or not isinstance(data.get("state"), dict):
+        return None
+    return data
 
 
 def _snapshot_listing(path: Path):
-    data = _load_saved_object(path, MAX_SNAPSHOT_BYTES)
-    if data is None or not isinstance(data.get("questions"), dict) or not isinstance(data.get("state"), dict):
+    data = _load_snapshot(path)
+    if data is None:
         return None
     expect = data.get("expect")
     return {
@@ -1074,8 +1091,8 @@ def api_snapshots(_body, query):
         path = SNAPSHOTS_DIR / ("%s.json" % name)
         if _artifact_stat(path) is None:
             raise NotFound("No snapshot named %s" % name)
-        data = _load_saved_object(path, MAX_SNAPSHOT_BYTES)
-        if _snapshot_listing(path) is None:
+        data = _load_snapshot(path)
+        if data is None:
             raise BadRequest("Snapshot %s could not be read" % name)
         return data
     limit = _list_limit(query, 100)
@@ -1534,9 +1551,8 @@ def _with_modules(html, page, plain=False):
     return _with_preloads(html, page)
 
 
-def _asset_version(file):
-    info = file.stat()
-    return "%x-%x" % (info.st_mtime_ns, info.st_size)
+def _asset_version(info):
+    return "%x-%x-%x-%x-%x" % preload.file_stamp(info)
 
 
 _STYLESHEET = re.compile(r'(<link rel="stylesheet" href=")(/css/[\w-]+\.css)(")')
@@ -1547,7 +1563,7 @@ def _with_versions(html):
 
     def versioned(match):
         file = Handler._static_file(match[2].lstrip("/"))
-        return match[0] if file is None else f"{match[1]}{match[2]}?v={_asset_version(file)}{match[3]}"
+        return match[0] if file is None else f"{match[1]}{match[2]}?v={_asset_version(file.stat())}{match[3]}"
 
     return _STYLESHEET.sub(versioned, html)
 
@@ -1882,9 +1898,10 @@ class Handler(BaseHTTPRequestHandler):
         if file is None or not file.is_file():
             return self._send(404, {"error": "Not found"})
         if file.suffix == ".css" and "v" in query:
-            data = file.read_bytes()
-            if query["v"] == [_asset_version(file)]:  # (once read, so that the bytes are that version's)
-                return self._send_named(data, serving.gzip_bytes(data), "text/css; charset=utf-8")
+            with file.open("rb") as handle:
+                data = handle.read()
+                if query["v"] == [_asset_version(os.fstat(handle.fileno()))]:
+                    return self._send_named(data, serving.gzip_bytes(data), "text/css; charset=utf-8")
         return self._send_asset(file)
 
     def _send_joined(self, path, query):
@@ -1941,13 +1958,7 @@ class Handler(BaseHTTPRequestHandler):
             info = os.fstat(handle.fileno())
             if not stat.S_ISREG(info.st_mode):
                 return self._send(404, {"error": "Not found"})
-            etag = 'W/"%x-%x-%x-%x-%x"' % (
-                info.st_dev,
-                info.st_ino,
-                info.st_size,
-                info.st_mtime_ns,
-                info.st_ctime_ns,
-            )
+            etag = f'W/"{_asset_version(info)}"'
             modified = info.st_mtime_ns // 10**9
             asset = etag, modified
             status = 304 if self._asset_is_fresh(etag, modified) else 200
@@ -1991,12 +2002,7 @@ class Handler(BaseHTTPRequestHandler):
             raise BadRequest("Request body is incomplete")
         self._unread_body = 0
         try:
-            body = json.loads(
-                raw.decode("utf-8-sig"),
-                parse_constant=_reject_json_constant,
-                parse_float=_json_float,
-                object_pairs_hook=_json_object,
-            )
+            body = _decode_json(raw)
             _valid_unicode(body)
         except (ValueError, RecursionError) as err:
             raise BadRequest("Body must be valid UTF-8 JSON: " + _json_problem(err)) from None
@@ -2240,12 +2246,7 @@ def main(argv=None):
         print(settings.export_safe_env())
         return 0
     if args.config:
-        jev_info = {
-            "configured": client.configured,
-            "key_source": client.key_source,
-            "model": client.model,
-            "backend": client.backend,
-        }
+        jev_info = _jev_status()
         report = server_diag.config_report(settings, llm_registry.public(), decision_registry.public(), jev_info)
         if args.json:
             sys.stdout.write(json.dumps(report, indent=2) + "\n")

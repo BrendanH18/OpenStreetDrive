@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { challengeById } from "../static/js/lab/challenges.js";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { captureReadiness, compareReadiness } from "./scenario_readiness.mjs";
 
 const index = JSON.parse(readFileSync(new URL("../data/results.json", import.meta.url), "utf8"));
@@ -15,13 +15,10 @@ const full = await captureReadiness(index);
 const byId = new Map(full.scenarios.map((row) => [row.id, row]));
 const selected = (...ids) => ({ ...full, scope: "selected", scenarios: ids.map((id) => byId.get(id)) });
 
-test("captures every authored recipe and reconciles both frozen rosters", (context) => {
-  assert.equal(full.format, "jev-scenario-readiness/1");
-  assert.equal(full.scope, "roster");
+test("captures every authored recipe and reconciles the frozen suites across the pack change", (context) => {
+  assertFields(full, { format: "jev-scenario-readiness/1", scope: "roster", active_suite: "v6" });
   assert.deepEqual(full.missing_from_registry, []);
-  assert.equal(full.coverage.scenarios, 64);
-  assert.equal(full.coverage.canonical_members, 62);
-  assert.equal(full.coverage.deterministic_recipes, 64);
+  assertFields(full.coverage, { scenarios: 64, canonical_members: 62, deterministic_recipes: 64 });
   context.diagnostic(
     `${full.coverage.scenarios} drive recipes, ${full.coverage.maps} maps, ${full.coverage.archived_rows} archived setup rows`,
   );
@@ -32,14 +29,26 @@ test("captures every authored recipe and reconciles both frozen rosters", (conte
     assert.ok(row.recipe.projection.route.goal_offset_m <= 5, row.id);
     assert.match(row.module.file_fingerprint, /^[a-f0-9]{16}$/, row.id);
     assert.equal(row.recipe.projection.traffic_seed, row.config.seed, row.id);
+    assert.equal(row.map.pack, "7", row.id);
     assert.deepEqual(
-      row.suites.map(({ version, status }) => [version, status]),
-      ["v1", "v2", "v3", "v4", "v5"].map((version) => [
-        version,
-        row.kind === "compound" ? "outside-roster" : "matching-setup",
-      ]),
+      row.suites.map((suite) => suite.version),
+      ["v1", "v2", "v3", "v4", "v5", "v6"],
       row.id,
     );
+    for (const suite of row.suites) {
+      if (row.kind === "compound") {
+        assert.equal(suite.status, "outside-roster", row.id);
+        continue;
+      }
+      const active = suite.version === full.active_suite;
+      assert.equal(suite.status, active ? "matching-setup" : "different-setup", row.id);
+      const drift = row.id === "bridges-freeze-first" ? ["version", "map_fingerprint"] : ["map_fingerprint"];
+      assert.deepEqual(
+        suite.fields.filter(({ status }) => status !== "match").map(({ field }) => field),
+        active ? [] : drift,
+        row.id,
+      );
+    }
   }
   assert.equal(byId.get("rush-hour").kind, "compound");
   // (Rules' open-track run of the compound drives, 10 December, and Jev's and Claude Haiku's three
@@ -56,8 +65,7 @@ test("captures every authored recipe and reconciles both frozen rosters", (conte
 
 test("exposes evidence at the scenario that uses it", () => {
   const goose = byId.get("goose-crossing");
-  assert.equal(goose.module.path, "static/js/lab/challenges/goose-crossing.js");
-  assert.equal(goose.module.implements_install, true);
+  assertFields(goose.module, { path: "static/js/lab/challenges/goose-crossing.js", implements_install: true });
   assert.match(goose.recipe.projection.route.geometry_fingerprint, /^[a-f0-9]{16}$/);
   assert.ok(Number.isFinite(goose.recipe.projection.placement.geese.s));
   assert.deepEqual(
@@ -85,11 +93,17 @@ test("exposes evidence at the scenario that uses it", () => {
 
 test("separates known archive drift from missing legacy measurements and tracks", async () => {
   const door = byId.get("door-zone");
-  assert.ok(door.publications.some(({ status, track }) => status === "matching-setup" && track === "guarded"));
+  const archived = door.publications.find(({ suite_version, track }) => suite_version === "v5" && track === "guarded");
+  assert.equal(archived.status, "different-setup");
+  assert.deepEqual(
+    archived.fields.filter(({ status }) => status !== "match").map(({ field }) => field),
+    ["pack", "map_fingerprint"],
+  );
   assert.ok(door.publications.some(({ track }) => track === "open"));
   const pilot = door.publications.find(({ driver, suite }) => driver === "llm:deepseek" && suite === "pilot");
   assert.equal(pilot?.track, "guarded");
-  assert.equal(pilot?.status, "incomplete");
+  assert.equal(pilot.status, "different-setup");
+  assert.equal(pilot.fields.find(({ field }) => field === "seed").status, "unavailable");
   assert.ok(
     door.publications.some(
       ({ fields, status }) =>
@@ -110,14 +124,19 @@ test("separates known archive drift from missing legacy measurements and tracks"
 });
 
 test("reports a broken map without substituting a route or claiming full coverage", async () => {
+  const ids = ["goose-crossing", "door-zone"];
   const { scenarios, coverage } = await captureReadiness(index, {
-    ids: ["goose-crossing", "door-zone"],
+    ids,
     loadMap: () => {
       throw new Error("map file missing");
     },
   });
-  assert.equal(coverage.deterministic_recipes, 0);
-  assert.equal(coverage.maps, 0);
+  assert.equal(coverage.scenarios, 2);
+  assert.deepEqual(
+    scenarios.map((row) => row.id),
+    ids,
+  );
+  assertFields(coverage, { deterministic_recipes: 0, maps: 0 });
   for (const row of scenarios) {
     assert.equal(row.map, null);
     assert.equal(row.recipe.error, "map file missing");
@@ -167,13 +186,13 @@ test("compares authored, map and teaching changes without conflating them", () =
     compare({ ...original, config: { ...original.config, car: "wagon" } }).version_review,
     "authored-change-with-same-version",
   );
-  const recipe = { ...original.recipe, projection: { ...original.recipe.projection, goal: [10, 10] } };
-  assert.equal(compare({ ...original, recipe }).version_review, "authored-change-with-same-version");
-  assert.equal(
-    compare({ ...original, config: { ...original.config, version: original.config.version + 1 }, recipe })
-      .version_review,
-    null,
-  );
+  const { projection } = original.recipe;
+  const next = { ...original.config, version: original.config.version + 1 };
+  for (const edit of [{ goal: [10, 10] }, { tags: { ...projection.tags, length_m: 0 } }]) {
+    const recipe = { ...original.recipe, projection: { ...projection, ...edit } };
+    assert.equal(compare({ ...original, recipe }).version_review, "authored-change-with-same-version");
+    assert.equal(compare({ ...original, config: next, recipe }).version_review, null);
+  }
   assert.equal(
     compare({ ...original, config: { ...original.config, version: original.config.version - 1 } }).version_review,
     "version-regressed",
@@ -212,12 +231,15 @@ test("CLI saves and checks reusable reports, reporting version failures without 
   assert.equal(baseline.scenarios.length, 2);
   const same = run(...args, "--check", "--against", baselineFile);
   assert.equal(same.status, 0, same.stderr);
-  assert.ok(JSON.parse(same.stdout).comparison.every(({ status }) => status === "unchanged"));
+  const rows = (result) =>
+    JSON.parse(result.stdout).comparison.map(({ id, status, version_review }) => [id, status, version_review]);
+  const toronto = ["road-test-toronto", "unchanged", null];
+  assert.deepEqual(rows(same), [["goose-crossing", "unchanged", null], toronto]);
   baseline.scenarios[0].definition.seed++;
   writeFileSync(alteredFile, JSON.stringify(baseline));
   const changed = run(...args, "--check", "--against", alteredFile);
   assert.equal(changed.status, 1);
-  assert.equal(JSON.parse(changed.stdout).comparison[0].version_review, "authored-change-with-same-version");
+  assert.deepEqual(rows(changed), [["goose-crossing", "changed", "authored-change-with-same-version"], toronto]);
   assert.match(run(...args, "--against", alteredFile, "--output", alteredFile).stderr, /different files/);
   assert.match(run("--drive", "unknown-drive").stderr, /Unknown authored drive/);
 });

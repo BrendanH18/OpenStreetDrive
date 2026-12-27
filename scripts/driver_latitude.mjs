@@ -38,6 +38,7 @@
 // PORT=8404 uv run server.py, then:
 // node --experimental-default-type=module scripts/driver_latitude.mjs --port 8404 [--only door-zone,four-way-stop]
 //   [--track guarded|open] [--every 1] [--force 3] [--horizon 6] [--json out.json]
+import { isDeepStrictEqual } from "node:util";
 import { benchPage, checkFiles, commaList, parseOptions, wholeNumber } from "./cli_tools.mjs";
 import { writeJsonArtifact } from "./recording_artifacts.mjs";
 
@@ -89,12 +90,15 @@ globalThis.fetch = (path, opts) =>
 
 const { api } = await import("../static/js/common.js");
 const { MapData } = await import("../static/js/map/mapdata.js");
+const { mapFingerprint } = await import("../static/js/brain/recording.js");
 const { CHALLENGES, COMPOUND_DRIVES } = await import("../static/js/lab/challenges.js");
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { failures } = await import("../static/js/bench/metrics.js");
+const { authoredDrive } = await import("./canonical_suite.mjs");
+const { source } = await import("./run_manifest.mjs");
 
 const AUTHORED = [...CHALLENGES, ...ROAD_TESTS, ...COMPOUND_DRIVES];
 const selected = only ? AUTHORED.filter((c) => only.includes(c.id)) : CHALLENGES;
@@ -102,15 +106,18 @@ if (only && selected.length !== only.length)
   fail(`Unknown drive in --only: ${only.filter((id) => !AUTHORED.some((c) => c.id === id)).join(", ")}.`);
 const drives = selected.slice(0, limit);
 const maps = {};
+const fingerprints = {};
 for (const id of new Set(drives.map((c) => c.map))) {
   try {
     maps[id] = new MapData(await api(`/api/map?bbox=${encodeURIComponent(id)}`));
+    fingerprints[id] = mapFingerprint(maps[id]);
   } catch (error) {
     fail(`Cannot load latitude map ${id}: ${error.message}`);
   }
 }
 
 const DT = 1 / 60;
+const horizonEnd = (start) => start + HORIZON - 1e-9;
 // The audit counters as a drive result names them, judged as failures() judges a finished drive.
 function auditFailures(v) {
   const { red_lights_run, stop_signs_run, ...rest } = v;
@@ -118,7 +125,8 @@ function auditFailures(v) {
     (f) => f !== "not parked",
   );
 }
-// The Rules brain of an autopilot, wrapped to log or force choices. `choose(eligibleIds, rulesChoice)`
+const chosenId = (result) => (result.motion === "stop" ? "hard_brake" : result.candidateId);
+// The Rules brain of an autopilot, wrapped to log or force choices. `choose(eligibleIds, chosenId, flags)`
 // returns the id to drive, or null for Rules' own choice.
 function wrapRules(autopilot, choose) {
   const rules = autopilot.brains.rules,
@@ -127,10 +135,10 @@ function wrapRules(autopilot, choose) {
     const r = original(snap, eligible);
     const id = choose(
       eligible.map((c) => c.id),
-      r,
+      chosenId(r),
+      {},
     );
-    if (id && id !== r.candidateId)
-      Object.assign(r, { motion: id === "hard_brake" ? "stop" : "drive", candidateId: id });
+    if (id) Object.assign(r, { motion: id === "hard_brake" ? "stop" : "drive", candidateId: id });
     return r;
   };
 }
@@ -144,9 +152,8 @@ function wrapApply(autopilot, choose) {
   const original = Object.getPrototypeOf(autopilot).apply;
   const wrapped = (result, snap, candidates, request, by) => {
     if (request?.epoch !== undefined) {
-      const id = choose(request.eligible ?? [], result.motion === "stop" ? "hard_brake" : result.candidateId);
-      if (id && id !== (result.motion === "stop" ? "hard_brake" : result.candidateId))
-        Object.assign(result, { motion: id === "hard_brake" ? "stop" : "drive", candidateId: id });
+      const id = choose(request.eligible ?? [], chosenId(result));
+      if (id) Object.assign(result, { motion: id === "hard_brake" ? "stop" : "drive", candidateId: id });
     }
     return original.call(autopilot, result, snap, candidates, request, by);
   };
@@ -163,7 +170,7 @@ const flagsOf = (eligible) =>
 // every one the autopilot applies. Returns what to call after a checkpoint is restored into it.
 function wrapDecisions(autopilot, choose) {
   if (!FLAGGED) {
-    wrapRules(autopilot, (ids, r) => choose(ids, r.motion === "stop" ? "hard_brake" : r.candidateId, {}));
+    wrapRules(autopilot, choose);
     return () => {};
   }
   return wrapApply(autopilot, (eligible, chosen) => {
@@ -195,6 +202,8 @@ async function latitude(challenge) {
     return null;
   });
   const positions = new Map();
+  const firstEnd = horizonEnd(ctx.world.t);
+  let replayPoint = null;
   let arrived = false;
   ctx.autopilot.onEvent = (e) => {
     if (e.type === "arrived") arrived = true;
@@ -203,7 +212,12 @@ async function latitude(challenge) {
   while (ctx.world.t < limit && ctx.autopilot.enabled) {
     recorder.record(context);
     await stepOnce(ctx);
-    positions.set(ctx.world.tick, { t: ctx.world.t, x: ctx.world.ego.x, y: ctx.world.ego.y });
+    const { tick, t, ego, violations } = ctx.world;
+    const position = { t, x: ego.x, y: ego.y };
+    positions.set(tick, position);
+    // A later failure on the full drive says nothing about the first branch's replay.
+    if (!replayPoint && (t >= firstEnd || !ctx.autopilot.enabled))
+      replayPoint = { tick, ...position, failures: auditFailures(violations) };
   }
   const baseFailures = auditFailures(ctx.world.violations);
   // 2. branches into a second world of the same challenge
@@ -211,11 +225,12 @@ async function latitude(challenge) {
   let forced = null,
     forcedFlagged = false,
     forcedAt = 0,
+    applied = false,
     forceFrom = -Infinity,
     forceUntil = -Infinity;
   // (an unflagged choice is forced only while it stays unflagged, as Rules would have it, so an ordinary
   // branch never becomes a flagged one; a flagged choice is forced while it is on offer)
-  const reinstall = wrapDecisions(branchCtx.autopilot, (ids, _chosen, flags) => {
+  const reinstall = wrapDecisions(branchCtx.autopilot, (ids, chosen, flags) => {
     if (!forced || branchCtx.world.t >= forceUntil || !ids.includes(forced)) return null;
     // (a decision counted against --force-decisions starts at the sampled one, not at the checkpoint
     // before it)
@@ -223,6 +238,8 @@ async function latitude(challenge) {
     if (!forcedFlagged && flags[forced]) return null;
     if (forceDecisions !== undefined && forcedAt >= forceDecisions) return null;
     forcedAt++;
+    if (forced === chosen) return null;
+    applied = true;
     return forced;
   });
   const target = {
@@ -239,21 +256,26 @@ async function latitude(challenge) {
     forced = candidate;
     forcedFlagged = flagged;
     forcedAt = 0;
+    applied = false;
     forceFrom = forceDecisions === undefined ? -Infinity : from - 1e-9;
     forceUntil = frame.t + FORCE;
     const before = auditFailures(branchCtx.world.violations);
     let error = null;
     try {
-      while (branchCtx.world.t < frame.t + HORIZON - 1e-9 && branchCtx.autopilot.enabled) await stepOnce(branchCtx);
+      const end = horizonEnd(frame.t);
+      while (branchCtx.world.t < end && branchCtx.autopilot.enabled) await stepOnce(branchCtx);
     } catch (e) {
+      if (candidate && !applied) throw e;
       error = String(e?.message || e).slice(0, 160);
     }
     const after = auditFailures(branchCtx.world.violations);
     return {
+      applied,
       t: branchCtx.world.t,
       tick: branchCtx.world.tick,
       x: branchCtx.world.ego.x,
       y: branchCtx.world.ego.y,
+      failures: after,
       added: after.filter((f) => !before.includes(f)),
       error,
     };
@@ -262,9 +284,14 @@ async function latitude(challenge) {
   let exact = null;
   if (recorder.frames.length > 1) {
     const b = await branch(0, null);
-    const p = positions.get(b.tick);
+    const p = replayPoint;
     exact =
-      !!p && !b.error && Math.abs(p.t - b.t) < DT / 2 && Math.hypot(p.x - b.x, p.y - b.y) < 1e-6 && !b.added.length;
+      !!p &&
+      p.tick === b.tick &&
+      !b.error &&
+      Math.abs(p.t - b.t) < DT / 2 &&
+      Math.hypot(p.x - b.x, p.y - b.y) < 1e-6 &&
+      isDeepStrictEqual(p.failures, b.failures);
   }
   const points = [];
   let decisionIndex = 0;
@@ -273,14 +300,18 @@ async function latitude(challenge) {
     while (decisionIndex < decisions.length && decisions[decisionIndex].t <= t + 1e-9) decisionIndex++;
     const next = decisions[decisionIndex];
     if (!next || next.t > t + EVERY) continue;
-    const alternatives = next.ids.filter((id) => id !== next.chosen);
+    const alternatives = [];
     const failing = [];
     let diverged = 0;
     // (Rules' own choice from here, judged only where its drive fails at all)
     const own = baseFailures.length ? await branch(i, null) : null;
     const rules = own && (own.added.length || own.error) ? (own.added.length ? own.added : ["simulation error"]) : null;
-    for (const id of alternatives) {
+    const inWindow = next.t < t + FORCE && next.t < horizonEnd(t);
+    for (const id of inWindow ? next.ids : []) {
+      if (id === next.chosen) continue;
       const b = await branch(i, id, !!next.flags[id], next.t);
+      if (!b.applied) continue;
+      alternatives.push(id);
       if (b.added.length || b.error)
         failing.push({
           id,
@@ -294,7 +325,6 @@ async function latitude(challenge) {
     }
     points.push({
       t: Math.round(t * 10) / 10,
-      surviving: next.ids.length,
       alternatives: alternatives.length,
       flagged: alternatives.filter((id) => next.flags[id]).length,
       flags: next.flags,
@@ -307,6 +337,8 @@ async function latitude(challenge) {
   }
   return {
     challenge: challenge.id,
+    drive: authoredDrive(challenge),
+    map_sha: fingerprints[challenge.map],
     arrived,
     pass: arrived && !baseFailures.length,
     decisions: decisions.length,
@@ -354,6 +386,7 @@ async function latitude(challenge) {
   };
 }
 
+const { source_commit } = source();
 const out = [];
 for (const challenge of drives) {
   const r = await latitude(challenge);
@@ -375,6 +408,7 @@ for (const challenge of drives) {
             ...(TRACK === "open" ? { track: TRACK } : {}),
             ...(FLAGGED ? { flagged: true } : {}),
             engine: `node ${process.version}`,
+            source_commit,
             results: out,
           },
           null,

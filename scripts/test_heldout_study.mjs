@@ -11,7 +11,7 @@ import { decisionResult } from "../static/js/brain/jev.js";
 import { comparableResult, RECORDING_FORMAT } from "../static/js/brain/recording.js";
 import { activeSuite } from "./canonical_suite.mjs";
 import { benchRouteFingerprint, checkoutGitEnvironment } from "./run_manifest.mjs";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 const start = performance.now();
 const temp = mkdtempSync(join(tmpdir(), "jev-heldout-study-"));
@@ -71,7 +71,13 @@ function artifacts(plan, driver, count, { noModel = false } = {}) {
     engine: plan.engine,
     engine_version: plan.engine_version,
     prompt_hash: "fedcab0234567890",
-    suite: { kind: "bench", config, ids, generated_ids: ids, route_sha: plan.conditions.route_sha },
+    suite: {
+      kind: "bench",
+      config: structuredClone(config),
+      ids,
+      generated_ids: ids,
+      route_sha: plan.conditions.route_sha,
+    },
     maps: {
       kitsilano: {
         pack_version: "6",
@@ -97,7 +103,7 @@ function artifacts(plan, driver, count, { noModel = false } = {}) {
   };
   const tape = { format: RECORDING_FORMAT, header, results: {}, drives: {}, scenarios: {} };
   const results = ids.slice(0, count).map((id, i) => {
-    const pass = driver === "jev" ? i !== 0 : i > 1;
+    const pass = driver === "jev" ? i !== 0 && i !== 3 : i >= 3;
     const row = {
       id,
       suite_version: version,
@@ -151,7 +157,7 @@ function artifacts(plan, driver, count, { noModel = false } = {}) {
   const summary = aggregate(results);
   manifest.cost_usd = summary.cost_usd;
   return {
-    tape,
+    tape: structuredClone(tape),
     report: {
       config,
       manifest,
@@ -203,8 +209,12 @@ try {
     assert.equal(value("--reserve"), "0.25");
     assert.equal(value("--heldout"), "1");
     assert.equal(value("--port"), "8912");
+    assert.equal(value("--record"), run.tape);
+    assert.equal(value("--json"), run.report);
     assert.ok(run.argv.includes("--require-count") && run.argv.includes("--quiet"));
-    assert.ok(!run.argv.includes("--only") && !run.argv.includes("--replay") && !run.argv.includes("--check"));
+    const filters = ["--only", "--only-failed", "--match", "--skip", "--limit", "--start-at"];
+    for (const flag of [...filters, "--replay", "--fail-fast", "--seed", "--count", "--check", "--diagnostics"])
+      assert.ok(!run.argv.includes(flag), flag);
   }
   const smallReserve = run("prepare", "--reserve", "0.0000001", "--jev-model", "jev-fixture-version", "--dry-run");
   assert.equal(smallReserve.status, 0, smallReserve.stderr);
@@ -230,8 +240,7 @@ try {
   assert.equal(incomplete.drivers[0].measures, null);
   rmSync(j.report);
   const checkpoint = report(1, "--check").drivers[0];
-  assert.equal(checkpoint.state, "awaiting-report");
-  assert.equal(checkpoint.observed, 3);
+  assertFields(checkpoint, { state: "awaiting-report", observed: 3 });
   assert.equal(checkpoint.remaining, ids.length - 3);
   assert.equal(checkpoint.measures, null);
   writeFileSync(j.tape, "incomplete gzip");
@@ -250,34 +259,26 @@ try {
   save(j.tape, fullJ.tape);
   save(h.tape, fullH.tape);
   const waiting = report(1, "--check").drivers[1];
-  assert.equal(waiting.state, "awaiting-report");
-  assert.equal(waiting.remaining, 0);
-  assert.equal(waiting.measures, null);
+  assertFields(waiting, { state: "awaiting-report", remaining: 0, measures: null });
   save(h.report, fullH.report);
   const full = report(0, "--check");
   assert.equal(full.complete, true);
-  assert.equal(full.drivers[0].configured_model, "jev-latest");
-  assert.equal(full.drivers[0].observed_model, "jev-fixture-version");
+  assertFields(full.drivers[0], { configured_model: "jev-latest", observed_model: "jev-fixture-version" });
   assert.deepEqual(full.paired, {
-    both_passed: ids.length - 2,
-    jev_only_passed: 1,
-    haiku_only_passed: 0,
+    both_passed: ids.length - 4,
+    jev_only_passed: 2,
+    haiku_only_passed: 1,
     neither_passed: 1,
   });
   const { measures } = full.drivers[0];
-  assert.equal(measures.safety_brakes, 2);
-  assert.equal(measures.partial_decisions, 6);
+  assertFields(measures, { safety_brakes: 2, partial_decisions: 6 });
   assert.equal(measures.score, driverScores(fullJ.report.results).score);
-  assert.equal(measures.simulation_errors, 1);
-  assert.equal(measures.arrived, ids.length);
-  assert.equal(measures.failed, 1);
-  assert.equal(measures.fallback_decisions, ids.length);
-  assert.equal(measures.model_share, 0.333);
-  assert.equal(measures.cost_usd, 1.481472);
-  assert.match(report(0, "--markdown"), /Both passed 10/);
+  assertFields(measures, { simulation_errors: 1, arrived: ids.length, failed: 2, fallback_decisions: ids.length });
+  assertFields(measures, { model_share: 0.333, cost_usd: 1.481472 });
+  assert.match(report(0, "--markdown"), /Both passed 8/);
 
   const invalid = (mutate, pattern) => {
-    const pair = artifacts(plan, "jev", ids.length);
+    const pair = structuredClone(fullJ);
     mutate(pair);
     save(j.report, pair.report);
     save(j.tape, pair.tape);
@@ -285,20 +286,30 @@ try {
     assert.equal(rejected.paired, null);
     assert.match(rejected.drivers[0].reason, pattern);
   };
+  invalid(({ tape }) => {
+    tape.header.manifest.prompt_hash = "0123456789abcdef";
+  }, /Recording provenance disagrees/);
+  invalid(({ tape }) => {
+    tape.header.bench.bbox[0] -= 0.01;
+  }, /Recording provenance disagrees/);
   invalid(({ report }) => {
-    report.config.heldout = false;
+    report.config.bbox[0] -= 0.01;
+  }, /Manifest and report describe different/);
+  for (const change of [{ heldout: false }, { weather: "rain" }])
+    invalid(({ report, tape }) => {
+      const { bench, manifest } = tape.header;
+      for (const config of [report.config, report.manifest.suite.config, bench, manifest.suite.config])
+        Object.assign(config, change);
+    }, /unfiltered dry held-out/);
+  invalid(({ report, tape }) => {
+    for (const manifest of [report.manifest, tape.header.manifest]) manifest.suite.only = true;
   }, /unfiltered dry held-out/);
-  invalid(({ report }) => {
-    report.manifest.suite.only = true;
-  }, /unfiltered dry held-out/);
-  invalid(({ report }) => {
-    report.manifest.source_dirty = true;
+  invalid(({ report, tape }) => {
+    for (const manifest of [report.manifest, tape.header.manifest]) manifest.source_dirty = true;
   }, /source or runtime/);
-  invalid(({ report }) => {
-    report.config.weather = "rain";
-  }, /unfiltered dry held-out/);
-  invalid(({ report }) => {
-    report.manifest.suite.route_sha = activeSuite.bench.route_sha;
+  invalid(({ report, tape }) => {
+    for (const manifest of [report.manifest, tape.header.manifest])
+      manifest.suite.route_sha = activeSuite.bench.route_sha;
   }, /frozen held-out/);
   invalid(({ report }) => {
     report.results[1].id = ids[0];
@@ -309,6 +320,13 @@ try {
   invalid(({ report }) => {
     delete report.results[0].model_decisions;
   }, /attribution/);
+  for (const decisions of [0, 4])
+    invalid(({ report, tape }) => {
+      const row = report.results[2];
+      row.decisions = decisions;
+      tape.results[row.id].decisions = decisions;
+      report.summary = aggregate(report.results);
+    }, /attribution/);
   invalid(({ report }) => {
     report.summary.cost_usd = 0;
   }, /spend/);
@@ -348,8 +366,7 @@ try {
     questions: { route: { criteria: { main: "Keep the route", detour: "Take the detour" } } },
   };
   const decision = decisionResult(optionalReply, optionalRequest, [{ id: "keep_lane" }], optionalReply.meta);
-  assert.equal(decision.candidateId, "keep_lane");
-  assert.equal(decision.routeId, null);
+  assertFields(decision, { candidateId: "keep_lane", routeId: null });
   save(j.report, optionalJev.report);
   save(j.tape, optionalJev.tape);
   assert.equal(report(0, "--check").drivers[0].observed_model, "jev-fixture-version");
@@ -410,7 +427,8 @@ try {
     assert.match(report(2).drivers[1].reason, /model identity/);
   }
   const otherMap = artifacts(plan, haiku, ids.length);
-  otherMap.report.manifest.maps.kitsilano.components.fixture = "bbcddedcbaa91234";
+  for (const manifest of [otherMap.report.manifest, otherMap.tape.header.manifest])
+    manifest.maps.kitsilano.components.fixture = "bbcddedcbaa91234";
   save(h.report, otherMap.report);
   save(h.tape, otherMap.tape);
   assert.match(report(2).issue, /map components differ/);

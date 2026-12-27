@@ -1,8 +1,6 @@
-// node --experimental-default-type=module scripts/test_500_render-actors_views.mjs
-// Overlays, the perception view, the camera rigs and feature-view lighting (render-only).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "./render_actor_test_support.mjs";
+import { shaderInput } from "./render_actor_test_support.mjs";
 
 const THREE = await import("three");
 const { Overlays, PATH_HALF_M, pinSize, routeProgress, traceLength } = await import("../static/js/render/overlays.js");
@@ -23,7 +21,7 @@ const straight = (n = 30, step = 1) => Array.from({ length: n + 1 }, (_, i) => [
 test("candidate paths fade along their length and the chosen one carries chevrons", () => {
   const scene = new THREE.Scene();
   const overlays = new Overlays(scene);
-  const trace = straight(30);
+  const trace = [7, 10, 18, 37].map((x) => [x, 0]);
   overlays.setCandidates(
     [
       { id: "a", trace, eligible: true },
@@ -32,10 +30,14 @@ test("candidate paths fade along their length and the chosen one carries chevron
     "a",
   );
   const chosen = overlays.candidateMeshes.find((m) => m.material === overlays.mats.chosen);
-  const uv = chosen.geometry.attributes.uv;
-  let max = 0;
-  for (let i = 0; i < uv.count; i++) max = Math.max(max, uv.getX(i));
-  assert.ok(Math.abs(max - 1) < 1e-6, "u runs from the car (0) to the end of the path (1)");
+  const { position, uv } = chosen.geometry.attributes;
+  const stations = new Set();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    stations.add(x);
+    assert.ok(Math.abs(uv.getX(i) - (x - 7) / 30) < 1e-6, `path fade at x=${x}`);
+  }
+  assert.deepEqual(stations, new Set(trace.map(([x]) => x)));
   const eligible = overlays.candidateMeshes.find((m) => m.material === overlays.mats.eligible);
   const halfWidth = (mesh) => {
     const at = mesh.geometry.attributes.uv;
@@ -45,16 +47,13 @@ test("candidate paths fade along their length and the chosen one carries chevron
   assert.ok(Math.abs(halfWidth(eligible) - PATH_HALF_M.other) < 1e-6);
   // the fade is compiled into the material, and the chevrons, whose spacing only the chosen path gives
   const compiled = (material) => {
-    const shader = {
-      uniforms: {},
-      vertexShader: "#include <common>\n#include <begin_vertex>",
-      fragmentShader: "#include <common>\n#include <alphamap_fragment>",
-    };
+    const shader = shaderInput();
     material.onBeforeCompile(shader);
     return shader;
   };
   const drawn = compiled(overlays.mats.chosen);
   assert.ok(drawn.fragmentShader.includes("mix( 1.0, 0.3, clamp( vGuide.x"));
+  assert.match(drawn.fragmentShader, /chevrons\(\s*vGuide\.x\s*\*\s*uPath\.w,\s*vGuide\.y,\s*uPath\.z,/);
   assert.ok(drawn.uniforms.uPath.value.z > 2, "chevrons a few metres apart");
   assert.equal(drawn.uniforms.uPath.value.w, 30, "over the path's own length");
   assert.equal(compiled(overlays.mats.eligible).uniforms.uPath.value.z, 0, "no chevrons on the others");
@@ -79,11 +78,7 @@ test("the route dims behind the car and the destination pin stays readable far a
   assert.ok(overlays.pin.scale.x > 8, "300 m off it grows to stay visible");
   assert.equal(pinSize(Number.NaN), 1.5);
   assert.equal(pinSize(1e6), 9);
-  const shader = {
-    uniforms: {},
-    vertexShader: "#include <common>\n#include <begin_vertex>",
-    fragmentShader: "#include <common>\n#include <alphamap_fragment>",
-  };
+  const shader = shaderInput();
   overlays.mats.route.onBeforeCompile(shader);
   assert.equal(shader.uniforms.uProgress, overlays.progress);
 });
@@ -105,10 +100,18 @@ test("the perception footprint follows the car every frame and glides between sa
   view.heading = 0;
   view.ranges = Float64Array.from({ length: 64 }, () => 10);
   view.target = Float64Array.from({ length: 64 }, () => 30);
-  view.follow({ x: 5, y: 7 }, 1000);
-  view.follow({ x: 9, y: 7 }, 1040);
-  assert.equal(view.footprint.position.x, 9, "the footprint moved with the car between samples");
-  assert.ok(view.ranges[0] > 10 && view.ranges[0] < 30);
+  for (const [time, x, radius] of [
+    [1000, 5, 10],
+    [1040, 9, 18],
+  ]) {
+    view.follow({ x, y: 7 }, time);
+    for (const mesh of [view.footprint, view.rim]) {
+      const vertex = new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position, 1);
+      assert.deepEqual(mesh.localToWorld(vertex).toArray(), [x + radius, 0.08, -7]);
+      assert.ok(Math.abs(mesh.geometry.boundingSphere.radius - radius) < 1e-5);
+    }
+    assert.ok(view.rim.geometry.boundingSphere.equals(view.footprint.geometry.boundingSphere));
+  }
   assert.equal(view.rim.geometry.attributes.position, view.footprint.geometry.attributes.position);
   view.setEnabled(false);
   assert.equal(view.ranges, null);
@@ -159,10 +162,7 @@ test("the orbit zoom glides to the requested distance", () => {
   assert.ok(rig.distance > 25, "the requested distance changes at once");
   const step = rig.pose(ego, 1.45, 0.016);
   const reach = (p) => Math.hypot(p.x - p.look[0], p.y - p.look[1]);
-  assert.ok(
-    reach(step) > reach(first) && reach(step) < rig.distance * Math.cos(rig.elevation) - 1,
-    "the camera follows",
-  );
+  assert.ok(reach(step) > reach(first) && reach(step) < rig.distance * Math.cos(rig.elevation) - 1);
   for (let i = 0; i < 120; i++) rig.pose(ego, 1.45, 0.016);
   assert.ok(Math.abs(reach(rig.pose(ego, 1.45, 0.016)) - rig.distance * Math.cos(rig.elevation)) < 1e-3);
   // without a frame time it is where it was asked to be

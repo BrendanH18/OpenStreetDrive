@@ -104,10 +104,6 @@ def nullable(rule):
     return Rule(lambda v: v is None or rule.accepts(v), f"null or {rule.expectation}")
 
 
-def optional_array(item):
-    return NullableArray(Array(item))
-
-
 @dataclass(frozen=True)
 class NullableArray:
     array: Array
@@ -304,7 +300,7 @@ LAYER_SCHEMAS = {
                         "edge": ID,
                         "lane": INDEX,
                         "allowed": Array(one_of("bus", "taxi", "bicycle"), 1),
-                        "hours": optional_array(SCHEDULE),
+                        "hours": NullableArray(Array(SCHEDULE)),
                     },
                     {"conditional": ID},
                 )

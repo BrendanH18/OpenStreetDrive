@@ -1,5 +1,5 @@
 import { r1 } from "../../common.js";
-import { pointAt, projectPoint } from "../../map/mapdata.js";
+import { pointAt } from "../../map/mapdata.js";
 import { detourAt, lookahead } from "../controller.js";
 import { comfort } from "../vehicle.js";
 import { wrap } from "../world.js";
@@ -16,6 +16,7 @@ import {
   sideOf,
   stopKey,
   workZoneNotice,
+  zoneProjection,
 } from "../work-zone.js";
 
 const WZ_DECEL = 1.5;
@@ -94,8 +95,8 @@ function workZoneSpeed(wz) {
 }
 
 // The work zone on the street a driver is on, or the next it will be on, within WZ_LOOK_M of its
-// stop line (sim/work-zone.js), with its marks along the driver's path: { zone, side, line, from,
-// to (the one-lane section), detour (on the side whose lane is closed) }, or null once past it.
+// stop line (sim/work-zone.js), with its marks along the driver's path: { zone, side, line,
+// detour (on the side whose lane is closed) }, or null once past the one-lane section.
 function workZoneAhead(world, path, front) {
   const zones = world.workZones;
   if (!zones?.zones.length) return null;
@@ -122,8 +123,6 @@ function zoneOnStreet(world, { zone, side }, e, front) {
     zone,
     side,
     line: at(m.line),
-    from: at(m.from),
-    to: at(m.to),
     detour: d ? { from: at(d.from), full: at(d.full), back: at(d.back), to: at(d.to), shift: d.shift } : null,
   };
 }
@@ -132,7 +131,6 @@ function zoneOnStreet(world, { zone, side }, e, front) {
 // line to the end of the one-lane section, and short of that, the speed from which it slows to that
 // by then braking at WZ_DECEL.
 function workZoneLimit(wz, front) {
-  if (front > wz.to + 2) return Infinity;
   return Math.sqrt(WZ_LIMIT_MPS * WZ_LIMIT_MPS + 2 * WZ_DECEL * Math.max(0, wz.line - 5 - front));
 }
 
@@ -158,15 +156,8 @@ function auditFlaggers(world) {
     if (Math.abs(ego.x - z.x) > WZ_SPAN_M + 80 || Math.abs(ego.y - z.y) > WZ_SPAN_M + 80) continue;
     for (const side of ["closed", "open"]) {
       if (paddle(z, side) !== "stop") continue;
-      const e = world.map.edges.get(z[side]),
-        p = projectPoint(e.pts, e.cum, [ego.x, ego.y], null);
-      if (
-        !p ||
-        p.lateral < e.asphalt[0] - 1 ||
-        p.lateral > e.asphalt[1] + 1 ||
-        Math.abs(wrap(ego.psi - p.heading)) > Math.PI / 3
-      )
-        continue;
+      const p = zoneProjection(world.map.edges.get(z[side]), ego, wrap);
+      if (!p) continue;
       const m = marksOn(z, side),
         front = p.s + FRONT,
         key = stopKey(z, side);
@@ -338,13 +329,14 @@ export default {
     run(_world, snap) {
       const zone = snap.work_zone;
       if (!zone?.wait) return null;
+      const maxFront = Math.max(zone.stop_s_route + 1.5, snap.routeProj.s + snap.ego.front_m);
       let passed = false;
       return {
         start() {
           passed = false;
         },
         along(s, nose) {
-          if (s + nose > zone.stop_s_route + 1.5) passed = true;
+          if (s + nose > maxFront) passed = true;
         },
         reject: (c) => (passed && c.law.kind !== "hard_brake" ? "runs_flagger_stop" : null),
       };
@@ -377,9 +369,9 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.id === "stop_for_flagger" && snap.work_zone)
-        return `clear, stops ${Math.max(0, r1(snap.work_zone.bumper_to_stop_m - c.sim.progress_m))} m short of the flagger, at the line`;
+        return stopOutcome(c, snap.work_zone.bumper_to_stop_m, "the flagger's stop line");
       return null;
     },
   },
@@ -393,7 +385,7 @@ export default {
   },
   prompt: {
     at: "beforeMerge",
-    text: `- Choose \`stop_for_flagger\` when \`situation\` says a work zone's flagger shows STOP to the car: stop at the line, and keep the car stopped there until the paddle turns to SLOW. Under SLOW, go through the one lane at no more than \`car.target_speed\`; where the car's own lane is closed, its candidates already take it round the work through the other lane.`,
+    text: `- When \`work_zone.stop\` is true, choose \`stop_for_flagger\` if offered. Once stopped at the line, hold still until SLOW. Under SLOW, or if STOP came too late and \`work_zone.stop\` is absent, continue with care at no more than \`car.target_speed\`. The candidates already take the car round the work if its lane is closed.`,
   },
   examinerFail: {
     at: "beforeTracks",

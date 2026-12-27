@@ -1,5 +1,3 @@
-// node --experimental-default-type=module scripts/test_k2_render-actors_cars.mjs
-// Cars, bicycles and the driven car's own effects (render-only: nothing here writes sim state).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
@@ -18,6 +16,20 @@ const STYLES = [0, 2, 3, 5, 6, 7]; // sedan, hatch, suv, sport, wagon, pickup
 const box = (geometry) => new THREE.Box3().setFromBufferAttribute(geometry.attributes.position);
 const ranges = (mesh, part) => mesh.geometry.userData.parts?.[part] ?? [];
 
+function drivenCar(model = "compact") {
+  const car = createCarMesh(0x2f7cff, "ego", model);
+  addHeadlights(car);
+  return car;
+}
+
+function rearPlate(car) {
+  car.updateMatrixWorld(true);
+  const { body, platePlace } = car.userData;
+  const ray = new THREE.Raycaster(new THREE.Vector3(-3, platePlace[1], 0), new THREE.Vector3(1, 0, 0));
+  const panels = body.children.filter((o) => o.isMesh && o.visible);
+  return ray.intersectObjects(panels, false)[0]?.object.name;
+}
+
 test("every car has reversing lamps that light only while it backs up, in the plates' draw when unlit", () => {
   for (const style of STYLES) {
     const car = createCarMesh(0x335577, `car-${style}`, style);
@@ -31,6 +43,7 @@ test("every car has reversing lamps that light only while it backs up, in the pl
     assert.equal(u.reverse.visible, false, "creeping: not yet");
     // the unlit lenses are part of the plates' merge, so batched parked cars show them too
     const plates = car.getObjectByName("plates");
+    assert.equal(rearPlate(car), "plates", `${style}: a plain rear plate on traffic`);
     assert.equal(ranges(plates, "reverse-lamp").length, 2);
     assert.equal(ranges(plates, "fog-lamp").length, 2);
     // the lit lens lies just behind the unlit one at the rear bumper
@@ -49,21 +62,25 @@ test("a garage car stands alone: any model by its id and paint, with no scene, v
     assert.equal(u.modelId, model.id);
     assert.equal(car.getObjectByName("bodywork").material.color.getHex(), 0xa32932);
     assert.equal(car.getObjectByName("windows").material.transparent, true, "a cabin to look into");
-    assert.ok(u.plate, "its plate");
-    car.updateMatrixWorld(true);
+    assert.equal(rearPlate(car), "touring-plate", `${model.id}: the number faces the road`);
+    assert.ok(!car.getObjectByProperty("isSkinnedMesh", true), "unoccupied on the turntable");
     const bounds = new THREE.Box3();
     for (const { wheel } of u.wheels) bounds.union(new THREE.Box3().setFromObject(wheel));
     assert.ok(Math.abs(bounds.min.y) < 0.02, `${model.id}: its tires on the ground`);
     bounds.union(new THREE.Box3().setFromObject(car.getObjectByName("bodywork")));
     const size = bounds.getSize(new THREE.Vector3());
     assert.ok(Math.abs(size.x - model.spec.length) < 0.12 && size.y <= model.height + 0.02, `${model.id}: its size`);
-    // the same car with someone in it, for a drive
-    const driven = createCarMesh(0xa32932, "ego", model.id);
-    const parts = (mesh) => mesh.getObjectByName("trim-and-interior").geometry.attributes.position.count;
-    assert.ok(parts(driven) > parts(car), "no driver unless asked for");
     syncCar(car, { ...pose, v: 0, ax: -3, hazards: true }, 0.1, 0.1);
     assert.ok(u.blinkers.left.visible && u.blinkers.right.visible && u.tail.emissiveIntensity > 1, "its lamps work");
+    const print = u.plate;
+    addHeadlights(car);
+    assert.ok(u.plate === print, "adding lamps keeps the garage plate");
+    assert.equal(car.getObjectsByProperty("name", "touring-plate").length, 1);
     retireActor(car);
+    const driven = drivenCar(model.id);
+    assert.ok(driven.getObjectByName("driver")?.isSkinnedMesh, `${model.id}: occupied on a drive`);
+    assert.equal(rearPlate(driven), "touring-plate");
+    retireActor(driven);
   }
 });
 
@@ -106,9 +123,8 @@ test("hazard lights flash both indicators together", () => {
 });
 
 test("the driven car's fog lamps light in fog; traffic's never do; running lights dim at night", () => {
-  const driven = createCarMesh(0x2f7cff, "ego", "compact"),
+  const driven = drivenCar(),
     traffic = createCarMesh(0x2f7cff, "n1", 0);
-  addHeadlights(driven);
   syncCarLights(0, true, "fog");
   syncCar(driven, pose, 0.1, 0);
   syncCar(traffic, pose, 0.1, 0);
@@ -118,7 +134,6 @@ test("the driven car's fog lamps light in fog; traffic's never do; running light
   syncCar(driven, pose, 0.1, 0);
   assert.equal(driven.userData.fog.visible, false);
   const drl = driven.getObjectByName("daytime-running-lights").material;
-  syncCarLights(0, false, "dry");
   const day = drl.emissiveIntensity;
   syncCarLights(1, false, "dry");
   assert.ok(drl.emissiveIntensity < day * 0.5, "position-lamp level at night");
@@ -203,8 +218,7 @@ test("lit lenses keep traffic batched: lamps on or off, cars share their batches
 });
 
 test("the driven car seats a driver who looks into turns, and its wheels blur at speed", () => {
-  const car = createCarMesh(0x2f7cff, "ego", "compact");
-  addHeadlights(car);
+  const car = drivenCar();
   const fx = car.userData.egoEffects;
   assert.ok(fx.driver?.isSkinnedMesh);
   assert.equal(car.userData.body.children.includes(fx.driver), false, "not a body part traffic batches");
@@ -217,25 +231,24 @@ test("the driven car seats a driver who looks into turns, and its wheels blur at
   assert.ok(fx.driver.userData.neck.rotation.y > 0.2, "looks left before a left turn");
   syncCar(car, { ...pose, signal: "right" }, 1, 1);
   assert.ok(fx.driver.userData.neck.rotation.y < -0.2);
-  assert.equal(
-    fx.blur.every((f) => !f.visible),
-    true,
-    "at 5 m/s the spokes are still seen",
-  );
-  syncCar(car, { ...pose, v: 2 }, 0.1, 2);
-  assert.equal(
-    fx.blur.some((f) => f.visible),
-    false,
-  );
+  assert.equal(car.userData.wheels.length, 4);
+  assert.equal(fx.blur.length, 4);
+  const discs = car.userData.wheels.map(({ pivot }) => {
+    const faces = pivot.children.filter((o) => o.name === "wheel-blur");
+    assert.equal(faces.length, 1);
+    const [face] = faces;
+    assert.ok(face.isMesh && fx.blur.includes(face) && face.position.z * pivot.position.z > 0);
+    assert.equal(face.visible, false, "at 5 m/s the spokes are still seen");
+    return face;
+  });
   syncCar(car, { ...pose, v: 18 }, 0.1, 2.1);
-  assert.equal(
-    fx.blur.every((f) => f.visible),
-    true,
+  assert.ok(discs.every((face) => face.visible && face.material.opacity > 0.7));
+  syncCar(car, { ...pose, v: 2 }, 0.1, 2.2);
+  assert.ok(
+    discs.every((face) => !face.visible),
+    "the spokes return when slowing",
   );
-  assert.ok(fx.blurMaterial.opacity > 0.7);
   assert.equal(ego.blurOpacity(Number.NaN, 0.3), 0);
-  // each blur disc is on the wheel's outer face
-  for (const face of fx.blur) assert.ok(face.position.z * face.parent.position.z > 0);
   // traffic has none of this
   const traffic = createCarMesh(0x2f7cff, "n2", 0);
   syncCar(traffic, { ...pose, v: 20 }, 0.1, 0);
@@ -244,14 +257,20 @@ test("the driven car seats a driver who looks into turns, and its wheels blur at
 });
 
 test("tyre marks: laid under a slide or a hard stop, in world space, cleared on a seek", () => {
-  const car = createCarMesh(0x2f7cff, "ego", "compact");
-  addHeadlights(car);
+  const car = drivenCar();
   const scene = new THREE.Scene();
   scene.add(car);
   const fx = car.userData.egoEffects;
   assert.equal(ego.skidIntensity({ v: 10, ax: -2, slipping: 0 }), 0);
-  assert.ok(ego.skidIntensity({ v: 10, ax: -9.5, slipping: 0 }) > 0.6);
-  assert.ok(ego.skidIntensity({ v: 10, ax: 0, slipping: 0.8 }) === 1);
+  assert.equal(ego.skidIntensity({ v: 10, ax: 0, slipping: 0.8 }), 1);
+  const brake = ego.skidIntensity({ v: 2.5, ax: -9.5, slipping: 0 });
+  assert.ok(brake > 0.6);
+  assert.equal(ego.skidIntensity({ v: -2.5, ax: 9.5, slipping: 0 }), brake, "same mark braking in reverse");
+  for (const sign of [-1, 1]) {
+    const accelerating = { v: sign * 2.5, ax: sign * 9.5 };
+    assert.equal(ego.skidIntensity({ ...accelerating, slipping: 0 }), 0);
+    assert.equal(ego.skidIntensity({ ...accelerating, slipping: 0.8 }), 1);
+  }
   assert.equal(ego.skidIntensity({ v: 1, ax: -9.5, slipping: 1 }), 0, "too slow to mark");
   let x = 0;
   for (let i = 0; i < 30; i++) {
@@ -276,27 +295,30 @@ test("tyre marks: laid under a slide or a hard stop, in world space, cleared on 
 });
 
 test("snow tracks separate through a curve and exhaust vapour clears in the dry", () => {
-  const car = createCarMesh(0x2f7cff, "ego", "compact");
-  addHeadlights(car);
+  const car = drivenCar();
   const fx = car.userData.egoEffects;
   syncCarLights(0, false, "dry");
   for (let i = 0; i < 20; i++) syncCar(car, { ...pose, x: i * 0.6, v: 8 }, 1 / 20, i / 20);
   assert.equal(fx.tracks.laid, 0);
   assert.equal(fx.vapour.points.visible, false);
   syncCarLights(0.2, true, "snow");
+  // In the first tenth of a second the puff rises 3.5 cm and drifts 7 cm behind the outlet.
+  syncCar(car, { ...pose, x: 12, y: -7, psi: Math.PI / 3, v: 0 }, 0.1, 1.9);
+  const pipe = car.userData.exhaust;
+  const { position, color } = fx.vapour.points.geometry.attributes;
+  const point = fx.vapour.points.localToWorld(new THREE.Vector3().fromBufferAttribute(position, 0));
+  const puff = car.worldToLocal(point);
+  assert.ok(pipe.x < 0 && color.getW(0) > 0);
+  assert.ok(puff.distanceTo(new THREE.Vector3(pipe.x - 0.07, pipe.y + 0.035, pipe.z[0])) < 1e-5);
   for (let i = 0; i < 20; i++) syncCar(car, { ...pose, x: i * 0.6, v: 8 }, 1 / 20, 2 + i / 20);
   assert.ok(fx.tracks.laid > 20, "tracks behind the rear wheels");
   // On a straight the front and rear paths coincide.
   assert.equal(fx.tracks.last.size, 2);
   assert.equal(fx.tracks.mesh.geometry.drawRange.count, fx.tracks.laid * 6);
   assert.equal(fx.vapour.points.visible, true);
-  const c = fx.vapour.points.geometry.attributes.color.array;
   let alive = 0;
-  for (let i = 3; i < c.length; i += 4) if (c[i] > 0) alive++;
+  for (let i = 0; i < color.count; i++) if (color.getW(i) > 0) alive++;
   assert.ok(alive >= 2, `${alive} puffs`);
-  // puffs start at the tailpipe, behind the car
-  const pipe = car.userData.exhaust;
-  assert.ok(pipe.x < 0 && pipe.z.length >= 1);
   const snowCount = fx.tracks.laid;
   syncCarLights(0, false, "dry");
   syncCar(car, pose, 0, 3);
@@ -454,7 +476,9 @@ test("bicycle shoes follow the level platforms and both hands steer on the bars"
         const recorded = Object.freeze({ ...pose, x: 20, y: -3, psi: 1.8, latAccel: delta * 2, v, ax, delta, signal });
         syncBike(bike, recorded, 0, 4, 1, true);
         assert.equal(u.state, state);
-        assert.equal(u.bars.rotation.y, delta);
+        assert.ok(u.bars.quaternion.angleTo(u.fork.quaternion) < 1e-6);
+        const stem = bike.worldToLocal(u.bars.localToWorld(vector(0.903 - 0.82, 0.882 - 1, 0)));
+        assert.ok(stem.distanceTo(vector(0.903, 0.882, 0)) < 1e-6, "the stem turns around the steering axis");
         for (const { hip, knee, ankle, side } of legs) {
           const sole = ankle.localToWorld(vector(0.05, -0.06, 0));
           if (state === "stopped" && side < 0) {
@@ -554,17 +578,14 @@ test("bicycles: hand signals, blinking rear lamps after dark, helmets in several
   assert.equal(states.size, 2, "blinks at night");
   syncBike(bike, pose, 0.05, 1, 0);
   assert.equal(rear.material, day, "a plain reflector by day");
-  const helmets = new Set(
-    Array.from({ length: 60 }, (_, i) => {
-      const m = createBikeMesh(0x2b6cb0, `rider_${i}`);
-      let found = null;
-      m.traverse((o) => {
-        if (o.isMesh && o.geometry.type === "SphereGeometry" && o.parent?.isBone) found = o.material;
-      });
-      return found;
-    }),
-  );
-  assert.ok(helmets.size >= 4, `${helmets.size} helmet colours`);
+  const helmet = (rider) => {
+    const mesh = rider.getObjectByName("helmet");
+    assert.ok(mesh?.isMesh && mesh.parent.isBone, "a helmet on the rider");
+    return mesh.material.color.getHex();
+  };
+  const colors = Array.from({ length: 16 }, (_, i) => helmet(createBikeMesh(0x2b6cb0, `rider_${i}`)));
+  assert.equal(colors[3], helmet(bike), "the same rider keeps the same helmet colour");
+  assert.ok(new Set(colors).size >= 4, "at least four helmet colours");
 });
 
 test("emergency stop signal: hard braking at speed flashes the brake lamps; ordinary braking does not", () => {
@@ -613,8 +634,7 @@ test("a parked car's open door shows its cabin light after dark", () => {
 });
 
 test("the driven car's brake and reversing lamps light the road behind it after dark", () => {
-  const car = createCarMesh(0x2f7cff, "ego", "compact");
-  addHeadlights(car);
+  const car = drivenCar();
   const glow = car.userData.egoEffects.rearGlow;
   assert.ok(glow.position.x < -1.5, "behind the car");
   syncCar(car, { ...pose, v: 0 }, 0.1, 0, 0);
@@ -631,12 +651,16 @@ test("bicycles share a frame material per colour, look over the shoulder before 
   const a = createBikeMesh(0x2b6cb0, "x1"),
     b = createBikeMesh(0x2b6cb0, "x2"),
     c = createBikeMesh(0xaa3311, "x3");
-  const frame = (bike) =>
-    bike.children.find((m) => m.isMesh && m.geometry.type === "BufferGeometry" && m.material.color);
-  assert.equal(frame(a).material, frame(b).material);
-  assert.notEqual(frame(a).material, frame(c).material);
+  const paint = a.getObjectByName("frame").material;
+  assert.ok(paint === b.getObjectByName("frame").material);
+  assert.ok(paint !== c.getObjectByName("frame").material);
+  let disposed = 0;
+  const onDispose = () => disposed++;
+  paint.addEventListener("dispose", onDispose);
   retireActor(a);
-  assert.equal(frame(b).material.color.getHex(), 0x2b6cb0, "still usable after another bicycle retires");
+  paint.removeEventListener("dispose", onDispose);
+  assert.equal(disposed, 0, "retiring a bike keeps the other bike's shared paint");
+  assert.equal(b.getObjectByName("frame").material.color.getHex(), 0x2b6cb0);
   syncBike(b, { ...pose, signal: "left" }, 0.1, 0, 0);
   assert.ok(b.userData.rider.userData.neck.rotation.y > 0.4, "looks left");
   syncBike(b, pose, 0.1, 0.1, 0);

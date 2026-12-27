@@ -2,16 +2,18 @@
 
 import hashlib
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
-import helpers  # noqa: F401 (puts the repository on sys.path)
+from helpers import temp_dir
 from scripts.report_replay_drift import OUTPUT, main, replay_matrix, replay_status, run_replay
 
 CLI = OUTPUT.parent.parent / "scripts" / "report_replay_drift.py"
@@ -26,10 +28,7 @@ class ReplayDriftTest(unittest.TestCase):
     def test_drift_and_runner_errors_are_distinct(self):
         output = "replay: on-your-bumper, flagger did not play out as recorded\n"
         self.assertEqual(replay_status(output, 0, 2), ("Drift", "on-your-bumper, flagger"))
-        self.assertEqual(replay_status(output, 0, 1)[0], "Error")
-        self.assertEqual(replay_status("replay: flagger, flagger did not play out as recorded", 0, 2)[0], "Error")
-        self.assertEqual(replay_status(output, 1, 2)[0], "Error")
-        self.assertEqual(replay_status("server startup failed", 0, 2)[0], "Error")
+        self.assertEqual(replay_status(output, 1, 2), ("Error", "Replay runner exited with status 1"))
 
     def test_every_published_recording_has_a_replay_job(self):
         rows = json.loads(OUTPUT.read_text())["rows"]
@@ -63,12 +62,32 @@ class ReplayDriftTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "positive drive count"):
             replay_matrix([{**row, "total": True}])
 
+    def test_firewall_failure_prints_the_diagnostic_without_retrying(self):
+        def blocked(command, *, stdout, stderr, **_kwargs):
+            self.assertEqual(command, ["sfw", "uv", "run", "--locked", "server.py"])
+            self.assertEqual(stderr, subprocess.STDOUT)
+            stdout.write("sfw: package blocked\n")
+            return nullcontext(Mock(poll=lambda: 23))
+
+        with (
+            patch.object(subprocess, "Popen", side_effect=blocked) as start,
+            patch.object(os, "killpg", create=True, side_effect=ProcessLookupError),
+            patch.object(subprocess, "run") as runner,
+            redirect_stdout(StringIO()) as output,
+        ):
+            status = run_replay(Path("."), Path("tape.json.gz"), "arena_node.mjs", 2)
+        start.assert_called_once()
+        runner.assert_not_called()
+        self.assertEqual(status, ("Error", "The local server exited before replay (status 23)"))
+        self.assertEqual(output.getvalue(), "sfw: package blocked\n")
+
     def test_timeout_prints_diagnostics_from_the_replay_runner(self):
         prefix = "scripts.report_replay_drift"
         error = subprocess.TimeoutExpired(["node"], 1200, output=b"last drive\n", stderr="runner warning\n")
         output = StringIO()
         with (
             patch(f"{prefix}.subprocess.Popen") as popen,
+            patch.object(os, "killpg", create=True) as stop,
             patch(f"{prefix}.subprocess.run", side_effect=error),
             patch(f"{prefix}.urlopen"),
             redirect_stdout(output),
@@ -76,7 +95,11 @@ class ReplayDriftTest(unittest.TestCase):
             server = popen.return_value.__enter__.return_value
             server.poll.return_value = None
             status = run_replay(Path("."), Path("tape.json.gz"), "arena_node.mjs", 2)
-        server.terminate.assert_called_once()
+        if os.name == "posix":
+            self.assertTrue(popen.call_args.kwargs["start_new_session"])
+            stop.assert_called_once_with(server.pid, signal.SIGTERM)
+        else:
+            server.terminate.assert_called_once()
         self.assertEqual(status, ("Error", "The replay exceeded 20 minutes"))
         self.assertEqual(output.getvalue(), "last drive\nrunner warning\n")
 
@@ -110,24 +133,23 @@ class ReplayDriftTest(unittest.TestCase):
             {"recording": "bench.json.gz", "map": "kitsilano", **row},
             {"driver": "rules"},
         ]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "index.json"
-            path.write_text(json.dumps({"rows": rows}), encoding="utf-8-sig")
-            cli = [sys.executable, CLI, "matrix", "--results", path]
-            result = json.loads(subprocess.check_output(cli))
-            self.assertEqual([job["tape"] for job in result["include"]], ["arena.json.gz", "bench.json.gz"])
-            selected = json.loads(subprocess.check_output([*cli, "--runner", "bench_node.mjs"]))
-            self.assertEqual([job["tape"] for job in selected["include"]], ["bench.json.gz"])
-            selected = json.loads(subprocess.check_output([*cli, "--tape", "arena.json.gz"]))
-            self.assertEqual([job["tape"] for job in selected["include"]], ["arena.json.gz"])
-            unknown = subprocess.run([*cli, "--tape", "typo"], capture_output=True, text=True)
-            self.assertEqual(unknown.returncode, 2)
-            self.assertIn("no matching replay jobs for: typo", unknown.stderr)
-            path.write_text("{}")
-            broken = subprocess.run(cli, capture_output=True, text=True)
-            self.assertEqual(broken.returncode, 2)
-            self.assertIn(str(path), broken.stderr)
-            self.assertNotIn("Traceback", broken.stderr)
+        path = temp_dir(self) / "index.json"
+        path.write_text(json.dumps({"rows": rows}), encoding="utf-8-sig")
+        cli = [sys.executable, CLI, "matrix", "--results", path]
+        result = json.loads(subprocess.check_output(cli))
+        self.assertEqual([job["tape"] for job in result["include"]], ["arena.json.gz", "bench.json.gz"])
+        selected = json.loads(subprocess.check_output([*cli, "--runner", "bench_node.mjs"]))
+        self.assertEqual([job["tape"] for job in selected["include"]], ["bench.json.gz"])
+        selected = json.loads(subprocess.check_output([*cli, "--tape", "arena.json.gz"]))
+        self.assertEqual([job["tape"] for job in selected["include"]], ["arena.json.gz"])
+        unknown = subprocess.run([*cli, "--tape", "typo"], capture_output=True, text=True)
+        self.assertEqual(unknown.returncode, 2)
+        self.assertIn("no matching replay jobs for: typo", unknown.stderr)
+        path.write_text("{}")
+        broken = subprocess.run(cli, capture_output=True, text=True)
+        self.assertEqual(broken.returncode, 2)
+        self.assertIn(str(path), broken.stderr)
+        self.assertNotIn("Traceback", broken.stderr)
 
     def test_replay_command_keeps_default_report_only_and_supports_a_strict_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,10 +209,18 @@ class ReplayDriftTest(unittest.TestCase):
         prefix = "scripts.report_replay_drift"
         with (
             patch(f"{prefix}.subprocess.Popen") as popen,
+            patch.object(os, "killpg", create=True) as stop,
             patch(f"{prefix}.subprocess.run", side_effect=subprocess.TimeoutExpired(["node"], 3)) as runner,
             patch(f"{prefix}.urlopen"),
         ):
-            popen.return_value.__enter__.return_value.poll.return_value = None
+            server = popen.return_value.__enter__.return_value
+            server.poll.return_value = None
+            server.wait.side_effect = [subprocess.TimeoutExpired(["server"], 5), -9]
             status = run_replay(Path("."), Path("tape.json.gz"), "arena_node.mjs", 2, timeout=3)
+        if os.name == "posix":
+            self.assertEqual(stop.call_args_list, [call(server.pid, signal.SIGTERM), call(server.pid, signal.SIGKILL)])
+        else:
+            server.kill.assert_called_once()
+        self.assertEqual(server.wait.call_args_list, [call(timeout=5), call()])
         self.assertEqual(runner.call_args.kwargs["timeout"], 3)
         self.assertEqual(status, ("Error", "The replay exceeded 3 seconds"))

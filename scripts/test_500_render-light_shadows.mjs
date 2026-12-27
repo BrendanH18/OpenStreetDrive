@@ -1,18 +1,8 @@
-// Cascaded sun shadows, the physical sky and aerial perspective (static/js/render/scene.js and
-// atmosphere.js), without a GPU: the shader patches, the cascade layout and schedule, and the sky
-// model's numbers. The same shaders are compiled and drawn in WebGL by static/tests/render-light-tests.js.
+// Check cascaded sun shadows, physical sky and aerial perspective.
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { test } from "./named_checks.mjs";
+import "./three_test_hooks.mjs";
 
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
 globalThis.window ??= { devicePixelRatio: 1, addEventListener() {} };
 
 const THREE = await import("three");
@@ -30,12 +20,6 @@ const {
   SUN_CASCADES,
   skyMaterial,
 } = scene;
-
-let passed = 0;
-function test(_name, fn) {
-  fn();
-  passed++;
-}
 
 const chunks = THREE.ShaderChunk;
 
@@ -154,20 +138,20 @@ test("cascades refresh on their own cadence and at once after a jump, a resize o
       assert.equal(light.shadow.autoUpdate, false);
     });
   };
-  frame(); // the first frame draws everything
-  counts.fill(0);
-  for (let i = 0; i < 12; i++) frame();
-  assert.deepEqual(counts, [12, 6, 3]);
-  // a small move keeps the cadence; a jump of the far cascade's centre redraws it at once
-  counts.fill(0);
-  view.followShadow(0.5, 0);
-  frame();
-  const before = counts.slice();
-  counts.fill(0);
-  view.followShadow(500, 0);
   frame();
   assert.deepEqual(counts, [1, 1, 1]);
-  assert.equal(before[0], 1);
+  counts.fill(0);
+  // Only the near cascade is due on frames 12 and 16.
+  for (let i = 1; i < 12; i++) frame();
+  assert.deepEqual(counts, [11, 6, 3]);
+  view.followShadow(0.5, 0);
+  frame();
+  assert.deepEqual(counts, [12, 6, 3]);
+  for (let i = 13; i < 16; i++) frame();
+  assert.deepEqual(counts, [15, 8, 4]);
+  view.followShadow(500, 0);
+  frame();
+  assert.deepEqual(counts, [16, 9, 5]);
 });
 
 test("penumbra width and normal offset follow each cascade's texel size, softer under cloud", () => {
@@ -319,7 +303,6 @@ test("setAtmosphere hands the sky its scattering, moon and haze, and the shared 
     environmentScene: new THREE.Scene(),
     environmentSun: new THREE.Vector3(),
     environmentGenerator: { fromScene: () => new THREE.WebGLRenderTarget(1, 1) },
-    look: { exposure: 0, contrast: 0, saturation: 0, vignette: 0 },
     renderer: { toneMappingExposure: 1 },
     post: null,
   });
@@ -414,5 +397,3 @@ test("a dry morning is hazier, and snow brightens the light from below", () => {
   const level = (c) => c.r + c.g + c.b;
   assert.equal(level(atmosphereFor(13, "snow").hemi.ground) > 1.5 * level(atmosphereFor(13, "rain").hemi.ground), true);
 });
-
-console.log(`render-light shadows and sky: ${passed} checks passed`);

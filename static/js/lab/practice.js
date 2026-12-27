@@ -1,5 +1,9 @@
 import { failures } from "../bench/metrics.js";
 import { challengeConfig } from "./challenge-config.js";
+import { dayNumber } from "./day.js";
+import { foldPunctuation } from "./text.js";
+
+export { dayNumber };
 
 export const PRACTICE_KEY = "jev-fsd-practice-v1";
 export const PRACTICE_BACKUP_FORMAT = "jev-practice-backup/1";
@@ -80,13 +84,6 @@ export const PLACES = Object.freeze(
     "halifax",
   ].map((id) => Object.freeze({ id, city: CITIES[id], name: NEIGHBOURHOODS[id] })),
 );
-const normalize = (value) =>
-  String(value || "")
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .replace(/[‘’ʼ]/g, "'")
-    .replace(/[–—‑]/g, "-")
-    .toLowerCase();
 const finite = (value) => Number.isFinite(value) && value >= 0;
 const date = (value) => typeof value === "string" && Number.isFinite(Date.parse(value));
 const version = (challenge) => challenge.version || 1;
@@ -115,7 +112,10 @@ export function practiceStatus(challenge, records = {}) {
 // `aiFailures` (lab/results.js modelFailures) maps a challenge to the published models that failed it,
 // for the "Published models" filter: "model-failed" keeps those, "beaten" those you then completed cleanly.
 export function filterChallenges(challenges, filters = {}, records = {}, aiFailures = null) {
-  const terms = normalize(filters.query).trim().split(/\s+/).filter(Boolean);
+  const terms = foldPunctuation(filters.query || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   return challenges.filter((c) => {
     if (
       (filters.ai === "model-failed" && !aiFailures?.has(c.id)) ||
@@ -135,10 +135,9 @@ export function filterChallenges(challenges, filters = {}, records = {}, aiFailu
     // (a term with a leading minus leaves out the challenges that contain it: "snow -night")
     const wanted = terms.filter((term) => !/^-./.test(term));
     const unwanted = terms.filter((term) => /^-./.test(term)).map((term) => term.slice(1));
-    const haystack = normalize(
+    const haystack = foldPunctuation(
       [
         c.id,
-        c.id?.replaceAll("-", " "),
         c.title,
         c.description,
         c.lesson,
@@ -156,16 +155,19 @@ export function filterChallenges(challenges, filters = {}, records = {}, aiFailu
   });
 }
 
+const validProgress = (r) =>
+  r &&
+  Number.isSafeInteger(r.version) &&
+  r.version > 0 &&
+  Number.isSafeInteger(r.attempts) &&
+  r.attempts > 0 &&
+  date(r.last_at);
+
 function sanitizePracticeRecords(parsed) {
   const valid = (r) =>
-    r &&
-    Number.isSafeInteger(r.version) &&
-    r.version > 0 &&
-    Number.isSafeInteger(r.attempts) &&
-    r.attempts > 0 &&
+    validProgress(r) &&
     typeof r.completed === "boolean" &&
-    (r.best_score === null || (r.completed && finite(r.best_score) && r.best_score <= 100)) &&
-    date(r.last_at);
+    (r.best_score === null || (r.completed && finite(r.best_score) && r.best_score <= 100));
   return parsed && typeof parsed === "object" && !Array.isArray(parsed)
     ? Object.fromEntries(
         Object.entries(parsed)
@@ -199,6 +201,17 @@ function readRecords(storage, key, sanitize) {
   const parsed = parseSavedRecords(raw);
   const records = sanitize(parsed);
   return { records, available: true, ...(unreadableRecords(parsed, records) ? { unreadable: true } : {}) };
+}
+
+function writeProgress(storage, key, state, outcome) {
+  if (state.available) {
+    try {
+      (storage || globalThis.localStorage).setItem(key, JSON.stringify(state.records));
+    } catch {
+      state.available = false;
+    }
+  }
+  return { ...state, outcome };
 }
 
 const unreadableRecords = (parsed, records) =>
@@ -284,19 +297,13 @@ export function savePractice(challenge, report, storage) {
       last_at:
         previous && Date.parse(previous.last_at) > Date.parse(report.started_at) ? previous.last_at : report.started_at,
     };
-    try {
-      (storage || globalThis.localStorage).setItem(PRACTICE_KEY, JSON.stringify(state.records));
-      state.available = true;
-    } catch {
-      state.available = false;
-    }
-    return { ...state, outcome };
+    return writeProgress(storage, PRACTICE_KEY, state, outcome);
   }
 }
 
 // Road tests (lab/road-tests.js, scored by lab/examiner.js): eligible manual attempts only, under the
 // same rule as challenge practice, kept apart from it and keyed by test id and authored version: how
-// many attempts and passes, and the best attempt (a pass before a fail, then fewer violations, then
+// many attempts and passes, and the best attempt (a pass before a fail, then fewer automatic failures, then
 // fewer demerits, then the earlier).
 export const ROAD_TEST_KEY = "jev-fsd-road-tests-v1";
 const validBest = (b) =>
@@ -306,21 +313,17 @@ const validBest = (b) =>
   b.demerits >= 0 &&
   Number.isSafeInteger(b.fails) &&
   b.fails >= 0 &&
+  (!b.pass || b.fails === 0) &&
   date(b.at);
 
 function sanitizeRoadTestRecords(parsed) {
   const valid = (r) =>
-    r &&
-    Number.isSafeInteger(r.version) &&
-    r.version > 0 &&
-    Number.isSafeInteger(r.attempts) &&
-    r.attempts > 0 &&
+    validProgress(r) &&
     Number.isSafeInteger(r.passes) &&
     r.passes >= 0 &&
     r.passes <= r.attempts &&
     validBest(r.best) &&
     r.best.pass === r.passes > 0 &&
-    date(r.last_at) &&
     Date.parse(r.best.at) <= Date.parse(r.last_at);
   return parsed && typeof parsed === "object" && !Array.isArray(parsed)
     ? Object.fromEntries(
@@ -351,14 +354,16 @@ export function roadTestStatus(test, records = {}) {
   const record = roadTestRecord(test, records);
   return !record ? "untried" : record.passes ? "passed" : "attempted";
 }
-const better = (a, b) =>
-  a.pass !== b.pass
-    ? a.pass
-    : a.fails !== b.fails
-      ? a.fails < b.fails
-      : a.demerits !== b.demerits
-        ? a.demerits < b.demerits
-        : Date.parse(a.at) < Date.parse(b.at);
+// The v1 record counts every failure, including the single entry for exceeding the demerit allowance.
+export const automaticFailures = (attempt, maxDemerits) =>
+  Math.max(0, attempt.fails - Number(attempt.demerits > (maxDemerits ?? 10)));
+
+function better(a, b, maxDemerits) {
+  if (a.pass !== b.pass) return a.pass;
+  const diff = automaticFailures(a, maxDemerits) - automaticFailures(b, maxDemerits);
+  if (diff) return diff < 0;
+  return a.demerits !== b.demerits ? a.demerits < b.demerits : Date.parse(a.at) < Date.parse(b.at);
+}
 // `sheet` is the examiner's sheet for the report (lab/examiner.js `examine`).
 export function saveRoadTest(test, report, sheet, storage) {
   const attempt =
@@ -383,17 +388,11 @@ export function saveRoadTest(test, report, sheet, storage) {
       version: version(test),
       attempts: Math.min(Number.MAX_SAFE_INTEGER, (previous?.attempts || 0) + 1),
       passes: Math.min(Number.MAX_SAFE_INTEGER, (previous?.passes || 0) + (sheet.pass ? 1 : 0)),
-      best: previous && !better(attempt, previous.best) ? previous.best : attempt,
+      best: previous && !better(attempt, previous.best, test.maxDemerits) ? previous.best : attempt,
       last_at:
         previous && Date.parse(previous.last_at) > Date.parse(report.started_at) ? previous.last_at : report.started_at,
     };
-    try {
-      (storage || globalThis.localStorage).setItem(ROAD_TEST_KEY, JSON.stringify(state.records));
-      state.available = true;
-    } catch {
-      state.available = false;
-    }
-    return { ...state, outcome };
+    return writeProgress(storage, ROAD_TEST_KEY, state, outcome);
   }
 }
 
@@ -412,7 +411,7 @@ export function exportPracticeBackup(storage) {
   }
 }
 
-function validatePracticeBackup(data) {
+export function validatePracticeBackup(data) {
   // (the other files this app exports, named, so the wrong one is recognised)
   if (Array.isArray(data) && data.some((entry) => entry && typeof entry === "object" && "started_at" in entry)) {
     throw new Error("This is an exported drive history, not a practice backup. Import it from History instead.");
@@ -549,7 +548,11 @@ export function resetPractice(storage) {
   return withProgressLock(storage, reset, () => ({ available: false }));
   function reset() {
     try {
+      // Reset and its undo need the same cross-tab protection as a restore.
+      if (!storage && !globalThis.navigator?.locks) return { available: false, needsLocks: true };
       const store = storage || globalThis.localStorage;
+      const before = exportPracticeBackup(store);
+      if (!before) return { available: false };
       const practice = store.getItem(PRACTICE_KEY);
       store.removeItem(PRACTICE_KEY);
       try {
@@ -558,7 +561,7 @@ export function resetPractice(storage) {
         if (practice !== null) store.setItem(PRACTICE_KEY, practice);
         return { available: false };
       }
-      return { available: true };
+      return { available: true, before };
     } catch {
       return { available: false };
     }
@@ -580,11 +583,8 @@ export function placesText(maps) {
 // completed cleanly), for the library's "Surprise me". `random` is injectable for tests.
 export function surpriseChallenge(challenges, records = {}, random = Math.random) {
   const untried = challenges.filter((c) => practiceStatus(c, records) === "untried");
-  const pool = untried.length
-    ? untried
-    : challenges.filter((c) => practiceStatus(c, records) !== "completed").length
-      ? challenges.filter((c) => practiceStatus(c, records) !== "completed")
-      : challenges;
+  const preferred = untried.length ? untried : challenges.filter((c) => practiceStatus(c, records) !== "completed");
+  const pool = preferred.length ? preferred : challenges;
   if (!pool.length) return null;
   return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
 }
@@ -617,8 +617,6 @@ export function writeLibraryFilters(filters, storage) {
   }
 }
 
-// ---- Second-thousand batch (lab-arena): library progress, option counts, recency and streaks ----
-
 // How many challenges are untried, attempted and completed cleanly.
 export function libraryProgress(challenges, records = {}) {
   const out = { total: challenges.length, untried: 0, attempted: 0, completed: 0 };
@@ -644,12 +642,6 @@ export function optionCounts(challenges, key, records = {}) {
 }
 export const optionCountText = (name, entry) =>
   entry ? `${name} (${entry.completed ? `${entry.completed}/${entry.total}` : entry.total})` : name;
-
-// Calendar days between two times, in the viewer's time zone.
-const dayNumber = (t) => {
-  const d = new Date(t);
-  return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
-};
 
 // When a challenge was last tried: "today", "yesterday", "3 days ago", or the date after a fortnight.
 export function lastTriedText(lastAt, now = Date.now()) {
@@ -681,15 +673,19 @@ export function sortRecentlyTried(challenges, records = {}) {
   });
 }
 
-// Days in a row, ending today or yesterday, with at least one manual challenge drive (from the saved
-// drive reports' start times). Zero when the last one was longer ago.
-export function practiceStreak(times, now = Date.now()) {
-  const days = new Set(
+export function practiceDays(times) {
+  return new Set(
     times
       .map((t) => Date.parse(t))
       .filter(Number.isFinite)
       .map(dayNumber),
   );
+}
+
+// Days in a row, ending today or yesterday, with at least one manual challenge drive (from the saved
+// drive reports' start times). Zero when the last one was longer ago.
+export function practiceStreak(times, now = Date.now()) {
+  const days = practiceDays(times);
   let day = dayNumber(now);
   if (!days.has(day)) day--;
   let streak = 0;

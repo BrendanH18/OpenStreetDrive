@@ -65,11 +65,8 @@
 //   legitimateStop(snap, clearing)    true when waiting here is legitimate and should not count as deadlock ("end")
 //
 // A hook is a function, or { at, run } to run it at a slot, or a list of those for a feature that acts at
-// two places in one pipeline (emergency vehicles' state and wording). The core runs each hook where the feature's
-// own code used to be, so every result stays exactly as it was. While other features are still written
-// into the core, a slot names the one (or the core step) the hook runs right after in that pipeline;
-// hooks without `at` run at the slot "end". Once every feature is a record (ROADMAP 3.2), registration
-// order alone can place them and the slots can go.
+// two places in one pipeline (emergency vehicles' state and wording). Slots interleave hooks with the core's
+// work. Hooks run in registration order within a slot and default to "end" when they omit `at`.
 //
 // Hooks (and their slots in the core): "beforeRunner" keeps sensing, candidate checks, wording and
 // metrics before the red-light runner's corresponding code. SLOTS lists every supported position.
@@ -118,19 +115,21 @@
 //   pullOverDetour(snap, detour, stopS) true: pulling over for an emergency vehicle to stop at `stopS`
 //                                       drops the lane's `detour` ("end"; run by the emergency record)
 //   brakeDetour(ctx)                    the move `hard_brake` keeps to, or null ("end")
-//   sim(world, snap, predictions)       the forward sims: null, or a checker { wheels, start(), afterLaw(car,
-//                                       wheelsBefore, t), along(s, front, car), near(car, box, obstacle,
-//                                       predictedBox, ahead, side, meeting), reject(c), settle(candidates) }
-//                                       whose rejection comes at its slot: "first", "beforeRunner", "driveways",
-//                                       "streetHazards", "beforeEmergency", "afterParkers", "parking" or "end";
-//                                       `settle` runs after `candidateSettle` and may let a rejection stand down
+//   sim(world, snap, predictions, { startS, horizon })  null or a forward simulation checker (see SLOTS.sim)
+//                                       with start() and reject(c). Optional checks use wheels,
+//                                       afterLaw(car, wheelsBefore, t),
+//                                       along(s, front, car, lateral, t), near(car, box, obstacle, predictedBox,
+//                                       ahead, side, meeting, lastStep, lateral, law).
+//                                       Only "afterMerge" gets reject(c, s, front, lateral).
+//                                       settle(candidates) runs after candidateSettle and may lift a rejection.
 //   predictionIgnore(snap, obstacle, world) true to skip an obstacle in the forward simulations ("end")
 //   predictionStill(world, obstacle)   true: the forward simulations have the obstacle stay where it is ("end")
 //   candidateSettle(snap, candidates)  apply checks that compare candidates after all are judged ("end")
 //   state(snap, state)                  the decision state: "restrictions", "driveways", "streetHazards", "junctions", "rearTraffic",
 //                                       "afterRearTraffic", "beforeTurnaround", "parking"
 //   greenSignalClause(snap, metres)     wording replacing the normal green-light instruction, or null ("end")
-//   outcome(c, snap)                    a candidate's outcome label by its id, or null: "ids"
+//   outcome(c, snap, stopOutcome)       a candidate's outcome label by its id, or null: "ids"
+//                                       stopOutcome(c, distance, landmark) describes the plan and predicted end
 //   slowOutcome(c, snap)                the outcome of a lane candidate slowed for it, or null: "lane", "end"
 //   clause(snap)                        the situation's wording (a sentence or a list), or null: "restrictions",
 //                                       "driveways", "streetHazards", "ice" (after black ice's), "rearTraffic",
@@ -267,6 +266,7 @@
 // Import a record through this registry (or a core module), never on its own: the snowbanks record's simulation
 // reaches sim/npc.js, which loads this registry while that record is still loading
 // (scripts/test_feature_registry.mjs checks each record loads after it).
+import { editDistance } from "../../spelling.js";
 import { featureRecordProblem, featureRegistryProblem, hookEntries, slotOf } from "../feature-schema.js";
 import { setSignalPhaseResolver } from "../signals.js";
 import { fillHookLists, hooks } from "./hook-lists.js";
@@ -800,8 +800,9 @@ export const SLOTS = {
   detour: ["beforeMerge", "laneControl", "parking", "optional", "end"],
   pullOverDetour: ["end"],
 };
+const NOTES = ["busTurnIn", "busYields", "evYield", "flaggerYields", "streetLightsOut", "trainYields"];
 export const recordProblem = (record) => featureRecordProblem(record, SLOTS);
-export const registryProblem = (records) => featureRegistryProblem(records, SLOTS);
+export const registryProblem = (records) => featureRegistryProblem(records, SLOTS, NOTES);
 const problem = registryProblem(FEATURES);
 if (problem) throw new Error(`Feature registry: ${problem}.`);
 freezeDeclarations(FEATURES);
@@ -854,16 +855,6 @@ function nearest(word, candidates) {
     .sort((a, b) => a[1] - b[1])
     .slice(0, 2)
     .map(([c]) => c);
-}
-function editDistance(a, b) {
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++)
-      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[b.length];
 }
 
 // The keys of the features whose hooks run at a slot, in the order they run there: a check on the
@@ -936,10 +927,11 @@ export const controlAt = (world, control, edge) =>
   firstHookResult(CONTROL_REPLACEMENTS, world, control, edge) ?? control;
 export const alternateSignal = (world, id) => firstHookResult(SIGNAL_OVERRIDES, world, id);
 
-// The records with field `name` at `slot` (for data fields such as `metric` and `prompt`).
+// Each record at the slot once, in dispatch order. A record with several notices takes its first one's place.
 export function recordsAt(name, slot) {
   if (!Object.hasOwn(SLOTS, name) || !SLOTS[name].includes(slot)) throw new Error(noSlot(name, slot));
-  return FEATURES.filter((f) => f[name] && slotOf(f[name]) === slot);
+  if (name === "notice") return [...new Set(NOTICES[slot].map(({ record }) => record))];
+  return FEATURES.filter((f) => hookEntries(f[name]).some((entry) => slotOf(entry) === slot));
 }
 
 // A record's notices, each under its own name in the map of what has been announced (the first under the
@@ -947,7 +939,9 @@ export function recordsAt(name, slot) {
 const NOTICES = Object.fromEntries(
   SLOTS.notice.map((slot) => [
     slot,
-    FEATURES.flatMap((f) => hookEntries(f.notice).map((notice, i) => ({ key: i ? `${f.key}/${i}` : f.key, notice })))
+    FEATURES.flatMap((f) =>
+      hookEntries(f.notice).map((notice, i) => ({ key: i ? `${f.key}/${i}` : f.key, record: f, notice })),
+    )
       .filter(({ notice }) => slotOf(notice) === slot)
       .sort((a, b) => a.notice.order - b.notice.order),
   ]),
@@ -1112,13 +1106,13 @@ export const promptLines = (slot) =>
 const DAY = FEATURES.filter((f) => f.day);
 const UTC_OFFSET = FEATURES.filter((f) => f.utcOffset);
 const WEEKDAY = FEATURES.filter((f) => f.weekday);
-function enabled(world, f) {
+export function worldFeatureEnabled(world, f) {
   const state = world[f.property ?? f.key];
-  return state === true || (state?.enabled ?? state?.count > 0);
+  return state === true || Boolean(state?.enabled ?? state?.count > 0);
 }
-export const featureNeedsWeekday = (world) => WEEKDAY.some((f) => enabled(world, f));
-export const featureNeedsDay = (world) => DAY.some((f) => enabled(world, f));
-export const featureNeedsUtcOffset = (world) => UTC_OFFSET.some((f) => enabled(world, f));
+export const featureNeedsWeekday = (world) => WEEKDAY.some((f) => worldFeatureEnabled(world, f));
+export const featureNeedsDay = (world) => DAY.some((f) => worldFeatureEnabled(world, f));
+export const featureNeedsUtcOffset = (world) => UTC_OFFSET.some((f) => worldFeatureEnabled(world, f));
 
 // Supply default decision fields to built-in drivers.
 const DECISION_FIELDS = hooks("decisionFields");
@@ -1154,9 +1148,8 @@ const FEATURES_BY_POSITION = new Map(
 // everything that reads the World is faster for it (scripts/test_sim_speed.mjs).
 // So do those they come to note while driving (NOTES): a World that gained one later would change its hidden class
 // then, and V8 would compile everything that reads it again, in the middle of a drive.
-const NOTES = ["busTurnIn", "busYields", "evYield", "flaggerYields", "streetLightsOut", "trainYields"];
 const WORLD_FIELDS = Object.fromEntries(
-  FEATURES.flatMap((f) => (f.build ? [f.property ?? f.key, f.seen, f.calls] : []))
+  FEATURES.flatMap((f) => [f.property ?? f.key, f.seen, f.calls])
     .concat(NOTES)
     .filter(Boolean)
     .map((name) => [name, { value: undefined, writable: true, enumerable: true, configurable: true }]),

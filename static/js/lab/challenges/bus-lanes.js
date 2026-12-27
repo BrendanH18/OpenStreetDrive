@@ -1,5 +1,5 @@
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt } from "../../map/mapdata.js";
+import { cumulative, pointAt, headingAt } from "../../map/mapdata.js";
 
 export const challenge = {
   id: "bus-lanes",
@@ -35,10 +35,10 @@ export function busLaneScenario(map, challenge) {
       route,
       goal: route.polyline.at(-1),
       traffic_seed: challenge.seed,
-      tags: { length_m: Math.round(route.length || e.length), signals: 0, stops: 0, lefts: 0, rights: 1 },
+      tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 1 },
     };
   }
   throw new Error("No mapped bus-lane block with a right turn for Buses only");
 }
 
-export const scenario = busLaneScenario;
+export { busLaneScenario as scenario };

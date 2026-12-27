@@ -27,9 +27,10 @@ from pathlib import Path
 from typing import Callable, Optional, Tuple
 
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
 from .parse import OsmData
 from .project import Projection
+from .zones import _to_segment as _seg_dist
 
 SCRAMBLES_VERSION = "1"
 NEAR_M = 30.0
@@ -60,13 +61,9 @@ def build_scrambles(
     """The cached scramble crossings for a bbox, built from its raw OSM download if that is on disk
     (it is never downloaded here). None when there is neither."""
     path = scrambles_path(maps_dir, bbox)
-    if not force:
-        cached = load_scrambles(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_scrambles, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     scrambles = scrambles_from_osm(osm, pack)
     log("map: built %s (%d scramble crossings)" % (path.name, len(scrambles["scrambles"])))
     write_json(path, scrambles)
@@ -80,13 +77,6 @@ def says_scramble(tags: dict) -> bool:
     if tags.get("highway") != "crossing" and tags.get("footway") != "crossing" and "crossing" not in tags:
         return False
     return any(WORDS.search(tags.get(k) or "") for k in ("note", "description", "crossing:note"))
-
-
-def _seg_dist(p, a, b) -> float:
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    L2 = dx * dx + dy * dy
-    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
-    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
 
 
 def scrambles_from_osm(osm: OsmData, pack: dict) -> dict:

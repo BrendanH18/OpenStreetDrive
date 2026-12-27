@@ -1,7 +1,7 @@
 // Offline diagnostics for the map data consumed by buses, streetcars and trains.
 import { cumulative, pointAt, projectPoint } from "../map/mapdata.js";
+import { ROUNDED_M, runStopOrder } from "./transit-runs.js";
 
-const ROUNDED_M = 0.051;
 const STOP_END_M = 15;
 const MIN_CROSSING_DEG = 20;
 const MAX_ROAD_SNAP_M = 3.03; // Builder's 3 m snap, plus coordinate rounding.
@@ -105,10 +105,10 @@ function auditTransit(layer, pack, graph, report) {
         report("tram-lane", `${path}.lane`, "Expected a nonnegative lane index for a tram run.");
       if (route.mode !== "tram" && "lane" in run)
         report("bus-lane", `${path}.lane`, "Bus runs select lanes at runtime.", "warning");
-      let length = 0;
+      const order = runStopOrder(ids, graph),
+        length = order.length;
       let complete = true;
       let previous = null;
-      const offsets = new Map();
       for (const [k, id] of ids.entries()) {
         const edgeAt = `${path}.edges[${k}]`;
         const edge = graph.get(id);
@@ -131,9 +131,6 @@ function auditTransit(layer, pack, graph, report) {
             `Edge "${id}" cannot fit lane ${run.lane}. The simulator clamps it.`,
             "warning",
           );
-        if (!offsets.has(id)) offsets.set(id, []);
-        offsets.get(id).push(length);
-        length += edge.length;
         previous = edge;
       }
       if (complete && positive(run.length) && Math.abs(length - run.length) > ROUNDED_M)
@@ -144,7 +141,6 @@ function auditTransit(layer, pack, graph, report) {
           report("duplicate-run", path, "The same public route already uses these edges in this order.");
         signatures.add(sig);
       }
-      let last = -Infinity;
       const placed = new Set();
       for (const [k, stop] of placements.entries()) {
         const stopAt = `${path}.stops[${k}]`;
@@ -159,7 +155,7 @@ function auditTransit(layer, pack, graph, report) {
         if (placed.has(placement))
           report("duplicate-placement", stopAt, "This sign is already placed at the same position.");
         placed.add(placement);
-        if (!offsets.has(stop.edge)) {
+        if (!order.visits.has(stop.edge)) {
           report("off-run-stop", `${stopAt}.edge`, "The stop's street edge is absent from this run.");
           continue;
         }
@@ -168,7 +164,7 @@ function auditTransit(layer, pack, graph, report) {
           report("stop-distance", `${stopAt}.s`, "The stop must be within its street edge.");
           continue;
         }
-        if (edge.pts && knownStops.has(stop.id)) {
+        if (positive(edge.length) && edge.pts && knownStops.has(stop.id)) {
           const cum = roadCumulative(edge, streetGeometry);
           const sign = signById.get(stop.id);
           if (coordinates(sign?.x, sign?.y) && cum?.at(-1) > 0) {
@@ -178,16 +174,14 @@ function auditTransit(layer, pack, graph, report) {
           }
         }
         if (!complete) continue;
-        const positions = offsets.get(stop.edge);
-        const atOrAfterLast = positions.find((offset) => offset + stop.s >= last - ROUNDED_M);
-        if (atOrAfterLast === undefined) {
+        const visit = order.next(stop);
+        if (!visit) {
           report("stop-order", stopAt, "This stop occurs before the preceding stop on the run.", "warning");
           continue;
         }
-        const along = atOrAfterLast + stop.s;
+        const along = visit.offset + stop.s;
         if (along < STOP_END_M - ROUNDED_M || along > length - STOP_END_M + ROUNDED_M)
           report("stop-near-run-end", stopAt, "The stop is within 15 m of the start or end of the run.", "warning");
-        last = along;
       }
     }
   }

@@ -1,7 +1,7 @@
 // Dip your lights: 13th Street East with its streetlights out (sim/high-beams.js). A slower car is
 // 370 m along the car's lane, and another comes the other way, 430 m short of the end of its own.
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt } from "../../map/mapdata.js";
+import { cumulative, pointAt, headingAt } from "../../map/mapdata.js";
 import { Vehicle } from "../../sim/vehicle.js";
 import { NpcPath } from "../../sim/npc.js";
 import { StopMemory } from "../../sim/signals.js";
@@ -37,7 +37,7 @@ export function scenario(map, challenge) {
     goal: route.polyline.at(-1),
     traffic_seed: challenge.seed,
     beamTraffic: { reverse: reverse.id },
-    tags: { length_m: Math.round(route.length), signals: 0, stops: 0, lefts: 0, rights: 0 },
+    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
   };
 }
 

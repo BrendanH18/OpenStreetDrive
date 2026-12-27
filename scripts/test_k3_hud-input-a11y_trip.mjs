@@ -1,9 +1,6 @@
-// Display units, the trip computer and directions (ui/units.js, ui/trip-computer.js,
-// ui/directions.js) and the guidance wording that takes a unit, without a browser.
-// node --experimental-default-type=module scripts/test_k3_hud-input-a11y_trip.mjs
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { currentStep, directionsText, routeSteps, routeSummary, stepAction } from "../static/js/ui/directions.js";
-import { remainingLine, steadyKmh, thenLine } from "../static/js/ui/guidance.js";
+import { remainingLine, thenLine } from "../static/js/ui/guidance.js";
 import { cleanStreak, incidentRate, odometerMark, tripStatusLine } from "../static/js/ui/hud-extras.js";
 import {
   HARD_BRAKE_MPS2,
@@ -29,22 +26,9 @@ import {
   unitLabel,
   unitsPreference,
 } from "../static/js/ui/units.js";
+import { test } from "./named_checks.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
-const memory = () => {
-  const map = new Map();
-  return {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    map,
-  };
-};
 const row = (trip, key, units) => tripRows(trip, units).find(([id]) => id === key)[2];
 // Drives `seconds` at a steady speed (or along `speedAt(t)`), in 60 steps a second.
 const drive = (trip, seconds, speedAt, options = {}) => {
@@ -58,8 +42,18 @@ test("the cluster's figure reads in mph and holds steady as it does in km/h", ()
   assert.equal(steadySpeed(13.89, null, "mph"), 31);
   assert.equal(steadySpeed(13.75, 31, "mph"), 31); // (30.76 mph: within 0.7 of the shown figure)
   assert.equal(steadySpeed(13.2, 31, "mph"), 30);
-  for (const v of [0, 3.3, 13.75, 13.89, 27.6])
-    for (const shown of [null, 49, 50]) assert.equal(steadySpeed(v, shown, "kmh"), steadyKmh(v, shown));
+  for (const [v, fresh, from49, from50] of [
+    [0, 0, 0, 0],
+    [3.3, 12, 12, 12],
+    [13.75, 50, 49, 50],
+    [-13.75, 50, 49, 50],
+    [13.89, 50, 50, 50],
+    [27.6, 99, 99, 99],
+  ]) {
+    assert.equal(steadySpeed(v, null, "kmh"), fresh);
+    assert.equal(steadySpeed(v, 49, "kmh"), from49);
+    assert.equal(steadySpeed(v, 50, "kmh"), from50);
+  }
   assert.equal(steadySpeed(NaN, 3, "mph"), null);
   assert.equal(unitLabel("mph"), "mph");
   assert.equal(unitLabel("kmh"), "km/h");
@@ -161,12 +155,15 @@ test("the average and the moving average differ by the time stopped", () => {
 });
 
 test("the top speed is the fastest the car went, forwards or backwards", () => {
-  const trip = new TripComputer();
-  drive(trip, 2, 8);
-  drive(trip, 2, 14);
-  drive(trip, 2, -3);
-  assert.equal(trip.topSpeed, 14);
-  assert.equal(row(trip, "top", "kmh"), "50 km/h");
+  for (const [speeds, top, label] of [
+    [[8, 14, -3], 14, "50 km/h"],
+    [[2, -3], 3, "11 km/h"],
+  ]) {
+    const trip = new TripComputer();
+    for (const speed of speeds) drive(trip, 2, speed);
+    assert.equal(trip.topSpeed, top);
+    assert.equal(row(trip, "top", "kmh"), label);
+  }
 });
 
 test("stops are counted once each after a second at rest, and not before the car has moved", () => {
@@ -183,14 +180,18 @@ test("stops are counted once each after a second at rest, and not before the car
   assert.equal(row(trip, "stopped", "kmh"), "0:09 · 2 stops");
 });
 
-test("time over the limit counts past the grace, with its share of the moving time", () => {
+test("over-limit share uses moving time past the grace and autopilot share uses distance", () => {
   const trip = new TripComputer();
-  drive(trip, 10, 14, { limit: 13.9, grace: 1 });
+  const road = { limit: 13.9, grace: 1 };
+  assert.equal(row(trip, "auto"), "–");
+  drive(trip, 10, 14, { ...road, autopilot: true });
   assert.equal(trip.overTime, 0);
-  assert.equal(row(trip, "over", "kmh"), "none");
-  drive(trip, 10, 17, { limit: 13.9, grace: 1 });
+  assert.equal(row(trip, "over"), "none");
+  drive(trip, 5, 0, road);
+  drive(trip, 10, 17, road);
   assert.equal(Math.round(trip.overTime), 10);
-  assert.equal(row(trip, "over", "kmh"), "0:10 · 50%");
+  assert.equal(row(trip, "over"), "0:10 · 50%"); // 10 of 20 moving seconds
+  assert.equal(row(trip, "auto"), "45%"); // 140 of 310 metres
   drive(trip, 2, 30, { limit: null });
   assert.equal(Math.round(trip.overTime), 10);
 });
@@ -208,8 +209,7 @@ test("hard brakes are counted once a press and the hardest is kept", () => {
   const jump = new TripComputer();
   jump.sample({ v: 20, psi: 0 }, 1 / 60);
   jump.sample({ v: 0, psi: 0 }, 1 / 60);
-  assert.equal(jump.peakBrake, 0);
-  assert.equal(jump.hardBrakes, 0);
+  assertFields(jump, { peakBrake: 0, hardBrakes: 0 });
 });
 
 test("the hardest cornering comes from speed and how fast the heading turns", () => {
@@ -220,14 +220,6 @@ test("the hardest cornering comes from speed and how fast the heading turns", ()
   assert.equal(row(trip, "cornering", "kmh"), "0.41 g");
   assert.equal(gLine(trip).includes("g left"), true);
   assert.equal(gLine(new TripComputer()), "steady");
-});
-
-test("the share the autopilot drove is by distance", () => {
-  const trip = new TripComputer();
-  assert.equal(row(trip, "auto", "kmh"), "–");
-  drive(trip, 6, 10, { autopilot: true });
-  drive(trip, 2, 10);
-  assert.equal(row(trip, "auto", "kmh"), "75%");
 });
 
 test("the live g line names braking and accelerating", () => {
@@ -304,9 +296,7 @@ test("reset clears the trip, and Copy lists every row with the odometer", () => 
   assert.equal(lines.at(-1), "Odometer: 12.3 km");
   assert.equal(lines.includes("Distance: 0.10 km"), true);
   trip.reset();
-  assert.equal(trip.distance, 0);
-  assert.equal(trip.time, 0);
-  assert.equal(trip.stops, 0);
+  assertFields(trip, { distance: 0, time: 0, stops: 0 });
 });
 
 const TURNS = [
@@ -340,8 +330,8 @@ test("directions list every turn with its leg and end at the destination", () =>
 test("the step in hand follows the car along the route", () => {
   const steps = routeSteps(TURNS, 1200);
   assert.equal(currentStep(steps, 0), 0);
-  assert.equal(currentStep(steps, 238), 0); // (within 3 m of the turn it is still the step in hand)
-  assert.equal(currentStep(steps, 250), 1);
+  assert.equal(currentStep(steps, 242), 0); // The turn at 240 m stays current for three metres.
+  assert.equal(currentStep(steps, 243), 1);
   assert.equal(currentStep(steps, 910), 3);
   assert.equal(currentStep(steps, 5000), 3);
   assert.equal(currentStep(steps, NaN), -1);
@@ -394,5 +384,4 @@ test("the Incidents tab's rate and clean streak wait for enough road", () => {
   assert.equal(cleanStreak(NaN, 300), "");
 });
 
-console.log(`${passed} checks passed`);
 process.exit(0);

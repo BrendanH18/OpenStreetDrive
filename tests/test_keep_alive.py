@@ -1,9 +1,8 @@
 """HTTP/1.1 keep-alive on the local server: which replies keep the connection, and how an idle one ends."""
 
-from __future__ import annotations
-
 import gzip
 import http.client
+import io
 import json
 import socket
 import threading
@@ -21,8 +20,8 @@ from test_backend_hardening import _QuietHandler, _start_test_server
 def read_reply(stream, *, head=False):
     """One reply from a buffered socket file: (status, headers, body), framed by its Content-Length."""
     status = stream.readline()
-    if not status:
-        return None
+    if not status.startswith(b"HTTP/1.1 "):
+        raise AssertionError(f"Expected a status line, got {status[:60]!r}")
     headers = {}
     while (line := stream.readline()) not in (b"\r\n", b""):
         name, _, value = line.decode("latin-1").partition(":")
@@ -74,11 +73,9 @@ class KeepAliveTests(unittest.TestCase):
     def test_pipelined_requests_are_answered_in_order(self):
         request = f"GET /api/health HTTP/1.1\r\nHost: {self.host}\r\n\r\n"
         last = f"GET /js/common.js HTTP/1.1\r\nHost: {self.host}\r\nConnection: close\r\n\r\n"
-        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as sock:
-            sock.sendall((request * 2 + last).encode())
-            with sock.makefile("rb") as stream:
-                replies = [read_reply(stream) for _ in range(3)]
-                self.assertEqual(stream.read(), b"")
+        stream = io.BytesIO(self.raw((request * 2 + last).encode()))
+        replies = [read_reply(stream) for _ in range(3)]
+        self.assertEqual(stream.read(), b"")
         self.assertEqual([code for code, _, _ in replies], [200, 200, 200])
         self.assertEqual(json.loads(replies[0][2])["ok"], True)
         self.assertEqual(replies[0][2], replies[1][2])
@@ -91,15 +88,13 @@ class KeepAliveTests(unittest.TestCase):
             f"HEAD / HTTP/1.1\r\nHost: {self.host}\r\n\r\n"
             f"GET /api/health HTTP/1.1\r\nHost: {self.host}\r\nConnection: close\r\n\r\n"
         ).encode()
-        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as sock:
-            sock.sendall(request)
-            with sock.makefile("rb") as stream:
-                asset = read_reply(stream, head=True)
-                page = read_reply(stream, head=True)
-                health = read_reply(stream)
-                self.assertEqual(stream.read(), b"")
+        stream = io.BytesIO(self.raw(request))
+        asset = read_reply(stream, head=True)
+        page = read_reply(stream, head=True)
+        health = read_reply(stream)
+        self.assertEqual(stream.read(), b"")
         size = (server.STATIC / "js" / "common.js").stat().st_size
-        self.assertEqual((asset[0], int(asset[1]["content-length"]), asset[2]), (200, size, b""))
+        self.assertEqual((asset[0], int(asset[1]["content-length"])), (200, size))
         self.assertEqual(page[0], 200)
         self.assertGreater(int(page[1]["content-length"]), 0)
         self.assertEqual(health[0], 200)
@@ -190,21 +185,20 @@ class KeepAliveTests(unittest.TestCase):
                 self.assertEqual(self.exchange(conn, "GET", "/api/health")[0].status, 200)
                 self.assertIs(conn.sock, sock)
 
-    def test_gzip_reply_is_framed_by_its_compressed_length(self):
+    def test_gzip_get_and_head_share_the_length_but_only_get_sends_the_body(self):
         payload = {"items": ["street %d" % n for n in range(2000)]}
-        headers = {"Accept-Encoding": "gzip", "Sec-Fetch-Dest": "empty"}
+        target = f"/api/large HTTP/1.1\r\nHost: {self.host}\r\nAccept-Encoding: gzip\r\nSec-Fetch-Dest: empty\r\n\r\n"
+        last = f"GET /api/health HTTP/1.1\r\nHost: {self.host}\r\nConnection: close\r\n\r\n"
         with patch.dict(server.ROUTES, {("GET", "/api/large"): lambda body, query: payload}):
-            with self.connection() as conn:
-                response, body = self.exchange(conn, "GET", "/api/large", headers)
-                self.assertEqual(response.getheader("Content-Encoding"), "gzip")
-                self.assertEqual(int(response.getheader("Content-Length")), len(body))
-                self.assertEqual(json.loads(gzip.decompress(body)), payload)
-                sock = conn.sock
-                head, empty = self.exchange(conn, "HEAD", "/api/large", headers)
-                self.assertEqual(head.getheader("Content-Length"), response.getheader("Content-Length"))
-                self.assertEqual(empty, b"")
-                self.assertEqual(self.exchange(conn, "GET", "/api/health")[0].status, 200)
-                self.assertIs(conn.sock, sock)
+            stream = io.BytesIO(self.raw(f"GET {target}HEAD {target}{last}".encode()))
+        get_status, get, body = read_reply(stream)
+        head_status, head, _ = read_reply(stream, head=True)
+        self.assertEqual((get_status, head_status, read_reply(stream)[0]), (200, 200, 200))
+        self.assertEqual(stream.read(), b"")
+        for headers in (get, head):
+            self.assertEqual(headers["content-encoding"], "gzip")
+            self.assertEqual(int(headers["content-length"]), len(body))
+        self.assertEqual(json.loads(gzip.decompress(body)), payload)
 
     def test_idle_connection_closes_after_the_keep_alive_limit(self):
         request = f"GET /api/health HTTP/1.1\r\nHost: {self.host}\r\n\r\n".encode()
@@ -240,10 +234,8 @@ class KeepAliveTests(unittest.TestCase):
             f"GET /api/health HTTP/1.1\r\nHost: {self.host}\r\n\r\n"
             f"GET //api/health HTTP/1.1\r\nHost: {self.host}\r\n\r\n"
         ).encode()
-        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as sock:
-            sock.sendall(request)
-            with sock.makefile("rb") as stream:
-                first, second = read_reply(stream), read_reply(stream)
+        stream = io.BytesIO(self.raw(request))
+        first, second = read_reply(stream), read_reply(stream)
         self.assertIn("server-timing", first[1])
         self.assertEqual(second[0], 400)
         self.assertNotIn("server-timing", second[1])

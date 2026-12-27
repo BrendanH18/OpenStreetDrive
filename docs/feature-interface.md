@@ -181,10 +181,10 @@ are pushed in audit order, and failures are a list. A hook therefore runs at a *
 pipeline where the feature's own code used to be. While other features are still written into the core, a
 slot marks a point in the pipeline (`"driveways"` covers the driveway reversers and the hooks that
 follow them, `"restrictions"` follows turn restrictions, `"first"` runs before everything, and `"end"`
-runs after the rest). `SLOTS` in `index.js` lists the slots the core runs for each hook;
-`hooks()` refuses a slot the core never runs, and loading the registry refuses a record with a hook at
-one, so a misspelt slot cannot silently do nothing (`scripts/test_feature_registry.mjs` checks both, and
-that the core calls every slot).
+runs after the rest). `SLOTS` in `index.js` lists the slots the core runs for each hook.
+Both `hooks()` and the registry loader reject unknown slots. `scripts/test_feature_registry.mjs`
+checks these errors and the core's slot lookups. `scripts/test_feature_exit.mjs` steps a World
+and counts calls to a street-hazard audit.
 
 Where order provably does not matter the hooks share one place: the speed ceilings that are a plain
 `Math.min`, the forward-sim checks (each sets only its own flag), traffic's holds (each stops it with
@@ -197,9 +197,10 @@ two sentences), pushed in its order.
 `static/js/sim/registry-report.js` reads the registry without running a hook. In the browser console,
 `const r = await import(new URL("js/sim/registry-report.js", document.baseURI))`, then:
 
-- `r.slotTable()`: every hook and data field in `SLOTS`, each slot in its declared order and the
-  features there in the order they run; `r.sharedSlots()` keeps the slots two or more features share
-  (where registration order decides a result) and `r.idleSlots()` those no feature uses yet.
+- `r.slotTable()` lists every hook and data field in `SLOTS`, with slots in declaration order.
+  Notices run in ascending numeric order. The table lists each feature once at its first notice
+  in the slot. Other shared slots use registration order. `r.sharedSlots()` lists slots with two
+  or more features and `r.idleSlots()` those no feature uses yet.
 - `r.featureHooks(key)` and `r.featureCard(key)`: one record's hooks with its place at each slot, and
   what it declares (flag, World fields, metric, view, sound, notices, hook count).
   `r.hookPosition(name, slot, key)` is its place at one slot, or -1.
@@ -210,8 +211,8 @@ two sentences), pushed in its order.
   words a road-rule rejection the core already words (`CORE_FLAG_TEXT` in `brain/tracks.js`, which its
   text would silently replace), and `unrequested_hook` a hook at a slot no loaded module has asked for
   (`requestedHookLists()` in `sim/features/hook-lists.js`), so one that does not run in this page.
-- `r.registryFingerprint()`: a 16-digit hash of the registration order and every hook's slot, the same
-  in two pages that run the same features at the same places.
+- `r.registryFingerprint()` hashes registration order, every hook's slot and each notice's slot and
+  numeric order in declaration order. The result has 16 hexadecimal digits.
 
 A misspelt hook, slot, notice slot or build position fails with the names it could have been
 (`no slot "nowhere" for sense; its slots are ...`, `no hook has that name (did you mean sense?)`).
@@ -221,7 +222,7 @@ fails when it is out of date and rewrites it with `--write`.
 
 <!-- hook-table:start -->
 
-41 features; registry fingerprint `c35bbe3132dfba57`; 0 declared slots have no feature (`idleSlots()`).
+41 features; registry fingerprint `408182d27954f5ed`; 0 declared slots have no feature (`idleSlots()`).
 
 | Hook | Slot | Features, in run order |
 |---|---|---|
@@ -234,12 +235,12 @@ fails when it is out of date and rewrites it with `--write`.
 | `notice` (data) | `first` | emergency, buses |
 | `notice` (data) | `afterCrosswalk` | schoolBuses, streetcars, trains |
 | `notice` (data) | `beforeMerge` | workZones, closures |
-| `notice` (data) | `beforePlow` | vans, outages, plows, nightFlash |
+| `notice` (data) | `beforePlow` | nightFlash, outages, vans, plows |
 | `notice` (data) | `parking` | park, hazards |
 | `notice` (data) | `afterTraffic` | passCyclists |
-| `notice` (data) | `beforeLeftOnRed` | calming, sunGlare, contraflow, redRunners, driveways, balls, potholes, geese, officers, tailgaters, ice, snowbanks, puddles, parkers, roadClosures |
+| `notice` (data) | `beforeLeftOnRed` | contraflow, redRunners, driveways, potholes, balls, geese, tailgaters, roadClosures, officers, ice, puddles, snowbanks, parkers, calming, sunGlare |
 | `notice` (data) | `afterTurnNotice` | leftOnRed |
-| `notice` (data) | `end` | guards, scrambles |
+| `notice` (data) | `end` | scrambles, guards |
 | `notice` (data) | `beforeZone` | roadside |
 | `signalLamp` | `end` | outages |
 | `eventBadge` | `end` | workZones, outages |
@@ -394,7 +395,7 @@ fails when it is out of date and rewrites it with `--write`.
 | `trafficSignalPolicy` | `end` | nightFlash |
 | `visibleSignalPolicy` | `end` | nightFlash |
 | `signalClause` | `end` | nightFlash |
-| `resetContact` | `end` | restrictions, redRunners, emergency, schoolBuses, streetcars, trains, workZones, plows, closures, passCyclists, park |
+| `resetContact` | `end` | restrictions, redRunners, emergency, buses, schoolBuses, streetcars, trains, workZones, plows, closures, passCyclists, amberLights, park |
 | `controlSense` | `end` | officers |
 | `junctionPlan` | `end` | officers |
 | `trafficControl` | `end` | officers |
@@ -719,15 +720,15 @@ feature has at that stage.
 | `officers` | 1 | 3 | 3 | 1 | 3 | 5 | 2 |  | 2 | 1 | 5 |  |
 | `tailgaters` |  | 3 |  | 6 | 5 | 2 | 2 |  | 2 | 1 | 6 |  |
 | `ice` | 2 | 4 |  | 4 | 4 | 2 | 1 |  | 2 | 1 | 5 |  |
-| `snowbanks` | 4 | 6 |  | 7 | 5 | 4 | 2 |  | 2 | 1 | 5 |  |
+| `snowbanks` | 4 | 7 |  | 5 | 5 | 4 | 2 |  | 3 | 1 | 5 |  |
 | `puddles` | 1 | 4 |  | 4 | 5 | 2 | 1 |  | 2 | 1 | 5 |  |
-| `parkers` |  | 3 |  | 3 | 5 | 4 | 6 |  | 2 | 1 | 6 |  |
-| `emergency` | 2 | 4 |  | 6 | 10 | 5 | 8 |  | 1 |  | 3 |  |
+| `parkers` |  | 3 |  | 3 | 5 | 4 | 5 |  | 3 | 1 | 6 |  |
+| `emergency` | 2 | 5 |  | 6 | 10 | 5 | 8 |  | 1 |  | 3 |  |
 | `roadClosures` | 1 | 5 |  | 3 | 5 | 4 | 3 | 2 | 2 | 1 | 4 |  |
-| `buses` | 1 | 5 |  | 3 | 7 | 2 | 8 |  | 1 |  | 2 |  |
+| `buses` | 2 | 5 |  | 3 | 7 | 2 | 8 |  | 1 |  | 2 |  |
 | `schoolBuses` | 2 | 5 |  | 3 | 6 | 2 | 4 |  | 1 |  | 2 |  |
 | `streetcars` | 2 | 5 |  | 3 | 6 | 2 | 5 |  | 1 |  | 2 |  |
-| `trains` | 2 | 5 |  | 4 | 6 | 2 | 3 |  | 1 |  | 3 |  |
+| `trains` | 2 | 5 |  | 3 | 6 | 2 | 4 |  | 1 |  | 3 |  |
 | `collection` | 1 | 1 |  |  | 1 |  | 3 |  | 2 | 1 | 1 |  |
 | `vans` | 2 | 7 |  | 4 | 6 | 3 | 5 |  | 1 | 1 | 5 |  |
 | `roadside` | 3 | 5 |  | 2 | 6 | 1 | 1 |  |  | 1 | 4 |  |
@@ -741,7 +742,7 @@ feature has at that stage.
 | `passCyclists` | 1 | 6 |  | 5 | 10 | 3 | 1 |  | 2 | 1 | 1 |  |
 | `nightFlash` | 1 |  | 6 |  | 3 |  | 1 |  | 1 |  | 1 |  |
 | `leftOnRed` |  | 1 | 1 |  | 2 |  | 1 |  | 2 |  | 1 |  |
-| `amberLights` |  | 1 | 1 | 4 | 5 | 2 | 2 |  | 3 | 1 |  |  |
+| `amberLights` | 1 | 1 | 1 | 4 | 5 | 2 | 2 |  | 3 | 1 |  |  |
 | `busLanes` |  | 1 |  | 2 | 4 | 2 | 6 | 2 | 2 | 1 | 1 |  |
 | `park` | 1 | 4 |  | 9 | 8 | 4 | 1 |  | 2 | 4 | 1 |  |
 | `hazards` | 2 | 7 |  |  | 3 |  | 1 |  |  | 1 | 3 |  |
@@ -943,7 +944,7 @@ traffic, parked cars and people itself; `main.js` calls it and neither names a f
 | Field | What the feature declares |
 |---|---|
 | `scenery: { order, build(map) }` | Scenery of the map alone, added before the World exists (bus stops, tracks). |
-| `mount: { order, run({ view, scene, world, map }), frame?, signals?, end? }` | Its scene objects for this World. `run` returns null while the feature is off, or what it mounted, which is kept under the record's key for its notices to read. `frame(mounted, { view, world, fleet, people, camera, dt, lightsOn })` runs once a frame and `signals(mounted)` as the signal lamps change. `end(mounted)` runs as the drive leaves the street ([below](#one-page-many-drives)). |
+| `mount: { order, run({ view, scene, world, map }), frame?, signals?, end? }` | Its scene objects for this World. `run` returns null while the feature is off, or what it mounted, which is kept under the record's key for its notices to read. `frame(mounted, { view, world, fleet, people, camera, dt, lightsOn, t, seek, drawDt, cut })` runs once a frame. Actors use elapsed seconds `dt` and the interpolated clock `t`. A replay seek sets `seek` so they can reset their poses. Camera effects use `drawDt`, which keeps advancing in Photo mode, and `cut` marks a change of shot. `signals(mounted)` runs as the signal lamps change. `end(mounted)` runs as the drive leaves the street ([below](#one-page-many-drives)). |
 | `vehicles: { [kind]: { create, sync, roadEffects?, onRails?, minimap? } }` | The mesh and animator of a kind of traffic. `sync(mesh, pose, dt, t, lightsOn, replay)` gets the recorded pose and replay time during review, including at the final checkpoint. The minimap can mark the kind (`"emergency"` or `"transit"`). |
 | `traffic: { order, list(world), after?, minimap? }` | Road users it keeps outside the fleet, drawn and interpolated as traffic, in replays too. |
 | `parked: { order, flag?, create?, sync? }` | A parked car with `car[flag]` set gets a mesh of its own instead of a place in the batch; `sync` animates the feature's own each frame. |
@@ -996,8 +997,10 @@ with the roadside renderer.
 in one file ([`scripts/fixtures/throwaway-feature.js`](../scripts/fixtures/throwaway-feature.js)), with
 one import and one `FEATURES` entry applied to the registry's source as it loads, and checks that the
 World option and state, the free-drive flag, a challenge's option, the step, sensing, the model prompt,
-metrics, HUD notices, event badges and every kind of view pick it up with no other file changed. It
-also checks that `main.js`, the adapter and the shared renderers read no feature's World or fleet state
+metrics, HUD notices, event badges and every kind of view pick it up with no other file changed.
+The throwaway feature observes the World options passed to its build hook for every challenge,
+road test and compound drive, including a test drive with a counted option.
+The test also checks that `main.js`, the adapter and the shared renderers read no feature's World or fleet state
 and import no feature's own module.
 
 To start one, `featureScaffold({ key, title, metric, failure })` in
@@ -1018,7 +1021,7 @@ modules, its challenge module and its test):
 | `lab/challenges.js` | The challenge's own registration: its import and its `MODULES` entry. The challenge turns the feature's World option on under the feature's key (`geese: true`); `setupChallenge` passes it through. |
 | `scripts/test_feature_registry.mjs` | The list of registered keys it asserts, in registration order. |
 | `scripts/ci_test_times.json` | The measured seconds of its test, for the CI shards (an unlisted file counts as the median). |
-| `AGENTS.md`, `docs/reference/` | Its row in the opt-in table, its reference page, and any rule agents must keep. |
+| [Opt-in features](reference/opt-in-features.md), `docs/reference/`, `AGENTS.md` | Add the feature's table row and reference page. Put project rules in `AGENTS.md`. |
 | `ui/drive-audio.js` | Only for a sound that does not exist yet: the record's `sound` names a drive sound and gives the distance to its nearest source. |
 | Map pipeline and loaders | Only for a feature that needs a new map layer (`jev/osm/`, and each place that loads every layer). |
 
@@ -1030,8 +1033,9 @@ These still name older features, and a new feature does not touch them:
   features use `perceptionLine`,
   `perceptionFocus` and `perceptionRejections`. The exit check lists the three feature modules it still
   imports, and that list may only shrink.
-- **`setupChallenge`** (`lab/evaluation.js`) still lists the options of the 29 features whose challenges
-  predate the pass-through, under the names those challenges use (`hidden` for hidden hazards).
+- **`setupChallenge`** (`lab/evaluation.js`) translates the older `hidden` flag to `hazards`.
+  Registered World options pass through under their own keys, including numeric counts.
+  The registry defaults missing flags to false and missing counts to zero.
 - **`brain/brain.js`** keeps the destination-parking planner (`autopilot.parker`), which `main.js`
   clears when a route is replaced.
 
@@ -1081,9 +1085,9 @@ node --experimental-default-type=module scripts/test_model_recording.mjs
 
 Choose a city map and weather that exercise the batch. For example, Victoria contains the bundled
 scramble crossing, and the optional final `bench` argument selects weather. Compare the output
-directories with `node scripts/registry_parity.mjs compare "$before" "$after"`. The check compares
-the complete benchmark configuration, summary and individual results, both arena drivers' full
-traces and results, and both system prompts. It discards wall time, decision latency, run timestamps
+directories with `node scripts/registry_parity.mjs compare "$before" "$after"`. Each side needs a
+benchmark configuration, summary and at least one result, drives with full traces for both arena
+drivers, and two nonblank system prompts. The comparison discards wall time, decision latency, run timestamps
 and benchmark source identifiers. Simulation times, incidents, audit fields, candidate IDs, array
 order, map fingerprints and route fingerprints still have to match.
 
@@ -1092,7 +1096,8 @@ order, map fingerprints and route fingerprints still have to match.
 Feature migrations and other refactors that preserve scene structure should match every scene.
 For intentional structural changes such as instancing, explain the expected graph differences
 and check the rendered result as well. On Boat, archive the before commit into a temporary directory, copy
-[`render_parity.mjs`](../scripts/render_parity.mjs) into its `scripts/`, and capture from each tree:
+[`render_parity.mjs`](../scripts/render_parity.mjs) and [`render_digest.mjs`](../scripts/render_digest.mjs)
+into its `scripts/` directory and capture from each tree.
 
 ```sh
 node --experimental-default-type=module scripts/render_parity.mjs capture "$output.json"

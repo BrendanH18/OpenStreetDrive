@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { costs, measuredTimes, plan, testFiles } from "./ci_shard.mjs";
+import { costs, measuredTimes, plan, roundEstimate, testFiles } from "./ci_shard.mjs";
 import { annotate, checkFiles, isMain, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/node_checks.mjs [options] [FILE...]
@@ -97,7 +97,11 @@ function parseArgs(argv) {
       if (name === "node-arg") {
         if (!value.startsWith("-") || value === "-")
           throw new Error("--node-arg must be a Node flag; put flag values after '='.");
-        if (/^(?:-[peci]|--(?:eval|print|check|interactive|test|run|watch)(?:=|$))/.test(value))
+        const flag = value.split("=", 1)[0].replaceAll("_", "-");
+        if (
+          /^(?:-[pecihv]|--(?:eval|print|check|interactive|test|run|watch)$)/.test(flag) ||
+          /^--(?:version|help|v8-options|completion-bash|prof-process)$/.test(flag)
+        )
           throw new Error(`--node-arg ${value} changes how Node runs the check file.`);
         opts.nodeArgs.push(value);
       } else opts[name] = value;
@@ -166,18 +170,21 @@ function selectionFiles(file) {
   });
 }
 
+// Resolve the parent before normalising "..", retaining the check's own name for filters and timing.
+function checkPath(file, base = process.cwd()) {
+  const raw = path.isAbsolute(file) ? file : `${base}${path.sep}${file}`;
+  const parent = path.dirname(raw);
+  if (!statSync(parent, { throwIfNoEntry: false })?.isDirectory()) return raw;
+  return path.join(realpathSync.native(parent), path.basename(raw));
+}
+
 function rerunPath(saved, label) {
-  if (!saved || !path.isAbsolute(saved)) return path.resolve(REPO, saved ?? label);
   // Older CI reports stored the runner's absolute path alongside a repo-relative label.
-  const local = path.resolve(REPO, label);
-  if (
-    !path.isAbsolute(label) &&
-    !path.isAbsolute(reportPath(local)) &&
-    !statSync(saved, { throwIfNoEntry: false }) &&
-    statSync(local, { throwIfNoEntry: false })?.isFile()
-  )
-    return local;
-  return saved;
+  if (saved && path.isAbsolute(saved) && !path.isAbsolute(label) && !statSync(saved, { throwIfNoEntry: false })) {
+    const local = checkPath(label, REPO);
+    if (!path.isAbsolute(reportPath(local)) && statSync(local, { throwIfNoEntry: false })?.isFile()) return local;
+  }
+  return checkPath(saved ?? label, REPO);
 }
 
 function rerunFiles(file, includeSkipped) {
@@ -196,11 +203,19 @@ function rerunFiles(file, includeSkipped) {
         !report.skipped_paths.every(validLabel)))
   )
     throw new Error(`${file}: expected a Node check report.`);
-  const failed = report.checks.filter((check) => !check.ok).map((check) => rerunPath(check.path, check.file));
-  if (includeSkipped)
-    failed.push(...report.skipped.map((label, index) => rerunPath(report.skipped_paths?.[index], label)));
-  if (!failed.length) throw new Error(`${file}: no checks to rerun.`);
-  return failed;
+  // Passing and skipped checks remain inputs even when only failures are dispatched.
+  const inputs = [];
+  const requested = new Set();
+  const add = (source, run) => {
+    if (run) requested.add(source);
+    // An old report can name an omitted check whose directory no longer exists here.
+    if (run || statSync(path.dirname(source), { throwIfNoEntry: false })?.isDirectory()) inputs.push(source);
+  };
+  for (const check of report.checks) add(rerunPath(check.path, check.file), !check.ok);
+  for (const [index, label] of report.skipped.entries())
+    add(rerunPath(report.skipped_paths?.[index], label), includeSkipped);
+  if (!requested.size) throw new Error(`${file}: no checks to rerun.`);
+  return { checks: Array.from(requested, (file) => ({ file, label: file })), inputs };
 }
 
 // CPU seconds of the children this process has waited for, with their threads and the programs they
@@ -331,20 +346,24 @@ export function withinBudget(checks, cost, budget) {
   const kept = new Set();
   let spent = 0;
   for (const check of [...checks].sort((a, b) => cost(a) - cost(b) || byLabel(a, b))) {
-    if (spent + cost(check) > budget) break;
-    spent += cost(check);
+    spent = roundEstimate(spent + cost(check));
+    if (spent > budget) break;
     kept.add(check);
   }
   return checks.filter((check) => kept.has(check));
 }
 
-function queueChecks({ files = [], match, exclude, rerun, selection, order = "measured", times, budget, ...opts }) {
-  const requested = rerun ? rerunFiles(rerun, opts["include-skipped"]) : files;
-  const checks = selection
-    ? selectionFiles(selection)
-    : requested.length
-      ? [...new Map(requested.map((f) => [path.resolve(f), f])).entries()].map(([file, label]) => ({ file, label }))
-      : testFiles().map((f) => ({ file: path.join(SCRIPTS, f), label: `scripts/${f}` }));
+function expandChecks({ files = [], rerun, selection, ...opts }) {
+  if (rerun) return rerunFiles(rerun, opts["include-skipped"]);
+  if (selection) return { checks: selectionFiles(selection) };
+  if (!files.length)
+    return { checks: testFiles().map((f) => ({ file: path.join(SCRIPTS, f), label: `scripts/${f}` })) };
+  const checks = [...new Map(files.map((f) => [checkPath(f), f]))].map(([file, label]) => ({ file, label }));
+  return { checks, inputs: files };
+}
+
+function queueChecks(opts, checks = expandChecks(opts).checks) {
+  const { match, exclude, order = "measured", times, budget } = opts;
   let selected = checks.filter(({ file }) => {
     const name = path.basename(file);
     return (!match || name.includes(match)) && (!exclude || !name.includes(exclude));
@@ -442,7 +461,7 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
     `node-checks: ${results.length - failed.length} of ${total} passed in ${wall.toFixed(0)} s ` +
       `(${busy.toFixed(0)} s of checks, ${parallel} at a time; lowest free memory ${(lowestFree / 2 ** 30).toFixed(1)} GiB)`,
   );
-  if (opts.slowest !== 0) {
+  if (opts.slowest !== 0 && results.length) {
     log("node-checks: slowest:");
     for (const r of [...results].sort((a, b) => b.seconds - a.seconds || byLabel(a, b)).slice(0, opts.slowest ?? 8))
       log(`  ${r.seconds.toFixed(1).padStart(6)} s  ${r.label}`);
@@ -458,35 +477,42 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
 // flaky (it depends on timing, order or load, which lockstep checks must not); one that fails in
 // every round is simply failing. Exit 1 for either.
 export async function repeatChecks(opts, log, selected) {
-  const tally = new Map();
+  const tally = new Map(selected.map(({ label }) => [label, { pass: 0, fail: 0, skip: 0, seconds: [] }]));
   let rounds = 0;
   for (let round = 1; round <= opts.repeat && !opts.signal?.aborted; round++) {
     log(`node-checks: round ${round} of ${opts.repeat}`);
-    const run = await runChecks({ ...opts, slowest: 0 }, log, [...selected]);
+    const run = await runChecks({ ...opts, slowest: 0 }, log, selected);
     rounds = round;
+    for (const label of run.skipped) tally.get(label).skip++;
     for (const r of run.results) {
-      const t = tally.get(r.label) ?? { pass: 0, fail: 0, seconds: [] };
+      const t = tally.get(r.label);
       if (r.ok) t.pass++;
       else t.fail++;
       t.seconds.push(r.seconds);
-      tally.set(r.label, t);
     }
   }
   const rows = [...tally].sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const flaky = rows.filter(([, t]) => t.pass && t.fail);
-  const failing = rows.filter(([, t]) => !t.pass);
+  const failing = rows.filter(([, t]) => t.fail && t.fail === rounds);
+  const incomplete = rows.filter(([, t]) => t.skip && !(t.pass && t.fail));
+  const counts = (t) => `${t.pass} passed, ${t.fail} failed${t.skip ? `, ${t.skip} skipped` : ""}`;
   const spread = (t) => `${Math.min(...t.seconds).toFixed(1)}-${Math.max(...t.seconds).toFixed(1)} s`;
   log(`node-checks: ${rounds} round${rounds === 1 ? "" : "s"} of ${selected.length} files`);
   if (flaky.length) {
     log("node-checks: flaky (passed in some rounds, failed in others):");
-    for (const [label, t] of flaky) log(`  ${label}: ${t.pass} passed, ${t.fail} failed, ${spread(t)}`);
+    for (const [label, t] of flaky) log(`  ${label}: ${counts(t)}, ${spread(t)}`);
   }
   if (failing.length) {
     log("node-checks: failed in every round:");
     for (const [label, t] of failing) log(`  ${label}: ${t.fail} failed, ${spread(t)}`);
   }
-  if (!flaky.length && !failing.length) log("node-checks: every check passed in every round");
-  return opts.signal?.reason ?? (flaky.length || failing.length ? 1 : 0);
+  if (incomplete.length) {
+    log("node-checks: skipped in one or more rounds:");
+    for (const [label, t] of incomplete) log(`  ${label}: ${counts(t)}`);
+  }
+  const passed = rows.every(([, t]) => t.pass === opts.repeat);
+  if (passed) log("node-checks: every check passed in every round");
+  return opts.signal?.reason ?? (passed ? 0 : 1);
 }
 
 function report({ results, skipped, skippedPaths, wall, busy, parallel, lowestFree }, opts) {
@@ -516,6 +542,8 @@ function report({ results, skipped, skippedPaths, wall, busy, parallel, lowestFr
   };
 }
 
+const measuredSeconds = (r) => r.cpu ?? r.seconds;
+
 function appendSummary(file, { results, failed, skipped, wall }, timeout, { slowest = 8, times } = {}) {
   const markdown = (value) =>
     String(value)
@@ -538,19 +566,21 @@ function appendSummary(file, { results, failed, skipped, wall }, timeout, { slow
     ...failed.slice(0, 50).map((r) => `- ${markdown(r.label)} — ${markdown(verdict(r, timeout))}`),
   ];
   if (failed.length > 50) lines.push(`- ${failed.length - 50} more failures are listed in the job log.`);
-  const seconds = (r) => `${markdown(r.label)} (${r.seconds.toFixed(1)} s)`;
   if (slowest && results.length) {
     const ranked = [...results].sort((a, b) => b.seconds - a.seconds || byLabel(a, b)).slice(0, slowest);
+    const seconds = (r) => `${markdown(r.label)} (${r.seconds.toFixed(1)} s)`;
     lines.push("", `Slowest: ${ranked.map(seconds).join(", ")}.`);
   }
   // (a passing check the timing table does not list is planned at the median; its measured time is
   // what to add to scripts/ci_test_times.json)
   const unlisted = times ? results.filter((r) => r.ok && !Object.hasOwn(times, path.basename(r.file))) : [];
-  if (unlisted.length)
+  if (unlisted.length) {
+    const measured = (r) => `${markdown(r.label)} (${measuredSeconds(r).toFixed(2)} s)`;
     lines.push(
       "",
-      `Not in the timing table, so planned at the median: ${unlisted.sort(byLabel).map(seconds).join(", ")}.`,
+      `Not in the timing table, so planned at the median: ${unlisted.sort(byLabel).map(measured).join(", ")}.`,
     );
+  }
   const drifted = slowerThanTable(results, times);
   if (drifted.length)
     lines.push(
@@ -568,7 +598,7 @@ export function slowerThanTable(results, times) {
   if (!times) return [];
   return results
     .filter((r) => r.ok && Object.hasOwn(times, path.basename(r.file)))
-    .map((r) => ({ label: r.label, seconds: r.seconds, table: times[path.basename(r.file)] }))
+    .map((r) => ({ label: r.label, seconds: measuredSeconds(r), table: times[path.basename(r.file)] }))
     .filter((d) => d.seconds > 2 * d.table && d.seconds - d.table >= 5)
     .sort((a, b) => b.seconds - b.table - (a.seconds - a.table) || (a.label < b.label ? -1 : 1));
 }
@@ -579,6 +609,7 @@ async function main() {
     console.log(USAGE);
     return;
   }
+  let selected;
   if (opts.affected || opts.since) {
     const { affectedChecks, buildGraph, changedSince } = await import("./import_graph.mjs");
     const changed = opts.since
@@ -587,13 +618,14 @@ async function main() {
           .split(",")
           .map((f) => f.trim())
           .filter(Boolean)
-          .map((f) => path.relative(REPO, path.resolve(f)).split(path.sep).join("/"));
+          .map((f) => path.relative(REPO, checkPath(f)).split(path.sep).join("/"));
     const affected = affectedChecks(buildGraph(REPO), changed);
     if (!affected.length) {
       (opts.json === "-" ? console.error : console.log)(
         `node-checks: no Node check reaches the ${changed.length} changed file${changed.length === 1 ? "" : "s"}`,
       );
-      return 0;
+      if (!opts.json && !opts.summary) return 0;
+      selected = []; // No affected checks: write the report without dispatching the default suite.
     }
     opts.files = affected.map((a) => path.relative(process.cwd(), path.join(REPO, a.file)) || a.file);
     // Why each check was picked, beside the list (stderr, so stdout stays a list of files).
@@ -605,24 +637,20 @@ async function main() {
     if (!shard.files.length) throw new Error(`Shard ${opts.shard} of ${opts.shards} has no Node checks.`);
     opts.files = shard.files.map((f) => path.relative(process.cwd(), path.join(SCRIPTS, f)) || f);
   }
-  const selected = queueChecks(opts);
+  const { checks, inputs } = expandChecks(opts);
+  selected ??= queueChecks(opts, checks);
   if (opts.list) {
     for (const { label } of selected) console.log(label);
     return;
   }
   const outputs = { json: opts.json === "-" ? undefined : opts.json, summary: opts.summary };
   if (outputs.json || outputs.summary) {
-    checkFiles({}, outputs);
-    const inputs =
-      opts.rerun || opts.selection
-        ? selected.map(({ file }) => file)
-        : opts.files.length
-          ? opts.files
-          : testFiles().map((file) => path.join(SCRIPTS, file));
-    for (const file of inputs) checkFiles({ check: file }, outputs);
-    checkFiles({ rerun: opts.rerun }, outputs);
-    checkFiles({ selection: opts.selection }, outputs);
-    checkFiles({ times: opts.times ?? path.join(SCRIPTS, "ci_test_times.json") }, outputs);
+    for (const file of inputs ?? checks.map((c) => c.file)) checkFiles({ check: file }, outputs);
+    checkFiles(
+      { rerun: opts.rerun, selection: opts.selection, times: opts.times ?? path.join(SCRIPTS, "ci_test_times.json") },
+      outputs,
+      { allowRepeatedInputs: true, stdin: opts.affected === "-" },
+    );
   }
   const cancellation = new AbortController();
   const onSignal = (signal) => {

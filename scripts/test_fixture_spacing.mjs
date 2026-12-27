@@ -1,14 +1,11 @@
-// Roadside fixture spacing (render/fixture-spacing.js): wire poles and park lanterns keep their
-// claim along the curb clear of the simulation's street lamps and of each other, manhole lids stay
-// off lane paint, gutters and other carriageways' curbs, the street-review cases on Tommy Banks Way
-// (Edmonton) and Broadway (Saskatoon) are resolved, and the simulation's scenery is untouched.
-import assert from "./safe_assert.mjs";
+// Recheck the roadside clearances on Edmonton's Tommy Banks Way and Saskatoon's Broadway.
+import assert, { near } from "./safe_assert.mjs";
 import { loadMap } from "./k2_render_world_env.mjs";
 
 const { CURB_CLAIM_M, MAX_SHIFT_M, PAINT_CLEAR_M, CURB_CLEAR_M, curbShifts, spacingReport } = await import(
   "../static/js/render/fixture-spacing.js"
 );
-const { streetFurniture } = await import("../static/js/render/furniture.js");
+const { streetFurniture, wireSpans } = await import("../static/js/render/furniture.js");
 const { streetLids, LID_R } = await import("../static/js/render/roads.js");
 const { pathLamps } = await import("../static/js/render/parks.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
@@ -16,7 +13,8 @@ const { projectPoint } = await import("../static/js/map/mapdata.js");
 const { GUTTER, CURB } = await import("../static/js/map/streets.js");
 
 const GAP = 2 * CURB_CLAIM_M - 1e-6;
-const near = (list, x, y, r) => list.filter((p) => Math.abs(p.x - x) < r && Math.hypot(p.x - x, p.y - y) < r);
+const nearby = (list, x, y) => list.filter((p) => Math.abs(p.x - x) < GAP && Math.hypot(p.x - x, p.y - y) < GAP);
+const geometry = ({ lamps, circles, polygons }) => JSON.stringify({ lamps, circles, polygons });
 
 // --- the shift order ---
 assert.deepEqual(curbShifts("hydrant"), [0], "small pieces never shift");
@@ -30,7 +28,7 @@ const loaded = {};
 for (const [name, key] of Object.entries(MAPS)) {
   const map = loadMap(key);
   const scenery = sceneryFor(map);
-  const before = JSON.stringify(scenery.lamps.map((l) => [l.id, l.x, l.y])) + scenery.circles.length;
+  const before = geometry(scenery);
   // Nothing here may draw from a random stream.
   const random = Math.random;
   Math.random = () => {
@@ -46,20 +44,24 @@ for (const [name, key] of Object.entries(MAPS)) {
     Math.random = random;
   }
   // the simulation's lamps and obstacles are exactly as they were
-  assert.equal(JSON.stringify(scenery.lamps.map((l) => [l.id, l.x, l.y])) + scenery.circles.length, before, name);
+  assert.ok(geometry(scenery) === before, `${name}: placement changed the simulation's lamps or obstacles`);
 
   // tall fixtures: no claim overlaps a street lamp's or another's
   const lamps = scenery.lamps.map(({ x, y }) => ({ x, y }));
   const poles = items.filter((i) => i.kind === "pole");
   const tall = [...poles, ...lanterns];
   for (const p of tall) {
-    assert.equal(near(lamps, p.x, p.y, GAP).length, 0, `${name}: ${p.key ?? "lantern"} beside a street lamp`);
-    assert.equal(near(tall, p.x, p.y, GAP).length, 1, `${name}: ${p.key ?? "lantern"} beside another tall fixture`);
+    assert.equal(nearby(lamps, p.x, p.y).length, 0, `${name}: ${p.key ?? "lantern"} beside a street lamp`);
+    assert.equal(nearby(tall, p.x, p.y).length, 1, `${name}: ${p.key ?? "lantern"} beside another tall fixture`);
   }
   assert.ok((report.moved.pole ?? 0) > 20, `${name}: ${report.moved.pole} poles moved`);
   assert.ok((report.dropped.pole ?? 0) <= (report.moved.pole ?? 0) / 10, `${name}: few poles left out`);
-  // a moved pole stays on its run, within reach of its neighbours' wires
-  for (const p of poles) assert.ok(p.run.startsWith(`${p.edge}:`));
+  for (const p of poles) {
+    const e = map.edges.get(p.edge);
+    const { s, lateral } = projectPoint(e.pts, e.cum, [p.x, p.y]);
+    assert.equal(p.run, `${e.id}:${Math.sign(lateral)}`, p.key);
+    assert.ok(s >= 2 && s <= e.cum.at(-1) - 4, `${p.key} outside the curbside run at ${s} m`);
+  }
 
   // lids: on the asphalt, off the lane paint, and clear of every other carriageway's raised curb
   for (const lid of lids) {
@@ -85,10 +87,19 @@ for (const [name, key] of Object.entries(MAPS)) {
   const { map, items } = loaded.edmonton;
   const lamp = sceneryFor(map).lamps.find((l) => l.id.startsWith("lamp_post:e292:62."));
   assert.ok(lamp, "the street lamp of the review stays");
-  const pole = items.find((i) => i.key === "e292:pole:0");
-  assert.ok(pole, "the pole moves rather than going");
-  assert.ok(Math.hypot(pole.x - lamp.x, pole.y - lamp.y) >= GAP);
-  assert.ok(Math.hypot(pole.x - lamp.x, pole.y - lamp.y) <= GAP + MAX_SHIFT_M);
+  const span = wireSpans(items).find(({ a }) => a.key === "e292:pole:0");
+  assert.equal(span?.b.key, "e292:pole:1", "the wire still reaches the next moved pole");
+  assert.ok(Math.hypot(span.a.x - lamp.x, span.a.y - lamp.y) >= GAP);
+  // The two sites were 60.51 m and 102.36 m along the right boulevard before clearing the lamps.
+  const e = map.edges.get("e292");
+  for (const [pole, station] of [
+    [span.a, 60.51 - 4],
+    [span.b, 102.36 - 1],
+  ]) {
+    const { s, lateral } = projectPoint(e.pts, e.cum, [pole.x, pole.y]);
+    near(s, station, 0.01, pole.key);
+    near(lateral, 4.62, 0.01, pole.key);
+  }
 }
 
 // Broadway (Saskatoon), a divided road: the median-side lane of each carriageway runs under the
@@ -125,4 +136,3 @@ assert.equal(
   again.map((i) => `${i.key}@${i.x},${i.y}`).join("|"),
   loaded.edmonton.items.map((i) => `${i.key}@${i.x},${i.y}`).join("|"),
 );
-console.log("fixture spacing ok");

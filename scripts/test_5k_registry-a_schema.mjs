@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import {
   FEATURES,
@@ -27,15 +27,6 @@ test("registry declarations reject properties the dispatcher would silently skip
   assert.match(recordProblem({ ...record, [Symbol("hidden")]: true }), /record has a symbol field/);
   const hidden = Object.defineProperty({ ...record }, "sense", { value() {} });
   assert.match(recordProblem(hidden), /record.sense must be enumerable/);
-  assert.match(
-    recordProblem({
-      ...record,
-      get sense() {
-        throw new Error("getter called");
-      },
-    }),
-    /record.sense must be a value/,
-  );
   assert.match(
     recordProblem({ ...record, obstacle: { test: () => false, fixedObstacle: true } }),
     /unknown field "fixedObstacle"/,
@@ -82,6 +73,15 @@ test("record validation catches ineffective and contradictory declarations", () 
 test("registry rejects declarations that collide at downstream consumers", () => {
   const other = { ...record, key: "other" };
   assert.match(registryProblem(null), /must be an array/);
+  for (const key of ["vehicleSpec", "bikes", "stepOuts"])
+    assert.match(registryProblem([{ ...record, key, property: "unusedState" }]), new RegExp(`option "${key}"`));
+  for (const [field, name] of [
+    ["property", "ego"],
+    ["property", "audit"],
+    ["seen", "parkHold"],
+    ["calls", "busYields"],
+  ])
+    assert.match(registryProblem([{ ...record, [field]: name }]), new RegExp(`World field "${name}"`));
   assert.match(
     registryProblem([
       { ...record, priority: ["turn"] },
@@ -97,15 +97,20 @@ test("registry rejects declarations that collide at downstream consumers", () =>
     /failure reason "example failed"/,
   );
   const withMarker = { ...record, seen: "met", metric: { ...metric, traceType: "marker", threshold: 1 } };
-  const metric2 = { ...metric, name: "other_count", failure: "other failed", threshold: 1 };
-  assert.match(
-    registryProblem([withMarker, { ...other, seen: "otherMet", metric: { ...metric2, traceType: "marker" } }]),
-    /trace marker "marker"/,
-  );
-  assert.match(
-    registryProblem([withMarker, { ...other, seen: "otherMet", metric: { ...metric2, eventType: "marker" } }]),
-    /replay marker "marker"/,
-  );
+  const counter = (fields) => ({
+    ...other,
+    seen: "otherMet",
+    metric: { ...metric, name: "other_count", failure: "other failed", ...fields },
+  });
+  assert.match(registryProblem([withMarker, counter({ traceType: "marker", threshold: 1 })]), /trace marker "marker"/);
+  assert.match(registryProblem([withMarker, counter({ eventType: "marker" })]), /replay marker "marker"/);
+  const implicit = counter({ name: "marker" });
+  assert.match(registryProblem([implicit, withMarker]), /trace marker "marker"/);
+  assert.match(registryProblem([withMarker, implicit]), /trace marker "marker"/);
+  assert.match(registryProblem([counter({ traceType: "collisions", threshold: 1 })]), /trace marker "collisions"/);
+  assert.equal(registryProblem([withMarker, counter({ name: "marker", trace: false })]), null);
+  const replay = { ...record, seen: "met", metric: { ...metric, eventType: "marker" } };
+  assert.equal(registryProblem([implicit, replay]), null);
   assert.match(
     registryProblem([
       { ...record, seen: "met", coach: { seen: "metDuringCoaching" } },
@@ -173,10 +178,7 @@ test("World construction ignores inherited feature settings", () => {
   const world = {};
   const options = Object.create({ nightFlash: true, amberLights: true });
   buildFeatures(world, options, 1, {}, "early");
-  assert.equal(world.nightFlash, false);
-  assert.equal(world.amberLights, false);
-  assert.equal(world.nightFlashSeen, false);
-  assert.equal(world.amberLightsSeen, false);
+  assertFields(world, { nightFlash: false, amberLights: false, nightFlashSeen: false, amberLightsSeen: false });
   options.amberLights = true;
   buildFeatures(world, options, 2, {}, "early");
   assert.equal(world.amberLights, true);

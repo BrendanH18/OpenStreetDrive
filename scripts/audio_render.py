@@ -17,14 +17,12 @@ import argparse
 import base64
 import json
 import os
-import subprocess
 import sys
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from screen_shots import ROOT, STREET, TIMEOUT_MS, serve
+from screen_shots import STREET, TIMEOUT_MS, comparison_servers
 
 PAGE = Path(__file__).with_suffix(".js")
 # The car heads for a junction a few blocks away with the Rules driver.
@@ -129,13 +127,13 @@ def render(url, name, path, options):
                     f"() => window.__audioRender.drive({{ seconds: {seconds}, setup: {setup}, script: {script} }})"
                 )
                 metrics = save(page.evaluate("(title) => window.__audioRender.report(title)", path.name), path)
-                errors.extend(metrics.pop("errors"))
                 if options.wav:
                     path.with_name(f"{path.name}.wav").write_bytes(
                         base64.b64decode(page.evaluate("() => window.__audioRender.wav()"))
                     )
                 if options.cost:
                     metrics["cost"] = page.evaluate("() => window.__audioRender.cost()")
+            errors.extend(page.evaluate("() => window.__renderErrors ?? []"))
         except Error as error:
             errors.append(str(error).split("\n")[0])
         browser.close()
@@ -151,8 +149,8 @@ def faults(name, m):
         return found
     if m.get("over_ceiling"):
         found.append(f"{m['over_ceiling']} samples at the ceiling")
-    known = [t for t, _ in m.get("events", [])]
     for stem in LOUD_STEMS:
+        known = [event[0] for event in m.get("events", []) if len(event) > 2 and event[2] == stem]
         for click in m.get("stems", {}).get(stem, {}).get("clicks", []):
             # (the start of a sound that is meant to be sudden is no click)
             if not any(-0.02 < click["t"] - t < 0.4 for t in known):
@@ -181,48 +179,35 @@ def main():
         names = wanted
     args.out.mkdir(parents=True, exist_ok=True)
 
-    servers, failed, metrics = [], False, {}
-    with tempfile.TemporaryDirectory() as temporary:
-        base = Path(temporary) / "base"
-        try:
-            trees = [("after", ROOT)]
-            if args.base:
-                subprocess.run(["git", "worktree", "add", "--detach", "-f", str(base), args.base], cwd=ROOT, check=True)
-                trees.append(("before", base))
-            jobs = []
-            for label, tree in trees:
-                process, url = serve(tree)
-                servers.append(process)
-                for name in names:
-                    if label == "before" and name in SHEETS:
-                        continue
-                    key = f"{name}.{label}" if args.base else name
-                    jobs.append((key, name, label, (url, name, args.out / key, args)))
-            with ThreadPoolExecutor(1 if args.cost else args.jobs) as pool:
-                for (key, name, label, _), m in zip(jobs, pool.map(lambda job: render(*job[3]), jobs)):
-                    metrics[key] = m
-                    wrong = faults(name, m)
-                    if name in SHEETS:
-                        print(f"{key}: {len(m) - 2} sounds", flush=True)
-                    else:
-                        stems = ", ".join(f"{k} {v['whole']}" for k, v in m.get("stems", {}).items())
-                        print(
-                            f"{key}: {m.get('loudness')} LUFS (loudest {m.get('loudest')}), peak {m.get('peak')} dB; "
-                            f"{stems}; {len(m.get('events', []))} sounds, {m.get('notices')} notices "
-                            f"({m['rendered_in_s']} s)",
-                            flush=True,
-                        )
-                        if "cost" in m:
-                            print(f"  {json.dumps(m['cost'])} {json.dumps(m['page_ms'])} {json.dumps(m['created'])}")
-                    for line in wrong[:12]:
-                        print(f"  {line}", flush=True)
-                    # (an earlier commit is only there to compare with)
-                    failed = failed or (label == "after" and bool(wrong))
-        finally:
-            for process in servers:
-                process.terminate()
-            if args.base:
-                subprocess.run(["git", "worktree", "remove", "--force", str(base)], cwd=ROOT, check=False)
+    failed, metrics = False, {}
+    with comparison_servers(args.base, after_first=True) as servers:
+        jobs = []
+        for label, url in servers:
+            for name in names:
+                if label == "before" and name in SHEETS:
+                    continue
+                key = f"{name}.{label}" if args.base else name
+                jobs.append((key, name, label, (url, name, args.out / key, args)))
+        with ThreadPoolExecutor(1 if args.cost else args.jobs) as pool:
+            for (key, name, label, _), m in zip(jobs, pool.map(lambda job: render(*job[3]), jobs)):
+                metrics[key] = m
+                wrong = faults(name, m)
+                if name in SHEETS:
+                    print(f"{key}: {len(m) - 2} sounds", flush=True)
+                else:
+                    stems = ", ".join(f"{k} {v['whole']}" for k, v in m.get("stems", {}).items())
+                    print(
+                        f"{key}: {m.get('loudness')} LUFS (loudest {m.get('loudest')}), peak {m.get('peak')} dB; "
+                        f"{stems}; {len(m.get('events', []))} sounds, {m.get('notices')} notices "
+                        f"({m['rendered_in_s']} s)",
+                        flush=True,
+                    )
+                    if "cost" in m:
+                        print(f"  {json.dumps(m['cost'])} {json.dumps(m['page_ms'])} {json.dumps(m['created'])}")
+                for line in wrong[:12]:
+                    print(f"  {line}", flush=True)
+                # (an earlier commit is only there to compare with)
+                failed = failed or (label == "after" and bool(wrong))
     (args.out / "metrics.json").write_text(json.dumps(metrics, indent=1) + "\n")
     return 1 if failed else 0
 

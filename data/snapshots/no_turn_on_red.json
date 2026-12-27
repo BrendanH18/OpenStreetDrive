@@ -57,7 +57,7 @@
         "max_lateral_accel": 0,
         "progress_m": 0.9,
         "lane": "centered",
-        "outcome": "clear, stops 0 m before the line"
+        "outcome": "clear, planned stop in 0.3 m, ends 0.1 m past the line at <0.1 m/s"
       },
       {
         "id": "keep_lane_stop",
@@ -100,7 +100,7 @@
       "type": "choice",
       "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The car is at the line and the signal is red: hold still until it turns green. A sign prohibits this turn on red. Wait at the line while the signal for this turn is red, even if the cross street is empty; the sign does not prohibit turning on green. A right turn is coming in 13 m; `car.target_speed` already accounts for it. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "stop_at_line": "hold lane, approach and stop at the line, +0.9 m, clear, stops 0 m before the line",
+        "stop_at_line": "hold lane, approach and stop at the line, +0.9 m, clear, planned stop in 0.3 m, ends 0.1 m past the line at <0.1 m/s",
         "keep_lane_stop": "hold lane, stop, +0 m, clear",
         "hard_brake": "hold lane, brake hard, +0 m, clear"
       }

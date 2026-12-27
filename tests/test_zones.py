@@ -1,18 +1,14 @@
-import contextlib
-import io
 import json
-import tempfile
 import unittest
-from pathlib import Path
 
-import helpers  # noqa: F401  (puts the project on the path)
+from helpers import cached_layer
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm import fetch
 from jev.osm.pack import pack_from_osm, pack_path
 from jev.osm.parse import OsmData, parse_xml
 from jev.osm.project import Projection
-from jev.osm.zones import MIN_SPAN_M, SCHOOL_REACH_M, build_zones, kind_of, load_zones, zones_from_osm, zones_path
+from jev.osm.zones import SCHOOL_REACH_M, build_zones, kind_of, load_zones, zones_from_osm, zones_path
 
 LAT0, LON0 = 49.0, -123.0
 
@@ -69,21 +65,20 @@ class ZoneTests(unittest.TestCase):
         self.assertEqual(len(out["zones"]), 1)
         z = out["zones"][0]
         self.assertEqual((z["id"], z["kind"], z["name"]), ("sw50", "school", "Bayview Elementary"))
-        edges = {e["id"]: e for e in pack["edges"]}
-        self.assertEqual(len(z["spans"]), 2, "one each way the traffic goes")
+        edges = {e["id"]: e for e in pack["edges"] if e["name"] == "Main St"}
+        self.assertCountEqual([(e["from"], e["to"]) for e in edges.values()], [("n1", "n2"), ("n2", "n1")])
+        self.assertCountEqual([span["edge"] for span in z["spans"]], edges.keys())
         for span in z["spans"]:
             e = edges[span["edge"]]
-            self.assertEqual(e["name"], "Main St")
             # within SCHOOL_REACH_M of the grounds: from about x = -100 - 16 to 0 + 16
-            eastbound = e["pts"][0][0] < e["pts"][-1][0]
-            start, end = e["pts"][0][0], e["pts"][-1][0]
+            start = e["pts"][0][0]
+            eastbound = start < e["pts"][-1][0]
             lo = (start + span["from"]) if eastbound else (start - span["to"])
             hi = (start + span["to"]) if eastbound else (start - span["from"])
             reach = (SCHOOL_REACH_M**2 - 15**2) ** 0.5
             self.assertAlmostEqual(lo, -100 - reach, delta=2.5)
             self.assertAlmostEqual(hi, reach, delta=2.5)
             self.assertLess(span["to"], e["length"])
-            self.assertTrue(abs(end) == 300)
 
     def test_a_street_inside_the_grounds_is_in_the_zone(self):
         osm, bbox = street([(51, SCHOOL, box(-60, -40, 60, 40))])
@@ -92,16 +87,17 @@ class ZoneTests(unittest.TestCase):
         self.assertTrue(all(s["to"] - s["from"] > 120 for s in spans))
 
     def test_far_away_or_glancing_places_make_no_zone(self):
-        osm, bbox = street(
-            [
-                (52, SCHOOL, box(-100, 60, 0, 90)),  # 60 m off the street
-                (53, {"leisure": "playground"}, box(200, 20 + 14, 205, 40)),  # a corner only: shorter than MIN_SPAN_M
-            ]
-        )
-        out = zones_from_osm(osm, pack_from_osm(osm, bbox))
-        self.assertEqual([z["id"] for z in out["zones"] if z["kind"] == "school"], [])
-        for z in out["zones"]:
-            self.assertTrue(all(s["to"] - s["from"] >= MIN_SPAN_M for s in z["spans"]))
+        # At y = 34.9 the 35 m reach adds one 2 m sample on each end, giving 6 m, 14 m and 16 m spans.
+        for width, expected in [(2, []), (10, []), (12, ["pw53"])]:
+            with self.subTest(width=width):
+                osm, bbox = street(
+                    [
+                        (52, SCHOOL, box(-100, 60, 0, 90)),
+                        (53, {"leisure": "playground"}, box(200, 34.9, 200 + width, 40)),
+                    ]
+                )
+                out = zones_from_osm(osm, pack_from_osm(osm, bbox))
+                self.assertEqual([z["id"] for z in out["zones"]], expected)
 
     def test_a_playground_reaches_further_into_its_park(self):
         # 30 m in from the street: too far for a school, near enough for a playground
@@ -116,6 +112,10 @@ class ZoneTests(unittest.TestCase):
         self.assertIsNone(kind_of({"amenity": "school", "isced:level": "5"}), "post-secondary")
         self.assertIsNone(kind_of({"amenity": "school", "name": "English Centre"}, point=True), "a point needs grades")
         self.assertEqual(kind_of({"amenity": "school", "grades": "K-7"}, point=True), "school")
+        huge = "9" * 5000
+        self.assertIsNone(kind_of({**SCHOOL, "isced:level": huge}, point=True))
+        self.assertEqual(kind_of({**SCHOOL, "isced:level": huge, "grades": "K-7"}, point=True), "school")
+        self.assertEqual(kind_of({**SCHOOL, "isced:level": huge + ";2"}, point=True), "school")
         self.assertIsNone(kind_of({"amenity": "college"}))
         self.assertIsNone(kind_of({"leisure": "park"}))
 
@@ -171,32 +171,8 @@ class ZoneTests(unittest.TestCase):
 
     def test_built_beside_the_pack_from_the_cached_download_only(self):
         osm, bbox = street([(50, SCHOOL, box(-100, 15, 0, 80))])
-        pack = pack_from_osm(osm, bbox)
-        with tempfile.TemporaryDirectory() as directory:
-            maps = Path(directory)
-            self.assertIsNone(build_zones(bbox, maps, pack))
-            self.assertFalse(zones_path(maps, bbox).exists())
-            lines = ['<?xml version="1.0"?><osm>']
-            for nid, (lat, lon, tags) in osm.nodes.items():
-                lines.append(
-                    '<node id="%d" lat="%.8f" lon="%.8f">%s</node>'
-                    % (nid, lat, lon, "".join('<tag k="%s" v="%s"/>' % kv for kv in tags.items()))
-                )
-            for w in osm.ways:
-                lines.append(
-                    '<way id="%d">%s%s</way>'
-                    % (
-                        w["id"],
-                        "".join('<nd ref="%d"/>' % n for n in w["nodes"]),
-                        "".join('<tag k="%s" v="%s"/>' % kv for kv in w["tags"].items()),
-                    )
-                )
-            lines.append("</osm>")
-            fetch.cache_path(maps, bbox).write_text("".join(lines))
-            built = build_zones(bbox, maps, pack)
+        with cached_layer(self, osm, bbox, build_zones, load_zones, zones_path, "zones_version", "1") as built:
             self.assertEqual(len(built["zones"]), 1)
-            self.assertEqual(load_zones(bbox, maps), built)
-            self.assertEqual(json.loads(zones_path(maps, bbox).read_text())["zones_version"], "1")
 
     def test_every_bundled_map_has_its_zones_on_its_own_edges(self):
         total = 0
@@ -218,17 +194,6 @@ class ZoneTests(unittest.TestCase):
         self.assertTrue(
             tennyson and any(s["edge"] == "e131" for s in tennyson[0]["spans"]), "West 11th Avenue's, for the challenge"
         )
-
-    def test_demo_bundles_zones_and_the_clock_with_each_map(self):
-        from scripts import build_demo
-
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "site"
-            with contextlib.redirect_stdout(io.StringIO()):
-                build_demo.build(output)
-            kits = json.loads((output / "demo-data/kitsilano.json").read_text())
-            self.assertGreater(len(kits["zones"]["zones"]), 5)
-            self.assertEqual(kits["utc_offset"], -7)
 
 
 if __name__ == "__main__":

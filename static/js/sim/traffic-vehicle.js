@@ -52,6 +52,7 @@ export class TrafficVehicle extends Vehicle {
   side;
   strip;
   stripHold;
+  shuffleMps;
   nudge;
   phShift;
   pdShift;
@@ -90,6 +91,7 @@ export class TrafficVehicle extends Vehicle {
   hazards;
   blockedBy;
   blockedFor;
+  blockedTimes;
   stuck;
 
   // once it has parked

@@ -86,8 +86,26 @@ function answerTable(label, answers) {
   );
 }
 
-function sourceLink(path, label) {
-  return h("a", { href: repositoryArtifactUrl(path) }, label);
+function verdict(drive) {
+  return h(
+    "p",
+    {},
+    h("strong", { class: drive.pass ? "pass" : "fail" }, drive.pass ? "Passed" : "Failed"),
+    drive.failures.length ? ` · ${drive.failures.map(readable).join(", ")}` : "",
+  );
+}
+
+function sources(publication, buildCommit) {
+  const sourceLink = (path, label) => h("a", { href: repositoryArtifactUrl(path, buildCommit) }, label);
+  return [
+    sourceLink(publication.report, "Published result"),
+    sourceLink(publication.recording, "Source recording"),
+    h(
+      "a",
+      { href: `https://github.com/BrendanH18/OpenStreetDrive/commit/${publication.source_commit}` },
+      `Simulation ${publication.source_commit.slice(0, 7)}`,
+    ),
+  ];
 }
 
 // Result rows supply the historical authored version and map fingerprint missing from a summary.
@@ -129,7 +147,7 @@ export function comparisonCandidates(publications, data, publication, drive) {
 const publicationName = (data, p) => `${driverDisplayName(data, p.driver)} · ${p.track}`;
 const pct = (value) => `${value.toFixed(1)}%`;
 
-function comparisonSummary(data, first, second, title, measure) {
+function comparisonSummary(data, first, second, title, measure, buildCommit) {
   const profile = decisionProfile(first.drive, second.drive, measure);
   const coverage = measure === "answer-coverage";
   const requests = measure === "requests";
@@ -170,29 +188,14 @@ function comparisonSummary(data, first, second, title, measure) {
           "div",
           { role: "group", "aria-label": names[i] },
           h("h4", {}, names[i]),
-          h(
-            "p",
-            {},
-            h("strong", { class: d.pass ? "pass" : "fail" }, d.pass ? "Passed" : "Failed"),
-            d.failures.length ? ` · ${d.failures.map(readable).join(", ")}` : "",
-          ),
+          verdict(d),
           h("p", { class: "results-note" }, `${p.model} · ${p.date} · ${p.engine}`),
           h(
             "p",
             { class: "results-note" },
             `${d.decisions} driving decisions · ${d.fallbacks} fallbacks · Flagged choices ${d.flagged_choices ?? "unavailable"}`,
           ),
-          h(
-            "p",
-            { class: "decision-sources" },
-            sourceLink(p.report, "Published result"),
-            sourceLink(p.recording, "Source recording"),
-            h(
-              "a",
-              { href: `https://github.com/BrendanH18/OpenStreetDrive/commit/${p.source_commit}` },
-              `Simulation ${p.source_commit.slice(0, 7)}`,
-            ),
-          ),
+          h("p", { class: "decision-sources" }, sources(p, buildCommit)),
         ),
       ),
     ),
@@ -256,7 +259,7 @@ function comparisonSummary(data, first, second, title, measure) {
   ];
 }
 
-function driveSummary(publication, drive, data, title) {
+function driveSummary(publication, drive, data, title, buildCommit) {
   const flagCounts = Object.entries(drive.flagged_by_check ?? {});
   const counts = [
     ["Driving decisions", drive.decisions],
@@ -277,12 +280,7 @@ function driveSummary(publication, drive, data, title) {
       { class: "results-note" },
       `${mapDisplayName(data, drive.map)} · ${publication.model} · ${publication.engine}`,
     ),
-    h(
-      "p",
-      {},
-      h("strong", { class: drive.pass ? "pass" : "fail" }, drive.pass ? "Passed" : "Failed"),
-      drive.failures.length ? ` · ${drive.failures.map(readable).join(", ")}` : "",
-    ),
+    verdict(drive),
     h(
       "dl",
       { class: "decision-counts" },
@@ -317,19 +315,13 @@ function driveSummary(publication, drive, data, title) {
       "p",
       { class: "decision-sources" },
       h("a", { href: summaryUrl(publication, drive.id).href }, "Link to this summary"),
-      sourceLink(publication.report, "Published result"),
-      sourceLink(publication.recording, "Source recording"),
-      h(
-        "a",
-        { href: `https://github.com/BrendanH18/OpenStreetDrive/commit/${publication.source_commit}` },
-        `Simulation ${publication.source_commit.slice(0, 7)}`,
-      ),
+      sources(publication, buildCommit),
       h("a", { href: appUrl("", { challenge: drive.id }) }, "Drive it"),
     ),
   ];
 }
 
-export function mountRecordedDecisions(root, publications, data, driveName) {
+export function mountRecordedDecisions(root, publications, data, driveName, buildCommit) {
   const runPicker = h("select", { id: "decision-recording" });
   const drivePicker = h("select", { id: "decision-drive" });
   const otherPicker = h("select", { id: "decision-with" });
@@ -391,8 +383,9 @@ export function mountRecordedDecisions(root, publications, data, driveName) {
       ];
     else if (second && !Object.hasOwn(measures, measure))
       content = [h("p", { role: "status" }, "This comparison measure is unavailable. Choose a measure.")];
-    else if (second) content = comparisonSummary(data, { publication, drive }, second, driveName(drive.id), measure);
-    else content = driveSummary(publication, drive, data, driveName(drive.id));
+    else if (second)
+      content = comparisonSummary(data, { publication, drive }, second, driveName(drive.id), measure, buildCommit);
+    else content = driveSummary(publication, drive, data, driveName(drive.id), buildCommit);
     details.replaceChildren(...content.filter(Boolean));
   }
   function chooseDrive(publication, drive) {

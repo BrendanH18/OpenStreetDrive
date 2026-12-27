@@ -6,16 +6,12 @@
 // The sharp-turn limit is the routers' (jev/routing.py SHARP_TURN, sim/npc.js, demo/routing.js): a turn
 // of more than 130 degrees is refused and exactly 130 degrees is allowed.
 
-import { dist, wrapAngle } from "./mapdata.js";
+import { dist, JUNCTION_LINK_M, wrapAngle } from "./mapdata.js";
+import { kmh, round } from "./report-units.js";
 
 export const SHARP_TURN_RAD = (130 * Math.PI) / 180;
 
-const round = (value, places = 1) => {
-  const scale = 10 ** places;
-  return Number.isFinite(value) ? Math.round(value * scale) / scale : null;
-};
 const degrees = (radians) => round((radians * 180) / Math.PI, 1);
-const kmh = (mps) => (Number.isFinite(mps) ? Math.round(mps * 3.6) : null);
 
 function requireMap(map, what) {
   if (!map || typeof map !== "object" || !(map.edges instanceof Map) || !(map.lanes instanceof Map))
@@ -183,33 +179,30 @@ export function reachableFrom(map, fromEdge) {
 // One group holding every edge means any drive can be routed between any two streets.
 export function connectivity(map) {
   requireMap(map, "connectivity");
-  const ids = [...map.edges.keys()];
   const index = new Map(),
     low = new Map(),
     onStack = new Set(),
     stack = [],
     groups = [];
   let counter = 0;
-  const next = (id) => map.successors(id).filter((to) => Math.abs(map.turnAngle(id, to)) <= SHARP_TURN_RAD);
+  function enter(id) {
+    index.set(id, counter);
+    low.set(id, counter++);
+    stack.push(id);
+    onStack.add(id);
+    const out = map.successors(id).filter((to) => Math.abs(map.turnAngle(id, to)) <= SHARP_TURN_RAD);
+    return { id, out, i: 0 };
+  }
   // (Tarjan's algorithm with its own stack of frames: a city map is deeper than the call stack allows)
-  for (const root of ids) {
+  for (const root of map.edges.keys()) {
     if (index.has(root)) continue;
-    const frames = [{ id: root, out: next(root), i: 0 }];
-    index.set(root, counter);
-    low.set(root, counter++);
-    stack.push(root);
-    onStack.add(root);
+    const frames = [enter(root)];
     while (frames.length) {
       const frame = frames.at(-1);
       if (frame.i < frame.out.length) {
         const to = frame.out[frame.i++];
-        if (!index.has(to)) {
-          index.set(to, counter);
-          low.set(to, counter++);
-          stack.push(to);
-          onStack.add(to);
-          frames.push({ id: to, out: next(to), i: 0 });
-        } else if (onStack.has(to)) low.set(frame.id, Math.min(low.get(frame.id), index.get(to)));
+        if (!index.has(to)) frames.push(enter(to));
+        else if (onStack.has(to)) low.set(frame.id, Math.min(low.get(frame.id), index.get(to)));
       } else {
         frames.pop();
         if (frames.length) {
@@ -232,7 +225,7 @@ export function connectivity(map) {
   groups.sort((a, b) => b.length - a.length);
   const largest = groups[0] ?? [];
   return {
-    edges: ids.length,
+    edges: map.edges.size,
     groups: groups.length,
     largest: largest.length,
     outside: groups.slice(1).flat().sort(),
@@ -342,7 +335,16 @@ export function describeJunction(map, nodeId) {
   requireMap(map, "describeJunction");
   const node = map.nodes.get(nodeId);
   if (!node) throw new RangeError(`describeJunction: the map has no node ${String(nodeId)}`);
-  const signal = [...map.intersections.values()].find((inter) => map.junctionNodes(inter).has(nodeId));
+  const signals = [...map.intersections.values()];
+  const signal =
+    signals.find((inter) => inter.vertices?.includes(nodeId)) ??
+    signals.find((inter) => inter.approaches?.some((a) => map.edges.get(a.edge)?.to === nodeId)) ??
+    signals.find((inter) =>
+      inter.approaches?.some((a) => {
+        const edge = map.edges.get(a.edge);
+        return edge?.from === nodeId && edge.length < JUNCTION_LINK_M;
+      }),
+    );
   const roundabout = [...map.roundabouts.values()].find((rb) => (rb.vertices || []).includes(nodeId));
   const incoming = (map.inn.get(nodeId) || []).map((id) => {
     const e = map.edges.get(id);
@@ -383,7 +385,7 @@ export function locate(map, x, y, heading = null) {
     x,
     y,
     on_road: road.distance < 1,
-    distance_to_road_m: Number.isFinite(road.distance) ? round(road.distance, 2) : null,
+    distance_to_road_m: round(road.distance, 2),
     edge: near?.lane.edge ?? null,
     lane: near ? near.lane.idx : null,
     name: near?.lane.edgeRef?.name || "",
@@ -405,8 +407,9 @@ export function locateWords(map, x, y, heading = null) {
     Math.abs(at.lateral_m) < 0.005
       ? "on the lane's centre"
       : `${Math.abs(at.lateral_m).toFixed(2)} m ${at.lateral_m > 0 ? "right" : "left"} of the lane's centre`;
+  const where = at.on_road ? "on" : at.distance_to_road_m === null ? "off" : `${at.distance_to_road_m} m off`;
   const parts = [
-    `${at.on_road ? "on" : `${at.distance_to_road_m} m off`} ${at.name || "an unnamed street"} (${at.edge}, lane ${at.lane + 1} of ${lanes})`,
+    `${where} ${at.name || "an unnamed street"} (${at.edge}, lane ${at.lane + 1} of ${lanes})`,
     `${at.s_m.toFixed(1)} m along`,
     side,
   ];

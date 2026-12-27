@@ -1,22 +1,19 @@
-// The Node runners' new options that need no server: --only-failed (and its held-out refusal),
-// --fail-fast, --list-format markdown, and their help. arena_node.mjs --list works offline, so its
-// --only-failed selection is checked end to end.
+// Offline benchmark and arena CLI checks, including replay preflight and failed-drive selection.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fails, testCli } from "./check_support.mjs";
 
-const scripts = fileURLToPath(new URL(".", import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), "jev-k2-runners-"));
-const node = (script, ...args) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", join(scripts, script), ...args], {
-    encoding: "utf8",
-    timeout: 30_000,
-    // (no server listens here: a check that needs one fails with a connection error instead)
-    env: { ...process.env, PORT: "9" },
-  });
+// An invalid port stops valid inputs at the server boundary, before any network access.
+const node = (script, ...args) => testCli(script, args, { timeout: 30_000, env: { PORT: "0" } });
+const atServer = /local server port must be/;
+const save = (data) => {
+  const path = join(temp, "input.json");
+  writeFileSync(path, JSON.stringify(data));
+  return path;
+};
 
 try {
   // Both runners document every new option.
@@ -29,16 +26,23 @@ try {
   // bench_node: refusals that need no server.
   for (const [args, message] of [
     [["--only-failed", "x.json", "--only", "s1-1"], /--only-failed selects the routes itself/],
-    [["--only-failed", "x.json", "--heldout", "1"], /--only-failed cannot rerun held-out routes/],
     [["--fail-fast", "--trace", "t.json"], /--fail-fast needs a suite to drive/],
     [["--list-format", "markdown"], /--list-format needs --list/],
     [["--list", "--list-format", "yaml"], /--list-format needs --list and json or markdown/],
+  ])
+    fails(node("bench_node.mjs", ...args), message);
+  const noRerun = /--only-failed cannot rerun held-out routes/;
+  for (const args of [
+    ["--heldout", "1"],
+    ["--seed", "101"],
   ]) {
-    const run = node("bench_node.mjs", ...args);
-    assert.equal(run.status, 1, args.join(" "));
-    assert.match(run.stderr, message);
+    fails(node("bench_node.mjs", ...args, "--only-failed", "x.json"), noRerun);
+    fails(node("bench_node.mjs", ...args, "--diagnostics", "1"), /Held-out routes take no --diagnostics/);
+    fails(node("bench_node.mjs", ...args, "--diagnostics", "0"), atServer);
   }
 
+  // Inspect the whole saved input even when the selection would leave out the reserved route.
+  const failed = { id: "s1-1", pass: false };
   // arena_node: --list-format markdown, offline.
   let run = node("arena_node.mjs", "--list", "--list-format", "markdown", "--set", "road-tests");
   assert.equal(run.status, 0, run.stderr);
@@ -84,8 +88,15 @@ try {
       failures: failed.includes(challenge) ? ["collision"] : [],
     })),
   });
-  writeFileSync(join(temp, "arena.json"), JSON.stringify(report({}, [all[3], all[1]])));
-  run = node("arena_node.mjs", "--list", "--set", "all", "--only-failed", join(temp, "arena.json"));
+  const listFailed = (data, set = "all", ...args) =>
+    node("arena_node.mjs", "--list", "--set", set, "--only-failed", save(data), ...args);
+  const reversed = report({}, [all[1], all[3]]);
+  reversed.results.reverse();
+  assert.deepEqual(
+    reversed.results.filter((row) => !row.pass).map((row) => row.challenge),
+    [all[3], all[1]],
+  );
+  run = listFailed(reversed);
   assert.equal(run.status, 0, run.stderr);
   // (in set order, whatever order the report listed them in)
   assert.deepEqual(
@@ -93,23 +104,22 @@ try {
     [all[1], all[3]],
   );
   assert.match(run.stderr, /--only-failed: rerunning/);
-  writeFileSync(join(temp, "open.json"), JSON.stringify(report({ track: "open" }, [all[0]])));
-  run = node("arena_node.mjs", "--list", "--set", "all", "--only-failed", join(temp, "open.json"));
-  assert.equal(run.status, 1);
-  assert.match(run.stderr, /other conditions \(track\)/);
-  run = node("arena_node.mjs", "--list", "--set", "challenges", "--only-failed", join(temp, "arena.json"));
-  assert.match(run.stderr, /other conditions \(set\)/);
-  writeFileSync(join(temp, "clean.json"), JSON.stringify(report({}, [])));
-  run = node("arena_node.mjs", "--list", "--set", "all", "--only-failed", join(temp, "clean.json"));
+  fails(listFailed(report({ track: "open" }, [all[0]])), /other conditions \(track\)/);
+  fails(listFailed(reversed, "challenges"), /other conditions \(set\)/);
+  const clean = report({}, []);
+  run = listFailed(clean);
   assert.equal(run.status, 0);
   assert.match(run.stderr, /every drive in .* passed; nothing to rerun/);
   assert.equal(run.stdout, "");
-  run = node("arena_node.mjs", "--list", "--only-failed", join(temp, "arena.json"), "--only", all[0]);
-  assert.match(run.stderr, /--only-failed selects the drives itself/);
-  assert.match(node("arena_node.mjs", "--list", "--fail-fast").stderr, /--fail-fast needs drives to run/);
-  writeFileSync(join(temp, "bench.json"), JSON.stringify({ config: {}, results: [{ id: "s1-1", pass: false }] }));
-  run = node("arena_node.mjs", "--list", "--set", "all", "--only-failed", join(temp, "bench.json"));
-  assert.match(run.stderr, /is not a saved arena report/);
+  fails(listFailed(reversed, "all", "--only", all[0]), /--only-failed selects the drives itself/);
+  fails(node("arena_node.mjs", "--list", "--fail-fast"), /--fail-fast needs drives to run/);
+  fails(listFailed({ config: {}, results: [failed] }), /is not a saved arena report/);
+  const challenge = all[0];
+  for (const pass of [undefined, null, "false"])
+    fails(listFailed({ ...clean, results: [{ challenge, pass }] }), /boolean pass verdict/);
+  fails(listFailed({ ...clean, results: [{ challenge: " ", pass: false }] }), /not a saved arena report/);
+  for (const results of [[], [{ challenge, pass: false, stopped: true }]])
+    fails(listFailed({ ...clean, results }), /no completed drives/);
   console.log("k2 bench-results runners: ok");
 } finally {
   rmSync(temp, { recursive: true, force: true });

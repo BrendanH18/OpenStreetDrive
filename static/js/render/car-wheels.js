@@ -104,17 +104,18 @@ export function detailedWheel(radius, name) {
     finished(cylinderSolid(inner * 0.76, inner * 0.76, 0.024, 20).rotateX(Math.PI / 2), DISC, FINISH.metal, 0.6),
     finished(cylinderSolid(inner * 0.34, inner * 0.34, 0.12, 10).rotateX(Math.PI / 2), BARREL, FINISH.satin, 0.4),
   ];
-  // the caliper grips the disc behind the axle
-  metal.push(
-    finished(
-      boxSolid(0.075, inner * 0.72, 0.1).translate(-inner * 0.68, inner * 0.12, 0),
-      rim.caliper ?? 0x4a4d52,
-      FINISH.satin,
-      0.8,
-    ),
-  );
   for (const side of [-1, 1]) metal.push(...face(rim, inner, w, side));
   return merged([tire, merged(metal)], true);
+}
+
+// The caliper grips the disc behind the axle. It steers with the wheel but never spins.
+export function brakeCaliper(inner, name) {
+  return finished(
+    boxSolid(0.075, inner * 0.72, 0.1).translate(-inner * 0.68, inner * 0.12, 0),
+    RIMS[name].caliper ?? 0x4a4d52,
+    FINISH.satin,
+    0.8,
+  );
 }
 
 // The spokes, hub and centre cap on one face of the rim. A spoke is a front and two sides, so light picks
@@ -171,6 +172,7 @@ function face(rim, inner, w, side, simple = false) {
   );
   spokes.shaded = true;
   out.push(finished(spokes, rim.color, FINISH.alloy));
+  if (simple) return out;
   const turn = (g) => (side > 0 ? g : g.rotateY(Math.PI));
   out.push(
     finished(
@@ -211,8 +213,8 @@ export function plainWheel(radius, name, distant = false) {
       ...both(finished(ringSolid(inner * 0.72, inner, sides).translate(0, 0, 0.05), BARREL, FINISH.satin, 0.5)),
       ...both(finished(circleSolid(inner * 0.72, sides).translate(0, 0, 0.05), DISC, FINISH.metal, 0.6)),
       ...both(finished(ringSolid(inner - 0.02, inner, sides).translate(0, 0, w), rim.color, FINISH.alloy)),
-      ...face(rim, inner, w, 1, true).slice(0, 1),
-      ...face(rim, inner, w, -1, true).slice(0, 1),
+      ...face(rim, inner, w, 1, true),
+      ...face(rim, inner, w, -1, true),
       ...both(finished(circleSolid(0.055, 8).translate(0, 0, w - 0.004 - rim.dish), rim.color, FINISH.alloy)),
     );
   }

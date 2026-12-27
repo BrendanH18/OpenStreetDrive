@@ -1,18 +1,14 @@
-// node --experimental-default-type=module scripts/test_vehicle_models.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { Vehicle, CAR, ROAD } = await import("../static/js/sim/vehicle.js");
-const { VEHICLE_MODELS, getVehicleModel, vehicleOptions, PAINT_COLORS } = await import(
-  "../static/js/sim/vehicle-models.js"
-);
-const { World } = await import("../static/js/sim/world.js");
-const { Route } = await import("../static/js/map/route.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { speedControl, purePursuit, steerToward } = await import("../static/js/sim/controller.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { safetyBrake } = await import("../static/js/brain/safety.js");
-const { fixtureWorld, crossingPedestrian } = await import("../static/tests/jev-fixtures.js");
+import { Vehicle, CAR, ROAD } from "../static/js/sim/vehicle.js";
+import { VEHICLE_MODELS, getVehicleModel, vehicleOptions, PAINT_COLORS } from "../static/js/sim/vehicle-models.js";
+import { World } from "../static/js/sim/world.js";
+import { Route } from "../static/js/map/route.js";
+import { setWeather } from "../static/js/sim/weather.js";
+import { speedControl, purePursuit, steerToward } from "../static/js/sim/controller.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { sampleCandidates, simulateAll } from "../static/js/brain/candidates.js";
+import { safetyBrake } from "../static/js/brain/safety.js";
+import { fixtureWorld, crossingPedestrian } from "../static/tests/jev-fixtures.js";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -69,9 +65,12 @@ try {
     );
     assert(VEHICLE_MODELS.every((m) => Object.isFrozen(m) && Object.isFrozen(m.spec)));
     assert.equal(getVehicleModel("unknown").id, "sedan");
-    for (const color of PAINT_COLORS)
-      assert.equal(vehicleOptions(new URLSearchParams({ car: "pickup", paint: color.toUpperCase() })).paint, color);
-    assert.equal(vehicleOptions(new URLSearchParams({ car: "missing", paint: "javascript:bad" })).paint, "1f5fd6");
+    const options = (car, paint) => {
+      const choice = vehicleOptions(new URLSearchParams({ car, paint }));
+      return [choice.vehicle.id, choice.paint];
+    };
+    for (const color of PAINT_COLORS) assert.deepEqual(options("pickup", color.toUpperCase()), ["pickup", color]);
+    assert.deepEqual(options("missing", "javascript:bad"), ["sedan", "1f5fd6"]);
   });
   for (const model of VEHICLE_MODELS) {
     test(`${model.name}: rotated footprint, corners and front bumper use its own dimensions`, () => {
@@ -79,10 +78,17 @@ try {
         box = car.obb();
       close(box.halfLength * 2, model.spec.length);
       close(box.halfWidth * 2, model.spec.width);
-      const corners = car.corners().map(([x, y]) => car.toLocal(x, y));
-      close(Math.min(...corners.map((p) => p.ahead)), -model.spec.rearOverhang);
-      close(Math.max(...corners.map((p) => p.ahead)), front(model.spec));
-      close(Math.max(...corners.map((p) => p.right)) - Math.min(...corners.map((p) => p.right)), model.spec.width);
+      close(box.heading, Math.PI / 3);
+      const center = car.toLocal(...box.center);
+      close(center.ahead, model.spec.length / 2 - model.spec.rearOverhang);
+      close(center.right, 0);
+      const corners = car.corners();
+      assert.equal(corners.length, 4);
+      for (const [i, [x, y]] of corners.entries()) {
+        const p = car.toLocal(x, y);
+        close(p.ahead, i < 2 ? front(model.spec) : -model.spec.rearOverhang);
+        close(p.right, ((i === 0 || i === 3 ? -1 : 1) * model.spec.width) / 2);
+      }
       const nose = car.toLocal(...car.front);
       close(nose.ahead, front(model.spec));
       close(nose.right, 0);

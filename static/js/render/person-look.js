@@ -66,8 +66,8 @@ function quiet(hex) {
   return parts.reduce((sum, v) => sum * 256 + Math.round(v + 0.22 * (grey - v)), 0);
 }
 
-// The body: `size` scales the whole person (1 is 1.82 m tall), `broad` their breadth, `femme` the shape
-// (0 square shoulders to 1 a waist and hips), `belly` what they carry in front, `stoop` an old back.
+// `size` scales the whole person (1 is 1.82 m tall), `build` their breadth and `femme` the shape
+// (0 square shoulders to 1 a waist and hips). `belly` controls the abdomen and `stoop` the forward lean.
 export function personTraits(look, { child = false, worker = false, helmet = false } = {}) {
   const r = (i) => hash01(String(look), i);
   const pick = (list, i) => list[Math.floor(r(i) * list.length)];
@@ -119,7 +119,7 @@ export function personTraits(look, { child = false, worker = false, helmet = fal
     glasses: r(40) < (old ? 0.6 : 0.22),
     // how they wait: hands in pockets, arms crossed, hands together, or arms at their sides
     wait: child ? "fidget" : r(41) < 0.3 ? "pockets" : r(41) < 0.45 ? "crossed" : r(41) < 0.62 ? "clasped" : "sides",
-    carries: r(14) < 0.7,
+    carries: !extras.cane && !extras.phone && r(14) < 0.7,
     idle: r(15) * Math.PI * 2,
     extras,
   };

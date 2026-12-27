@@ -131,9 +131,7 @@ def inventory(source, archive_root=None):
         files = zip_assets(source, archive_root)
     else:
         raise ValueError(f"Expected a demo directory or ZIP: {source}")
-    result = {"format": FORMAT, "files": sorted(files, key=lambda entry: entry["path"])}
-    index(result)
-    return result
+    return {"format": FORMAT, "files": sorted(files, key=lambda entry: entry["path"])}
 
 
 def compare(expected, actual):

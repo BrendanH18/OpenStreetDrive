@@ -11,7 +11,7 @@ import { NpcPath } from "../../sim/npc.js";
 import { StopMemory } from "../../sim/signals.js";
 import { SPAN_M as WZ_SPAN_M, WZ_LIMIT_MPS, workZoneSites } from "../../sim/work-zone.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { frontWithin, laneScenario, pick, preferStreet, stepAuthored, thawCars } from "./shared/kit.js";
 
 export const challenge = {
   id: "flagger",
@@ -51,9 +51,7 @@ function flaggerSites(map, street) {
     }
     workZoneSiteCache.set(map, sites);
   }
-  const sites = workZoneSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(workZoneSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>
@@ -106,10 +104,7 @@ export function install(world, fleet, challenge, scenario) {
 
 // The cars at the far end of the work zone set off through its one lane.
 export function releaseZoneCars(fleet, state) {
-  for (const id of state.zoneCarIds || []) {
-    const car = fleet.vehicles.find((v) => v.id === id);
-    if (car) car.frozen = 0;
-  }
+  thawCars(fleet, state.zoneCarIds);
 }
 
 // Once the last of them is past its stop line (or WZ_HOLD_MAX_S after they set off), the flaggers go

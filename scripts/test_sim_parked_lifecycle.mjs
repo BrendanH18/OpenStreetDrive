@@ -1,9 +1,8 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { CAR, Vehicle } from "../static/js/sim/vehicle.js";
-globalThis.document = { querySelector: () => null };
-const { ParkedCars, bayIntrusion, footprintIntrusion, reserveSlot } = await import("../static/js/sim/parking.js");
-const { NpcPath } = await import("../static/js/sim/npc.js");
+import { ParkedCars, bayIntrusion, footprintIntrusion, reserveSlot } from "../static/js/sim/parking.js";
+import { NpcPath } from "../static/js/sim/npc.js";
 
 const newParking = (seed = 1) => new ParkedCars({}, { seed, density: 0 });
 const carAt = (id, x = 0, y = 0, curb = "right", spec = CAR) =>
@@ -45,8 +44,7 @@ test("Write explicit reservation spans without projecting the bay a second time"
 test("Derive just the unspecified reservation endpoint from the owner's dimensions", () => {
   const owner = carAt("long", 0, 0, "right", { ...CAR, length: 9, rearOverhang: 2 });
   const res = reserveSlot(map, slotAt(20, -5), owner, { sFrom: 16 });
-  assert.equal(res.sFrom, 16);
-  assert.equal(res.sTo, 27.5);
+  assertFields(res, { sFrom: 16, sTo: 27.5 });
 });
 
 test("Let a traffic car that parks go of what changes in every step, so a checkpoint can share it", () => {
@@ -104,13 +102,15 @@ test("Keep the unrelated car in a cell when removing a car whose position was ed
 test("Prune the abandoned cell when a parked car crosses the spatial grid boundary", () => {
   const parked = newParking();
   const car = carAt("moved", -30);
+  const idsAt = (x) => parked.near(x, 0, 10).map((c) => c.id);
   parked.add(car);
   assert.equal(parked.revision, 1);
+  assert.deepEqual(idsAt(-30), ["moved"]);
   parked.move(car, 50, 0);
   assert.equal(parked.revision, 2);
   assert.equal(parked.grid.size, 1);
-  assert.equal(parked.near(-30, 0, 10).length, 0);
-  assert.equal(parked.near(50, 0, 10)[0]?.id, "moved");
+  assert.deepEqual(idsAt(-30), []);
+  assert.deepEqual(idsAt(50), ["moved"]);
 });
 
 test("Keep an attempted move of an unparked car from creating a ghost obstacle", () => {

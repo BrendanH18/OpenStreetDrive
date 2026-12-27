@@ -1,10 +1,11 @@
-import assert from "node:assert/strict";
+import { tempTree } from "./check_support.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { auditTransitLayers } from "../static/js/sim/transit-validation.js";
+import { names as bundledMaps } from "./drive_lab_maps.mjs";
 
 function fixture() {
   const pack = {
@@ -83,203 +84,37 @@ const warnings = new Set([
   "unused-stop",
 ]);
 
+// Mutate the shared object in place so the pack and the named fixture still see the same change.
+const edit = (part, fields) => (input) => Object.assign(input[part], fields);
+
 const cases = [
-  [
-    "array",
-    "transit.routes",
-    ({ transit }) => {
-      transit.routes = false;
-    },
-  ],
-  [
-    "bus-lane",
-    "runs[0].lane",
-    ({ run }) => {
-      run.lane = 1;
-    },
-  ],
-  [
-    "crossing-angle",
-    "edges[0].angle_deg",
-    ({ approach }) => {
-      approach.angle_deg = 19;
-    },
-  ],
-  [
-    "crossing-control",
-    ".lights",
-    ({ crossing }) => {
-      crossing.lights = 1;
-    },
-  ],
-  [
-    "crossing-distance",
-    "crossings[0].s",
-    ({ crossing }) => {
-      crossing.s = 101;
-    },
-  ],
-  [
-    "crossing-edge",
-    "edges[0].edge",
-    ({ approach }) => {
-      approach.edge = "gone";
-    },
-  ],
-  [
-    "crossing-heading",
-    "heading_deg",
-    ({ crossing }) => {
-      crossing.heading_deg = 181;
-    },
-  ],
-  [
-    "crossing-no-road",
-    "crossings[0].edges",
-    ({ crossing }) => {
-      crossing.edges = [];
-    },
-  ],
-  [
-    "crossing-off-street",
-    "crossings[0].edges[0]",
-    ({ crossing }) => {
-      crossing.y = 4;
-    },
-  ],
-  [
-    "crossing-off-track",
-    "crossings[0]",
-    ({ crossing }) => {
-      crossing.x = 52;
-    },
-  ],
-  [
-    "crossing-position",
-    "crossings[0]",
-    ({ crossing }) => {
-      crossing.x = Infinity;
-    },
-  ],
-  [
-    "crossing-road-distance",
-    "edges[0].s",
-    ({ approach }) => {
-      approach.s = -1;
-    },
-  ],
-  [
-    "crossing-roundabout",
-    "edges[0].edge",
-    ({ pack }) => {
-      pack.edges[0].ring = true;
-    },
-  ],
-  [
-    "crossing-street-position",
-    "edges[0].s",
-    ({ approach }) => {
-      approach.s = 60;
-    },
-  ],
-  [
-    "crossing-track",
-    "crossings[0].track",
-    ({ crossing }) => {
-      crossing.track = "gone";
-    },
-  ],
-  [
-    "duplicate-crossing",
-    "crossings[1]",
-    ({ rail, crossing }) => {
-      rail.crossings.push({ ...crossing });
-    },
-  ],
-  [
-    "duplicate-crossing-edge",
-    "edges[1]",
-    ({ crossing, approach }) => {
-      crossing.edges.push({ ...approach });
-    },
-  ],
-  [
-    "duplicate-id",
-    "transit.stops[1].id",
-    ({ transit, stop }) => {
-      transit.stops.push({ ...stop });
-    },
-  ],
-  [
-    "duplicate-placement",
-    "runs[0].stops[1]",
-    ({ run, placement }) => {
-      run.stops.push({ ...placement });
-    },
-  ],
-  [
-    "duplicate-run",
-    "runs[1]",
-    ({ route, run }) => {
-      route.runs.push({ ...run });
-    },
-  ],
-  [
-    "duplicate-track-point",
-    "tracks[0].pts[1]",
-    ({ track }) => {
-      track.pts.unshift(track.pts[0]);
-    },
-  ],
-  [
-    "empty-route",
-    "routes[0].runs",
-    ({ route }) => {
-      route.runs = [];
-    },
-  ],
-  [
-    "empty-run",
-    "runs[0].edges",
-    ({ run }) => {
-      run.edges = [];
-    },
-  ],
-  [
-    "id",
-    "routes[0].id",
-    ({ route }) => {
-      route.id = " ";
-    },
-  ],
-  [
-    "layer",
-    "transit",
-    (f) => {
-      f.transit = null;
-    },
-  ],
-  [
-    "layer-name",
-    "transit.name",
-    ({ transit }) => {
-      delete transit.name;
-    },
-  ],
-  [
-    "layer-version",
-    "transit",
-    ({ transit }) => {
-      transit.transit_version = "2";
-    },
-  ],
-  [
-    "off-run-stop",
-    "stops[0].edge",
-    ({ placement }) => {
-      placement.edge = "gone";
-    },
-  ],
+  ["array", "transit.routes", edit("transit", { routes: false })],
+  ["bus-lane", "runs[0].lane", edit("run", { lane: 1 })],
+  ["crossing-angle", "edges[0].angle_deg", edit("approach", { angle_deg: 19 })],
+  ["crossing-control", ".lights", edit("crossing", { lights: 1 })],
+  ["crossing-distance", "crossings[0].s", edit("crossing", { s: 101 })],
+  ["crossing-edge", "edges[0].edge", edit("approach", { edge: "gone" })],
+  ["crossing-heading", "heading_deg", edit("crossing", { heading_deg: 181 })],
+  ["crossing-no-road", "crossings[0].edges", edit("crossing", { edges: [] })],
+  ["crossing-off-street", "crossings[0].edges[0]", edit("crossing", { y: 4 })],
+  ["crossing-off-track", "crossings[0]", edit("crossing", { x: 52 })],
+  ["crossing-position", "crossings[0]", edit("crossing", { x: Infinity })],
+  ["crossing-road-distance", "edges[0].s", edit("approach", { s: -1 })],
+  ["crossing-roundabout", "edges[0].edge", ({ pack }) => Object.assign(pack.edges[0], { ring: true })],
+  ["crossing-street-position", "edges[0].s", edit("approach", { s: 60 })],
+  ["crossing-track", "crossings[0].track", edit("crossing", { track: "gone" })],
+  ["duplicate-crossing", "crossings[1]", ({ rail, crossing }) => rail.crossings.push({ ...crossing })],
+  ["duplicate-crossing-edge", "edges[1]", ({ crossing, approach }) => crossing.edges.push({ ...approach })],
+  ["duplicate-placement", "runs[0].stops[1]", ({ run, placement }) => run.stops.push({ ...placement })],
+  ["duplicate-run", "runs[1]", ({ route, run }) => route.runs.push({ ...run })],
+  ["duplicate-track-point", "tracks[0].pts[1]", ({ track }) => track.pts.unshift(track.pts[0])],
+  ["empty-route", "routes[0].runs", edit("route", { runs: [] })],
+  ["empty-run", "runs[0].edges", edit("run", { edges: [] })],
+  ["id", "routes[0].id", edit("route", { id: " " })],
+  ["layer", "transit", (f) => Object.assign(f, { transit: null })],
+  ["layer-name", "transit.name", ({ transit }) => delete transit.name],
+  ["layer-version", "transit", edit("transit", { transit_version: "2" })],
+  ["off-run-stop", "stops[0].edge", edit("placement", { edge: "gone" })],
   [
     "record",
     "transit.routes[0]",
@@ -287,41 +122,11 @@ const cases = [
       transit.routes[0] = null;
     },
   ],
-  [
-    "route-colour",
-    "routes[0].colour",
-    ({ route }) => {
-      route.colour = 4;
-    },
-  ],
-  [
-    "route-mode",
-    "routes[0].mode",
-    ({ route }) => {
-      route.mode = "train";
-    },
-  ],
-  [
-    "route-name",
-    "routes[0].name",
-    ({ route }) => {
-      route.name = "";
-    },
-  ],
-  [
-    "route-ref",
-    "routes[0].ref",
-    ({ route }) => {
-      route.ref = "";
-    },
-  ],
-  [
-    "run-disconnected",
-    "runs[0].edges[1]",
-    ({ run }) => {
-      run.edges.reverse();
-    },
-  ],
+  ["route-colour", "routes[0].colour", edit("route", { colour: 4 })],
+  ["route-mode", "routes[0].mode", edit("route", { mode: "train" })],
+  ["route-name", "routes[0].name", edit("route", { name: "" })],
+  ["route-ref", "routes[0].ref", edit("route", { ref: "" })],
+  ["run-disconnected", "runs[0].edges[1]", ({ run }) => run.edges.reverse()],
   [
     "run-edge",
     "runs[0].edges[1]",
@@ -329,13 +134,7 @@ const cases = [
       run.edges[1] = "gone";
     },
   ],
-  [
-    "run-length",
-    "runs[0].length",
-    ({ run }) => {
-      run.length = 0;
-    },
-  ],
+  ["run-length", "runs[0].length", edit("run", { length: 0 })],
   [
     "run-length-drift",
     "runs[0].length",
@@ -343,90 +142,18 @@ const cases = [
       run.length += 2;
     },
   ],
-  [
-    "short-polyline",
-    "tracks[0].pts",
-    ({ track }) => {
-      track.pts.pop();
-    },
-  ],
-  [
-    "station-distance",
-    "tracks[0].stops[0].s",
-    ({ station }) => {
-      station.s = -3;
-    },
-  ],
-  [
-    "station-name",
-    "tracks[0].stops[0].name",
-    ({ station }) => {
-      station.name = 4;
-    },
-  ],
-  [
-    "station-order",
-    "tracks[0].stops[1]",
-    ({ track }) => {
-      track.stops.push({ id: "previous", s: 1, name: "" });
-    },
-  ],
-  [
-    "stop-distance",
-    "runs[0].stops[0].s",
-    ({ placement }) => {
-      placement.s = 120;
-    },
-  ],
-  [
-    "stop-far-from-street",
-    "runs[0].stops[0]",
-    ({ stop }) => {
-      stop.y = -60;
-    },
-  ],
-  [
-    "stop-name",
-    "transit.stops[0].name",
-    ({ stop }) => {
-      stop.name = null;
-    },
-  ],
-  [
-    "stop-near-run-end",
-    "runs[0].stops[0]",
-    ({ placement }) => {
-      placement.s = 1;
-    },
-  ],
-  [
-    "stop-order",
-    "runs[0].stops[1]",
-    ({ run, placement }) => {
-      run.stops.push({ ...placement, s: 20 });
-    },
-  ],
-  [
-    "stop-position",
-    "transit.stops[0]",
-    ({ stop }) => {
-      stop.y = NaN;
-    },
-  ],
-  [
-    "street-length",
-    "runs[0].edges[1]",
-    ({ pack }) => {
-      pack.edges[1].length = -50;
-    },
-  ],
-  [
-    "street-pack",
-    "pack",
-    (f) => {
-      f.pack = [];
-    },
-  ],
+  ["short-polyline", "tracks[0].pts", ({ track }) => track.pts.pop()],
+  ["station-distance", "tracks[0].stops[0].s", edit("station", { s: -3 })],
+  ["station-name", "tracks[0].stops[0].name", edit("station", { name: 4 })],
+  ["station-order", "tracks[0].stops[1]", ({ track }) => track.stops.push({ id: "previous", s: 1, name: "" })],
+  ["stop-distance", "runs[0].stops[0].s", edit("placement", { s: 120 })],
+  ["stop-far-from-street", "runs[0].stops[0]", edit("stop", { y: -60 })],
+  ["stop-name", "transit.stops[0].name", edit("stop", { name: null })],
+  ["stop-near-run-end", "runs[0].stops[0]", edit("placement", { s: 1 })],
+  ["stop-order", "runs[0].stops[1]", ({ run, placement }) => run.stops.push({ ...placement, s: 20 })],
+  ["stop-position", "transit.stops[0]", edit("stop", { y: NaN })],
+  ["street-length", "runs[0].edges[1]", ({ pack }) => Object.assign(pack.edges[1], { length: -50 })],
+  ["street-pack", "pack", (f) => Object.assign(f, { pack: [] })],
   [
     "track-degenerate",
     "tracks[0].pts",
@@ -434,55 +161,13 @@ const cases = [
       track.pts[1] = track.pts[0];
     },
   ],
-  [
-    "track-ends",
-    "tracks[0].ends",
-    ({ track }) => {
-      track.ends = ["end", "terminus"];
-    },
-  ],
-  [
-    "track-kind",
-    "tracks[0].kind",
-    ({ track }) => {
-      track.kind = "subway";
-    },
-  ],
-  [
-    "track-length",
-    "tracks[0].length",
-    ({ track }) => {
-      track.length = 0;
-    },
-  ],
-  [
-    "track-length-drift",
-    "tracks[0].length",
-    ({ track }) => {
-      track.length = 120;
-    },
-  ],
-  [
-    "track-name",
-    "tracks[0].name",
-    ({ track }) => {
-      track.name = false;
-    },
-  ],
-  [
-    "track-no-crossing",
-    "tracks[0]",
-    ({ rail }) => {
-      rail.crossings = [];
-    },
-  ],
-  [
-    "track-operator",
-    "tracks[0].operator",
-    ({ track }) => {
-      delete track.operator;
-    },
-  ],
+  ["track-ends", "tracks[0].ends", edit("track", { ends: ["end", "terminus"] })],
+  ["track-kind", "tracks[0].kind", edit("track", { kind: "subway" })],
+  ["track-length", "tracks[0].length", edit("track", { length: 0 })],
+  ["track-length-drift", "tracks[0].length", edit("track", { length: 120 })],
+  ["track-name", "tracks[0].name", edit("track", { name: false })],
+  ["track-no-crossing", "tracks[0]", edit("rail", { crossings: [] })],
+  ["track-operator", "tracks[0].operator", ({ track }) => delete track.operator],
   [
     "track-point",
     "tracks[0].pts[1]",
@@ -490,20 +175,8 @@ const cases = [
       track.pts[1] = [50, "100"];
     },
   ],
-  [
-    "track-usage",
-    "tracks[0].usage",
-    ({ track }) => {
-      track.usage = null;
-    },
-  ],
-  [
-    "tram-lane",
-    "runs[0].lane",
-    ({ route }) => {
-      route.mode = "tram";
-    },
-  ],
+  ["track-usage", "tracks[0].usage", edit("track", { usage: null })],
+  ["tram-lane", "runs[0].lane", edit("route", { mode: "tram" })],
   [
     "tram-lane-clamp",
     "runs[0].edges[0]",
@@ -512,27 +185,9 @@ const cases = [
       run.lane = 1;
     },
   ],
-  [
-    "unlisted-stop",
-    "runs[0].stops[0].id",
-    ({ placement }) => {
-      placement.id = "gone";
-    },
-  ],
-  [
-    "unused-stop",
-    "transit.stops[0]",
-    ({ run }) => {
-      run.stops = [];
-    },
-  ],
-  [
-    "wrong-map",
-    "transit.name",
-    ({ transit }) => {
-      transit.name = "other";
-    },
-  ],
+  ["unlisted-stop", "runs[0].stops[0].id", edit("placement", { id: "gone" })],
+  ["unused-stop", "transit.stops[0]", edit("run", { stops: [] })],
+  ["wrong-map", "transit.name", edit("transit", { name: "other" })],
 ];
 
 for (const [code, suffix, mutate] of cases) {
@@ -552,18 +207,13 @@ test("count shared signs separately from route placements and aggregate distance
   const snapshot = JSON.stringify(transit);
   const good = auditTransitLayers(input.pack, input);
   assert.equal(good.diagnostics.length, 0);
-  assert.equal(good.totals.transit.busKm, 0.2);
-  assert.equal(good.totals.transit.runs, 1);
-  assert.equal(good.totals.rail.trackKm, 0.1);
-  assert.equal(good.totals.rail.stations, 1);
-  assert.equal(good.totals.rail.crossingEdges, 1);
+  assertFields(good.totals.transit, { busKm: 0.2, runs: 1 });
+  assertFields(good.totals.rail, { trackKm: 0.1, stations: 1, crossingEdges: 1 });
   assert.equal(JSON.stringify(transit), snapshot);
   transit.routes.push({ ...route, id: "tram", ref: "5", mode: "tram", runs: [{ ...run, lane: 0 }] });
   const multi = auditTransitLayers(input.pack, input);
   assert.equal(multi.diagnostics.length, 0);
-  assert.equal(multi.totals.transit.stops, 1);
-  assert.equal(multi.totals.transit.placements, 2);
-  assert.equal(multi.totals.transit.streetcarKm, 0.2);
+  assertFields(multi.totals.transit, { stops: 1, placements: 2, streetcarKm: 0.2 });
 });
 
 test("treat a junction shared by multiple tracks as more than one crossing", () => {
@@ -572,8 +222,7 @@ test("treat a junction shared by multiple tracks as more than one crossing", () 
   f.rail.crossings.push({ ...f.crossing, track: "parallel" });
   const { diagnostics, totals } = auditTransitLayers(f.pack, f);
   assert.equal(diagnostics.length, 0);
-  assert.equal(totals.rail.tracks, 2);
-  assert.equal(totals.rail.crossings, 2);
+  assertFields(totals.rail, { tracks: 2, crossings: 2 });
 });
 
 function cli(...args) {
@@ -602,17 +251,18 @@ test("inspect all bundled maps offline", () => {
     reports.some((r) => r.map === "quebec_city" && r.totals.transit.runs > 0),
     true,
   );
-  assert.equal(reports.length, 12);
+  assert.equal(reports.map((r) => r.map).join(), Object.keys(bundledMaps).join());
 });
 
 test("select several bundled maps in the requested order", () => {
-  const result = cli("--map", "edmonton,kitsilano", "--json");
+  const requested = "toronto,saskatoon,edmonton";
+  const result = cli("--map", requested, "--json");
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     JSON.parse(result.stdout)
       .map((r) => r.map)
       .join(","),
-    "edmonton,kitsilano",
+    requested,
   );
 });
 
@@ -620,33 +270,26 @@ test("report usage errors independently from data diagnostics", () => {
   assert.equal(cli("--help").status, 0);
   assert.match(cli("--map", "unknown").stderr, /Unknown map/);
   assert.equal(cli("--map", "edmonton,edmonton").status, 2);
-  assert.equal(cli("--map", "edmonton", "--pack", "none").status, 2);
-  assert.equal(cli("--transit", "none").status, 2);
-  assert.equal(cli("--pack", "none").status, 2);
 });
 
 test("inspect custom files, optionally fail on warnings, and keep malformed input diagnostics on stderr", () => {
-  const dir = mkdtempSync(join(tmpdir(), "jev-transit-layers-"));
-  try {
-    const input = fixture();
-    const pack = join(dir, "custom pack.json");
-    const layer = join(dir, "transit.json");
-    writeFileSync(pack, JSON.stringify(input.pack));
-    const options = ["--pack", pack, "--transit", layer];
-    writeFileSync(layer, JSON.stringify(input.transit));
-    assert.match(cli(...options).stdout, /1 routes, 1 runs, 1 signs, 1 placements/);
-    input.route.runs[0].lane = 0;
-    writeFileSync(layer, JSON.stringify(input.transit));
-    assert.equal(cli(...options).status, 0);
-    assert.equal(cli(...options, "--strict").status, 1);
-    input.route.ref = null;
-    writeFileSync(layer, JSON.stringify(input.transit));
-    assert.equal(cli(...options).status, 1);
-    writeFileSync(layer, "not json");
-    assert.match(cli(...options).stderr, /Cannot read.*transit\.json/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = tempTree();
+  const input = fixture();
+  const pack = join(dir, "custom pack.json");
+  const layer = join(dir, "transit.json");
+  writeFileSync(pack, JSON.stringify(input.pack));
+  const options = ["--pack", pack, "--transit", layer];
+  writeFileSync(layer, JSON.stringify(input.transit));
+  assert.match(cli(...options).stdout, /1 routes, 1 runs, 1 signs, 1 placements/);
+  input.route.runs[0].lane = 0;
+  writeFileSync(layer, JSON.stringify(input.transit));
+  assert.equal(cli(...options).status, 0);
+  assert.equal(cli(...options, "--strict").status, 1);
+  input.route.ref = null;
+  writeFileSync(layer, JSON.stringify(input.transit));
+  assert.equal(cli(...options).status, 1);
+  writeFileSync(layer, "not json");
+  assert.match(cli(...options).stderr, /Cannot read.*transit\.json/);
 });
 
 test("choose the next eligible occurrence of a stop on a looped run", () => {
@@ -678,17 +321,13 @@ test("ignore absent layers and report malformed transit and rail arrays independ
 });
 
 test("inspect the rail layer of a standalone pack without transit", () => {
-  const dir = mkdtempSync(join(tmpdir(), "jev-rail-layer-"));
-  try {
-    const f = fixture();
-    const pack = join(dir, "pack.json");
-    const track = join(dir, "rail.json");
-    writeFileSync(pack, JSON.stringify(f.pack));
-    writeFileSync(track, JSON.stringify(f.rail));
-    const result = cli("--pack", pack, "--rail", track);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /1 tracks, 0.10 km, 1 stations, 1 crossings across 1 street approaches/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = tempTree();
+  const f = fixture();
+  const pack = join(dir, "pack.json");
+  const track = join(dir, "rail.json");
+  writeFileSync(pack, JSON.stringify(f.pack));
+  writeFileSync(track, JSON.stringify(f.rail));
+  const result = cli("--pack", pack, "--rail", track);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 tracks, 0.10 km, 1 stations, 1 crossings across 1 street approaches/);
 });

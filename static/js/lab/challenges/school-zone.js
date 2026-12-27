@@ -5,9 +5,16 @@
 // 30 km/h the car stops short of them, at the street's 50 it cannot.
 import { pointAt, headingAt } from "../../map/mapdata.js";
 import { Vehicle } from "../../sim/vehicle.js";
-import { Pedestrian } from "../../sim/pedestrians.js";
 import { ZONE_LIMIT_MPS } from "../../sim/speed-zones.js";
-import { frontWithin, laneScenario, pick, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import {
+  frontWithin,
+  laneScenario,
+  pick,
+  placeWalker,
+  preferStreet,
+  releasePedestrian,
+  stepAuthored,
+} from "./shared/kit.js";
 
 export const challenge = {
   id: "school-zone",
@@ -53,9 +60,7 @@ function zoneSites(map, street) {
     sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
     zoneSiteCache.set(map, sites);
   }
-  const sites = zoneSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(zoneSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>
@@ -93,25 +98,14 @@ function placeChild(world, lane, s, seed) {
   });
   const from = off(p, curb - 0.4),
     to = off(p, e.asphalt[0] - laneOffset + 0.4);
-  const ped = new Pedestrian({
+  const pedestrianId = placeWalker(world, from, to, psi + Math.PI / 2, {
     id: "challenge_child",
-    x: from[0],
-    y: from[1],
-    psi: psi + Math.PI / 2,
-    v: 0,
     speed: CHILD_MPS,
     child: true,
     dart: true,
-    path: [{ p: to, cross: { node: null, from, to, jaywalk: true } }],
-    crossing: null,
-    waiting: 0,
-    phase: 0,
     look: seed,
-    at: null,
   });
-  ped.frozen = 1e6;
-  world.crowd.list.push(ped);
-  return { pedestrianId: ped.id };
+  return { pedestrianId };
 }
 
 export function install(world, _fleet, challenge, scenario, at) {

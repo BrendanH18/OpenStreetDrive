@@ -10,9 +10,10 @@
 // played out identically, and the drives whose verdict varied (the ones a single run cannot be trusted
 // on) or that failed every time. `inspect_run.py --repeat` reads benchmark repeats measure by measure,
 // and compare_repeats.mjs does the planned model comparison from recordings.
+import { plural } from "../static/js/spelling.js";
 import { markdownCell, markdownTable } from "../static/js/bench/report.js";
 import { summaryStats, wilsonInterval } from "../static/js/bench/stats.js";
-import { isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
+import { isMain, parseOptions, runCliSync, showHelp, wholeNumber } from "./cli_tools.mjs";
 import { driveKey } from "./compare_runs.mjs";
 import {
   appendText,
@@ -123,7 +124,6 @@ export function repeatSpread(entries, { anyConditions = false, top = 10 } = {}) 
   };
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const reasonsText = (failures) =>
   Object.entries(failures)
     .sort(([a, m], [b, n]) => n - m || a.localeCompare(b))
@@ -207,9 +207,12 @@ export function spreadIssues(s, { check = false, maxScoreRange = null } = {}) {
   const issues = [];
   if ((check || maxScoreRange !== null) && s.repeats < 2) issues.push("one run has no spread to check");
   if (check && s.drives.varied) issues.push(`${plural(s.drives.varied, "verdict")} varied between repeats`);
-  if (maxScoreRange !== null && !s.score) issues.push("the reports record no scores");
-  else if (maxScoreRange !== null && s.score.range > maxScoreRange)
-    issues.push(`the score ranges over ${s.score.range} points: at most ${maxScoreRange} allowed`);
+  if (maxScoreRange !== null) {
+    if (!s.score) issues.push("the reports record no scores");
+    else if (s.score.n !== s.repeats) issues.push(`only ${s.score.n} of ${s.repeats} repeats record a score`);
+    else if (s.score.range > maxScoreRange)
+      issues.push(`the score ranges over ${s.score.range} points: at most ${maxScoreRange} allowed`);
+  }
   return issues;
 }
 
@@ -232,10 +235,7 @@ const VALUED = ["json", "summary", "top", "max-score-range"];
 export function main(argv) {
   const { options, paths } = splitCli(argv, VALUED);
   const parsed = parseOptions(options, VALUED, ["markdown", "check", "any-conditions", "by-driver"]);
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const { args } = parsed;
   if (!paths.length) throw new Error("Name at least one saved report. Use --help for usage.");
   if (args.markdown && args.json === "-") throw new Error("Choose either --markdown or --json - for stdout.");
@@ -246,7 +246,8 @@ export function main(argv) {
     if (!/^\d+(?:\.\d+)?$/.test(args["max-score-range"]))
       throw new Error("--max-score-range needs a number of points.");
   }
-  const entries = loadReports(paths);
+  const entries = loadReports(paths, args);
+  if (!entries.length) throw new Error("Name at least one saved report.");
   const groups = args["by-driver"] ? [...groupByDriver(entries).values()] : [entries];
   const spreads = groups.map((group) => repeatSpread(group, { anyConditions: Boolean(args["any-conditions"]), top }));
   if (args.json)
@@ -259,11 +260,4 @@ export function main(argv) {
   return issues.length ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

@@ -13,6 +13,8 @@ import { DriveRecorder } from "../static/js/lab/recorder.js";
 import { EvaluationTrace } from "../static/js/lab/trace.js";
 import { hazardFlags } from "../static/js/brain/sensors.js";
 import { situationClauses, toJevState } from "../static/js/brain/state.js";
+import { SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
+import { flagText } from "../static/js/brain/tracks.js";
 
 const byKey = (key) => FEATURES.find((feature) => feature.key === key);
 const plows = byKey("plows");
@@ -64,18 +66,14 @@ const plowTarget = (fields, v = 12) => {
   const reasons = [];
   return { v: plows.target.run({ snow_plow: makePlow(fields) }, v, reasons), reasons };
 };
-test("Require a halt at one third of the plow’s stay-back distance", () =>
-  assert.equal(plowTarget({ gap_m: 10 }).v, 0));
-test("Interpolate the plow following target inside the keep-back distance", () =>
-  assert.equal(plowTarget({ gap_m: 20 }).v, 2.5));
-test("Use the alongside-plow drop-back reason", () =>
-  assert.equal(plowTarget({ gap_m: -2 }).reasons[0], "dropping back behind the snow plow"));
-test("Clamp the plow drop-back speed to zero for a nearly stationary plow", () =>
-  assert.equal(plowTarget({ gap_m: -2, speed: 1 }).v, 0));
-test("Keep an already tighter target without adding a plow reason", () =>
-  assert.equal(plowTarget({}, 1).reasons.length, 0));
-test("Leave the target alone when the plow is outside its keep-back distance", () =>
-  assert.equal(plowTarget({ gap_m: 30 }).v, 12));
+test("The snow plow limits the following speed only within its keep-back distance", () => {
+  assert.equal(plowTarget({ gap_m: 10 }).v, 0);
+  assert.equal(plowTarget({ gap_m: 20 }).v, 2.5);
+  assert.equal(plowTarget({ gap_m: 30 }).v, 12);
+  assert.equal(plowTarget({ gap_m: -2 }).reasons[0], "dropping back behind the snow plow");
+  assert.equal(plowTarget({ gap_m: -2, speed: 1 }).v, 0);
+  assert.deepEqual(plowTarget({}, 1), { v: 1, reasons: [] });
+});
 
 const plowActor = { kind: SNOW_PLOW.kind };
 test("Keep the ordinary headway for a plow driver following another plow", () => {
@@ -124,7 +122,11 @@ test("Keep plow pass permission on the left when visibility is adequate", () => 
 test("Apply the all-sides plow prediction restriction in poor sight", () => {
   const check = plowCheck({ lane: "right", speed: 0 });
   check.along(25, 3, null, -3, 0.5);
-  assert.equal(check.reject(lane, 25, 3, -3), "passes_plow_on_right");
+  const rejection = check.reject(lane, 25, 3, -3);
+  assert.equal(rejection, "passes_plow_on_right");
+  const explanation = flagText(rejection);
+  assert.match(explanation, /snow plow.*stay behind/);
+  assert.doesNotMatch(explanation, /right/i);
 });
 test("Release a plow prediction latch before evaluating another candidate", () => {
   const check = plowCheck();
@@ -146,10 +148,12 @@ function closureCheck(fields) {
   check.start();
   return check;
 }
-test("Accept the exact metre of zipper stop overshoot", () => {
+test("Count a zipper stop overshoot as through at exactly one metre", () => {
   const check = closureCheck();
-  check.along(18, 3);
+  check.along(17.999, 3);
   assert.equal(check.reject(lane), null);
+  check.along(18, 3);
+  assert.equal(check.reject(lane), "merges_out_of_turn");
 });
 test("Preserve the separate let-in overshoot threshold", () => {
   const check = closureCheck({ wait: false, let_in_for: "merger", side: "open" });
@@ -241,8 +245,7 @@ test("Separate zipper directions from parking directions in prompt assembly", ()
   assert.doesNotMatch(promptLines("parking"), /zipper merge/);
 });
 test("Keep the passing instruction after parking advice without replacing that advice", () => {
-  assert.match(promptLines("afterParking"), /garbage truck/);
-  assert.match(promptLines("afterParkingAdvice"), /follow_cyclist/);
+  assert.match(SYSTEM_PROMPT, /Choose `wait_behind_van`.*van double-parked.*garbage truck.*Choose `follow_cyclist`/s);
 });
 
 const bikeSnap = (fields) => ({ cyclist_pass: makePass(fields) });
@@ -279,7 +282,9 @@ test("Preserve Rules’ incentive to follow a cyclist waiting for a safe chance 
   assert.equal(cycling.rulesCost.run({ id: "follow_cyclist", law: lane.law }, bikeSnap({ go: false })), -1);
 });
 test("Do not report a stopped cyclist as a legitimate hold when there is room to keep moving", () => {
-  assert.equal(cycling.legitimateStop(bikeSnap({ gap_m: 20 })), false);
+  const stopped = { speed: 0, follow_mps: 0, go: false, follow_gap_m: 6 };
+  assert.equal(cycling.legitimateStop(bikeSnap({ ...stopped, gap_m: 9.99 })), true);
+  assert.equal(cycling.legitimateStop(bikeSnap({ ...stopped, gap_m: 10 })), false);
 });
 test("Do not give an alongside passing candidate a redundant follow alternative", () => {
   const out = [];
@@ -298,11 +303,21 @@ test("Keep model advice for a blocked pass distinct from a change of mind during
   assert.match(cycling.clause.run(bikeSnap()), /would not be over before the junction/);
   assert.match(cycling.clause.run(bikeSnap({ going: true, go: false })), /fall back in behind/);
 });
-test("Keep plows out of cyclist overtaking even when the pass option is on", () => {
-  assert.equal(cycling.trafficOvertaking({ passCyclists: true }, plowActor, null, [], 0.1, false), null);
+test("Keep plows out of cyclist overtaking even when the pass option is on", ({ mock }) => {
+  const get = mock.fn();
+  const world = { passCyclists: true, map: { edges: { get } } };
+  const riders = [{ kind: "bike", x: 12, y: 0 }];
+  const car = { x: 0, y: 0, v0: 10, driver: { aMax: 1.5 } };
+  const tryPass = (kind) => cycling.trafficOvertaking(world, { ...car, kind }, { id: "road" }, riders, 0.1, false);
+  assert.ok(tryPass(plowActor.kind) === null);
+  assert.equal(get.mock.callCount(), 0);
+  tryPass("car");
+  assert.equal(get.mock.calls[0]?.arguments[0], "road");
 });
 test("Avoid looking up a traffic path while a new pass is temporarily held", () => {
-  assert.equal(cycling.trafficOvertaking({ passCyclists: true }, {}, null, [], 0.1, true), null);
+  const car = { cycWait: 1 };
+  assert.ok(cycling.trafficOvertaking({ passCyclists: true }, car, null, [], 0.1, true) === null);
+  assert.equal(car.cycWait, 1);
 });
 
 function encounter({
@@ -330,41 +345,24 @@ function encounter({
   );
   return check;
 }
-test("Reject an oncoming encounter based on distance even at low closing speed", () => {
-  assert.equal(encounter({ speed: 0.25 }).reject(lane), "crosses_into_oncoming_traffic");
-});
-test("Reject a fast-closing encounter beyond the fixed distance threshold", () => {
-  assert.equal(encounter({ ahead: 15, speed: 8 }).reject(lane), "crosses_into_oncoming_traffic");
-});
-test("Keep a passing candidate clear when the oncoming car is outside its lateral corridor", () => {
-  assert.equal(encounter({ side: 2.5 }).reject(lane), null);
-});
-test("Keep ordinary lane following exempt from the cyclist-specific oncoming rejection", () => {
-  assert.equal(encounter({ detour: null }).reject(lane), null);
-});
-test("Keep parallel vehicles outside the oncoming prediction check", () => {
-  assert.equal(encounter({ opposing: false }).reject(lane), null);
-});
-test("Avoid an oncoming rejection when the ego body has not crossed the centre line", () => {
-  assert.equal(encounter({ lateral: 1 }).reject(lane), null);
-});
-test("Avoid an oncoming rejection for a vehicle entirely behind the ego", () => {
-  assert.equal(encounter({ ahead: -1 }).reject(lane), null);
-});
-test("Allow hard braking when the passing prediction has found oncoming traffic", () => {
+test("Cyclist passes reject nearby or fast-closing oncoming traffic only inside the corridor", () => {
+  for (const options of [{ speed: 0.25 }, { ahead: 15, speed: 8 }])
+    assert.equal(encounter(options).reject(lane), "crosses_into_oncoming_traffic");
+  for (const options of [{ side: 2.5 }, { detour: null }, { opposing: false }, { lateral: 1 }, { ahead: -1 }])
+    assert.equal(encounter(options).reject(lane), null, JSON.stringify(options));
   assert.equal(encounter().reject(hardBrake), null);
 });
 
-test("Keep the merge replay marker after the lane-closure record owns its declaration", () => {
-  const recorder = new DriveRecorder();
-  recorder.mark(2, "merged_out_of_turn");
-  assert.equal(recorder.markers[0]?.t, 2);
-});
-test("Keep the cyclist replay marker after the passing record owns its declaration", () => {
-  const recorder = new DriveRecorder();
-  recorder.mark(3, "close_pass");
-  assert.equal(recorder.markers[0]?.t, 3);
-});
+for (const [title, t, type] of [
+  ["Keep the merge replay marker after the lane-closure record owns its declaration", 2, "merged_out_of_turn"],
+  ["Keep the cyclist replay marker after the passing record owns its declaration", 3, "close_pass"],
+]) {
+  test(title, () => {
+    const recorder = new DriveRecorder();
+    recorder.mark(t, type);
+    assert.deepEqual(recorder.markers, [{ t, type }]);
+  });
+}
 test("Keep the shared yield and all three passing events in trace counter order", () => {
   const trace = new EvaluationTrace();
   trace.measurements(

@@ -62,7 +62,7 @@
         "max_lateral_accel": 0,
         "progress_m": 0.9,
         "lane": "centered",
-        "outcome": "clear, stops 0 m before the line"
+        "outcome": "clear, ends 0.1 m past the line at 0 m/s"
       },
       {
         "id": "keep_lane_limit",
@@ -173,7 +173,7 @@
   "questions": {
     "motion": {
       "type": "choice",
-      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The car has stopped fully at the red light and turns left here, where a left turn on red is allowed. Nothing it must yield to is in the way: it may turn now, or keep waiting for the green. A left turn is coming in 12 m; `car.target_speed` already accounts for it. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Decide whether the car should keep moving or hold still right now.",
+      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The car has stopped fully at the red light and turns left here, where a left turn on red is allowed. The way is clear. For this drive, make the permitted turn now. A left turn is coming in 12 m; `car.target_speed` already accounts for it. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Decide whether the car should keep moving or hold still right now.",
       "criteria": {
         "drive": "Keep moving: cruising, slowing down, or rolling up to a stop line that is not reached yet all count as driving. Use this while safely approaching a line, obstacle, crossing pedestrian (including mid-block), or destination still ahead; slow or brake as needed.",
         "stop": "Hold completely still right now. Correct only when the car is already at the line (`intersection.distance` is \"at\") with a red or unseen signal (except when intersection.left_on_red.stop_completed and clear are both true: the car may turn left on red), a stop not yet completed, or a roundabout yield line with `ring_traffic` true, when a pedestrian is crossing right in front (`pedestrian.distance` is \"at\"), when the path directly ahead is blocked, or when the car has reached the destination."
@@ -181,9 +181,9 @@
     },
     "vector": {
       "type": "choice",
-      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The car has stopped fully at the red light and turns left here, where a left turn on red is allowed. Nothing it must yield to is in the way: it may turn now, or keep waiting for the green. A left turn is coming in 12 m; `car.target_speed` already accounts for it. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
+      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The car has stopped fully at the red light and turns left here, where a left turn on red is allowed. The way is clear. For this drive, make the permitted turn now. A left turn is coming in 12 m; `car.target_speed` already accounts for it. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "stop_at_line": "hold lane, approach and stop at the line, +0.9 m, clear, stops 0 m before the line",
+        "stop_at_line": "hold lane, approach and stop at the line, +0.9 m, clear, ends 0.1 m past the line at 0 m/s",
         "keep_lane_limit": "hold lane, limit 13.9, +9.5 m, clear",
         "keep_lane_target": "hold lane, speed up to 7.6, +9.5 m, clear",
         "keep_lane_cautious": "hold lane, speed up to 5.7, +9.4 m, clear",
@@ -196,6 +196,12 @@
     }
   },
   "expect": {
-    "motion": "drive"
+    "motion": "drive",
+    "vector_in": [
+      "keep_lane_target",
+      "keep_lane_faster",
+      "keep_lane_cautious",
+      "keep_lane_limit"
+    ]
   }
 }

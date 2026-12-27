@@ -1,20 +1,15 @@
-// Passing cyclists with room: which streets, the minimum passing distance, the pass and its marks, when
-// a pass is not on, when the way is clear, traffic passing (and waiting for the oncoming lane to
-// clear), the driven car's sensing, candidates and rejections, sight by night and in fog, closed-loop
-// Rules, what models are told, the audit and coaching, nothing at all with the option off, and the
-// "Give them room" challenge with Rules and the cautious agent.
-// node --experimental-default-type=module scripts/test_cyclist_passing.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields, near } from "./safe_assert.mjs";
+import { cityKeys, fixtureMap, names, v1Map } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
+const { getVehicleModel } = await import("../static/js/sim/vehicle-models.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
+const { boxGap, obbOverlap } = await import("../static/js/sim/collision.js");
 const { curbOffset } = await import("../static/js/sim/roadside.js");
 const {
   AIM_M,
@@ -40,43 +35,13 @@ const { sampleCandidates, simulateAll } = await import("../static/js/brain/candi
 const { toJevState, situationClauses, buildQuestions } = await import("../static/js/brain/state.js");
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
-const { setupChallenge } = await import("../static/js/lab/evaluation.js");
+const { CHALLENGES, challengeScenario, installChallenge } = await import("../static/js/lab/challenges.js");
+const { challengeDrive } = await import("./challenge_drives.mjs");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -7;
-  return new MapData(pack);
-};
-const KEYS = [
-  "623b012bc8b5",
-  "7165f1c807a8",
-  "d7454a9751b7",
-  "4a96d42cb3f2",
-  "bb9df59633e0",
-  "a53c5bcf6438",
-  "d25b07def0d2",
-  "19bb885c9cae",
-  "8e99888cb743",
-  "ca5573a8d934",
-  "3e794edbefcb",
-  "49db0d437c8c",
-];
-const KITS = load("623b012bc8b5");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const utc = -7;
+const KITS = v1Map(names.kitsilano, utc);
 const idle = { enabled: false, step() {} };
 const FRONT = CAR.length - CAR.rearOverhang;
 // West 10th Avenue, Kitsilano (the 10th Avenue bikeway): two-way, one lane each way, 30 km/h, parking
@@ -144,9 +109,10 @@ function cyclist(
 function car(_world, fleet, { front, v = 0, id, oncoming = false }) {
   const e = oncoming ? KITS.edges.get(OPP) : W10,
     lane = KITS.lane(e.id, 0);
-  const s = ((oncoming ? W10.length - front + FRONT : front - FRONT) * lane.length) / e.length,
+  const s = ((oncoming ? W10.length - front : front) * lane.length) / e.length - FRONT,
     p = pointAt(lane.pts, lane.cum, s);
   const n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
+  near(frontOn(n), front, 0.01, `${id} front along West 10th`);
   Object.assign(n, {
     id,
     color: 0x8d9299,
@@ -172,42 +138,45 @@ function drive(world, { front = 20, v = 0 } = {}) {
   world.route = new Route(routeFromLanes(KITS, [lane, next], s, 80), KITS, world.ego.spec);
 }
 const on = (v, e = W10) => projectPoint(e.pts, e.cum, [v.x, v.y], null);
-const frontOn = (v) => on(v).s + (v.spec.length - v.spec.rearOverhang);
-// The gap between two bodies while one is alongside the other (any longitudinal overlap), or null.
-function beside(a, b) {
-  const p = a.obb(),
-    q = b.obb(),
-    c = Math.cos(q.heading),
-    s = Math.sin(q.heading),
-    dx = p.center[0] - q.center[0],
-    dy = p.center[1] - q.center[1];
-  if (Math.abs(dx * c + dy * s) >= p.halfLength + q.halfLength) return null;
-  return Math.abs(dx * s - dy * c) - p.halfWidth - q.halfWidth;
+const frontOn = (v, line = W10) => projectPoint(line.pts, line.cum, v.front, null).s;
+// Project the whole car along the cyclist's heading, including its corners as it steers out and back.
+function passPosition(n, bike) {
+  const along = n.corners().map(([x, y]) => bike.toLocal(x, y).ahead);
+  const rear = Math.min(...along) - (bike.spec.length - bike.spec.rearOverhang);
+  const beside = rear <= 0 && Math.max(...along) >= -bike.spec.rearOverhang;
+  return { rear, gap: beside ? boxGap(n.obb(), bike.obb()) : Infinity };
 }
-function contacts(list, seen) {
-  for (let a = 0; a < list.length; a++)
-    for (let b = a + 1; b < list.length; b++) {
-      if (Math.hypot(list[a].x - list[b].x, list[a].y - list[b].y) < 12 && obbOverlap(list[a].obb(), list[b].obb(), 0))
-        seen.add(`${list[a].id}|${list[b].id}`);
-    }
-  return seen;
+function assertRoom(gap, who) {
+  assert.ok(Number.isFinite(gap), `${who} drew alongside the cyclist`);
+  assert.ok(gap >= 1, `${who} left ${gap.toFixed(3)} m beside the cyclist`);
+}
+function checkContacts(world, n) {
+  const box = n.obb(),
+    nearby = world.obstaclesNear(n.x, n.y, 35);
+  nearby.push(world.ego);
+  let checkedTarget = false;
+  for (const other of nearby) {
+    if (other === n) continue;
+    assert.ok(!obbOverlap(box, other.obb()), `${n.id} touched ${other.id} at ${world.t.toFixed(2)} s`);
+    if (other.kind === "bike" && other.id === n.cyc?.id) checkedTarget = true;
+  }
+  return checkedTarget;
 }
 // The plan for the driven car past cyclist `b`.
-const planFor = (world, b, others = []) =>
+const planFor = (world, b) =>
   planPass(world, W10, {
     front: frontOn(world.ego),
     v: world.ego.v,
     spec: world.ego.spec,
     bike: b,
     on: ridingIn(W10, b),
-    others,
   });
 
 await test("only two-way streets with one lane each way; the minimum passing distance is 1 m up to 50 km/h and 1.5 m above, on every map", () => {
   let total = 0,
     fast = 0;
-  for (const key of KEYS) {
-    const map = key === "623b012bc8b5" ? KITS : load(key);
+  for (const key of cityKeys) {
+    const map = key === names.kitsilano ? KITS : v1Map(key, utc);
     for (const e of map.edges.values()) {
       const ps = passStreet(map, e.id);
       if (!ps) continue;
@@ -232,7 +201,7 @@ await test("only two-way streets with one lane each way; the minimum passing dis
     passStreet(KITS, "e149").crosswalks.some((s) => Math.abs(s - 189.3) < 0.1) &&
       passStreet(KITS, "e150").crosswalks.some((s) => Math.abs(s - (KITS.edges.get("e150").length - 189.3)) < 0.1),
   );
-  const EDM = load("3e794edbefcb");
+  const EDM = v1Map(names.edmonton, utc);
   assert.ok(
     passStreet(EDM, "e154").rails.some((s) => Math.abs(s - 51) < 1),
     "105 Street NW's level crossing",
@@ -278,14 +247,6 @@ await test("the pass: across the minimum passing distance clear of the cyclist, 
       c = cyclist(w.world, w.fleet, opts.bike);
     drive(w.world, { front: opts.front, v: 4.5 });
     if (opts.van) w.world.doubleParked.place({ edge: EDGE, rear: opts.van });
-    if (opts.left) {
-      const q = on(c),
-        hh = headingAt(W10.pts, W10.cum, q.s);
-      Object.assign(c, {
-        x: q.point[0] + Math.sin(hh) * (LANE_C - opts.left),
-        y: q.point[1] - Math.cos(hh) * (LANE_C - opts.left),
-      });
-    }
     return planFor(w.world, c).why;
   };
   assert.equal(why({ bike: { rear: 135 }, front: 120 }), "junction", "the junction ahead");
@@ -306,7 +267,7 @@ await test("the pass: across the minimum passing distance clear of the cyclist, 
   }
   // (a level crossing: 105 Street NW, Edmonton)
   {
-    const EDM = load("3e794edbefcb"),
+    const EDM = v1Map(names.edmonton, utc),
       e = EDM.edges.get("e154"),
       w = new World(EDM, { seed: 3, parked: 0, pedestrians: 0, passCyclists: true }),
       f = new NpcFleet(w, { count: 0, bikes: 0, seed: 5 });
@@ -320,7 +281,7 @@ await test("the pass: across the minimum passing distance clear of the cyclist, 
   }
   // (1.5 m above 50 km/h: Cogswell Street, Halifax, 65 km/h)
   {
-    const HFX = load("49db0d437c8c"),
+    const HFX = v1Map(names.halifax, utc),
       e = HFX.edges.get("e3"),
       w = new World(HFX, { seed: 3, parked: 0, pedestrians: 0, passCyclists: true }),
       f = new NpcFleet(w, { count: 0, bikes: 0, seed: 5 });
@@ -352,16 +313,18 @@ await test("the way: clear with nobody coming; not with someone coming too soon,
   const plan = planFor(world, b);
   const way = (list) => wayClear(world, plan, list);
   assert.ok(way([]).clear);
-  const near = car(world, fleet, { front: 120, v: 8.3, id: "near", oncoming: true });
-  const w = way([near]);
+  const approaching = car(world, fleet, { front: 120, v: 8.3, id: "near", oncoming: true });
+  const w = way([approaching]);
   assert.ok(
     !w.clear && w.oncoming?.vehicle.id === "near" && w.oncoming.eta_s < plan.need_s + MARGIN_S,
     `due in ${w.oncoming?.eta_s.toFixed(1)} s, needs ${plan.need_s.toFixed(1)} s`,
   );
-  near.v = 0;
-  assert.ok(!way([near]).clear && way([near]).oncoming.eta_s === 0, "standing in the oncoming lane along the pass");
-  const beyond = car(world, fleet, { front: plan.to + 12, v: 0, id: "beyond", oncoming: true });
-  assert.ok(way([beyond]).clear, "standing beyond it");
+  near(w.oncoming.eta_s, (120 - plan.to) / 8.3, 0.002, "arrival from the oncoming front bumper");
+  const blocker = car(world, fleet, { front: plan.to - 0.1, id: "blocker", oncoming: true });
+  const blocked = way([blocker]);
+  assert.ok(!blocked.clear && blocked.oncoming.eta_s === 0, "standing just inside the pass");
+  const beyond = car(world, fleet, { front: plan.to + 0.1, id: "beyond", oncoming: true });
+  assert.ok(way([beyond]).clear, "standing just beyond it");
   const past = car(world, fleet, { front: plan.start - 10, v: 8.3, id: "past", oncoming: true });
   assert.ok(way([past]).clear, "already past");
   // (coming straight on from far beyond the junction ahead; and turning into the oncoming lane there)
@@ -401,7 +364,6 @@ await test("traffic waits behind the cyclist while cars come the other way, then
     const b = cyclist(world, fleet, { rear: 45 });
     const n = car(world, fleet, { front: 30, v: 4.5, id: "follower" });
     const onc = [110, 124].map((front, i) => car(world, fleet, { front, v: 8.3, id: `onc_${i}`, oncoming: true }));
-    const hits = new Set();
     let minGap = Infinity,
       metAcross = 0,
       firstAcross = null,
@@ -410,8 +372,8 @@ await test("traffic waits behind the cyclist while cars come the other way, then
       everAcross = false;
     for (let i = 0; i < 60 * 30; i++) {
       step({ world, fleet, autopilot: idle });
-      const g = beside(n, b);
-      if (g !== null) minGap = Math.min(minGap, g);
+      const { rear, gap } = passPosition(n, b);
+      minGap = Math.min(minGap, gap);
       const q = on(n),
         across = q.lateral < LANE_C - 0.5 && n.path.currentEdge().id === EDGE;
       if (across) {
@@ -424,18 +386,12 @@ await test("traffic waits behind the cyclist while cars come the other way, then
         if (across && ahead > -2 && ahead < 25) metAcross++;
         if (ahead < -2 && o === onc[1] && lastBy === null) lastBy = world.t;
       }
-      if (n.path.currentEdge().id !== EDGE || frontOn(n) > on(b).s + BIKE.length + RETURN_M)
-        passed ||= n.toLocal(b.x, b.y).ahead < -RETURN_M;
-      if (i % 3 === 0) contacts([n, b, ...onc, ...world.parked.near(n.x, n.y, 20)], hits);
+      if (rear >= RETURN_M) passed = true;
+      for (const driver of fleet.vehicles) checkContacts(world, driver);
     }
-    assert.equal(
-      [...hits].filter((k) => !k.split("|").every((id) => id.startsWith("parked"))).length,
-      0,
-      `no contacts: ${[...hits]}`,
-    );
     if (pass) {
       assert.ok(passed, "it passed the cyclist");
-      assert.ok(minGap >= 1 - 0.05, `${minGap.toFixed(2)} m clear beside it`);
+      assertRoom(minGap, n.id);
       assert.equal(metAcross, 0, "never across with an oncoming car near");
       assert.ok(
         lastBy !== null && firstAcross !== null && firstAcross > lastBy,
@@ -443,7 +399,7 @@ await test("traffic waits behind the cyclist while cars come the other way, then
       );
     } else {
       assert.ok(
-        !passed && !everAcross && n.cyc === undefined,
+        !passed && minGap === Infinity && !everAcross && n.cyc === undefined,
         "with the option off it stays behind the cyclist, in its lane",
       );
     }
@@ -458,31 +414,31 @@ await test("traffic: only the first driver behind the cyclist passes it; the nex
   const b = cyclist(world, fleet, { rear: 22, v: 4 });
   const first = car(world, fleet, { front: 14, v: 4, id: "first" }),
     second = car(world, fleet, { front: 4, v: 4, id: "second" });
-  const hits = new Set();
-  let both = 0,
-    minGap = Infinity;
+  const passes = [first, second].map((n) => ({ n, out: null, clear: null, back: null, home: null, minGap: Infinity }));
   for (let i = 0; i < 60 * 30; i++) {
     step({ world, fleet, autopilot: idle });
-    // (both out in the oncoming lane, neither yet past the cyclist)
-    if (
-      [first, second].every(
-        (n) => n.cyc?.phase === "out" && n.toLocal(b.x, b.y).ahead > -n.spec.rearOverhang - BIKE.length,
-      )
-    )
-      both++;
-    for (const n of [first, second]) {
-      const g = beside(n, b);
-      if (g !== null) minGap = Math.min(minGap, g);
+    for (const p of passes) {
+      const { n } = p,
+        { rear, gap } = passPosition(n, b);
+      p.minGap = Math.min(p.minGap, gap);
+      if (n.cyc?.phase === "out") p.out ??= i;
+      if (rear >= 5) p.clear ??= i;
+      if (n.cyc?.phase === "back") p.back ??= i;
+      if (p.back !== null && !n.cyc && rear >= 5 && Math.abs(on(n).lateral - LANE_C) < 0.3) p.home ??= i;
     }
-    if (i % 3 === 0) contacts([first, second, b], hits);
+    for (const driver of fleet.vehicles) checkContacts(world, driver);
   }
-  assert.equal(hits.size, 0, `no contacts: ${[...hits]}`);
-  assert.equal(both, 0, "never both alongside it or behind it at once");
-  assert.ok(
-    [first, second].every((n) => n.toLocal(b.x, b.y).ahead < 0),
-    "both got by",
-  );
-  assert.ok(minGap >= 0.95, `${minGap.toFixed(2)} m clear`);
+  for (const { n, out, clear, back, home, minGap } of passes) {
+    assertRoom(minGap, n.id);
+    assert.ok(
+      [out, clear, back, home].every(Number.isInteger) && out < clear && clear <= back && back < home,
+      `${n.id} must pull out, clear the bike by 5 m, turn back and regain the lane: ${out}, ${clear}, ${back}, ${home}`,
+    );
+    assert.ok(passPosition(n, b).rear >= 5, `${n.id} finished at least 5 m ahead of the bike`);
+  }
+  const [lead, next] = passes;
+  assert.ok(lead.clear <= next.out, `first clear at tick ${lead.clear}, second out at ${next.out}`);
+  assert.ok(lead.back < next.back && lead.home < next.home, "the drivers returned in order");
 });
 
 await test("sensing and candidates: behind the cyclist while the way is not clear it follows, then only pass_cyclist goes round; it sees an oncoming car out to 250 m by clear daylight; by night or in fog it stays behind; near the junction no pass is on; abreast it carries on, behind it falls back in", () => {
@@ -527,10 +483,7 @@ await test("sensing and candidates: behind the cyclist while the way is not clea
   setWeather("dry");
   assert.ok(rain && !rain.go && !rain.way.sees_far_enough, "in rain");
   const { eligible } = simulateAll(cands, snap, world);
-  assert.ok(
-    eligible.some((c) => c.id === "pass_cyclist"),
-    "going round is clear",
-  );
+  assert.ok(eligible.some((c) => c.id === "pass_cyclist"));
   // (by night, or in fog, it cannot see far enough along the oncoming lane: it stays behind)
   world.visibility.setNight(1);
   const night = buildSnapshot(world).cyclist_pass;
@@ -609,17 +562,20 @@ await test("sensing and candidates: behind the cyclist while the way is not clea
   const late2 = car(world, fleet, { front: q.s + 40, v: 8.3, id: "late", oncoming: true });
   const abreast = buildSnapshot(world, { law });
   assert.ok(abreast.cyclist_pass.going && abreast.cyclist_pass.go && abreast.cyclist_pass.detour, "committed");
-  const ac = sampleCandidates(abreast, world);
-  assert.ok(
-    ac.every((c) => c.id === "pass_cyclist" || c.id === "follow_cyclist" || c.id === "hard_brake") &&
-      ac.find((c) => c.id === "hard_brake").law.detour === abreast.cyclist_pass.detour,
-    `going round, it carries on round at the pass speed or brakes: ${ac.map((c) => c.id).join(" ")}`,
-  );
-  simulateAll(ac, abreast, world);
-  assert.ok(
-    ac.some((c) => c.reject === "crosses_into_oncoming_traffic" || c.reject === "collision"),
-    "meeting it is ruled out",
-  );
+  assert.equal(abreast.cyclist_pass.too_close, false);
+  assert.match(cyclistNotice(world).text, /^PASSING A CYCLIST/);
+  const options = sampleCandidates(abreast, world);
+  const committed = options.find((c) => c.id === "pass_cyclist");
+  const brake = options.find((c) => c.id === "hard_brake");
+  assert.equal(options.length, 2);
+  assert.ok(committed?.law.detour === abreast.cyclist_pass.detour);
+  assert.ok(brake?.law.detour === abreast.cyclist_pass.detour);
+  const { eligible: safe } = simulateAll(options, abreast, world);
+  assert.equal(committed.reject, "collision");
+  assert.equal(committed.sim.collision?.id, late2.id);
+  assert.ok(safe.length === 1 && safe[0] === brake, "only hard braking stays eligible");
+  const { collision, min_gap_m } = brake.sim;
+  assert.ok(!collision && Number.isFinite(min_gap_m) && min_gap_m > 0, "braking keeps clear of the oncoming car");
   // (abreast of it, the cyclist speeds up so the pass no longer works out: it keeps the marks it is going by)
   const v0 = b.v;
   b.v = 6.3;
@@ -686,12 +642,12 @@ await test("closed loop: Rules waits behind the cyclist for the oncoming cars, t
     score.record(world, road, 1 / 60);
     metrics.record(world, autopilot.snap, road, 1 / 60);
     if (autopilot.firing) await autopilot.firing;
-    const g = beside(world.ego, b);
-    if (g !== null) minGap = Math.min(minGap, g);
+    const { rear, gap } = passPosition(world.ego, b);
+    minGap = Math.min(minGap, gap);
     const across = on(world.ego).lateral < 0;
     for (const o of onc)
       if (fleet.vehicles.includes(o) && across && Math.hypot(o.x - world.ego.x, o.y - world.ego.y) < 25) metAcross++;
-    if (world.ego.toLocal(b.x, b.y).ahead < -RETURN_M) ahead = true;
+    if (rear >= RETURN_M) ahead = true;
     if (ahead && Math.abs(on(world.ego).lateral - LANE_C) < 0.3) back = true;
     const n = cyclistNotice(world);
     if (n && texts.at(-1) !== n.text) texts.push(n.text);
@@ -701,7 +657,7 @@ await test("closed loop: Rules waits behind the cyclist for the oncoming cars, t
   assert.ok(arrived, "arrives");
   assert.equal(v.collisions + v.failed_to_yield + v.safety_brakes + (v.close_passes || 0), 0, JSON.stringify(v));
   assert.ok(ahead && back, "past it and back in its lane");
-  assert.ok(minGap >= 1, `${minGap.toFixed(2)} m clear beside it`);
+  assertRoom(minGap, "Rules");
   assert.equal(metAcross, 0, "never across near an oncoming car");
   assert.ok(
     texts.includes("CYCLIST AHEAD · ONCOMING TRAFFIC · STAY BEHIND") &&
@@ -823,40 +779,52 @@ await test("the audit counts passing a cyclist closer than the minimum passing d
     assert.equal(world.violations.close_passes || 0, 0);
   }
   // (across the centre line passing it, into an oncoming car standing ahead: a failure to yield, once)
-  const { world, fleet } = street({ line: false });
-  const b = cyclist(world, fleet, { rear: 60, v: 0 });
-  b.frozen = 1e6;
-  const o = car(world, fleet, { front: 75, v: 0, id: "onc", oncoming: true });
-  o.frozen = 1e6;
-  drive(world, { front: 50 });
-  world.route = null;
-  const score = new DriveScore(world);
-  for (let s = 50 - FRONT; s < 62; s += 5 / 60) {
-    const p = pointAt(W10.pts, W10.cum, s),
-      h = headingAt(W10.pts, W10.cum, s);
-    Object.assign(world.ego, { x: p[0] + Math.sin(h) * -0.4, y: p[1] - Math.cos(h) * -0.4, psi: h, v: 5 });
-    const road = step({ world, fleet, autopilot: idle });
-    score.record(world, road, 1 / 60);
-    assert.ok(egoPassing(world)?.bike === b);
+  for (const pass of [true, false]) {
+    const { world, fleet } = street({ pass, line: false });
+    const b = cyclist(world, fleet, { rear: 60, v: 0 });
+    b.frozen = 1e6;
+    const o = car(world, fleet, { front: 75, v: 0, id: "onc", oncoming: true });
+    o.frozen = 1e6;
+    drive(world, { front: 50 });
+    world.route = null;
+    const score = new DriveScore(world);
+    let cutoffs = 0;
+    for (let s = 50 - FRONT; s < 62; s += 5 / 60) {
+      const p = pointAt(W10.pts, W10.cum, s),
+        h = headingAt(W10.pts, W10.cum, s);
+      Object.assign(world.ego, { x: p[0] + Math.sin(h) * -0.4, y: p[1] - Math.cos(h) * -0.4, psi: h, v: 5 });
+      const road = step({ world, fleet, autopilot: idle });
+      score.record(world, road, 1 / 60);
+      assert.equal(egoPassing(world)?.bike.id, pass ? b.id : undefined);
+      for (const event of world.events) {
+        if (event.type !== "failed_to_yield" || !event.cyclist_pass) continue;
+        cutoffs++;
+        assertFields(event, { cyclist: b.id, with: o.id });
+        near(frontOn(o) - frontOn(world.ego), 10, 5 / 60 + 0.01, "two seconds to meet at 5 m/s");
+      }
+    }
+    const snap = score.snapshot();
+    assert.equal(cutoffs, pass ? 1 : 0, "only cyclist passing can flag this failure to yield");
+    if (pass) {
+      assert.equal(world.violations.failed_to_yield, 1, "counted once");
+      assertFields(snap, { cyclist_cutoffs: 1, wrong_way_s: 0 });
+    } else {
+      assert.ok(!("cyclist_cutoffs" in snap));
+    }
   }
-  assert.equal(world.violations.failed_to_yield, 1, "counted once");
-  const snap = score.snapshot();
-  assert.ok(
-    snap.cyclist_cutoffs === 1 && snap.wrong_way_s === 0,
-    JSON.stringify({ c: snap.cyclist_cutoffs, w: snap.wrong_way_s }),
-  );
 });
 
-await test("with the option off nothing is computed: no cyclist_pass, no pass state on any driver, no audit state, and a free drive plays out exactly as with no option at all", () => {
-  const run = (opts, { count = 25, seconds = 60, seed = 11, fleetSeed = 17 } = {}) => {
+await test("free driving: traffic passes without contact only when enabled, and off plays out exactly as with no option", () => {
+  const run = (opts, { count = 25, seconds = 60, seed = 11, fleetSeed = 17, encounter = false } = {}) => {
     setWeather("dry");
     const world = new World(KITS, { seed, pedestrians: 0, ...opts });
     const fleet = new NpcFleet(world, { count, bikes: 12, seed: fleetSeed });
+    const bike = encounter && cyclist(world, fleet, { rear: 45, v: 4 }),
+      follower = encounter && car(world, fleet, { front: 35, v: 4, id: "follower" });
     let reported = 0,
-      passing = 0,
-      hits = new Set(),
-      started = 0;
-    const wasPassing = new Set();
+      checked = 0,
+      minGap = Infinity,
+      audit = 0;
     world.route = new Route(
       routeFromLanes(KITS, [KITS.lane(EDGE, 0), KITS.lane(NEXT, 0)], 10, 80),
       KITS,
@@ -866,50 +834,36 @@ await test("with the option off nothing is computed: no cyclist_pass, no pass st
     for (let i = 0; i < 60 * seconds; i++) {
       step({ world, fleet, autopilot: idle });
       if (i % 30 === 0 && buildSnapshot(world).cyclist_pass) reported++;
-      for (const n of fleet.vehicles)
-        if (n.cyc) {
-          passing++;
-          if (!wasPassing.has(n.id)) {
-            wasPassing.add(n.id);
-            started++;
-          }
-        } else wasPassing.delete(n.id);
-      if (i % 6 === 0)
-        contacts(
-          fleet.vehicles.filter((n) => n.cyc),
-          hits,
-        );
+      audit = Math.max(audit, world.bikePasses.size);
+      for (const n of fleet.vehicles) {
+        if (!n.cyc) continue;
+        assert.ok(opts.passCyclists, "no traffic pass with the option off");
+        assert.ok(checkContacts(world, n), `${n.id} checked against cyclist ${n.cyc.id} at tick ${i}`);
+        if (n === follower && n.cyc.id === bike.id) checked++;
+      }
+      if (encounter) minGap = Math.min(minGap, passPosition(follower, bike).gap);
     }
-    const sig = fleet.vehicles.map((n) => `${n.id}:${n.x.toFixed(6)},${n.y.toFixed(6)},${n.v.toFixed(6)}`).join("|");
-    return {
-      reported,
-      passing,
-      started,
-      hits: hits.size,
-      sig,
-      audit: world.bikePasses.size,
-      close: world.violations.close_passes,
-    };
+    if (!opts.passCyclists) {
+      assert.equal(reported, 0, "no cyclist_pass in sensing");
+      assert.equal(audit, 0, "no audit state");
+      assert.equal(world.violations.close_passes, undefined);
+      if (encounter) assert.equal(minGap, Infinity, "the follower stayed behind");
+    } else if (encounter) {
+      assert.ok(reported > 0, "the cyclist was sensed");
+      assert.ok(checked > 0, "the passing driver was checked against its cyclist");
+      assertRoom(minGap, follower.id);
+      assert.ok(passPosition(follower, bike).rear >= RETURN_M && !follower.cyc, "the follower cleared the cyclist");
+      assert.ok(Math.abs(on(follower).lateral - LANE_C) < 0.3, "the follower returned to its lane");
+    }
+    return fleet.vehicles.map((n) => `${n.id}:${n.x.toFixed(6)},${n.y.toFixed(6)},${n.v.toFixed(6)}`).join("|");
   };
-  // (a pass starts about once in three minutes of such a drive: two drives, so the check does not hang
-  // on one event in one seeded drive)
   const plain = run({}),
     off = run({ passCyclists: false });
-  const onRuns = [
-    run({ passCyclists: true }, { count: 40, seconds: 180 }),
-    run({ passCyclists: true }, { count: 40, seconds: 180, seed: 13, fleetSeed: 19 }),
-  ];
-  const onRun = { started: onRuns.reduce((a, r) => a + r.started, 0), hits: onRuns.reduce((a, r) => a + r.hits, 0) };
-  assert.ok(
-    off.reported === 0 && off.passing === 0 && off.audit === 0 && off.close === undefined,
-    JSON.stringify({ ...off, sig: undefined }),
-  );
-  assert.equal(off.sig, plain.sig, "identical to a drive with no option");
-  assert.ok(
-    onRun.started > 0,
-    `with it on, 40 cars started ${onRun.started} passes of cyclists in two 3-minute drives`,
-  );
-  assert.equal(onRun.hits, 0, "and touched nobody doing it");
+  assert.equal(off, plain, "identical to a drive with no option");
+  // Seeded traffic need never meet a cyclist it can pass. Give the same fleet a clear opportunity both ways.
+  for (const passCyclists of [true, false]) run({ passCyclists }, { count: 40, seconds: 12, encounter: true });
+  run({ passCyclists: true }, { count: 40, seconds: 180 });
+  run({ passCyclists: true }, { count: 40, seconds: 180, seed: 13, fleetSeed: 19 });
 });
 
 await test("the challenge: Rules and the cautious agent wait behind the cyclist while the oncoming cars come by, then pass it 1 m clear and arrive; without passing cyclists the car never gets by", async () => {
@@ -917,19 +871,29 @@ await test("the challenge: Rules and the cautious agent wait behind the cyclist 
   assert.ok(
     challenge && challenge.map === "kitsilano" && challenge.passCyclists && challenge.title === "Give them room",
   );
-  const scenario = challengeScenario(KITS, challenge);
-  assert.equal(KITS.edges.get(scenario.start.edge).name, "West 10th Avenue");
+  const map = fixtureMap(names.kitsilano, { utc });
+  const scenario = challengeScenario(map, challenge);
+  const lane = map.lane(scenario.start.edge, scenario.start.lane);
+  const opposite = map.lane(passStreet(map, lane.edge).opposite, 0);
+  assert.equal(lane.edgeRef.name, "West 10th Avenue");
+  for (const model of ["compact", "pickup"]) {
+    const vehicleSpec = getVehicleModel(model).spec;
+    const world = new World(map, { parked: 0, pedestrians: 0, passCyclists: true, vehicleSpec });
+    world.placeOnLane(lane, scenario.start.s);
+    const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
+    installChallenge(world, fleet, challenge, scenario);
+    if (model === "compact") near(frontOn(world.ego, lane.edgeRef), 20, 0.01, "compact starts 20 m along the block");
+    assert.equal(world.challenge.cyclistCarIds.length, 2);
+    for (const [i, id] of world.challenge.cyclistCarIds.entries()) {
+      const car = fleet.vehicles.find((v) => v.id === id);
+      near(frontOn(world.ego, opposite) - frontOn(car, opposite), [50, 62][i], 0.01, `${model}: ${id}`);
+    }
+  }
   for (const brain of ["rules", "cautious", "off"]) {
-    let arrived = false;
     const ch = brain === "off" ? { ...challenge, passCyclists: false } : challenge;
-    const ctx = setupChallenge(KITS, ch, {
-      brain: brain === "off" ? "rules" : brain,
-      onEvent: (e) => {
-        if (e.type === "arrived") arrived = true;
-      },
-    });
+    const { ctx, run } = challengeDrive(map, ch, brain === "off" ? "rules" : brain);
     const { world, fleet, autopilot } = ctx,
-      e = KITS.edges.get(scenario.start.edge),
+      e = lane.edgeRef,
       bike = fleet.vehicles.find((v) => v.id === world.challenge.cyclistId);
     const metrics = new DriveMetrics(world.route.length);
     let waited = 0,
@@ -937,26 +901,25 @@ await test("the challenge: Rules and the cautious agent wait behind the cyclist 
       metAcross = 0,
       passedAt = null,
       lastBy = null;
-    while (world.t < 90 && autopilot.enabled && !arrived) {
-      const road = step({ world, fleet, autopilot });
-      metrics.record(world, autopilot.snap, road, 1 / 60);
-      if (autopilot.firing) await autopilot.firing;
+    const arrived = await run({ limit: 90, metrics }, () => {
       const cp = autopilot.snap?.cyclist_pass;
       if (cp && !cp.go && cp.way?.oncoming) waited += 1 / 60;
-      const g = beside(world.ego, bike);
-      if (g !== null) minGap = Math.min(minGap, g);
-      const across = projectPoint(e.pts, e.cum, [world.ego.x, world.ego.y], null).lateral < 0;
+      const { rear, gap } = passPosition(world.ego, bike);
+      minGap = Math.min(minGap, gap);
+      const qe = on(world.ego, e),
+        across = qe.lateral < 0;
+      if (qe.s < e.length - 1) {
+        if (rear >= RETURN_M) passedAt ??= world.t;
+        // The cyclist moves into the empty parking lane just before the end of the block.
+        if (brain === "off" && ridingIn(e, bike)) assert.equal(gap, Infinity, "stays behind the in-lane cyclist");
+      }
       for (const id of world.challenge.cyclistCarIds) {
         const n = fleet.vehicles.find((v) => v.id === id);
         if (!n) continue;
         if (across && Math.hypot(n.x - world.ego.x, n.y - world.ego.y) < 25) metAcross++;
         if (id.endsWith("_2") && lastBy === null && world.ego.toLocal(n.x, n.y).ahead < -5) lastBy = world.t;
       }
-      // (by on the challenge's block, where the cyclist rides out in the lane)
-      const qe = projectPoint(e.pts, e.cum, [world.ego.x, world.ego.y], null);
-      if (passedAt === null && qe.s < e.length - 1 && world.ego.toLocal(bike.x, bike.y).ahead < -RETURN_M)
-        passedAt = world.t;
-    }
+    });
     const v = world.violations,
       m = metrics.summary(world, autopilot, arrived);
     assert.ok(arrived, `${brain} arrives`);
@@ -975,10 +938,9 @@ await test("the challenge: Rules and the cautious agent wait behind the cyclist 
       passedAt !== null && lastBy !== null && passedAt > lastBy,
       `${brain} passed at ${passedAt?.toFixed(1)} s, after the oncoming cars were by at ${lastBy?.toFixed(1)} s`,
     );
-    assert.ok(minGap >= 1, `${brain}: ${minGap.toFixed(2)} m clear beside the cyclist`);
+    assertRoom(minGap, brain);
     assert.equal(metAcross, 0, `${brain} never across near an oncoming car`);
   }
 });
 
-console.log(`${checks} cyclist passing checks passed`);
 process.exit(0);

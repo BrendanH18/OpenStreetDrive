@@ -18,6 +18,7 @@ import { patchOn } from "../../sim/black-ice.js";
 
 export const challenge = {
   id: "bridges-freeze-first",
+  version: 2,
   title: "Bridges freeze first",
   map: "saskatoon",
   weather: "dry",
@@ -48,6 +49,7 @@ export const ICE_PATCH = { from: 125, to: 212, mu: 0.11 };
 const LEAD_GAP_M = 30,
   QUEUE_EDGE = "e473",
   QUEUE_S = 9,
+  STOPPED_MPS = 0.1,
   QUEUE_HOLD_S = 2,
   QUEUE_MAX_S = 45;
 
@@ -137,6 +139,20 @@ export function installIce(world, fleet, scenario) {
   });
 }
 
+// The route ends on 3rd Avenue South. The local driver queues on the next edge, beyond the
+// destination, so use the lane and traffic observations from the last step.
+function stoppedBehindQueue(world, fleet, state) {
+  if (Math.abs(world.ego.v) >= STOPPED_MPS) return false;
+  const road = world._road ?? world.roadInfo();
+  if (!road.on_road || road.lane?.edge !== CHAIN.at(-1)) return false;
+  const carAhead = fleet.vehicles.find((v) => v.id === state.leadId);
+  return (
+    carAhead?.lead?.id === state.queueId &&
+    carAhead.path.currentEdge().id === QUEUE_EDGE &&
+    Math.abs(carAhead.v) < STOPPED_MPS
+  );
+}
+
 // The car waiting at the roundabout sets off once the driven car has stopped behind the queue, or in
 // QUEUE_MAX_S at the latest.
 export function stepIce(world, fleet) {
@@ -144,7 +160,7 @@ export function stepIce(world, fleet) {
   // (the hazard: the car has come up to the ice)
   if (!world.challenge.triggered && world.iceSeen) world.challenge.triggered = true;
   if (state.released) return;
-  state.stoppedAt = Math.abs(world.ego.v) < 0.1 ? (state.stoppedAt ?? world.t) : null;
+  state.stoppedAt = stoppedBehindQueue(world, fleet, state) ? (state.stoppedAt ?? world.t) : null;
   if ((state.stoppedAt != null && world.t - state.stoppedAt >= QUEUE_HOLD_S) || world.t >= QUEUE_MAX_S) {
     const queue = fleet.vehicles.find((v) => v.id === state.queueId);
     if (queue) queue.frozen = 0;
@@ -152,10 +168,8 @@ export function stepIce(world, fleet) {
   }
 }
 
-export const scenario = iceScenario;
+export { iceScenario as scenario, stepIce as step };
 
 export function install(world, fleet, _challenge, scenario) {
   installIce(world, fleet, scenario);
 }
-
-export const step = (world, fleet) => stepIce(world, fleet);

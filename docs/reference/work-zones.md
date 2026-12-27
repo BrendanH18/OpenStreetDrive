@@ -18,8 +18,10 @@ round the closed stretch through the other lane; emergency vehicles are not rout
 drive one zone stands at a time, 150 to 450 m from the car where it cannot see it, for 4 to 8 minutes, and
 packs up once the car is 150 m away, out of sight, and nothing is in its one-lane section
 (`?workzones=0` takes them off). Zones go only where there is no marked crosswalk, bus or streetcar route
-or level crossing on the block, 20 m or more from a junction or its stop line; whoever is parked along the
-zone leaves, and nobody parks there. The car's sensing reports `work_zone` once it can see the flagger at
+or level crossing on the block, 20 m or more from a junction or its stop line. Free drives also skip blocks
+with a [snowbank narrowing](snowbanks.md). A bus keeping clear of the banks would have to move toward
+the barricade in the opposite lane. Whoever is parked along the zone leaves, and nobody parks there.
+The car's sensing reports `work_zone` once it can see the flagger at
 its end: which side it is on, what the paddle shows it, its stop line, whether it must wait there, and, on
 the closed side, the detour round the closed stretch in route arc lengths, which every lane and hard-brake
 candidate then follows (`detour` in a lane law, `sim/controller.js` `detourAt`). Rules gets a

@@ -1,8 +1,4 @@
-// node --experimental-default-type=module scripts/test_k3_render_cameras.mjs
-// Third-thousand render checks: the camera lens rules, the rear and wheel views, the 360° view's
-// named places and saved framing, the cinematic director's controls and the view's camera guards.
-// Pure geometry on plain numbers; nothing here builds a World.
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
@@ -12,9 +8,8 @@ const { ChaseCamera, CHASE, chaseScale } = await import("../static/js/render/cha
 const { OrbitCamera, ORBIT_VIEWS } = await import("../static/js/render/orbit-camera.js");
 const { CinematicCamera, CINEMATIC_SHOTS } = await import("../static/js/render/cinematic-camera.js");
 const { ViewRigs, FAR, REAR, WHEEL } = await import("../static/js/render/view-rigs.js");
-const { SceneView, CAMERA_MODES, EXTRA_CAMERA_MODES, fromThree, toThree } = await import(
-  "../static/js/render/scene.js"
-);
+const { CAMERA_MODES, EXTRA_CAMERA_MODES, fromThree, toThree } = await import("../static/js/render/scene.js");
+const { cameraView } = await import("./camera_test_support.mjs");
 
 const car = {
   x: 0,
@@ -27,7 +22,6 @@ const car = {
 };
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
-// A SceneView without a renderer: the camera methods only need these fields.
 function fakeView(aspect = 1) {
   const camera = new THREE.PerspectiveCamera(58, aspect, 0.3, 6000);
   let projections = 0;
@@ -36,16 +30,7 @@ function fakeView(aspect = 1) {
     projections++;
     update();
   };
-  const view = Object.assign(Object.create(SceneView.prototype), {
-    camera,
-    camPos: new THREE.Vector3(),
-    camLook: new THREE.Vector3(),
-    orbit: new OrbitCamera(),
-    cinematic: new CinematicCamera(),
-    chase: new ChaseCamera(),
-    sky: new THREE.Object3D(),
-    followShadow() {},
-  });
+  const view = cameraView(camera);
   view.setCamera("chase");
   return { view, camera, projections: () => projections };
 }
@@ -99,18 +84,18 @@ test("2: the overhead view moves its near plane out, for a finer depth buffer on
   assert.equal(lens.clipPlanes("hood").near, 0.3);
   assert.equal(lens.clipPlanes("top").near, 20);
   assert.equal(lens.clipPlanes("nonsense").near, 0.3);
-  const before = lens.depthResolution(130, 0.3, 6000),
-    after = lens.depthResolution(130, lens.clipPlanes("top").near, 6000);
-  assert.ok(before > 0.003, "millimetres at the road from 130 m up");
-  assert.ok(before / after > 60);
   assert.equal(lens.depthResolution(0), Infinity);
   assert.equal(lens.depthResolution(10, 0), Infinity);
   const { view, camera, projections } = fakeView();
   view.updateCamera(car, 0.016);
   assert.equal(projections(), 0, "the chase view keeps its projection");
+  const before = lens.depthResolution(130, camera.near, camera.far);
+  assert.ok(before > 0.003, "millimetres at the road from 130 m up");
   view.setCamera("top");
   view.updateCamera(car, 0); // (a paused frame: the view is cut to)
   assert.equal(camera.near, 20);
+  const after = lens.depthResolution(130, camera.near, camera.far);
+  assert.ok(after > 0 && before / after > 60);
   assert.equal(projections(), 1);
   view.updateCamera(car, 0.016);
   assert.equal(projections(), 1, "and it is not rebuilt every frame");
@@ -131,18 +116,21 @@ test("3: the far view keeps a 1 m near plane", () => {
 
 test("4: a car with no finite pose keeps the last good view", () => {
   assert.equal(lens.finitePose(car), true);
-  assert.equal(lens.finitePose({ ...car, psi: NaN }), false);
   assert.equal(lens.finitePose({ ...car, x: Infinity }), false);
   assert.equal(lens.finitePose(null), false);
   for (const mode of [...CAMERA_MODES, ...EXTRA_CAMERA_MODES]) {
     const { view, camera } = fakeView();
+    view.vehicleSeat = { eye: { x: 1.2, y: 1.18, z: -0.3 }, pivot: [1.5, 0.55] };
     view.setCamera(mode);
     assert.equal(view.updateCamera(car, 0.016), true);
-    const at = camera.position.toArray();
-    assert.equal(view.updateCamera({ ...car, x: NaN }, 0.016), false, mode);
-    assert.equal(view.updateCamera({ ...car, psi: NaN }, 0.016), false, mode);
-    assert.deepEqual(camera.position.toArray(), at, mode);
-    assert.equal(Number.isFinite(camera.quaternion.x + camera.quaternion.w), true, mode);
+    if (mode === "driver") assert.equal(camera.position.z, view.vehicleSeat.eye.z);
+    const pose = () => [...camera.position.toArray(), ...camera.quaternion.toArray()];
+    const at = pose();
+    assert.ok(at.every(Number.isFinite), mode);
+    for (const field of ["x", "y", "psi"]) {
+      assert.equal(view.updateCamera({ ...car, [field]: NaN }, 0.016), false, `${mode} ${field}`);
+      assert.deepEqual(pose(), at, `${mode} ${field}`);
+    }
   }
 });
 
@@ -169,8 +157,7 @@ test("6: cameraState gives the camera as plain data in sim coordinates", () => {
   assert.ok(state.pitch < 0, "and down at the car");
   assert.equal(state.fov, 58);
   assert.ok(close(state.horizontal_fov, lens.horizontalFov(58, 1.6), 0.01));
-  assert.equal(state.near, 0.3);
-  assert.equal(state.shot, undefined);
+  assertFields(state, { near: 0.3, shot: undefined });
   assert.equal(JSON.parse(JSON.stringify(state)).mode, "chase", "JSON-ready");
   // straight down, the heading is unknown rather than a made-up number
   const down = new THREE.PerspectiveCamera();
@@ -251,26 +238,28 @@ test("10: the far view backs off and rises for a long vehicle", () => {
 
 test("11: the 360° view turns by keyboard-sized angles without coasting", () => {
   const rig = new OrbitCamera();
-  const start = rig.azimuth,
-    tilt = rig.elevation;
+  const tilt = rig.elevation;
   rig.nudge(0.2, 0.1);
-  assert.ok(close(Math.abs(Math.atan2(Math.sin(rig.azimuth - start), Math.cos(rig.azimuth - start))), 0.2));
+  assert.ok(close(rig.azimuth, -Math.PI + 0.2));
   assert.ok(close(rig.elevation, tilt + 0.1));
-  rig.nudge(0, 10);
+  rig.nudge(-0.3, 10);
+  assert.ok(close(rig.azimuth, Math.PI - 0.1));
   assert.equal(rig.elevation, 1.36, "kept inside the drag's own limits");
   rig.nudge(0, -10);
   assert.equal(rig.elevation, 0.12);
   rig.nudge(NaN, NaN);
   assert.equal(rig.elevation, 0.12);
   // it stops a coast and never starts one
+  const stopped = { ...car, v: 0 };
+  rig.pose(stopped, 1.45, 1);
   rig.spin = 3;
   rig.flung = true;
   rig.nudge(0.1, 0);
   const at = rig.azimuth;
-  rig.pose({ ...car, v: 5 }, 1.45, 1 / 60);
-  rig.pose({ ...car, v: 5 }, 1.45, 1 / 60);
+  rig.pose(stopped, 1.45, 1 / 60);
+  rig.pose(stopped, 1.45, 1 / 60);
   assert.equal(rig.azimuth, at);
-  assert.equal(rig.idle > 0 && rig.idle < 0.1, true, "and counts as touching the view");
+  assert.ok(close(rig.idle, 2 / 60), "only stationary time since the nudge counts");
 });
 
 test("12: the 360° view looks from named places", () => {
@@ -322,8 +311,7 @@ test("14: the cinematic view can be cut to its next shot", () => {
   assert.equal(director.pose(car, 0.016).shot, "trackside");
   director.skip();
   const next = director.pose(car, 0.016);
-  assert.equal(next.shot, "bumper");
-  assert.equal(next.cut, true);
+  assertFields(next, { shot: "bumper", cut: true });
   assert.equal(director.pose(car, 0.016).cut, false);
   const { view } = fakeView();
   assert.equal(view.nextShot(), false, "only in the cinematic view");
@@ -343,8 +331,7 @@ test("15: the cinematic view reports the shot on screen", () => {
   director.pose(car, 0.016);
   for (let i = 0; i < 60; i++) director.pose(car, 1 / 60);
   const info = director.info();
-  assert.equal(info.shot, "bumper");
-  assert.equal(info.index, 1);
+  assertFields(info, { shot: "bumper", index: 1 });
   assert.equal(info.of, CINEMATIC_SHOTS.length);
   assert.ok(close(info.elapsed, 1, 1e-6) && close(info.remaining, 5, 1e-6));
   director.skip();
@@ -390,14 +377,18 @@ test("16: with camera motion reduced the cinematic shots hold still", () => {
 test("17: the cinematic director can be kept to chosen shots", () => {
   const director = new CinematicCamera();
   assert.deepEqual(director.setShots(["hero", "nonsense", "aerial"]), ["hero", "aerial"]);
-  const seen = [];
-  for (let i = 0; i < 4; i++) {
-    seen.push(director.pose(car, 0.016).shot);
+  for (const invalid of [[], ["nonsense"]]) {
+    assert.equal(director.pose(car, 0.016).shot, "hero");
+    director.skip();
+    assert.equal(director.pose(car, 0.016).shot, "aerial");
+    director.pose(car, 1);
+    const before = director.info();
+    assert.equal(before.of, 2);
+    assert.deepEqual(director.setShots(invalid), ["hero", "aerial"]);
+    assert.deepEqual(director.info(), before);
+    assert.equal(director.pose(car, 0.016).cut, false, "an invalid filter keeps the current shot running");
     director.skip();
   }
-  assert.deepEqual(seen, ["hero", "aerial", "hero", "aerial"]);
-  assert.equal(director.info().of, 2);
-  assert.deepEqual(director.setShots(["nonsense"]), ["hero", "aerial"], "no known name: unchanged");
   // a reset (the view being chosen again) keeps the choice; setShots() brings everything back
   director.reset();
   assert.equal(director.pose(car, 0.016).shot, "hero");
@@ -582,26 +573,26 @@ test("an oblique approach starts closing in gradually and tests the camera after
 
 test("19: the overhead view can turn with the car instead of keeping north up", () => {
   const rigs = new ViewRigs();
-  assert.deepEqual(rigs.topUp({ ...car, psi: 1 }, 0.016), [0, 1], "north up unless asked");
-  const first = rigs.topUp({ ...car, psi: 0 }, 0.016, true);
-  assert.deepEqual(first, [1, 0], "the car's heading is up");
-  const turning = rigs.topUp({ ...car, psi: 1 }, 0.05, true);
-  const angle = Math.atan2(turning[1], turning[0]);
+  const turned = { ...car, psi: 1 };
+  assert.deepEqual(rigs.topUp(turned, 0.016), [0, 1], "north up unless asked");
+  assert.deepEqual(rigs.topUp(car, 0.016, true), [1, 0], "the car's heading is up");
+  const [x, y] = rigs.topUp(turned, 0.05, true);
+  const angle = Math.atan2(y, x);
   assert.ok(angle > 0.05 && angle < 0.5, "it turns after the car over a moment");
-  for (let i = 0; i < 300; i++) rigs.topUp({ ...car, psi: 1 }, 0.05, true);
-  const settled = rigs.topUp({ ...car, psi: 1 }, 0.05, true);
+  for (let i = 0; i < 300; i++) rigs.topUp(turned, 0.05, true);
+  const settled = rigs.topUp(turned, 0.05, true);
   assert.ok(close(Math.atan2(settled[1], settled[0]), 1, 1e-3));
-  assert.deepEqual(new ViewRigs().topUp({ ...car, psi: 2 }, 0.05, true, false), [Math.cos(2), Math.sin(2)]);
   const { view, camera } = fakeView();
   view.setCamera("top");
-  view.updateCamera({ ...car, psi: 0 }, 0.016);
-  // north up: screen-up is -z in Three (north); heading up: +x (east, the way the car is going)
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-  assert.ok(up.z < -0.99);
+  const screenUp = () => new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  view.updateCamera(car, 0.016);
+  assert.ok(screenUp().z < -0.99, "north up");
   view.topHeadingUp = true;
-  view.updateCamera({ ...car, psi: 0 }, 0.016);
-  const turned = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-  assert.ok(turned.x > 0.99);
+  view.updateCamera(car, 0.016);
+  assert.ok(screenUp().x > 0.99, "heading east");
+  view.cameraMotion = false;
+  view.updateCamera({ ...car, psi: -Math.PI / 2 }, 0.016);
+  assert.ok(close(screenUp().z, 1), "reduced motion turns south in one frame");
 });
 
 test("20: the 360° view's idle turntable can be switched off", async () => {
@@ -684,7 +675,6 @@ test("22: the overhead view climbs over a tower beside the car instead of cuttin
   assert.ok(camera.position.y >= 212 + camera.near, `${camera.position.y} m up, near plane ${camera.near} m`);
   assert.equal(camera.near, 20);
   // driving up to it, the camera rises smoothly, and the near plane never reaches the roof on the way
-  view.roofAt = roofAt;
   view.setCamera("top");
   let last = null,
     climbed = 0;

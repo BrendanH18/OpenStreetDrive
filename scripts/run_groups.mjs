@@ -1,36 +1,28 @@
 // Shared by the offline tools that read several saved reports at once (run_spread.mjs,
 // driver_margin.mjs, heldout_report.mjs, run_gate.mjs): find the reports, say what each one is and
 // check that a set of them was made under the same conditions. Nothing here drives or replays.
-import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { appendFileSync, statSync } from "node:fs";
+import { basename } from "node:path";
 import { isHeldoutRun, isWholeHeldoutSet } from "../static/js/bench/heldout.js";
-import { decidedByTotals } from "../static/js/bench/metrics.js";
 import { savedRunHeading } from "../static/js/bench/report.js";
 import { driverScores } from "../static/js/bench/scores.js";
+import { compatibleSuiteVersions } from "../static/js/bench/suite-version.js";
+import { benchmarkDifferences } from "../static/js/bench/view-options.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { readJson, writeArtifact } from "./cli_tools.mjs";
-import { comparableDrive, driveKey, reportKind, runConditions, stopReason, wallSeconds } from "./compare_runs.mjs";
+import { checkAnalysisFiles, readJson, readStdin, reportPaths, writeArtifact } from "./cli_tools.mjs";
+import {
+  ARENA_DRIVE_CONDITIONS,
+  comparableDrive,
+  driveKey,
+  reportKind,
+  runConditions,
+  stopReason,
+  wallSeconds,
+} from "./compare_runs.mjs";
 import { names as packs } from "./drive_lab_maps.mjs";
+import { hasScoreMeasurements, requireVerdicts } from "./run_summary.mjs";
 
-// Options anywhere among the paths: `valued` options take the next token, `--` ends the options.
-export function splitCli(argv, valued) {
-  const options = [];
-  const paths = [];
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (token === "--") {
-      paths.push(...argv.slice(i + 1));
-      break;
-    }
-    if (token === "-h" || (token.startsWith("--") && token.length > 2)) {
-      options.push(token);
-      const next = argv[i + 1];
-      if (valued.includes(token.slice(2)) && next !== undefined && !next.startsWith("--")) options.push(argv[++i]);
-    } else paths.push(token);
-  }
-  return { options, paths };
-}
+export { splitCli } from "./cli_tools.mjs";
 
 // The bundled map a pack hash stands for: the benchmark page saves the hash, the runners the preset id.
 const MAPS = new Map(Object.entries(packs).map(([id, hash]) => [hash, id]));
@@ -55,6 +47,7 @@ export function describeReport(report, name) {
   const key = driveKey(kind);
   const ids = report.results.map(key);
   if (new Set(ids).size !== ids.length) throw new Error(`${name} repeats a drive ID.`);
+  requireVerdicts(report, name);
   return {
     name,
     report,
@@ -65,39 +58,47 @@ export function describeReport(report, name) {
     heldout: isHeldoutRun(report),
     stopped: stopReason(report),
     wall_s: wallSeconds(report),
-    content: canonicalJson(report.results.map((result) => [key(result), comparableDrive(result)])),
+    content: canonicalJson(Object.fromEntries(report.results.map((result) => [key(result), comparableDrive(result)]))),
   };
+}
+
+// Use the path where a basename alone would leave two runs indistinguishable.
+export function reportNames(files) {
+  const names = files.map((path) => (path === "-" ? "stdin" : basename(path)));
+  const groups = Map.groupBy(names, (name) => name);
+  return names.map((name, i) => (groups.get(name).length > 1 ? files[i] : name));
+}
+
+export function reportFiles(directory, { skipUnreadable = false } = {}) {
+  return reportPaths(directory).filter((file) => {
+    try {
+      return statSync(file).isFile();
+    } catch (error) {
+      if (!skipUnreadable) throw error;
+      return false;
+    }
+  });
 }
 
 // The saved reports named by `paths`: a file (.json or .json.gz), `-` for stdin, or a directory,
 // which stands for the reports in it by file name. Each comes back described (describeReport).
-export function loadReports(paths) {
+export function loadReports(paths, args = {}, options) {
   const files = paths.flatMap((path) =>
-    path !== "-" && statSync(path, { throwIfNoEntry: false })?.isDirectory()
-      ? readdirSync(path)
-          .filter((name) => /\.json(?:\.gz)?$/.test(name) && statSync(join(path, name)).isFile())
-          .sort()
-          .map((name) => join(path, name))
-      : [path],
+    path !== "-" && statSync(path, { throwIfNoEntry: false })?.isDirectory() ? reportFiles(path) : [path],
   );
-  const names = new Set();
-  return files.map((path) => {
-    let name = path === "-" ? "stdin" : basename(path);
-    // (two directories may hold a file of the same name: keep the names apart)
-    if (names.has(name)) name = path;
-    names.add(name);
-    return describeReport(path === "-" ? readStdin() : readJson(path), name);
-  });
+  checkAnalysisFiles(
+    files.filter((path) => path !== "-"),
+    args,
+    { ...options, stdin: files.includes("-") },
+  );
+  const names = reportNames(files);
+  return files.map((path, i) => describeReport(path === "-" ? readStdin() : readJson(path), names[i]));
 }
 
-function readStdin() {
-  try {
-    const bytes = readFileSync(0);
-    const json = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(json));
-  } catch (error) {
-    throw new Error(`Cannot read stdin: ${error.message}`, { cause: error });
-  }
+export function loadReport(path, args) {
+  const entries = loadReports([path], args);
+  if (entries.length !== 1) throw new Error(`${path} must name exactly one saved report (found ${entries.length}).`);
+  return entries[0];
 }
 
 // The conditions that differ anywhere among `entries` (described reports), by name. `ignore` leaves
@@ -110,6 +111,21 @@ export function differingConditions(entries, ignore = []) {
     const values = new Set(entries.map((entry) => canonicalJson(entry.conditions[key] ?? null)));
     if (values.size > 1) differ.push(key);
   }
+  if (entries.length > 1 && entries.every((entry) => entry.kind === "arena")) {
+    const drives = Map.groupBy(
+      entries.flatMap((entry) => entry.report.results),
+      (result) => result.challenge,
+    );
+    for (const key of ARENA_DRIVE_CONDITIONS) {
+      if (ignore.includes(key)) continue;
+      for (const rows of drives.values()) {
+        const values = new Set(rows.filter((row) => row[key] != null).map((row) => canonicalJson(row[key])));
+        if (values.size < 2) continue;
+        differ.push(`drive ${key}`);
+        break;
+      }
+    }
+  }
   return differ;
 }
 
@@ -118,14 +134,25 @@ export const DRIVER_CONDITIONS = ["brain", "model", "driver", "endpoint"];
 
 // Refuse to hold `entry` against `reference` (two described reports, of any drivers) when they drove
 // other conditions or other drives.
-export function requireSameRun(entry, reference) {
-  const differ =
-    entry.kind === reference.kind ? differingConditions([entry, reference], DRIVER_CONDITIONS) : ["kind of report"];
-  const ids = ({ kind, report }) => report.results.map(driveKey(kind)).sort().join("\n");
-  if (ids(entry) !== ids(reference)) differ.push("drives");
+export function requireSameRun(entry, reference, { overlapOnly = false } = {}) {
+  const differ = [];
+  if (entry.kind !== reference.kind) differ.push("kind of report");
+  else if (!overlapOnly || entry.kind === "arena") {
+    const ignore = [...DRIVER_CONDITIONS];
+    if (overlapOnly) ignore.push("set");
+    if (entry.kind === "bench") ignore.push("pack"); // Compared when recorded on both sides below.
+    differ.push(...differingConditions([entry, reference], ignore));
+  }
+  if (!overlapOnly) {
+    const ids = ({ kind, report }) => canonicalJson(report.results.map(driveKey(kind)).sort());
+    if (ids(entry) !== ids(reference)) differ.push("drives");
+  }
+  if (!compatibleSuiteVersions(entry.report, reference.report)) differ.push("suite versions");
+  if (!differ.length && entry.kind === "bench")
+    differ.push(...benchmarkDifferences(entry.report, reference.report, { overlapOnly: true, mapId }));
   if (differ.length)
     throw new Error(
-      `${entry.name} and ${reference.name} differ in their ${differ.join(", ")}: pass --any-conditions to compare them anyway.`,
+      `${entry.name} and ${reference.name} differ in their ${differ.join(", ")}.${overlapOnly ? "" : " Pass --any-conditions to compare them anyway."}`,
     );
 }
 
@@ -157,7 +184,9 @@ export function filterReports(entries, { driver, map, weather, features, track, 
 // Held-out results are read only as a map's whole set (docs/rules-baseline.md): a part of it would
 // single out routes.
 export const partialHeldout = (entry) =>
-  entry.heldout && !isWholeHeldoutSet(entry.report.results, entry.conditions.map);
+  entry.heldout &&
+  (entry.report.results.some((result) => result.stopped) ||
+    !isWholeHeldoutSet(entry.report.results, entry.conditions.map));
 export function requireWholeHeldout(entries) {
   for (const entry of entries)
     if (partialHeldout(entry))
@@ -173,13 +202,12 @@ export const recordedTotal = (results, field) =>
 // reports before 21 November 2026 saved no distance or ride measurements, which would otherwise score as
 // a car that never moved and never jerked.
 export function savedScores(results) {
-  const recorded = (field) => results.some((result) => Number.isFinite(result[field]));
-  return ["distance_m", "rms_jerk", "max_lat_accel"].every(recorded) ? driverScores(results) : null;
+  return results.length && results.every(hasScoreMeasurements) ? driverScores(results) : null;
 }
 export function requireScores(entries) {
   for (const entry of entries)
-    if (!savedScores(entry.report.results))
-      throw new Error(`${entry.name} records no scores: it has no distance or ride measurements.`);
+    if (!savedScores(entry.report.results.filter((result) => !result.stopped)))
+      throw new Error(`${entry.name} records no scores: some drives lack distance or ride measurements.`);
 }
 export const driveScore = (result) => savedScores([result])?.score ?? null;
 
@@ -204,25 +232,41 @@ export function violationCount(results) {
 
 // Who made the decisions of `results`: the model's and the fallbacks' shares, or nulls for a driver
 // that records neither. Arena reports save each drive's shares without the counts behind them.
-export function decisionShares(results) {
-  const counted = decidedByTotals(results);
-  if (counted.model_share !== undefined)
-    return { model_share: counted.model_share, fallback_share: counted.fallback_share };
-  const shared = results.filter((result) => Number.isFinite(result.model_share) && result.decisions > 0);
-  const decisions = sum(shared, "decisions");
-  const share = (field) =>
-    decisions
-      ? Math.round((shared.reduce((total, result) => total + result[field] * result.decisions, 0) / decisions) * 1000) /
-        1000
-      : null;
-  return { model_share: share("model_share"), fallback_share: share("fallback_share") };
+export function decisionShares(results, { raw = false } = {}) {
+  const share = (kind) => {
+    let total = 0;
+    let decisions = 0;
+    for (const result of results) {
+      const n = result.decisions ?? result.model_decisions + result.local_decisions + result.fallback_decisions;
+      if (!Number.isFinite(n) || n < 0) return null;
+      if (!n) continue;
+      const count = result[`${kind}_decisions`];
+      const fraction = result[`${kind}_share`];
+      if (Number.isFinite(count)) total += count;
+      else if (Number.isFinite(fraction)) total += fraction * n;
+      else return null;
+      decisions += n;
+    }
+    if (!decisions) return null;
+    return raw ? total / decisions : Math.round((total / decisions) * 1000) / 1000;
+  };
+  return { model_share: share("model"), fallback_share: share("fallback") };
 }
 
 // The drive IDs every one of `entries` holds, in the first report's order.
 export function matchedDrives(entries) {
   if (!entries.length) return [];
   const sets = entries.map((entry) => new Set(entry.report.results.map(driveKey(entry.kind))));
-  return [...sets[0]].filter((id) => sets.every((set) => set.has(id)));
+  const ids = [...sets[0]].filter((id) => sets.every((set) => set.has(id)));
+  if (entries.some((entry) => entry.heldout)) {
+    requireWholeHeldout(entries);
+    if (
+      entries.some((entry) => !entry.heldout || entry.conditions.map !== entries[0].conditions.map) ||
+      sets.some((set) => set.size !== ids.length)
+    )
+      throw new Error("Held-out runs must cover the same map's whole held-out set.");
+  }
+  return ids;
 }
 
 // Write an analysis as JSON: to stdout for `-`, gzipped for a name ending .gz, else as text.

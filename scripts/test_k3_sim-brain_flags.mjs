@@ -1,22 +1,11 @@
-// Node 22: node --experimental-default-type=module scripts/test_k3_sim-brain_flags.mjs
-// The flag exposure report (static/js/brain/flag-exposure.js, ROADMAP 9.1), the decision review
-// (static/js/brain/decision-review.js, ROADMAP 9.2) and the offer report (static/js/brain/offer-report.js):
-// each reading on crafted trace entries whose answers are known, and on a traced open-track Rules drive,
-// which takes no flagged manoeuvre and plays out as its guarded twin.
-import { performance } from "node:perf_hooks";
-import assert from "./safe_assert.mjs";
-const { drive, run, state, started } = await import("./k2_sim_brain_fixture.mjs");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run, state } = await import("./k2_sim_brain_fixture.mjs");
+const { DecisionTrace } = await import("../static/js/brain/decision-trace.js");
 const f = await import("../static/js/brain/flag-exposure.js");
 const r = await import("../static/js/brain/decision-review.js");
 const o = await import("../static/js/brain/offer-report.js");
 const { DriveLog } = await import("../static/js/sim/drive-log.js");
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 // Crafted trace entries, in the shape brain/decision-trace.js records.
 const P = (id, extra = {}) => ({
@@ -58,26 +47,33 @@ const E = (sequence, simMs, executedId, predictions, extra = {}) => ({
   spend: { inputTokens: null, outputTokens: null, costUsd: null, costKnown: false, callCounted: false },
   ...extra,
 });
-const red = () => [P("keep"), P("run", { flagged: true, rejectedBy: "runs_red", progressM: 30 })];
+const red = () => [P("keep"), P("run", { flagged: true, rejectedBy: "runs_red", progressM: 30.126 })];
 const bike = () => [
   P("keep"),
   P("pass", { flagged: true, rejectedBy: "passes_cyclist_too_close", clearanceM: 0.6, minGapM: 9 }),
 ];
 const FLAGGED = [
   E(1, 0, "keep", red()),
-  E(2, 250, "run", red()),
+  E(2, 250, "run", [...red(), P("turn", { flagged: true, rejectedBy: "runs_red" })]),
   E(3, 500, "run", red()),
-  E(4, 750, "keep", red()),
+  E(4, 1150, "keep", red()),
   E(5, 1400, "pass", bike()),
-  E(6, 1650, "hard_brake", [...bike(), P("hard_brake", { eligible: false })], { motion: "stop", selectedId: "pass" }),
+  // A stop answer brakes instead, so decision six is no flagged choice.
+  E(6, 1800, "hard_brake", [...bike(), P("hard_brake", { eligible: false })], { motion: "stop", selectedId: "pass" }),
+  E(7, 2050, "run", red()),
+  E(8, 2350, "keep", [P("keep")]),
 ];
 
 await test("flaggedOffers lists every flagged manoeuvre on offer and whether it was taken", () => {
   const offers = f.flaggedOffers(FLAGGED);
-  assert.equal(offers.length, 6);
+  assert.equal(offers.length, 8);
+  assert.deepEqual(
+    offers.filter((x) => x.sequence === 2).map((x) => x.id),
+    ["run", "turn"],
+  );
   assert.deepEqual(
     offers.filter((x) => x.chosen).map((x) => x.sequence),
-    [2, 3, 5],
+    [2, 3, 5, 7],
   );
   assert.equal(offers[0].check, "runs_red");
   assert.equal(offers[0].text, "it crosses the stop line where the signal requires the car to stop");
@@ -91,14 +87,10 @@ await test("flaggedChoices lists the decisions that went on with a flagged manoe
     choices.map((c) => [c.sequence, c.id, c.check, c.heldMs]),
     [
       [2, "run", "runs_red", 250],
-      [3, "run", "runs_red", 250],
-      [5, "pass", "passes_cyclist_too_close", 250],
+      [3, "run", "runs_red", 650],
+      [5, "pass", "passes_cyclist_too_close", 400],
+      [7, "run", "runs_red", 300],
     ],
-  );
-  // (a stop answer brakes instead: it is no flagged choice, as the autopilot counts them)
-  assert.equal(
-    choices.some((c) => c.sequence === 6),
-    false,
   );
   // (the last decision of a trace holds for the default cadence)
   assert.equal(f.flaggedChoices(FLAGGED.slice(0, 3)).at(-1).heldMs, f.LAST_DECISION_HOLD_MS);
@@ -106,71 +98,64 @@ await test("flaggedChoices lists the decisions that went on with a flagged manoe
 
 await test("flagExposures joins consecutive choices flagged by one check into spells", () => {
   const spells = f.flagExposures(FLAGGED);
-  assert.equal(spells.length, 2);
-  assert.deepEqual(
-    { ...spells[0] },
-    {
-      check: "runs_red",
-      fromSequence: 2,
-      toSequence: 3,
-      fromMs: 250,
-      toMs: 750,
-      decisions: 2,
-      heldMs: 500,
-      manoeuvres: ["run"],
-    },
-  );
-  assert.equal(spells[1].check, "passes_cyclist_too_close");
-  assert.equal(spells[1].heldMs, 250);
+  assert.equal(spells.length, 3);
+  assert.deepEqual(spells[0], {
+    check: "runs_red",
+    fromSequence: 2,
+    toSequence: 3,
+    fromMs: 250,
+    toMs: 1150,
+    decisions: 2,
+    heldMs: 900,
+    manoeuvres: ["run"],
+  });
+  assertFields(spells[1], { check: "passes_cyclist_too_close", heldMs: 400 });
+  assert.deepEqual([spells[2].check, spells[2].fromSequence, spells[2].heldMs], ["runs_red", 7, 300]);
   assert.equal(f.flagExposures([]).length, 0);
 });
 
 await test("flagRates gives each check's offers, choices, share and time", () => {
   const rates = f.flagRates(FLAGGED);
-  assert.equal(rates.decisions, 6);
-  assert.equal(rates.offering, 6);
-  assert.equal(rates.chosen, 3);
-  assert.equal(rates.rate, 0.5);
-  assert.equal(rates.heldMs, 750);
+  assertFields(rates, { decisions: 8, offering: 7, chosen: 4, rate: 0.571, heldMs: 1600 });
   assert.deepEqual(
     rates.checks.map((c) => [c.check, c.offered, c.chosen, c.rate, c.heldMs, c.longestMs]),
     [
-      ["runs_red", 4, 2, 0.5, 500, 500],
-      ["passes_cyclist_too_close", 2, 1, 0.5, 250, 250],
+      ["runs_red", 5, 3, 0.6, 1200, 900],
+      ["passes_cyclist_too_close", 2, 1, 0.5, 400, 400],
     ],
   );
 });
 
 await test("flagMargins ranks the flagged choices by how close their prediction came", () => {
   const margins = f.flagMargins(FLAGGED);
-  assert.equal(margins.length, 3);
-  assert.equal(margins[0].sequence, 5);
-  assert.equal(margins[0].tightestM, 0.6);
-  assert.equal(margins[1].tightestM, null);
-  assert.equal(margins[1].crossedStopLine, false);
+  assert.equal(margins.length, 4);
+  assertFields(margins[0], { sequence: 5, tightestM: 0.6 });
+  assertFields(margins[1], { tightestM: null, crossedStopLine: false });
 });
 
 await test("unflaggedAlternatives says what else was on offer at each flagged choice", () => {
   const alt = f.unflaggedAlternatives(FLAGGED);
-  assert.equal(alt.length, 3);
+  assert.equal(alt.length, 4);
   assert.deepEqual(alt[0].alternatives, [{ id: "keep", progressM: 20, endSpeedMps: 8 }]);
-  assert.equal(alt[0].onlyWayOn, false);
-  assert.equal(alt[0].gainedM, 10);
+  assertFields(alt[0], { onlyWayOn: false, gainedM: 10.13 });
   const cornered = f.unflaggedAlternatives([E(1, 0, "run", [P("run", { flagged: true, rejectedBy: "runs_red" })])]);
-  assert.equal(cornered[0].onlyWayOn, true);
-  assert.equal(cornered[0].gainedM, null);
+  assertFields(cornered[0], { onlyWayOn: true, gainedM: null });
 });
 
 await test("flagCost prices the spells apart from any verdict", () => {
   assert.deepEqual(f.flagCost(FLAGGED), {
     version: f.FLAG_COST_VERSION,
-    spells: 2,
-    cost: 0.75,
-    byCheck: { runs_red: 0.5, passes_cyclist_too_close: 0.25 },
+    spells: 3,
+    cost: 1.6,
+    byCheck: { runs_red: 1.2, passes_cyclist_too_close: 0.4 },
   });
   const weighted = f.flagCost(FLAGGED, { weights: { runs_red: 4 }, perSpell: 1 });
-  assert.equal(weighted.cost, 4.25);
-  assert.equal(weighted.byCheck.runs_red, 3);
+  assert.equal(weighted.cost, 8.2);
+  assert.deepEqual(weighted.byCheck, { runs_red: 6.8, passes_cyclist_too_close: 1.4 });
+  const separate = ["run", "keep", "run", "keep", "run"].map((id, i) => E(i + 1, i * 250, id, red()));
+  const tiny = f.flagCost(separate, { weights: { runs_red: 0 }, perSpell: 0.00004 });
+  assertFields(tiny, { spells: 3, cost: 0.0001 });
+  assert.equal(tiny.byCheck.runs_red, 0.0001);
   assert.throws(() => f.flagCost(FLAGGED, { weights: { runs_red: -1 } }), /weight for runs_red must be 0 or more/);
   assert.throws(() => f.flagCost(FLAGGED, { perSpell: NaN }), /perSpell/);
 });
@@ -178,11 +163,11 @@ await test("flagCost prices the spells apart from any verdict", () => {
 await test("the spells export as CSV and the report as Markdown", () => {
   const csv = f.flagExposureCSV(FLAGGED).split("\n");
   assert.equal(csv[0], f.FLAG_CSV_COLUMNS.join(","));
-  assert.equal(csv[1], "runs_red,2,3,250,750,2,500,run");
-  assert.equal(csv.length, 4);
+  assert.equal(csv[1], "runs_red,2,3,250,1150,2,900,run");
+  assert.equal(csv.length, 5);
   const md = f.flagReportMarkdown(FLAGGED);
-  assert.match(md, /^6 decisions, 6 with a flagged manoeuvre on offer, 3 that took one \(50\.0%\), 0\.75 s in all\./);
-  assert.ok(md.includes("| runs_red | 4 | 2 | 50.0% | 0.50 | 0.50 |"));
+  assert.match(md, /^8 decisions, 7 with a flagged manoeuvre on offer, 4 that took one \(57\.1%\), 1\.60 s in all\./);
+  assert.ok(md.includes("| runs_red | 5 | 3 | 60.0% | 1.20 | 0.90 |"));
   assert.ok(f.flagReportMarkdown([]).includes("no flagged manoeuvre was on offer"));
 });
 
@@ -204,13 +189,9 @@ await test("FlagWatch sets each flagged spell beside the counters that rose duri
   step(4, { id: "keep" }, { collisions: 1 });
   step(8, { id: "keep" }, { collisions: 2 });
   const report = watch.report();
-  assert.equal(report.total, 1);
-  assert.equal(report.became_violation, 1);
-  assert.equal(report.stayed_clean, 0);
+  assertFields(report, { total: 1, became_violation: 1, stayed_clean: 0 });
   const [spell] = report.spells;
-  assert.equal(spell.check, "runs_red");
-  assert.equal(spell.seconds, 2);
-  assert.equal(spell.open, false);
+  assertFields(spell, { check: "runs_red", seconds: 2, open: false });
   assert.deepEqual(
     spell.counters.map((c) => [c.counter, c.rise, c.during]),
     [
@@ -218,7 +199,7 @@ await test("FlagWatch sets each flagged spell beside the counters that rose duri
       ["collisions", 1, false],
     ],
   );
-  assert.ok(f.flagReportMarkdown(FLAGGED, report).includes("| runs_red | 4 | 2 | 50.0% | 0.50 | 0.50 | 1 |"));
+  assert.ok(f.flagReportMarkdown(FLAGGED, report).includes("| runs_red | 5 | 3 | 60.0% | 1.20 | 0.90 | 1 |"));
   assert.throws(() => new f.FlagWatch({}, autopilot), /requires a World/);
   assert.throws(() => new f.FlagWatch(world, autopilot, { afterS: -1 }), /afterS/);
 });
@@ -265,10 +246,7 @@ await test("decidedByShare and fallbackRuns say who decided and when Rules stood
 
 await test("decisionCadence measures the time between decisions and lists the late ones", () => {
   const cadence = r.decisionCadence(REVIEW);
-  assert.equal(cadence.gaps, 9);
-  assert.equal(cadence.minMs, 250);
-  assert.equal(cadence.medianMs, 250);
-  assert.equal(cadence.maxMs, 2650);
+  assertFields(cadence, { gaps: 9, minMs: 250, medianMs: 250, maxMs: 2650 });
   assert.deepEqual(cadence.late, [{ sequence: 6, gapMs: 2650 }]);
   assert.equal(r.decisionCadence(REVIEW, { lateMs: 600 }).late.length, 3);
   assert.throws(() => r.decisionCadence(REVIEW, { lateMs: 0 }), /lateMs/);
@@ -292,8 +270,15 @@ await test("stallSpans finds the car stopped with a way on, and hardBrakeChoices
   assert.equal(r.hardBrakeChoices(REVIEW, { decel: 6 }).length, 1);
 });
 
-await test("reviewWindow gives the decisions round a moment and the one in effect", () => {
-  const window = r.reviewWindow(REVIEW, 5000, { beforeMs: 1000, afterMs: 200 });
+await test("old trace exports use simMs for the decision in effect and the window round it", () => {
+  const legacy = DecisionTrace.fromExport({
+    format: "jev-decision-trace",
+    version: 1,
+    capacity: REVIEW.length,
+    entries: REVIEW,
+  });
+  assert.equal(legacy.at(5000).sequence, 7);
+  const window = r.reviewWindow(legacy.entries(), 5000, { beforeMs: 1000, afterMs: 200 });
   assert.equal(window.inEffect, 7);
   assert.deepEqual(
     window.entries.map((e) => e.sequence),
@@ -315,11 +300,7 @@ await test("overrides lists where what ran was not what was asked for", () => {
 
 await test("spendSummary totals the calls and lists the requests over the input-token budget", () => {
   const spend = r.spendSummary(REVIEW);
-  assert.equal(spend.calls, 2);
-  assert.equal(spend.inputTokens, 9000);
-  assert.equal(spend.outputTokens, 110);
-  assert.equal(spend.meanInputTokens, 4500);
-  assert.equal(spend.costUsd, 0.03);
+  assertFields(spend, { calls: 2, inputTokens: 9000, outputTokens: 110, meanInputTokens: 4500, costUsd: 0.03 });
   assert.deepEqual(spend.largest, { sequence: 8, inputTokens: 6000 });
   assert.deepEqual(spend.overBudget, [{ sequence: 8, inputTokens: 6000 }]);
   assert.equal(spend.inputTokenBudget, r.INPUT_TOKEN_BUDGET);
@@ -332,20 +313,16 @@ await test("incidentReview pairs each incident with the decision in effect", () 
     { t: -1, type: "reset" },
   ]);
   assert.equal(review[0].what, "collisions");
-  assert.equal(review[0].decision.sequence, 8);
-  assert.equal(review[0].decision.ageMs, 100);
-  assert.equal(review[0].decision.executedId, "keep");
+  assertFields(review[0].decision, { sequence: 8, ageMs: 100, executedId: "keep" });
   assert.equal(review[1].decision, null);
   const flagged = r.incidentReview(FLAGGED, [{ t: 0.6, counter: "red_lights_run" }]);
-  assert.equal(flagged[0].decision.flagged, true);
-  assert.equal(flagged[0].decision.check, "runs_red");
+  assertFields(flagged[0].decision, { flagged: true, check: "runs_red" });
   assert.throws(() => r.incidentReview(REVIEW, [{ type: "x" }]), /incident 0 has no sim time/);
 });
 
 await test("choiceChurn counts the changes of mind and questionShare how often each question was asked", () => {
   const churn = r.choiceChurn(REVIEW);
-  assert.equal(churn.switches, 5);
-  assert.equal(churn.flips, 1);
+  assertFields(churn, { switches: 5, flips: 1 });
   assert.deepEqual(churn.list[0], { sequence: 10, simMs: 5600, from: "hard_brake", backTo: "keep", awayMs: 250 });
   assert.equal(r.choiceChurn(REVIEW, { windowMs: 100 }).flips, 0);
   assert.deepEqual(r.questionShare(REVIEW), [
@@ -404,20 +381,28 @@ await test("lawWords says a manoeuvre's law, and candidateDiff what changed in t
   assert.throws(() => o.candidateDiff(before, [{ id: 3 }]), /candidate 0 has no id or law/);
 });
 
-await test("offerLatitude measures the room an offer leaves, and stateBudget where a state's bytes go", () => {
-  const one = [
-    { id: "keep", law: { kind: "lane" }, eligible: true, sim: { progress_m: 30, end_speed: 10, min_gap_m: 12 } },
-  ];
-  assert.equal(o.offerLatitude(one).choice, false);
-  const two = [
-    ...one,
-    { id: "slow", law: { kind: "lane" }, eligible: true, sim: { progress_m: 12, end_speed: 4, min_clearance_m: 0.8 } },
-  ];
-  const room = o.offerLatitude(two);
-  assert.equal(room.choice, true);
-  assert.equal(room.clear, 2);
+await test("offerLatitude compares predictions before rounding the displayed ranges", () => {
+  const lane = (id, sim) => ({ id, law: { kind: "lane" }, eligible: true, sim });
+  const keep = lane("keep", { progress_m: 30, end_speed: 10, min_gap_m: 12 });
+  assert.equal(o.offerLatitude([keep]).choice, false);
+  const room = o.offerLatitude([keep, lane("slow", { progress_m: 12, end_speed: 4, min_clearance_m: 0.876 })]);
+  assertFields(room, { choice: true, clear: 2 });
   assert.deepEqual(room.progress_m, { min: 12, max: 30 });
-  assert.equal(room.tightest_m, 0.8);
+  assert.equal(room.tightest_m, 0.88);
+  const hold = lane("hold", { progress_m: 0, end_speed: 0, min_gap_m: Infinity });
+  const spread = (progress_m, end_speed) => o.offerLatitude([hold, lane("roll", { progress_m, end_speed })]);
+  const farther = spread(1.004, 0);
+  assert.equal(farther.tightest_m, null);
+  assert.equal(farther.progress_m.max, 1);
+  assert.equal(farther.choice, true);
+  assert.equal(spread(1, 0).choice, false);
+  const faster = spread(0, 0.504);
+  assert.equal(faster.end_speed_mps.max, 0.5);
+  assert.equal(faster.choice, true);
+  assert.equal(spread(0, 0.5).choice, false);
+});
+
+await test("stateBudget warns on either compact UTF-8 bytes or the server's ASCII size floor", () => {
   const budget = o.stateBudget({ a: [1, 2, 3], b: "x" });
   assert.equal(budget.bytes, 21);
   assert.deepEqual(
@@ -428,6 +413,11 @@ await test("offerLatitude measures the room an offer leaves, and stateBudget whe
     ],
   );
   assert.equal(budget.over, false);
+  const accents = o.stateBudget({ a: "é".repeat(5000) });
+  assert.equal(accents.fields[0].bytes, 10002);
+  assertFields(accents, { bytes: 10008, serverBytesFloor: 30008, share: 1.221, over: true });
+  const numbers = o.stateBudget({ a: Array(2500).fill(123456789) });
+  assert.deepEqual([numbers.bytes, numbers.serverBytesFloor, numbers.over], [25007, 5007, true]);
   assert.throws(() => o.stateBudget([]), /takes a decision state/);
 });
 
@@ -452,8 +442,7 @@ await test("Rules on the open track takes no flagged manoeuvre and drives as on 
   assert.equal(f.flaggedChoices(entries).length, 0);
   assert.equal(f.flagExposures(entries).length, 0);
   const rates = f.flagRates(entries);
-  assert.equal(rates.chosen, 0);
-  assert.equal(rates.decisions, entries.length);
+  assertFields(rates, { chosen: 0, decisions: entries.length });
   assert.deepEqual(open.autopilot.flaggedChoices, {});
   assert.equal(watch.report().total, 0);
   assert.equal(f.flagCost(entries).cost, 0);
@@ -487,5 +476,4 @@ await test("the review and the offer report read a live drive's trace and decisi
   );
 });
 
-console.log(`${checks} checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

@@ -35,7 +35,7 @@ Mount Pleasant, Edmonton, Saskatoon, Québec City, Ottawa and Victoria. The note
 describe the 12 December views.
 
 **Victoria has a mapped obstruction.** On Johnson Street the tower on the right
-occupies part of the outside lane. In the [unchanged street pack](../../../../data/maps/d7454a9751b7.v6.pack.json),
+occupies part of the outside lane. In the [unchanged street pack](https://github.com/BrendanH18/OpenStreetDrive/blob/418c8cca3399599bba7e595afae8d055dc5b5f56/data/maps/d7454a9751b7.v6.pack.json),
 building index 680 reaches 5.33 m to the right of the centreline on `e430`.
 The outside lane centre is at 5.25 m and the asphalt ends at 7.00 m. That leaves
 about 1.67 m of overlap. The building is visible in the same place as its collision

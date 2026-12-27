@@ -10,8 +10,8 @@ import { markdownCell, markdownTable } from "../static/js/bench/report.js";
 import { pairedDifference } from "../static/js/bench/stats.js";
 import { rerunCommand } from "../static/js/bench/view-options.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { isMain, parseOptions } from "./cli_tools.mjs";
-import { driveKey } from "./compare_runs.mjs";
+import { isMain, parseOptions, runCliSync } from "./cli_tools.mjs";
+import { changedArenaConditions, driveKey } from "./compare_runs.mjs";
 import { appendText, driveScore, filterReports, loadReports, mapId, splitCli, writeJsonReport } from "./run_groups.mjs";
 import { PROVENANCE, runTime, sourceCommit } from "./run_trend.mjs";
 
@@ -19,13 +19,19 @@ export const EFFECT_FORMAT = "jev-condition-effect/1";
 // Each condition with the value the others are set against.
 export const CONDITIONS = Object.freeze({ weather: "dry", features: "bare", track: "guarded" });
 
-// The drives both runs hold, as pairs of results: the same ID and, for a benchmark, the same route.
+// Pair the same authored Arena drives or the same benchmark routes.
 function pairedDrives(base, entry) {
   const key = driveKey(entry.kind);
   const before = new Map(base.report.results.map((result) => [key(result), result]));
   return entry.report.results.flatMap((result) => {
     const old = before.get(key(result));
-    return old && canonicalJson(old.tags ?? null) === canonicalJson(result.tags ?? null) ? [[old, result]] : [];
+    if (!old) return [];
+    if (entry.kind === "arena") {
+      const changed = changedArenaConditions(old, result);
+      if (changed.length)
+        throw new Error(`${base.name} and ${entry.name} differ in ${changed.join(", ")} for ${key(result)}.`);
+    } else if (canonicalJson(old.tags ?? null) !== canonicalJson(result.tags ?? null)) return [];
+    return [[old, result]];
   });
 }
 
@@ -62,19 +68,25 @@ export function conditionEffects(entries, { by = "weather" } = {}) {
   const seen = new Map();
   for (const entry of entries) {
     const time = runTime(entry);
-    if (entry.heldout || entry.stopped || !time) continue;
+    if (entry.heldout || entry.stopped || (!time && entry.kind !== "arena")) continue;
     const { [by]: value = CONDITIONS[by], brain: _brain, ...rest } = entry.conditions;
-    const others = canonicalJson(
+    const others = canonicalJson([
+      entry.kind,
       Object.fromEntries(Object.entries(rest).filter(([name]) => !PROVENANCE.includes(name))),
-    );
+    ]);
     const key = `${entry.driver}\n${others}`;
-    if (!groups.has(key)) groups.set(key, { driver: entry.driver, others, runs: new Map() });
-    const { runs } = groups.get(key);
-    if (!runs.has(value) || runTime(runs.get(value)) < time) runs.set(value, entry);
+    if (!groups.has(key)) groups.set(key, { driver: entry.driver, others, runs: new Map(), undated: [] });
+    const { runs, undated } = groups.get(key);
+    const previous = runs.get(value);
+    const previousTime = previous && runTime(previous);
+    if (previous && (!time || !previousTime))
+      throw new Error(`Cannot tell which ${value} run is newer without dates for ${previous.name} and ${entry.name}.`);
+    if (!time) undated.push(entry.name);
+    if (!previous || previousTime < time) runs.set(value, entry);
     if (!seen.has(others)) seen.set(others, new Set());
     seen.get(others).add(value);
   }
-  return [...groups.values()].map(({ driver, others, runs }) => {
+  return [...groups.values()].map(({ driver, others, runs, undated }) => {
     const base = runs.get(CONDITIONS[by]);
     const [any] = runs.values();
     const missing = [...seen.get(others)].filter((value) => !runs.has(value)).sort();
@@ -82,6 +94,7 @@ export function conditionEffects(entries, { by = "weather" } = {}) {
       driver,
       conditions: any.heading.filter((part) => !runs.has(part)),
       against: base?.name ?? null,
+      ...(undated.length ? { undated } : {}),
       effects: base
         ? [...runs]
             .filter(([value]) => value !== CONDITIONS[by])
@@ -104,6 +117,7 @@ export function effectsMarkdown(groups, by) {
   return groups
     .map((group) => {
       const lines = [`## ${markdownCell(group.driver)}: ${group.conditions.map(markdownCell).join(" · ")}`, ""];
+      if (group.undated) lines.push(`No date was recorded for ${group.undated.map(markdownCell).join(", ")}.`, "");
       if (group.effects.length)
         lines.push(
           markdownTable(
@@ -148,7 +162,7 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
   }
   if (!paths.length) throw new Error("Name saved reports or a directory of them. Use --help for usage.");
   const by = args.by ?? "weather";
-  const groups = conditionEffects(filterReports(loadReports(paths), args), { by }).filter(
+  const groups = conditionEffects(filterReports(loadReports(paths, args), args), { by }).filter(
     (group) => group.effects.length || group.missing.length,
   );
   if (!groups.length)
@@ -159,11 +173,4 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
   return 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

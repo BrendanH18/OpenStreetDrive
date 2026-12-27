@@ -1,6 +1,5 @@
 // The parallel runner scripts/boat-check.sh --full uses (scripts/node_checks.mjs): every file runs,
 // a failing or timed-out file fails the run and has its output printed, and a passing run exits 0.
-// node --experimental-default-type=module scripts/test_node_checks.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const runner = fileURLToPath(new URL("node_checks.mjs", import.meta.url));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "node-checks-"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "node checks-"));
 const write = (name, body) => {
   fs.writeFileSync(path.join(dir, name), body);
   return path.join(dir, name);
@@ -35,7 +34,11 @@ try {
   assert.match(bad.out, /FAIL .*test_fail\.mjs: failed with exit code 3/);
   assert.match(bad.out, /the reason it failed/, "a failing file's output is printed");
   assert.match(bad.out, /FAIL .*test_hang\.mjs: timed out after 2 s/);
-  assert.match(bad.out, /failed:\n {2}\S*test_fail\.mjs: .*\n {2}\S*test_hang\.mjs: /);
+  assert.deepEqual(bad.out.trimEnd().split("\n").slice(-3), [
+    "node-checks: failed:",
+    `  ${fail}: failed with exit code 3`,
+    `  ${hang}: timed out after 2 s`,
+  ]);
 
   // two files with one name in different folders are two checks
   fs.mkdirSync(path.join(dir, "a"));
@@ -44,30 +47,43 @@ try {
   const twins = run(...same);
   assert.equal(twins.status, 1, twins.out);
   assert.match(twins.out, /1 of 2 passed/);
-  assert.match(twins.out, /FAIL .*a\/test_same\.mjs: failed with exit code 4/);
+  assert.deepEqual(twins.out.trimEnd().split("\n").slice(-2), [
+    "node-checks: failed:",
+    `  ${same[0]}: failed with exit code 4`,
+  ]);
 
   // Put a timed check between ordinary jobs. The first pair must both finish before it
   // starts, and the last job must wait for both measurements, even with four free slots.
   const trace = path.join(dir, "trace");
-  const traced = (name) =>
+  const traced = (name, peer = "") =>
     write(
       name,
       `
     import fs from "node:fs";
-    const mark = (event) => fs.appendFileSync(${JSON.stringify(trace)}, event + "\\n");
+    import { setTimeout } from "node:timers/promises";
+    const trace = ${JSON.stringify(trace)}, peer = "${peer}";
+    const mark = (event) => fs.appendFileSync(trace, event + "\\n");
     mark("start ${name}");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const deadline = performance.now() + 5000;
+    while (peer && !fs.readFileSync(trace, "utf8").includes("start " + peer + "\\n")) {
+      if (performance.now() > deadline) throw new Error("did not overlap " + peer);
+      await setTimeout(10);
+    }
+    await setTimeout(100);
     mark("end ${name}");
     console.log("details ${name}");
   `,
     );
-  const before = [traced("test_one.mjs"), traced("test_two.mjs")];
+  const before = [traced("test_one.mjs", "test_two.mjs"), traced("test_two.mjs", "test_one.mjs")];
   const yards = traced("test_back_yard_slices.mjs");
   const lawn = traced("test_lawn.mjs");
   const after = traced("test_after.mjs");
   const measured = run("--order", "input", "--jobs", "4", "--github", ...before, yards, lawn, after);
   assert.equal(measured.status, 0, measured.out);
-  const events = fs.readFileSync(trace, "utf8").trim().split("\n");
+  const original = fs.readFileSync(trace, "utf8");
+  const events = original.trim().split("\n");
+  assert.deepEqual(events.slice(0, 2).sort(), ["start test_one.mjs", "start test_two.mjs"]);
+  assert.deepEqual(events.slice(2, 4).sort(), ["end test_one.mjs", "end test_two.mjs"]);
   assert.deepEqual(events.slice(4), [
     "start test_back_yard_slices.mjs",
     "end test_back_yard_slices.mjs",
@@ -81,6 +97,7 @@ try {
   const stopped = run("--order", "input", "--jobs", "3", "--fail-fast", fail, yards, after);
   assert.equal(stopped.status, 1, stopped.out);
   assert.match(stopped.out, /2 skipped after a failed check/);
+  assert.equal(fs.readFileSync(trace, "utf8"), original);
 
   // The report counts CPU time, worker threads included, so the shard planner can tell a check that
   // keeps three cores busy from one that waits just as long.
@@ -108,4 +125,3 @@ try {
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }
-console.log("node checks runner checks passed");

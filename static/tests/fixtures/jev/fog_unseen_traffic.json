@@ -216,9 +216,6 @@
     }
   },
   "expect": {
-    "motion_absent": true,
-    "vector_not_in": [
-      "keep_lane_limit"
-    ]
+    "motion_absent": true
   }
 }

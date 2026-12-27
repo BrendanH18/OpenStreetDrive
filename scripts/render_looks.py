@@ -1,7 +1,7 @@
 """Screenshot the driving view at a set of times of day and weathers, for before-and-after looks.
 
-uv run --with playwright python scripts/render_looks.py --url http://127.0.0.1:8322 --out looks/
-uv run --with playwright python scripts/render_looks.py --looks night:rain,golden:dry --camera far
+sfw uv run --with playwright python scripts/render_looks.py --url http://127.0.0.1:8322 --out looks/
+sfw uv run --with playwright python scripts/render_looks.py --looks 17:30:rain,golden:dry --camera far
 
 Each look opens the app with ?time=<preset or hour>&weather=<weather>&quality=<preset> and a manual
 drive, hides the HUD, steps a few frames by hand (window.__jev.advance) and saves
@@ -9,7 +9,7 @@ drive, hides the HUD, steps a few frames by hand (window.__jev.advance) and save
 the car there (sim meters, heading in degrees counter-clockwise from east) and pauses the drive, so
 a shot can frame a park, a bridge or a river:
 
-uv run --with playwright python scripts/render_looks.py --map saskatoon --at=91,-201,126.6 --camera far \\
+sfw uv run --with playwright python scripts/render_looks.py --map saskatoon --at=91,-201,126.6 --camera far \\
     --looks noon:dry --jpeg 82 --prefix river-
 
 (write --at=X,Y,HEADING, with the equals sign, when X is negative). Point --url at two servers (say,
@@ -26,24 +26,39 @@ scene inspection reports an error, and --list prints the looks that would be sho
 import argparse
 import html
 import json
+import math
 import pathlib
+import re
 import sys
+from urllib.parse import quote
 
 CAMERAS = ("chase", "hood", "top", "far", "orbit", "cinematic", "rear", "wheel", "driver")
 ORBIT_VIEWS = ("rear", "front", "left", "right", "front-quarter", "rear-quarter", "above")
 
 
 DEFAULT_LOOKS = "noon:dry,golden:dry,dusk:dry,night:dry,night:rain,dawn:fog,night:snow,afternoon:rain"
+TIME_PRESETS = ("dawn", "morning", "noon", "afternoon", "golden", "dusk", "night")
 TIMEOUT_MS = 300_000
 HIDE_HUD = "*:not(html):not(body):not(#view):not(:has(#view)) { visibility: hidden !important; }"
+
+
+def valid_time(text):
+    """The presets, clock times and finite decimal hours accepted by world-clock.js parseHour."""
+    if text in TIME_PRESETS or re.fullmatch(r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|24:00", text):
+        return True
+    number = re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", text)
+    return number is not None and math.isfinite(float(text))
 
 
 def parse_looks(text):
     looks = []
     for item in text.split(","):
-        time, _, weather = item.strip().partition(":")
-        if not time or weather not in ("dry", "rain", "fog", "snow"):
+        time, _, weather = item.strip().rpartition(":")
+        time = time.strip()
+        if weather not in ("dry", "rain", "fog", "snow"):
             raise SystemExit(f"bad look {item!r}: use time:weather with weather dry, rain, fog or snow")
+        if not valid_time(time):
+            raise SystemExit(f"bad look {item!r}: use a time preset, a clock time such as 17:30 or a decimal hour")
         # (a look named twice would be shot twice into the same file)
         if (time, weather) not in looks:
             looks.append((time, weather))
@@ -107,9 +122,11 @@ def contact_sheet(records, title="Render looks"):
         label = html.escape(f"{record['time']} {record['weather']}")
         if record["ok"]:
             cost = f"{record.get('ms', 0):.0f} ms, {record.get('calls', 0):.0f} draws"
-            body = f'<img src="{name}" alt="{label}" loading="lazy">'
         else:
             cost = html.escape(str(record.get("error") or "failed"))
+        if record["ok"] or record.get("captured"):
+            body = f'<img src="{name}" alt="{label}" loading="lazy">'
+        else:
             body = '<p class="failed">no image</p>'
         cells.append(f"<figure>{body}<figcaption><strong>{label}</strong> {cost}</figcaption></figure>")
     return (
@@ -185,9 +202,9 @@ def shoot(
             page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
             # (a shader that fails to compile is only logged: count Three's errors as page errors too)
             page.on("console", lambda message, errors=errors: three_error(message, errors))
-            path = out / f"{prefix}{time}-{weather}.{'jpg' if jpeg else 'png'}"
+            path = out / f"{prefix}{time.replace(':', '-')}-{weather}.{'jpg' if jpeg else 'png'}"
             try:
-                query = f"?time={time}&weather={weather}&quality={quality}&drive=manual"
+                query = f"?time={quote(time, safe=':')}&weather={weather}&quality={quality}&drive=manual"
                 if map_key:
                     query += f"&map={map_key}"
                 page.goto(url.rstrip("/") + "/" + query, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
@@ -248,6 +265,8 @@ def shoot(
                         "time": time,
                         "weather": weather,
                         "ok": ok,
+                        "captured": True,
+                        "error": None if ok else status,
                         "ms": cost["ms"],
                         "calls": cost["calls"],
                         "camera": cost.get("camera"),

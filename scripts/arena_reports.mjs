@@ -2,11 +2,14 @@
 // function of drive definitions or finished results, so it is checked without a server
 // (scripts/test_k3_arena-replay_cli.mjs). Nothing here enters a drive or its saved result.
 import { rng } from "../static/js/common.js";
+import { editDistance } from "../static/js/spelling.js";
 import { csvText } from "../static/js/ui/export.js";
 import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
 import { EVALUATION_SCHEMA, HISTORY_ENGINE_VERSION } from "../static/js/lab/history.js";
 import { makeArenaPlan } from "../static/js/lab/arena-plan.js";
 import { annotate } from "./cli_tools.mjs";
+import { isId } from "./recording_artifacts.mjs";
+import { runCost } from "./run_manifest.mjs";
 
 // "2/4": the second of four shards. Shards are 1-based and at most 64.
 export function parseShard(text) {
@@ -47,20 +50,6 @@ export function groupCounts(drives, field) {
     counts.set(value, (counts.get(value) ?? 0) + 1);
   }
   return [...counts].sort(([a, m], [b, n]) => n - m || String(a).localeCompare(String(b)));
-}
-
-function editDistance(a, b) {
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const current = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-      previous = current;
-    }
-  }
-  return row[b.length];
 }
 
 // The known drive IDs closest to a mistyped one: those that contain it or it contains, then those
@@ -292,6 +281,17 @@ export function tapeDriveRows(tape) {
   });
 }
 
+export function savedDrives(results, source) {
+  const drives = new Map();
+  for (const drive of results) {
+    if (!isId(drive?.challenge) || typeof drive.pass !== "boolean")
+      throw new Error(`${source} has a drive without an ID or a verdict.`);
+    if (drives.has(drive.challenge)) throw new Error(`${source} has duplicate drive ID ${drive.challenge}.`);
+    drives.set(drive.challenge, drive);
+  }
+  return drives;
+}
+
 // A --checkpoint file to resume from: the drives it finished and the drive to start at. Refuses a
 // file that is not a checkpoint, one by another driver, set or track, and one with nothing left.
 export function resumeState(checkpoint, { brain, set, track }) {
@@ -306,21 +306,34 @@ export function resumeState(checkpoint, { brain, set, track }) {
     );
   if (typeof summary.next !== "string" || !summary.next)
     throw new Error("The checkpoint finished its last drive: there is nothing to resume.");
-  if (checkpoint.results.some((drive) => typeof drive?.challenge !== "string" || typeof drive.pass !== "boolean"))
-    throw new Error("The checkpoint has a drive without an ID or a verdict.");
+  savedDrives(checkpoint.results, "The checkpoint");
+  runCost(checkpoint.results);
   return { next: summary.next, remaining: summary.remaining ?? null, carried: checkpoint.results };
 }
 
-// Why a run should start no further drive: too many failures, the wall-time limit or the cost cap.
-// Null to go on. `elapsedS` is wall time since the first drive started.
-export function stopReason(results, next, { maxFailures = null, wallLimit = null, maxCost = null, elapsedS = 0 }) {
-  const failed = results.filter((r) => !r.pass).length;
+// Repeats and interrupted attempts contribute to spend without adding a verdict.
+export function arenaTotals(results, extraCost = 0) {
+  const extra = { cost_usd: extraCost };
+  return {
+    drives: results.length,
+    passed: results.filter((r) => r.pass).length,
+    cost_usd: runCost([...results, extra]),
+    ...(extraCost > 0 ? { additional_attempt_cost_usd: runCost([extra]) } : {}),
+  };
+}
+
+// Failure and cost limits cover the entire run. Wall time starts with this invocation's first drive.
+export function stopReason(results, next, options) {
+  const { maxFailures = null, wallLimit = null, maxCost = null, elapsedS = 0, carried = [], extraCost = 0 } = options;
+  const done = [...carried, ...results];
+  const { passed, cost_usd: cost } = arenaTotals(done, extraCost);
+  const failed = done.length - passed;
+  if (options.failFast && failed) return `stopped after ${done.find((r) => !r.pass).challenge} failed (--fail-fast)`;
   if (maxFailures !== null && failed >= maxFailures)
     return `stopped before ${next}: ${failed} drive${failed === 1 ? "" : "s"} failed (--max-failures ${maxFailures})`;
   // (the wall limit never stops a run before its first drive)
   if (wallLimit !== null && results.length && elapsedS >= wallLimit)
     return `stopped before ${next}: ${Math.round(elapsedS)} s of wall time used (--wall-limit ${wallLimit})`;
-  const cost = results.reduce((sum, r) => sum + (r.cost_usd || 0), 0);
   if (maxCost !== null && cost >= maxCost)
     return `stopped before ${next}: $${cost.toFixed(4)} spent (--max-cost ${maxCost})`;
   return null;

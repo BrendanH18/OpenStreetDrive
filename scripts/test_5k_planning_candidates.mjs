@@ -1,11 +1,12 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { assertCandidateBatch, assertPrediction } from "../static/js/brain/candidate-validation.js";
 import { HORIZON_S, SIM_DT, sampleCandidates, simulateAll, speedVsTarget } from "../static/js/brain/candidates.js";
 import { buildQuestions, needsMotionQuestion, toJevState } from "../static/js/brain/state.js";
 import { buildSnapshot } from "../static/js/brain/sensors.js";
-import { MapData } from "../static/js/map/mapdata.js";
-import { Route } from "../static/js/map/route.js";
-import { World } from "../static/js/sim/world.js";
+import { TrafficVehicle } from "../static/js/sim/traffic-vehicle.js";
+import { BUS } from "../static/js/sim/vehicle.js";
+import { crossingPedestrian } from "../static/tests/jev-fixtures.js";
+import { planningDrive } from "./drive_setup.mjs";
 
 const candidate = (fields) => ({ id: "merge_left", law: { kind: "lane", vTarget: 5, ...fields } });
 const shift = { from: -1, start: 5, len: 10 };
@@ -157,52 +158,80 @@ for (const [field, value] of [
   );
 }
 
-const points = [
-  [0, 0],
-  [60, 0],
-  [110, 0],
-];
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [0, -5, 110, 5],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 110, y: 0 },
-  ],
-  edges: [
-    {
-      id: "in",
-      from: "a",
-      to: "b",
-      pts: points,
-      length: 110,
-      lanes: 1,
-      lane_width: 3.5,
-      width: 3.5,
-      lane_offsets: [0],
-      asphalt: [-1.75, 1.75],
-      cls: "residential",
-      limit: 13.9,
-      oneway: true,
-    },
-  ],
-  lanes: [{ edge: "in", idx: 0, pts: points }],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
-const world = new World(map, { parked: 0, pedestrians: 0 });
-world.route = new Route({ polyline: points, edges: ["in"], lanes: [0], turns: [] }, map);
-world.ego.x = 15;
-world.ego.v = 5;
+const road = planningDrive(60, 110, 5);
+// A car pulling away on a converging approach reaches the nudge before we can pass it.
+// Coasting at the same initial speed or accelerating in parallel leaves the nudge clear.
+for (const side of [-1, 1]) {
+  const merging = road.at(15, 10);
+  const car = new TrafficVehicle(30, -side * 3.5, (side * Math.PI) / 9, 0.5);
+  car.id = "joining";
+  merging.npcs.push(car);
+  const nudge = candidate({ offset: -side * 0.5, vTarget: 11 });
+  const brake = { id: "hard_brake", law: { kind: "hard_brake", offset: 0 } };
+  const predict = () => simulateAll([nudge, brake], buildSnapshot(merging), merging);
+  predict();
+  assert.equal(nudge.eligible, true);
+  car.ax = car.a = 2;
+  predict();
+  assert.equal(nudge.sim.collision?.id, car.id);
+  assert.equal(nudge.reject, "collision");
+  assert.equal(brake.eligible, true);
+  car.psi = 0;
+  predict();
+  assert.equal(nudge.eligible, true);
+}
+
+const world = road.at(15, 5);
 const snap = buildSnapshot(world);
 const options = sampleCandidates(snap, world);
 assert.equal(options.at(-1).id, "hard_brake");
-assert.equal(options.filter((c) => c.id === "hard_brake").length, 1);
-assert.ok(options.length <= 16);
 assert.equal(options.length, new Set(options.map((c) => c.id)).size);
-const ratherStop = sampleCandidates({ ...snap, nav: { ...snap.nav, remaining_m: 8 } }, world);
-assert.ok(ratherStop.some((c) => c.id === "stop_at_destination"));
+// Off centre near the destination, seven speeds and eight nudges already fill the slots before the brake.
+// Both stops displace extra speeds without losing a line. With room, preserve every speed in order.
+const busy = road.at(80, 5);
+busy.ego.y = 0.6;
+busy.crowd.list.push(crossingPedestrian(98));
+const busySnap = buildSnapshot(busy);
+const crowded = sampleCandidates(busySnap, busy);
+assert.equal(crowded.length, 16);
+assert.deepEqual(
+  crowded.slice(0, 2).map((c) => c.id),
+  ["stop_for_pedestrian", "stop_at_destination"],
+);
+const nudges = (list) => list.filter((c) => c.law.kind === "lane" && c.law.offset).map((c) => c.law.offset);
+assert.deepEqual(nudges(crowded), [-0.5, -0.5, 0.5, 0.5, -1, 1]);
+assert.equal(crowded.at(-1).id, "hard_brake");
+const roomy = sampleCandidates({ ...busySnap, pedestrian: null, nav: null }, busy);
+assert.deepEqual(nudges(roomy), [-0.5, -0.5, 0.5, 0.5, -1, -1, 1, 1]);
+const passing = { go: true, going: true, beside: true, limit_mps: 5, detour };
+const committed = sampleCandidates({ ...busySnap, cyclist_pass: passing }, busy);
+assert.deepEqual(
+  committed.map((c) => c.id),
+  ["pass_cyclist", "hard_brake"],
+);
+assert.ok(committed.every((c) => c.law.detour === detour));
+
+// A bus stops with its nose half a metre from the lane's centre. Only a full metre shift clears it.
+// The first speed for that line switches from target to hold as the target drops below our speed.
+for (const side of [-1, 1]) {
+  const approach = road.at(80, 5);
+  approach.ego.y = -side * 0.6;
+  approach.crowd.list.push(crossingPedestrian(108));
+  const bus = new TrafficVehicle(87, side * (BUS.length - BUS.rearOverhang + 0.5), (-side * Math.PI) / 2, 0, BUS);
+  bus.id = "crossing_bus";
+  bus.kind = BUS.kind;
+  approach.npcs.push(bus);
+  const view = buildSnapshot(approach);
+  const slowing = { ...view, target: { ...view.target, v: 4 } };
+  for (const scene of [view, slowing]) {
+    const choices = sampleCandidates(scene, approach);
+    const { eligible } = simulateAll(choices, scene, approach);
+    assert.equal(choices.at(-1).sim.collision?.id, bus.id);
+    assert.equal(eligible.length, 1);
+    assert.equal(eligible[0].law.offset, side);
+    assert.ok(eligible[0].id.endsWith(scene === view ? "_target" : "_hold"));
+  }
+}
 const cap = { speed_mps: 2, stop: false };
 const amber = sampleCandidates({ ...snap, amber_clear: cap }, world);
 assert.ok(amber.some((c) => c.law.kind === "lane"));
@@ -226,8 +255,7 @@ assert.equal(c.sim.min_clearance_m, Infinity);
 assert.equal(c.sim.off_road_fraction, 0);
 assert.equal(c.sim.stays_on_road, true);
 assert.equal(c.sim.stays_in_lane, true);
-assert.equal(world.ego.x, 15);
-assert.equal(world.ego.v, 5);
+assertFields(world.ego, { x: 15, v: 5 });
 const state = toJevState({ ...snap, traffic: undefined }, options);
 assert.equal(Object.hasOwn(state, "traffic"), false);
 assert.equal(Object.hasOwn(state, "rejected"), false);
@@ -248,5 +276,4 @@ assert.equal(speedVsTarget(0, 0), "at target");
 assert.equal(speedVsTarget(0.05, 4), "stopped");
 assert.equal(speedVsTarget(0.06, 4), "below target");
 assert.equal(speedVsTarget(4.6, 4), "above target");
-console.log("Planning candidate validation and predictions passed.");
 process.exit(0);

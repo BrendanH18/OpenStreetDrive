@@ -11,7 +11,7 @@ import * as THREE from "three";
 import { getVehicleModel } from "../sim/vehicle-models.js";
 import { retireActor } from "./actor-resources.js";
 import { lighting } from "./atmosphere.js";
-import { createGarageCar, syncCar, syncCarLights } from "./cars.js";
+import { carPitch, createGarageCar, syncCar, syncCarLights } from "./cars.js";
 import { nightLights } from "./night-lights.js";
 import { MIRROR_SKIP_LAYER } from "./reflection.js";
 import { glowTexture } from "./textures.js";
@@ -26,7 +26,6 @@ const LOOK_Y = 0.66; // the eye's own height for the tallest car; it looks lower
 const TALLEST = 1.87;
 const STEER = 0.3; // the front wheels turned a little, as cars are shown
 const BRAKING = -3; // (m/s², for the nose to dip as the brake lamps come on)
-const DIP = BRAKING * 0.0045; // where that settles (rad, cars.js syncCar)
 const SHINE = 0.13; // how much of the car the floor gives back
 const NOTHING = 30; // (a layer nothing is on, for the shadow maps that only have to exist)
 
@@ -380,7 +379,6 @@ export class GarageStage {
     camera.near = away - 5;
     camera.far = away + 12;
     camera.clearViewOffset();
-    camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
 
@@ -501,7 +499,7 @@ export class GarageStage {
       if (Math.abs(level[name] - (lamps[name] ? 1 : 0)) < 0.004) level[name] = lamps[name] ? 1 : 0;
     }
     const u = this.car.userData;
-    const dip = DIP * level.brake;
+    const dip = carPitch(u, BRAKING * level.brake);
     if (still) Object.assign(u, { pitch: dip, pitchRate: 0 });
     this.borrow((r) => {
       syncCarLights(level.head);

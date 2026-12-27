@@ -1,51 +1,18 @@
-// Who actually drove (ROADMAP 2.4): the autopilot counts each decision as the model's own, answered
-// locally, or a Rules fallback (timeout, error, invalid vector), and the summary, the aggregate and
-// the arena report the shares for every driver but Rules.
-// node --experimental-default-type=module scripts/test_decided_by.mjs
-// (no server, no network: the driver is a stub whose answers are scripted)
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { CHALLENGES } = await import("../static/js/lab/challenges.js");
-const { evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { registerAgent } = await import("../static/js/brain/registry.js");
-const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { aggregate, decidedBy, decidedByText, DECIDED_BY } = await import("../static/js/bench/metrics.js");
-const { summarizeResults, validateEvaluation, EVALUATION_SCHEMA } = await import("../static/js/lab/history.js");
+// Distinguish model decisions, local answers and Rules fallback (ROADMAP 2.4).
+import assert, { assertFields } from "./safe_assert.mjs";
+import { strictMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { CHALLENGES } from "../static/js/lab/challenges.js";
+import { evaluateChallenge } from "../static/js/lab/evaluation.js";
+import { registerAgent } from "../static/js/brain/registry.js";
+import { RulesBrain } from "../static/js/brain/rules.js";
+import { aggregate, decidedBy, decidedByText, DECIDED_BY } from "../static/js/bench/metrics.js";
+import { summarizeResults, validateEvaluation, EVALUATION_SCHEMA } from "../static/js/lab/history.js";
 
-const names = { saskatoon: "ca5573a8d934", halifax: "49db0d437c8c" };
-// (with every layer beside the pack, as the server serves it)
 const load = (id) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`../data/maps/${names[id]}.v6.pack.json`, import.meta.url)));
-  const crossings = [2, 1]
-    .map((v) => new URL(`../data/maps/${names[id]}.crossings.v${v}.json`, import.meta.url))
-    .find((u) => fs.existsSync(u));
-  if (crossings) pack.crossings = JSON.parse(fs.readFileSync(crossings));
-  for (const name of [
-    "transit",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = new URL(`../data/maps/${names[id]}.${name}.v1.json`, import.meta.url);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
+  assert.ok(["saskatoon", "halifax"].includes(id), `Unexpected challenge map ${id}`);
+  return strictMap(id);
 };
-let assertions = 0;
-async function test(name, fn) {
-  await fn();
-  assertions++;
-  console.log(`✓ ${name}`);
-}
 
 // A question-driven decision agent whose answers follow a script, call by call: the Rules choice
 // (valid), no answer before the timeout, no usable vector, or an error. It drives as Rules does.
@@ -129,9 +96,7 @@ await test("Rules decides locally, never as a model: a later driver's counts nev
   assert.equal(rulesBy.local, rules.decisions);
 });
 await test("a Rules drive reports no new field, so earlier records compare; the stub drove it alike", () => {
-  assert.equal(rules.decisions, run.decisions);
-  assert.equal(rules.time_s, run.time_s);
-  assert.equal(rules.arrived, run.arrived);
+  assertFields(rules, { decisions: run.decisions, time_s: run.time_s, arrived: run.arrived });
   for (const k of [...DECIDED_BY, "model_share", "local_share", "fallback_share"]) assert.equal(k in rules, false, k);
   assert.equal(decidedByText(rules), null);
   assert.equal(
@@ -189,9 +154,7 @@ await test("a model answer that leaves the headlight question to the default is 
   assert.ok(agent.produced.no_headlights > 0, JSON.stringify(agent.produced));
   assert.equal(night.partial_decisions, agent.produced.no_headlights);
   assert.equal(night.model_decisions, agent.produced.valid);
-  assert.ok(night.partial_decisions <= night.model_decisions);
   assert.match(decidedByText(night), /model \(\d+ partial\)/);
 });
 
-console.log(`\n${assertions} checks passed`);
 process.exit(0);

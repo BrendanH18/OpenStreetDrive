@@ -25,6 +25,7 @@ import {
   isId,
   isRecord,
   isTrack,
+  manifestPackIssue,
   MAX_RECORDING_BYTES,
   readRecordingJson,
   writeJsonArtifact,
@@ -115,6 +116,8 @@ recordings.forEach((r, i) => {
     fail(`${parts[i]} needs valid Arena map fingerprints.`);
   if (!isDateTime(recorded_at)) fail(`${parts[i]} needs a valid recorded_at timestamp.`);
   if (Object.keys(r.scenarios).length) fail(`${parts[i]} contains seeded scenarios in an Arena recording.`);
+  if (manifestPackIssue(manifest, Object.values(r.results)))
+    fail(`${parts[i]} has a recorded pack version that differs from its manifest.`);
   if (
     manifest &&
     (manifest.suite?.kind !== "arena" || manifest.suite.set !== arena.set || !isRecord(manifest.suite.drives))

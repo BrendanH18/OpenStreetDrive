@@ -69,8 +69,7 @@ export default {
     duration: 2500,
     style: "safety",
     read(world, _autopilot, _views, previous, fleet) {
-      const evs = (fleet?.vehicles ?? []).filter(isEmergency);
-      const call = evs.length ? nearestCall(world.ego, evs) : null;
+      const call = nearestCall(world.ego, fleet?.vehicles ?? []);
       if (!call) return null;
       // (the key carries when it was last said, so the same call is said again a second later)
       const cut = previous?.lastIndexOf("@") ?? -1;
@@ -159,24 +158,45 @@ export default {
   // queue it stops behind cuts shorter than planned)
   candidates: {
     at: "afterRightHook",
-    run({ snap, FRONT, laneUntil, inLane, approach, stopAt, detour }, out) {
+    run({ snap, world, FRONT, v, laneUntil, returnDue, lastReturn, shifting, inLane, approach, stopAt, detour }, out) {
       const ev = snap.emergency;
       if (!ev || ev.stop_s_route === null) return;
+      // A detour can require a lane change immediately, even at zero speed. If the
+      // pull-over only fits in this lane, brake here and keep the room to change
+      // afterwards. Starting a return first would aim the nudge a whole lane away.
+      const brakeHere =
+        returnDue &&
+        !shifting &&
+        !ev.clearing &&
+        world.evYield?.reach === snap.lane.index &&
+        (v > 0 || pulledOver(snap));
       const mark = ev.stop_s_route - FRONT - 0.5,
         evStop = stopAt(mark),
         tight = ev.steer_at_stop || evStop < mark;
+      // If the next decision would be too close to the junction, start a clear right
+      // return while braking. Pause at the pull-over offset until the siren passes.
+      const returning =
+        brakeHere &&
+        lastReturn &&
+        v > 0 &&
+        snap.lane.delta === -1 &&
+        !ev.held &&
+        !ev.waits &&
+        !detour.detour &&
+        out.find(({ change }) => change?.offer === "return" && change.gap_ok && !change.too_late);
+      const paused = shifting?.holdRight != null;
       out.push({
         id: "pull_over",
-        laneUntil,
+        ...(returning ? { change: returning.change } : {}),
+        laneUntil: brakeHere ? null : laneUntil,
         law: {
-          ...inLane({
-            kind: "lane",
-            offset: ev.offset_m,
-            vTarget: Math.min(approach, ev.max_speed_mps),
-            stopAtRoute: evStop,
-            stopDecel: EV_STOP_DECEL,
-            ...(tight ? { steerAtStop: true } : {}),
-          }),
+          ...(returning
+            ? { ...returning.law, shift: { ...returning.law.shift, holdRight: snap.lane.center + ev.offset_m } }
+            : inLane({ kind: "lane", offset: paused ? 0 : ev.offset_m })),
+          vTarget: brakeHere || paused ? 0 : Math.min(approach, ev.max_speed_mps),
+          stopAtRoute: evStop,
+          stopDecel: EV_STOP_DECEL,
+          ...(tight ? { steerAtStop: true } : {}),
           ...(PULL_OVER_DETOUR.some((drop) => drop(snap, detour.detour, ev.stop_s_route)) ? { detour: null } : {}),
         },
         steer: ev.waits ? "keep to its own side of the street" : `pull over ${ev.offset_m.toFixed(1)} m to the right`,
@@ -218,6 +238,7 @@ export default {
     run(_world, snap) {
       const evStop = snap.emergency?.stop_s_route ?? null;
       if (evStop === null) return null;
+      const paused = snap.lane?.shift?.holdRight != null;
       let passes = false;
       return {
         start() {
@@ -226,7 +247,10 @@ export default {
         along(s, front) {
           if (s + front > evStop + 1.5) passes = true;
         },
-        reject: (c) => (passes && c.law.kind !== "hard_brake" ? "fails_to_yield_to_emergency" : null),
+        reject: (c) =>
+          (passes || (paused && c.law.vTarget > 0)) && c.law.kind !== "hard_brake"
+            ? "fails_to_yield_to_emergency"
+            : null,
       };
     },
   },
@@ -273,11 +297,9 @@ export default {
   ],
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.id !== "pull_over" || !snap.emergency) return null;
-      return snap.emergency.bumper_to_stop_m - c.sim.progress_m > 0.3
-        ? `clear, pulls over to the right and stops ${Math.max(0, r1(snap.emergency.bumper_to_stop_m - c.sim.progress_m))} m before its stop`
-        : "clear, pulls over to the right and stops";
+      return `${stopOutcome(c, snap.emergency.bumper_to_stop_m, "the pull-over point")} as the car pulls over to the right`;
     },
   },
   clause: [
@@ -316,13 +338,15 @@ export default {
   // The cautious agent pulls over and stops, whatever it costs in lane position, before anything else.
   cautious: { at: "first", run: (_snap, eligible) => eligible.find((c) => c.id === "pull_over") ?? null },
   cautiousDrive: { at: "plannedStop", run: (candidate) => candidate.id === "pull_over" },
-  // (waiting pulled over, or behind one it let go by that has stopped, is no deadlock)
+  // Creep must not bypass the gap check while another vehicle occupies the return lane.
   legitimateStop: (snap) =>
+    snap?.lane?.resumeBlocked ||
     (snap?.emergency && snap.emergency.bumper_to_stop_m !== null && snap.emergency.bumper_to_stop_m < 8) ||
     (snap?.emergency_ahead && snap.emergency_ahead.speed < 1),
 
   // Traffic (sim/emergency-traffic.js): dispatched, and taken off, before the transit is managed.
   trafficManage: { at: "beforeTransit", run: (_world, fleet, dt) => fleet.emergency.manage(dt) },
+  obstacle: { test: isEmergencyVehicle, traffic: true, noParking: () => true },
   // One with its siren on drives itself, along the middle of the road.
   trafficManeuver: {
     at: "beforeSpecial",

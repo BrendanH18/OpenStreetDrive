@@ -2,7 +2,7 @@
 // to read first, each driver's place on every measure, and the two speeds along the route. Pure functions of
 // lab/versus.js `versusModel` and of two recordings; the verdicts and scores are only ever the ones already there.
 import { cumulative, projectPoint } from "../map/mapdata.js";
-import { deltaWords } from "./versus.js";
+import { deltaWords, driveArrived } from "./versus.js";
 
 const finite = Number.isFinite;
 // The driver the sentence compares you with: a model before Rules, whichever has a matching published drive.
@@ -27,7 +27,6 @@ const MEASURES = [
   { key: "score", name: "Benchmark score", span: 30, of: (row) => row.score },
 ];
 const rounded = (v) => String(Math.round(v));
-const arrived = (row) => !(row.failures ?? row.reasons ?? []).includes("timeout");
 
 // Each measure you have a value for and at least one published driver does: `at` runs from 0 to 1, further along
 // being better, and `gap` is how much better you were than the rival, as a share of the scale (negative: worse).
@@ -35,7 +34,7 @@ export function versusMeasures(model) {
   const rival = rivalOf(model);
   return MEASURES.map(({ key, name, span, lowerBetter, of, text = rounded, whole }) => {
     const drivers = [...model.rows.filter((row) => row.matched), model.you]
-      .filter((row) => !whole || arrived(row))
+      .filter((row) => !whole || driveArrived(row))
       .map((row) => ({ id: row.id, label: row.label, value: of(row) }))
       .filter((entry) => finite(entry.value));
     const you = drivers.find((entry) => entry.id === "you");
@@ -116,18 +115,20 @@ export function speedAlong(samples, route) {
 export function speedDifference(mine, theirs, route) {
   const you = speedAlong(mine, route),
     rival = speedAlong(theirs, route);
-  const shared = you.map((v, i) => (v !== null && rival[i] !== null ? v - rival[i] : null));
-  if (shared.filter((d) => d !== null).length * STEP_M < 40) return null;
+  const gaps = you.map((v, i) => (v !== null && rival[i] !== null ? Math.abs(v - rival[i]) : null));
+  const shared = gaps.filter(finite);
+  if (shared.length * STEP_M < 40) return null;
+  // Quote the largest measured gap and highlight the stretch around it with the most separation.
+  const peak = Math.max(...shared);
   const n = STRETCH_M / STEP_M;
   let widest = null;
-  for (let i = 0; i + n < shared.length; i++) {
-    const part = shared.slice(i, i + n + 1);
-    if (part.includes(null)) continue;
-    const mean = part.reduce((sum, d) => sum + d, 0) / part.length;
-    if (!widest || Math.abs(mean) > Math.abs(widest.mean)) widest = { from: i, to: i + n, mean };
+  for (let i = 0; i + n < gaps.length; i++) {
+    const part = gaps.slice(i, i + n + 1);
+    const at = part.indexOf(peak);
+    if (at === -1) continue;
+    const total = part.reduce((sum, d) => sum + (d ?? 0), 0);
+    if (!widest || total > widest.total) widest = { from: i, to: i + n, at: i + at, total };
   }
-  if (!widest) return null;
-  const middle = Math.round((widest.from + widest.to) / 2);
   return {
     step_m: STEP_M,
     you,
@@ -136,13 +137,14 @@ export function speedDifference(mine, theirs, route) {
     widest: {
       from_m: widest.from * STEP_M,
       to_m: widest.to * STEP_M,
-      at_m: middle * STEP_M,
-      you: Math.round(you[middle]),
-      rival: Math.round(rival[middle]),
+      at_m: widest.at * STEP_M,
+      gap: peak,
+      you: Math.round(you[widest.at]),
+      rival: Math.round(rival[widest.at]),
     },
   };
 }
 export const speedDifferenceText = ({ widest }, label) =>
-  Math.abs(widest.you - widest.rival) < 5
+  widest.gap < 5
     ? `You and ${label} kept much the same speed all the way.`
     : `Furthest apart ${widest.at_m} m in: you at ${widest.you} km/h, ${label} at ${widest.rival}.`;

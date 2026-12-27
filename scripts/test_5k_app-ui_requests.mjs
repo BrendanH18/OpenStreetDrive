@@ -1,34 +1,69 @@
-import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { setupScenario } from "../static/js/bench/runner.js";
 import { api } from "../static/js/common.js";
-import { readWatchReplay } from "../static/js/ui/replay-link.js";
+import { readWatchReplay, saveWatchReplay } from "../static/js/ui/replay-link.js";
 import { RouteRequest } from "../static/js/ui/route-request.js";
+import { strictMap } from "./drive_lab_maps.mjs";
+import assert from "./safe_assert.mjs";
 
-const params = new URLSearchParams("replay=1");
-const store = (value) => ({ getItem: () => value });
+const legacyLink = new URLSearchParams("replay=1");
+function store(value) {
+  const items = new Map([["jev-fsd-replay", value]]);
+  return { getItem: (key) => items.get(key), setItem: (key, raw) => items.set(key, raw) };
+}
 const badStore = {
   getItem() {
     throw new Error("blocked");
   },
 };
-const replay = {
-  scenario: {
-    id: "case 1",
-    start: { edge: "road", lane: 0, s: 3 },
-    route: {
-      polyline: [
-        [0, 1],
-        [2, 3],
-      ],
-    },
+assert.equal(readWatchReplay(new URLSearchParams(), badStore), null);
+assert.throws(() => readWatchReplay(legacyLink, badStore), /storage is unavailable/);
+assert.throws(() => readWatchReplay(legacyLink, store(null)), /no saved drive/);
+assert.throws(() => readWatchReplay(legacyLink, store("{broken")), /unreadable/);
+assert.throws(() => readWatchReplay(legacyLink, store("null")), /incomplete/);
+
+const map = strictMap("kitsilano");
+const recording = new URL("../data/recordings/stub-llm-kitsilano-s1.json", import.meta.url);
+const scenario = JSON.parse(readFileSync(recording, "utf8")).scenarios["s1-1"];
+const replay = { scenario, brain: "rules", npcs: 0, weather: "rain", bbox: map.routingBbox };
+const storage = store();
+const link = new URLSearchParams({ replay: saveWatchReplay(replay, storage) });
+const drive = readWatchReplay(link, storage);
+assert.equal(drive.scenario.id, "s1-1");
+const { world } = setupScenario(map, drive.scenario, drive);
+assert.equal(world.weather, "rain");
+assert.equal(Math.round(world.route.length), scenario.tags.length_m);
+
+const legacyStore = store(JSON.stringify(replay));
+assert.equal(readWatchReplay(legacyLink, legacyStore).scenario.id, "s1-1");
+for (const brain of ["jev", "llm:example", "decision:example"]) {
+  assert.throws(() => readWatchReplay(legacyLink, store(JSON.stringify({ ...replay, brain }))), /model driver/);
+}
+for (const marker of [{ heldout: true }, { scenario: { ...scenario, heldout: true } }]) {
+  const saved = new URLSearchParams({ replay: saveWatchReplay({ ...replay, ...marker }, storage) });
+  assert.throws(() => readWatchReplay(saved, storage), /Held-out/);
+}
+assert.throws(() => readWatchReplay(link, legacyStore), /expired/);
+const other = { ...replay, scenario: { ...scenario, id: "other", traffic_seed: 42 }, weather: "fog" };
+const newer = new URLSearchParams({ replay: saveWatchReplay(other, storage) });
+assert.throws(() => readWatchReplay(link, storage), /expired/);
+assert.throws(() => readWatchReplay(legacyLink, storage), /expired/);
+const latest = readWatchReplay(newer, storage);
+assert.equal(latest.scenario.id, "other");
+assert.equal(latest.weather, "fog");
+assert.notEqual(saveWatchReplay(other, storage), newer.get("replay"));
+
+const broken = {
+  ...scenario,
+  route: {
+    ...scenario.route,
+    polyline: [
+      [0, 0],
+      [null, 1],
+    ],
   },
 };
-assert.equal(readWatchReplay(new URLSearchParams(), badStore), null);
-assert.throws(() => readWatchReplay(params, badStore), /storage is unavailable/);
-assert.throws(() => readWatchReplay(params, store(null)), /no saved drive/);
-assert.throws(() => readWatchReplay(params, store("{broken")), /unreadable/);
-assert.throws(() => readWatchReplay(params, store("null")), /incomplete/);
-assert.throws(() => readWatchReplay(params, store('{"scenario":{"start":{"s":1},"route":{}}}')), /incomplete/);
-assert.equal(readWatchReplay(params, store(JSON.stringify(replay))).scenario.id, "case 1");
+assert.throws(() => readWatchReplay(legacyLink, store(JSON.stringify({ ...replay, scenario: broken }))), /incomplete/);
 
 const responses = [];
 const installs = [];
@@ -65,9 +100,12 @@ assert.equal(responses[0].signal.aborted, true);
 responses[0].reject(new Error("obsolete"));
 assert.equal(await first, false);
 assert.equal(message, "Finding route…");
-responses[1].resolve({ routes: [route] });
+const replacement = { edges: ["edge2"], polyline: [...route.polyline, [7, 8]] };
+responses[1].resolve({ routes: [replacement] });
 assert.equal(await second, true);
 assert.equal(installs.length, 1);
+assert.equal(installs[0].route.edges.join(), "edge2");
+assert.equal(installs[0].route.polyline.at(-1).join(), "7,8");
 assert.equal(installs[0].destination.join(","), "5,6");
 assert.equal(installs[0].title, "Suggested");
 assert.equal(busy, false);
@@ -100,35 +138,32 @@ enabled = true;
 assert.equal(await routes.choose([NaN, 0]), false);
 assert.match(message, /valid destination/);
 
-const empty = routes.choose([4, 4]);
-responses.at(-1).resolve({ routes: [] });
-assert.equal(await empty, false);
-assert.equal(message, "No route here. Choose another street.");
-assert.equal(busy, false);
-const explained = routes.choose([4, 4]);
-responses.at(-1).resolve({ routes: [], reason: "the destination is not within 60 m of a drivable lane" });
-assert.equal(await explained, false);
-assert.equal(message, "No route: the destination is not within 60 m of a drivable lane. Choose another street.");
-const invalid = routes.choose([4, 4]);
-responses.at(-1).resolve({ routes: null });
-assert.equal(await invalid, false);
-assert.match(message, /invalid route list/);
-assert.equal(await routes.choose([4, 4], { route: { polyline: [] }, check: false }), false);
-assert.match(message, /incomplete/);
-assert.equal(
-  await routes.choose([4, 4], {
-    route: {
-      polyline: [
-        [0, 0],
-        [NaN, 3],
-      ],
-      edges: [],
-    },
-    check: false,
-  }),
-  false,
-);
-assert.match(message, /destination is invalid/);
+const noRoute = "No route here. Choose another street.";
+const reason = "the destination is not within 60 m of a drivable lane";
+for (const [options, reply, expected] of [
+  [{}, { routes: [] }, noRoute],
+  [{ route, check: true }, { routes: [] }, noRoute],
+  [{}, { routes: [], reason }, `No route: ${reason}. Choose another street.`],
+  [{}, { routes: null }, "Routing failed. The server returned an invalid route list."],
+]) {
+  const pending = routes.choose([4, 4], options);
+  responses.at(-1).resolve(reply);
+  assert.equal(await pending, false);
+  assert.equal(message, expected);
+  assert.equal(busy, false);
+  assert.equal(installs.length, 2);
+}
+const incomplete = "Routing failed. The route geometry is incomplete.";
+for (const [invalid, expected] of [
+  [{ polyline: route.polyline }, incomplete],
+  [{ ...route, polyline: [route.polyline[0]] }, incomplete],
+  [{ ...route, polyline: [route.polyline[0], [NaN, 3]] }, "Routing failed. The route destination is invalid."],
+]) {
+  assert.equal(await routes.choose([4, 4], { route: invalid, check: false }), false);
+  assert.equal(message, expected);
+  assert.equal(busy, false);
+  assert.equal(installs.length, 2);
+}
 const failed = routes.choose([9, 9]);
 responses.at(-1).reject(new Error("Request timed out."));
 assert.equal(await failed, false);
@@ -150,7 +185,7 @@ const scenicLookup = routes.lookup(
     scenicApplied = true;
   },
 );
-const mapChoice = routes.choose([2, 3]);
+const mapChoice = routes.choose([2, 4]);
 assert.equal(scenicSignal.aborted, true);
 resolveScenic({ destination: [8, 9], route });
 assert.equal(await scenicLookup, false);
@@ -158,6 +193,7 @@ assert.equal(scenicApplied, false);
 responses.at(-1).resolve({ routes: [route] });
 assert.equal(await mapChoice, true);
 assert.equal(installs.length, 3);
+assert.equal(installs.at(-1).destination.join(), "2,3");
 
 globalThis.document = { querySelector: () => null };
 let headers;
@@ -169,14 +205,19 @@ assert.equal((await api("/api/status")).ok, true);
 assert.equal(headers["Content-Type"], undefined);
 assert.equal((await api("/api/route", { k: 1 })).ok, true);
 assert.equal(headers["Content-Type"], "application/json");
-globalThis.fetch = async () => ({ ok: false, status: 409, json: async () => null });
-await assert.rejects(api("/api/models"), (error) => error.message === "Request failed (409)" && error.status === 409);
-globalThis.fetch = async () => ({
-  ok: false,
-  status: 429,
-  json: async () => ({ error: "Too many requests", jev_status: 429 }),
-});
-await assert.rejects(api("/api/models"), (error) => error.message === "Too many requests" && error.jevStatus === 429);
+for (const [status, body, expected, upstream] of [
+  [409, null, "Request failed (409)"],
+  [400, "bad input", "Request failed (400)"],
+  [404, { error: "Not found" }, "Not found"],
+  [429, { error: "Too many requests", jev_status: 429 }, "Too many requests", 429],
+  [502, { error: "stub provider", jev_status: 503 }, "stub provider", 503],
+]) {
+  globalThis.fetch = async () => ({ ok: false, status, json: async () => body });
+  await assert.rejects(
+    api("/api/models"),
+    (error) => error.message === expected && error.status === status && error.jevStatus === upstream,
+  );
+}
 globalThis.fetch = async () => ({
   ok: false,
   status: 502,
@@ -184,7 +225,7 @@ globalThis.fetch = async () => ({
     throw new SyntaxError("proxy returned HTML");
   },
 });
-await assert.rejects(api("/api/models"), (error) => error.status === 502);
+await assert.rejects(api("/api/models"), (error) => error.status === 502 && error.jevStatus === undefined);
 globalThis.fetch = async () => ({
   ok: true,
   json: async () => {
@@ -220,4 +261,4 @@ globalThis.fetch = async () => ({
   },
 });
 await assert.rejects(api("/api/map"), (error) => error === abort);
-console.log("App route requests, watch links and HTTP error handling passed.");
+process.exit(0);

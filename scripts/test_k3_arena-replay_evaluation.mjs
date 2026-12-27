@@ -1,19 +1,12 @@
-// lab/evaluation.js, third-thousand batch: an unknown driver is refused instead of silently driven
-// by the default, a missing map or challenge is named, an AbortSignal stops a drive, and progress
-// is reported without changing the result. One short challenge is driven with Rules.
-// node --experimental-default-type=module scripts/test_k3_arena-replay_evaluation.mjs
-import assert from "./safe_assert.mjs";
+import { getEventListeners } from "node:events";
+import assert, { near } from "./safe_assert.mjs";
 import { load } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 import { canonicalJson, comparableResult, hashText } from "../static/js/brain/recording.js";
+import { registerAgent, removeAgent } from "../static/js/brain/registry.js";
 import { challengeById } from "../static/js/lab/challenges.js";
 import { evaluateChallenge } from "../static/js/lab/evaluation.js";
 
-let checks = 0;
-async function test(label, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${label}`);
-}
 const challenge = challengeById("four-way-stop");
 const map = load(challenge.map);
 const sha = (result) => hashText(canonicalJson(comparableResult(result)));
@@ -35,25 +28,46 @@ await test("a missing map or challenge is named instead of failing inside the si
   await assert.rejects(() => evaluateChallenge(map, { id: "x" }, { brain: "rules" }), /needs a challenge definition/);
 });
 
-const plain = await evaluateChallenge(map, challenge, { brain: "rules" });
+const limit = 120;
+const plain = await evaluateChallenge(map, challenge, { brain: "rules", limit });
 
 await test("progress reports the drive's time against its limit and leaves the result as it was", async () => {
   const heard = [];
+  const { signal } = new AbortController();
   const watched = await evaluateChallenge(map, challenge, {
     brain: "rules",
-    signal: new AbortController().signal,
+    limit,
+    signal,
     onProgress: (progress) => heard.push(progress),
   });
+  assert.equal(getEventListeners(signal, "abort").length, 0);
   assert.equal(plain.pass, true);
   assert.equal(sha(watched), sha(plain));
-  assert.equal(heard.length > 5, true);
-  assert.equal(
-    heard.every(
-      (p, i) => p.limit_s === heard[0].limit_s && p.time_s <= p.limit_s && (!i || p.time_s > heard[i - 1].time_s),
-    ),
-    true,
-  );
-  assert.equal(heard.at(-1).time_s <= plain.time_s + 0.6, true);
+  assert.ok(heard.length > 5);
+  for (const [i, p] of heard.entries()) {
+    assert.equal(p.limit_s, limit);
+    assert.ok(p.time_s <= limit && p.time_s > (heard[i - 1]?.time_s ?? 0));
+  }
+  near(heard.at(-1).time_s, plain.time_s, 0.5 + 1e-9, "progress reaches the last half-second");
+});
+
+await test("aborting a pending decision cancels it immediately without a Rules fallback", async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  const decide = (_snap, _eligible, _request, signal) =>
+    new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      queueMicrotask(() => {
+        controller.abort();
+        cancelled = signal.aborted;
+      });
+    });
+  registerAgent({ id: "pending", label: "Pending", create: () => ({ decide }) });
+  const stopped = await evaluateChallenge(map, challenge, { brain: "pending", signal: controller.signal });
+  removeAgent("pending");
+  assert.equal(cancelled, true);
+  assert.deepEqual([stopped.stopped, stopped.pass, stopped.decisions, stopped.fallbacks], [true, false, 0, 0]);
+  assert.equal(stopped.events.at(-1).type, "stopped");
 });
 
 await test("an aborted signal stops the drive, which is then stopped and not passed", async () => {
@@ -81,5 +95,4 @@ await test("an aborted signal stops the drive, which is then stopped and not pas
   assert.equal(both.stopped, true);
 });
 
-console.log(`${checks} checks passed`);
 process.exit(0);

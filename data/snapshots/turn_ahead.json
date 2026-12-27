@@ -117,6 +117,12 @@
       }
     }
   },
-  "expect": {},
+  "expect": {
+    "vector_in": [
+      "keep_lane_target",
+      "keep_lane_slow",
+      "keep_lane_limit"
+    ]
+  },
   "saved_at": "2026-09-18T14:13:30"
 }

@@ -8,7 +8,7 @@
       "limit": 13.9,
       "speed_vs_limit": "under",
       "target_speed": 6,
-      "target_reason": "car ahead",
+      "target_reason": "cyclist ahead",
       "speed_vs_target": "below target"
     },
     "visibility": {

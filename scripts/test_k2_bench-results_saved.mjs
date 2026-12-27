@@ -1,8 +1,3 @@
-// Guards over the committed artifacts: every saved benchmark run (data/runs/) and published arena
-// report (data/results/) is understood by the offline tools; the newest runs' saved verdicts and
-// summaries are what failures() and aggregate() give for their saved drives today, so a change to the
-// pass rules or the summary shows here first; display scores stay finite and in range on every saved
-// drive; and no tuned run carries a held-out route.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -26,7 +21,7 @@ assert.ok(runs.length >= 50, `committed runs: ${runs.length}`);
 assert.ok(published.length >= 10, `published arena reports: ${published.length}`);
 
 const heldoutPrefixes = HELDOUT_SEEDS.map((seed) => `s${seed}-`);
-let checkedVerdicts = 0;
+const checkedVerdicts = [];
 for (const path of [...runs, ...published]) {
   const report = readJson(`${root}/${path}`);
   const kind = reportKind(report);
@@ -48,16 +43,24 @@ for (const path of [...runs, ...published]) {
   if (!report.config.heldout)
     for (const { id } of report.results)
       assert.ok(!heldoutPrefixes.some((prefix) => id.startsWith(prefix)), `${path} has held-out route ${id}`);
-  // The newest runs, made with today's pass rules and summary: both recompute from the saved drives.
-  if (!/\/20261127-/.test(path)) continue;
+  // Keep the November 27 compatibility cutoff and check every later dated run too.
+  const date = /^data\/runs\/(\d{8})-/.exec(path)?.[1];
+  if (!date || date < "20261127") continue;
   for (const result of report.results) {
     assert.deepEqual(failures(result), result.failures, `${path} ${result.id} failures`);
     assert.equal(result.failures.length === 0, result.pass, `${path} ${result.id} pass`);
   }
   assert.equal(canonicalJson(aggregate(report.results)), canonicalJson(report.summary), `${path} summary`);
-  checkedVerdicts++;
+  checkedVerdicts.push(date);
 }
-assert.ok(checkedVerdicts >= 10, `recomputed runs: ${checkedVerdicts}`);
+for (const [date, minimum] of [
+  ["20261127", 10],
+  ["20261207", 19],
+  ["20261211", 35],
+]) {
+  const count = checkedVerdicts.filter((d) => d === date).length;
+  assert.ok(count >= minimum, `${date}: recomputed ${count} of at least ${minimum} compatible runs`);
+}
 console.log(
-  `k2 bench-results saved: ${runs.length} runs and ${published.length} arena reports; ${checkedVerdicts} recomputed`,
+  `k2 bench-results saved: ${runs.length} runs and ${published.length} arena reports; ${checkedVerdicts.length} recomputed`,
 );

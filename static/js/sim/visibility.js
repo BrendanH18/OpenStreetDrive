@@ -123,7 +123,16 @@ export class Visibility {
   // How far `observer` sees towards (x, y), looking out to `reach` (see PASS_SIGHT_M) where that is
   // given: by day in clear weather only; otherwise as ever. (Into a low sun, no further than the
   // glare lets it: sim/sun-glare.js)
-  reachAt(observer, x, y, reach = 0) {
+  reachAt(observer, x, y, reach = 0, high = false) {
+    if (high) {
+      const dx = x - observer.x,
+        dy = y - observer.y,
+        c = Math.cos(observer.psi),
+        s = Math.sin(observer.psi);
+      const forward = dx * c + dy * s,
+        side = Math.abs(dx * s - dy * c);
+      if (forward > 0 && side < forward * 0.4) return Math.min(weather.visibility, DAYLIGHT_RANGE_M);
+    }
     if (!(reach && !this.night && weather.visibility >= DAYLIGHT_RANGE_M)) return this.rangeAt(observer, x, y);
     const far = Math.max(reach, DAYLIGHT_RANGE_M);
     return this.glare ? Math.min(far, this.glare(observer, x, y)) : far;
@@ -133,12 +142,7 @@ export class Visibility {
     const dx = x - observer.x,
       dy = y - observer.y;
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
-    let range = this.reachAt(observer, x, y, reach);
-    if (high) {
-      const forward = (x - observer.x) * Math.cos(observer.psi) + (y - observer.y) * Math.sin(observer.psi);
-      const side = Math.abs((x - observer.x) * Math.sin(observer.psi) - (y - observer.y) * Math.cos(observer.psi));
-      if (forward > 0 && side < forward * 0.4) range = Math.min(weather.visibility, DAYLIGHT_RANGE_M);
-    }
+    const range = this.reachAt(observer, x, y, reach, high);
     if (!(lengthOver(dx, dy, range) <= 0)) return false;
     EYE[0] = observer.x;
     EYE[1] = observer.y;

@@ -1,17 +1,14 @@
-// School buses (BC MVA s. 149): where one may stop, who must stop for it with its reds flashing and
-// where, the children it lets off (crossing in front of it only while its reds flash), traffic
-// stopping for it both ways, sensing, candidates, what models are told, the audit, and closed-loop
-// Rules drives coming toward one and up behind one.
-// node --experimental-default-type=module scripts/test_school_buses.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, cumulative } = await import("../static/js/map/mapdata.js");
+// Stopping for school buses with flashing red lights (BC MVA s. 149).
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names, strictMap } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
+const { cumulative, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { Vehicle, SCHOOL_BUS } = await import("../static/js/sim/vehicle.js");
+const { CAR, Vehicle, SCHOOL_BUS } = await import("../static/js/sim/vehicle.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { decide } = await import("./drive_checks.mjs");
+const { stepWithInput: step } = await import("./drive_steps.mjs");
 const { BEHIND_M, ONCOMING_M, SIDE_M, firstStop, isSchoolBus, redsOn, schoolBusHold, schoolBusRelation, stopRange } =
   await import("../static/js/sim/school-bus.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
@@ -19,31 +16,13 @@ const { sampleCandidates, simulateAll } = await import("../static/js/brain/candi
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
+const { queueCar } = await import("../static/js/lab/challenges/shared/kit.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const [name, file] of [
-    ["transit", "transit"],
-    ["crossings", "crossings"],
-  ]) {
-    const url = new URL(`${key}.${file}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const KITS = load("623b012bc8b5");
-const step = (ctx, input = null) => stepWorld({ ...ctx, input }, 1 / 60, ctx.world.t * 1000);
+const KITS = fixtureMap(names.kitsilano, { layers: ["transit", "crossings"], versions: [1] });
 const idle = { enabled: false, step() {} };
 const front = (v) => {
   const spec = v.spec || v;
@@ -57,7 +36,8 @@ test("a school bus stops only mid-block on a two-way street with one lane each w
     const range = stopRange(KITS, e);
     if (!range) continue;
     streets++;
-    assert.ok(e.lanes === 1 && !e.ring && e.limit <= 50 / 3.6 + 0.05 && twin(KITS, e), `${e.id} qualifies`);
+    assert.ok(e.lanes === 1 && !e.ring && e.limit <= 50 / 3.6 + 0.05, `${e.id} qualifies`);
+    assert.equal(twin(KITS, e)?.lanes, 1, `${e.id}: one lane coming the other way`);
     const L = e.cum.at(-1);
     assert.ok(
       range.lo >= SCHOOL_BUS.length + 15 - 1e-9 && range.hi <= L - 20 + 1e-9,
@@ -66,8 +46,12 @@ test("a school bus stops only mid-block on a two-way street with one lane each w
     if (e.control) assert.ok(range.hi <= e.control.s_line - 20 + 1e-9);
   }
   assert.ok(streets > 50, `${streets} streets in Kitsilano`);
-  const multi = [...KITS.edges.values()].find((e) => e.lanes > 1);
-  assert.equal(stopRange(KITS, multi), null, "not on a street with two lanes going one way");
+  const winnipeg = strictMap("winnipeg");
+  const single = winnipeg.edges.get("e17"),
+    multi = twin(winnipeg, single);
+  assert.deepEqual([single.lanes, multi.id, multi.lanes], [1, "e16", 2]);
+  assert.equal(stopRange(winnipeg, multi), null, "two lanes going the bus's way");
+  assert.equal(stopRange(winnipeg, single), null, "two lanes coming the other way");
   // (and clear of a marked crosswalk)
   const range = {
     lo: 20,
@@ -143,6 +127,7 @@ function soak(seconds, { schoolBuses = 3, seed = 4, count = 25 } = {}) {
     ambers: new Set(),
     kids: new Map(),
     crossed: new Set(),
+    obligedCars: new Set(),
     passes: [],
     waiting: 0,
     cleared: new Set(),
@@ -167,6 +152,7 @@ function soak(seconds, { schoolBuses = 3, seed = 4, count = 25 } = {}) {
         const r = schoolBusRelation(n, bus),
           was = owed.get(`${key}:${n.id}`);
         if (r && Math.abs(r.right_m) < SIDE_M) {
+          if ((n.kind ?? n.spec.kind) === "car") log.obligedCars.add(n.id);
           if (was !== undefined && was > 0 && r.ahead_m <= 0 && n.v > 1) log.passes.push(`${n.id} past ${key}`);
           owed.set(`${key}:${n.id}`, r.ahead_m);
         }
@@ -211,6 +197,7 @@ test("children get off; some cross in front of the bus, only while its reds flas
 
 test("traffic stops for a school bus with its reds flashing, and it moves off once they go off", () => {
   const { fleet, log } = free;
+  assert.ok(log.obligedCars.size > 0, "ordinary traffic owed a stop during the soak");
   assert.deepEqual(log.passes, []);
   assert.ok(log.cleared.size >= 1, "reds off again");
   assert.ok(
@@ -220,7 +207,7 @@ test("traffic stops for a school bus with its reds flashing, and it moves off on
 });
 
 // A school bus standing on West 2nd Avenue with its reds on, nobody else about.
-function standing({ t = 0, red = 20 } = {}) {
+function standing({ t = 0, red = 20, end = "lo" } = {}) {
   setWeather("dry");
   const world = new World(KITS, { seed: 1, parked: 0, pedestrians: 0 });
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 1 });
@@ -228,9 +215,9 @@ function standing({ t = 0, red = 20 } = {}) {
     (x) => x.name === "West 2nd Avenue" && stopRange(KITS, x) && x.cum.at(-1) > 150,
   );
   const lane = KITS.lane(e.id, 0),
-    range = stopRange(KITS, e),
-    scale = lane.length / e.cum.at(-1);
-  const bus = fleet.schoolBuses.add(lane, range.lo * scale - front(SCHOOL_BUS), 0);
+    s = stopRange(KITS, e)[end],
+    busS = s * (lane.length / e.cum.at(-1)) - front(SCHOOL_BUS);
+  const bus = fleet.schoolBuses.add(lane, busS, 0);
   Object.assign(bus.school, {
     phase: "red",
     lights: "red",
@@ -239,13 +226,12 @@ function standing({ t = 0, red = 20 } = {}) {
     t,
     red,
     stops: 1,
-    stop: { edge: e.id, s: range.lo },
+    stop: { edge: e.id, s },
     every: Infinity,
   });
   // (the car standing nearby, behind it: school buses far from it leave)
-  world.placeOnLane(lane, 1);
-  world.resetContactHistory();
-  return { world, fleet, bus, e, range, ctx: { world, fleet, autopilot: idle } };
+  if (end === "lo") world.placeOnLane(lane, 1);
+  return { world, fleet, bus, e, lane, busS, ctx: { world, fleet, autopilot: idle } };
 }
 
 test("the reds never go off with a child in the street", () => {
@@ -263,19 +249,48 @@ test("the reds never go off with a child in the street", () => {
   assert.ok(!kid.crossing && !redsOn(bus), "off once the child is across");
 });
 
-test("a school bus coming the other way stops for one with its reds on too", () => {
-  const { fleet, bus, e, range, ctx } = standing();
-  const back = KITS.lane(twin(KITS, e).id, 0),
-    L = e.cum.at(-1);
-  const other = fleet.schoolBuses.add(back, ((L - range.lo - 60) * back.length) / L - front(SCHOOL_BUS), 8);
-  assert.equal(schoolBusRelation(other, bus).relation, "oncoming");
-  let minGap = Infinity;
-  for (let k = 0; k < 60 * 12; k++) {
+// Observe the approach independently of whether traffic recorded an obligation.
+function checkWait(ctx, bus, driver, clearance) {
+  let waiting = 0;
+  for (let k = 0; k < 60 * 21 && redsOn(bus); k++) {
     step(ctx);
-    const r = schoolBusRelation(other, bus);
-    if (r && redsOn(bus)) minGap = Math.min(minGap, r.ahead_m);
+    const gap = schoolBusRelation(driver, bus)?.ahead_m;
+    assert.ok(Number.isFinite(gap) && gap > clearance - 1.5, `${driver.id ?? "ego"}: ${gap} m from the bus on red`);
+    waiting = gap < clearance + 4 && Math.abs(driver.v) < 0.1 ? waiting + 1 : 0;
+    if (waiting === 60 && driver !== ctx.world.ego) assert.equal(driver.schoolOwed?.[`${bus.id}:1`], true);
   }
-  assert.ok(fleet.vehicles.includes(other) && minGap > ONCOMING_M - 2, `stopped short of it (${minGap.toFixed(1)} m)`);
+  assert.ok(waiting >= 60 && !redsOn(bus), `waited ${waiting} ticks near the stop before release`);
+  const { x, y, psi } = driver;
+  for (let k = 0; k < 60 * 15; k++) step(ctx);
+  const forward = (driver.x - x) * Math.cos(psi) + (driver.y - y) * Math.sin(psi);
+  assert.ok(forward > 10, `the waiting driver went ${forward} m forward once the reds cleared`);
+}
+
+test("ordinary traffic stops both ways for flashing reds, as does an oncoming school bus", () => {
+  for (const [relation, spec] of [
+    ["behind", CAR],
+    ["oncoming", CAR],
+    ["oncoming", SCHOOL_BUS],
+  ]) {
+    const behind = relation === "behind";
+    const { world, fleet, bus, lane, e, busS, ctx } = standing({ end: behind ? "hi" : "lo" });
+    if (behind) world.placeOnLane(lane, 1);
+    const approach = behind ? lane : KITS.lane(twin(KITS, e).id, 0);
+    const near = behind ? busS - bus.spec.rearOverhang : projectOnLane(approach, [bus.x, bus.y]) - front(bus);
+    const s = near - 60 - front(spec);
+    let other;
+    if (spec === SCHOOL_BUS) other = fleet.schoolBuses.add(approach, s, 8);
+    else {
+      const id = queueCar(KITS, fleet, fleet.random, approach, s, 1, []);
+      other = fleet.vehicles.find((v) => v.id === id);
+      Object.assign(other, { v: 8, frozen: 0 });
+    }
+    const start = schoolBusRelation(other, bus);
+    assert.equal(start.relation, relation);
+    assert.ok(start.ahead_m > 50, "ample stopping room at 8 m/s");
+    checkWait(ctx, bus, other, behind ? 5 : 10);
+    assert.ok(fleet.vehicles.includes(other));
+  }
 });
 
 test("a school bus never takes a parking bay, nor leaves when a parked car pulls out", () => {
@@ -322,8 +337,9 @@ test("without school buses, traffic runs exactly as before", () => {
 // stopped with its reds on, the child beside it. With `still`, nothing starts (the challenge does not
 // trigger).
 const challenge = CHALLENGES.find((c) => c.id === "school-bus");
+const challengeMap = strictMap(challenge.map);
 function reds({ back = 60, v = 11, still = false } = {}) {
-  const ctx = setupChallenge(KITS, challenge);
+  const ctx = setupChallenge(challengeMap, challenge);
   const { world, fleet, scenario } = ctx;
   if (still) world.challenge = null;
   const bus = fleet.vehicles.find((n) => isSchoolBus(n));
@@ -338,22 +354,12 @@ function reds({ back = 60, v = 11, still = false } = {}) {
   return { ...ctx, bus, child };
 }
 function projectOnLane(lane, pt) {
-  let best = null;
-  for (let i = 0; i < lane.pts.length - 1; i++) {
-    const a = lane.pts[i],
-      b = lane.pts[i + 1],
-      dx = b[0] - a[0],
-      dy = b[1] - a[1],
-      l2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / l2)),
-      d = Math.hypot(pt[0] - a[0] - dx * t, pt[1] - a[1] - dy * t);
-    if (!best || d < best.d) best = { d, s: lane.cum[i] + t * Math.sqrt(l2) };
-  }
-  return best.s;
+  return projectPoint(lane.pts, lane.cum, pt).s;
 }
 
 test("challenge: a school bus coming the other way on West 2nd Avenue, its reds on and its arm out", () => {
   const { world, bus, child, scenario } = reds();
+  assert.equal(world.map.zoneOnLane(world.map.lane("e131", 0), 60, world.clock)?.zone.kind, "school");
   assert.equal(world.map.edges.get(scenario.start.edge).name, "West 2nd Avenue");
   assert.ok(bus && redsOn(bus) && bus.school.arm && bus.doors, "standing with its reds on");
   assert.equal(
@@ -368,35 +374,35 @@ test("challenge: a school bus coming the other way on West 2nd Avenue, its reds 
   assert.equal(schoolBusRelation(world.ego, bus).relation, "oncoming");
 });
 
+function checkStopOutcome(world, gap) {
+  const snap = buildSnapshot(world);
+  const candidates = sampleCandidates(snap, world);
+  simulateAll(candidates, snap, world);
+  const stop = candidates.find((c) => c.id === "stop_for_school_bus");
+  assert.ok(stop?.eligible, "stop_for_school_bus on offer");
+  const atMark = { ...stop, sim: { ...stop.sim, progress_m: snap.school_bus.bumper_to_stop_m, end_speed: 0 } };
+  const state = toJevState(snap, [atMark], {});
+  assert.ok(state.candidates[0].outcome.endsWith(`ends ${gap} m short of the school bus at 0 m/s`));
+  return snap.school_bus;
+}
+
 test("the car is told to stop, offered a stop short of the bus, and driving on is rejected", () => {
   const { world } = reds({ back: 40, v: 11 });
-  const snap = buildSnapshot(world);
-  const sb = snap.school_bus;
+  const sb = checkStopOutcome(world, 10);
   assert.ok(sb && sb.lights === "red" && sb.relation === "oncoming", "sensed");
   assert.ok(
     Math.abs(sb.bumper_to_stop_m - 40) < 1 && Math.abs(sb.gap_m - sb.bumper_to_stop_m - ONCOMING_M) < 1e-6,
     "stops 10 m short of its front",
   );
-  const candidates = sampleCandidates(snap, world);
-  simulateAll(candidates, snap, world);
-  assert.ok(candidates.find((c) => c.id === "stop_for_school_bus")?.eligible, "stop_for_school_bus on offer");
-  const near = reds({ back: 9, v: 6 }),
-    s2 = buildSnapshot(near.world),
-    c2 = sampleCandidates(s2, near.world);
-  simulateAll(c2, s2, near.world);
+  const { snap: s2, candidates: c2 } = decide(reds({ back: 9, v: 6 }).world);
   const keep = c2.find((c) => c.id === "keep_lane_target");
   assert.ok(keep && keep.reject === "passes_stopped_school_bus", `driving on is rejected (${keep?.reject})`);
-  assert.ok(
-    s2.target.v < 7 && s2.target.reasons.includes("school bus stopped, red lights flashing"),
-    "and the target speed slows the car for it",
-  );
+  assert.ok(s2.target.v < 7 && s2.target.reasons.includes("school bus stopped, red lights flashing"));
 });
 
 test("decision models and LLMs are told about the school bus", () => {
   const { world } = reds({ back: 25, v: 9 });
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  const { eligible } = simulateAll(candidates, snap, world);
+  const { snap, candidates, eligible } = decide(world);
   const state = toJevState(snap, candidates, {});
   assert.ok(
     state.school_bus?.stop === true && state.school_bus.coming_toward_car === true && state.school_bus.lights === "red",
@@ -454,7 +460,7 @@ test("the audit: passing it at speed fails to yield, once", () => {
 });
 
 test("Rules stops short of the bus coming the other way, waits for the child and the reds, then goes on", () => {
-  const ctx = setupChallenge(KITS, challenge),
+  const ctx = setupChallenge(challengeMap, challenge),
     { world, fleet } = ctx;
   const bus = fleet.vehicles.find(isSchoolBus);
   let stoppedAt = null,
@@ -484,33 +490,11 @@ test("Rules stops short of the bus coming the other way, waits for the child and
   assert.ok(!wentOnWithReds, "it waited for the reds to go off");
   assert.ok(crossedInFront, "the child crossed in front of the bus");
   assert.ok(passed, "then it went on past the bus");
-  assert.equal(world.violations.failed_to_yield, 0);
-  assert.equal(world.violations.collisions, 0);
+  assertFields(world.violations, { failed_to_yield: 0, collisions: 0 });
 });
 
 test("Rules stops behind a school bus that stops in its lane, and follows it once it moves off", () => {
-  setWeather("dry");
-  const world = new World(KITS, { seed: 1, parked: 0, pedestrians: 0 });
-  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 1 });
-  const e = [...KITS.edges.values()].find(
-    (x) => x.name === "West 2nd Avenue" && stopRange(KITS, x) && x.cum.at(-1) > 150,
-  );
-  const lane = KITS.lane(e.id, 0),
-    range = stopRange(KITS, e),
-    scale = lane.length / e.cum.at(-1);
-  const busS = range.hi * scale - front(SCHOOL_BUS);
-  const bus = fleet.schoolBuses.add(lane, busS, 0);
-  Object.assign(bus.school, {
-    phase: "red",
-    lights: "red",
-    arm: true,
-    doors: true,
-    t: 0,
-    red: 20,
-    stops: 1,
-    stop: { edge: e.id, s: range.hi },
-    every: Infinity,
-  });
+  const { world, fleet, lane, bus, busS } = standing({ end: "hi" });
   const startS = busS - SCHOOL_BUS.rearOverhang - 70;
   assert.ok(startS > 1, "room behind it");
   world.placeOnLane(lane, startS);
@@ -522,24 +506,15 @@ test("Rules stops behind a school bus that stops in its lane, and follows it onc
   autopilot.setBrain("rules");
   autopilot.setEnabled(true);
   const ctx = { world, fleet, autopilot };
-  let minGap = Infinity,
-    stopped = false;
-  for (let k = 0; k < 60 * 35; k++) {
-    step(ctx);
-    const r = schoolBusRelation(world.ego, bus);
-    if (r && redsOn(bus)) {
-      minGap = Math.min(minGap, r.ahead_m);
-      if (Math.abs(world.ego.v) < 0.1 && minGap < 20) stopped = true;
-    }
-  }
-  assert.ok(stopped && minGap > BEHIND_M - 1.5, `stopped behind it (${minGap.toFixed(1)} m)`);
-  assert.ok(!redsOn(bus) && bus.v > 1, "it moved off");
-  assert.equal(world.violations.failed_to_yield, 0);
-  assert.equal(world.violations.collisions, 0);
+  for (let k = 0; k < 60; k++) step(ctx); // Bring the bus within sensing range.
+  assert.equal(checkStopOutcome(world, 5).relation, "behind");
+  checkWait(ctx, bus, world.ego, 5);
+  assert.ok(bus.v > 1, "the bus moved off");
+  assertFields(world.violations, { failed_to_yield: 0, collisions: 0 });
 });
 
 test("a checkpoint and restore brings back the children that had gone home", () => {
-  const ctx = setupChallenge(KITS, challenge);
+  const ctx = setupChallenge(challengeMap, challenge);
   const recorder = new DriveRecorder();
   recorder.record({ world: ctx.world, fleet: ctx.fleet, autopilot: ctx.autopilot, drive: {}, clock: {} }, true);
   const before = ctx.world.crowd.list.map((p) => p.id);
@@ -558,5 +533,4 @@ test("a checkpoint and restore brings back the children that had gone home", () 
   );
 });
 
-console.log(`${checks} school bus checks passed`);
 process.exit(0);

@@ -52,7 +52,8 @@ export function inspectWorld(world) {
   if (ego && npcs.includes(ego)) issue(issues, "ego_in_traffic");
   if (new Set(npcs).size !== npcs.length) issue(issues, "traffic_duplicate");
   const seen = new Set();
-  for (const v of [...npcs, ...(world?.parked?.list ?? [])]) {
+  const parked = Array.isArray(world?.parked?.list) ? world.parked.list : [];
+  for (const v of [...npcs, ...parked]) {
     const id = v?.id;
     if (id == null) continue;
     if (seen.has(id)) issue(issues, "vehicle_duplicate_id", { id });

@@ -93,6 +93,8 @@ DECISIONS = """() => {
 # Capture the composited view, including the real hood pillars, wipers and
 # droplets. Hide only UI outside the glass. This does not reflow the controls.
 CLEAN = "body > :not(#view, .cockpit) { opacity: 0 !important; transition: none !important; }"
+# Removing CLEAN starts the controls' fade-in. Capture them at full opacity on the same tick.
+HUD = "#hud, .touch-controls { transition: none !important; }"
 
 
 def frame_index(seconds):
@@ -140,7 +142,9 @@ def record(browser, args, camera, stills, clip, work):
                     path=args.out / f"{stem}-decisions.jpg", quality=93, type="jpeg", style=CLEAN, timeout=TIMEOUT_MS
                 )
                 if args.hud:
-                    page.screenshot(path=args.out / f"{stem}-hud.jpg", quality=92, type="jpeg", timeout=TIMEOUT_MS)
+                    page.screenshot(
+                        path=args.out / f"{stem}-hud.jpg", quality=92, type="jpeg", style=HUD, timeout=TIMEOUT_MS
+                    )
             if errors:
                 raise RuntimeError(errors)
             if frame in stills or frame % FPS == 0:

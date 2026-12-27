@@ -115,7 +115,11 @@ export const canStopFor = (v, room) => Number.isFinite(v) && room >= Math.max(0,
 // position along edge `e` ([lo, hi], metres along its centreline), or null.
 export function stopRange(map, e, crosswalks = map.crosswalks || []) {
   if (!e || e.ring || e.lanes !== 1 || !(e.limit > 0 && e.limit <= SCHOOL_STOP_LIMIT_MPS) || e.oneway) return null;
-  if (!(map.out.get(e.to) || []).some((id) => map.edges.get(id)?.to === e.from)) return null;
+  const reverse = (map.out.get(e.to) || []).some((id) => {
+    const other = map.edges.get(id);
+    return other?.to === e.from && other.lanes === 1;
+  });
+  if (!reverse) return null;
   const L = e.cum?.at(-1) ?? e.length;
   const lo = SCHOOL_BUS.length + CLEAR_BEHIND_M;
   let hi = L - CLEAR_AHEAD_M;

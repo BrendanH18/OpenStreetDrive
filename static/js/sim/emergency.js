@@ -41,6 +41,8 @@ export const EV_PASS_LOOK_M = 30;
 // (clear of cars parked beyond it).
 export const PULL_INTO_PARKING_M = 1.5;
 const LANE_EDGE_MARGIN_M = 0.35;
+// Minimum rightward displacement from the lane centre when the kerb leaves room.
+export const EV_PULLED_M = 0.2;
 
 export const isEmergency = (v) => !!v && v.siren === true;
 // One of the emergency vehicles, siren on or not.
@@ -57,8 +59,11 @@ export function emergencyLead(world, ev, ready = false) {
   return rec?.lead === true;
 }
 // Whether `o` is one of what has held emergency vehicle `ev` up, standing, for more than `s` seconds.
-export const holdsUp = (ev, o, s) =>
-  Array.isArray(ev?.blockedBy) && ev.blockedBy.includes(o) && Number.isFinite(ev.blockedFor) && ev.blockedFor > s;
+export function holdsUp(ev, o, s) {
+  if (!Array.isArray(ev?.blockedBy) || !ev.blockedBy.includes(o)) return false;
+  const elapsed = ev.blockedTimes ? ev.blockedTimes.get(o) : ev.blockedFor;
+  return Number.isFinite(elapsed) && elapsed > s;
+}
 
 // Where an emergency vehicle drives across its lane, in metres right of the lane's centre: on a
 // two-way street, astride the centre line; on a one-way street, along the left of the leftmost lane,
@@ -121,6 +126,9 @@ export function pullOverOffset(edge, laneIdx, width, parkingFree) {
   return Number.isFinite(room) ? Math.max(edgeOfLane, Math.min(PULL_INTO_PARKING_M, room)) : edgeOfLane;
 }
 
+// A pull-out joins the fleet before it leaves its space, even after the countdown expires.
+export const waitingAtKerb = (n) => !!n?.pull && !n.pull.moving;
+
 // The cars standing at the kerb within `r` of (x, y): those parked, and those waiting there to pull
 // out (sim/npc.js `pull`), which have left `world.parked` but not yet their space. Pulling over into
 // such a space stops the car nose to its tail, angled at the kerb, where neither can move off.
@@ -129,7 +137,7 @@ export function kerbCars(world, x, y, r) {
   const parked = world.parked?.near(x, y, r) || [];
   let out = parked;
   for (const n of world.npcs || [])
-    if (n?.pull && !n.pull.moving && (n.x - x) ** 2 + (n.y - y) ** 2 <= r * r && !out.includes(n)) {
+    if (waitingAtKerb(n) && (n.x - x) ** 2 + (n.y - y) ** 2 <= r * r && !out.includes(n)) {
       if (out === parked) out = [...parked];
       out.push(n);
     }

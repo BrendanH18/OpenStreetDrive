@@ -23,14 +23,18 @@ function requireCandidates(candidates) {
   return candidates;
 }
 
-// What became of a manoeuvre: executed beats eligible beats flagged beats rejected; unsimulated when no
-// prediction has been made yet.
+// Execution takes priority. Among simulated offers, a flag takes priority over eligibility.
 export function candidateStatus(c, executedId = null) {
   if (c.id === executedId) return "executed";
   if (!c.sim) return "unsimulated";
   if (c.flagged) return "flagged";
   if (c.eligible) return "eligible";
   return c.reject ? "rejected" : "unsimulated";
+}
+
+function stopInM({ law, sim }) {
+  const start = sim?.start_s ?? law.s0;
+  return Number.isFinite(law.stopAtRoute) && Number.isFinite(start) ? law.stopAtRoute - start : null;
 }
 
 // One row per manoeuvre, for console.table: its law and what its prediction found.
@@ -41,8 +45,7 @@ export function candidateTable(candidates, executedId = null) {
     status: candidateStatus(c, executedId),
     rejectedBy: c.reject ?? null,
     ceilingMps: round(c.law.vTarget),
-    stopInM:
-      Number.isFinite(c.law.stopAtRoute) && Number.isFinite(c.law.s0) ? round(c.law.stopAtRoute - c.law.s0) : null,
+    stopInM: round(stopInM(c)),
     lateralM: round(c.law.offset),
     laneChange: c.change ? `${c.change.offer ?? "change"}${c.change.dir ? ` ${c.change.dir}` : ""}` : null,
     progressM: round(c.sim?.progress_m),
@@ -62,8 +65,8 @@ export function explainCandidate(c) {
   const law = c.law;
   const does = [`${c.id} is a ${law.kind} manoeuvre`];
   if (Number.isFinite(law.vTarget)) does.push(`at up to ${law.vTarget.toFixed(1)} m/s`);
-  if (Number.isFinite(law.stopAtRoute) && Number.isFinite(law.s0))
-    does.push(`stopping ${(law.stopAtRoute - law.s0).toFixed(1)} m on`);
+  const stop = stopInM(c);
+  if (stop !== null) does.push(`stopping ${stop.toFixed(1)} m on`);
   if (c.change) does.push(`changing lanes (${c.change.offer ?? "change"}${c.change.dir ? `, ${c.change.dir}` : ""})`);
   if (law.detour) does.push("moving round an obstruction");
   const lines = [`${does.join(" ")}.`];
@@ -81,21 +84,25 @@ export function explainCandidate(c) {
         `It would meet ${sim.collision.id} (${sim.collision.kind ?? "collision"}) after ${sim.collision.t} s${sim.collision.static ? ", scenery" : ""}.`,
       );
   }
-  if (c.reject)
-    lines.push(`Ruled out: ${c.reject}${c.flagged ? " (flagged on the open track)" : ""}: ${flagText(c.reject)}.`);
+  if (c.eligible && c.flagged)
+    lines.push(`Eligible on the open track. Flagged by ${c.reject} because ${flagText(c.reject)}.`);
+  else if (c.reject) lines.push(`Ruled out: ${c.reject}: ${flagText(c.reject)}.`);
   else if (c.eligible) lines.push("Eligible.");
   return lines.join("\n");
 }
 
 // The manoeuvres by what ruled them out, each reason in the order it first appears, and those left eligible.
 export function rejectionGroups(candidates) {
-  const reasons = {};
+  const reasons = new Map();
   const eligible = [];
   for (const c of requireCandidates(candidates)) {
-    if (c.reject) (reasons[c.reject] ??= []).push(c.id);
-    else if (c.eligible) eligible.push(c.id);
+    if (c.eligible) eligible.push(c.id);
+    else if (c.reject) {
+      if (!reasons.has(c.reject)) reasons.set(c.reject, []);
+      reasons.get(c.reject).push(c.id);
+    }
   }
-  return { eligible, reasons };
+  return { eligible, reasons: Object.fromEntries(reasons) };
 }
 
 // How many manoeuvres were on offer, how many of each kind, and how they fared.
@@ -104,8 +111,7 @@ export function offerSummary(candidates) {
   for (const c of requireCandidates(candidates)) {
     out.total++;
     out.kinds[c.law.kind] = (out.kinds[c.law.kind] ?? 0) + 1;
-    const status = candidateStatus(c);
-    out[status === "executed" ? "eligible" : status]++;
+    out[candidateStatus(c)]++;
   }
   return out;
 }
@@ -131,19 +137,18 @@ export function alternatives(candidates, chosenId) {
     .sort((a, b) => b.progressM - a.progressM || (a.id < b.id ? -1 : 1));
 }
 
-// Why the car aims at the speed it does: the target, the posted ceiling, how far below it the target is,
-// every reason sensing gave in the order it gave them, and the last of them (the one that set the target
-// where the target is lower than the limit).
+// Keep every label in sensing order, and identify the cap that lowered the target below the limit.
 export function speedTargetBreakdown(snap) {
   if (!snap?.target || !Number.isFinite(snap.target.v)) throw new TypeError("Pass a sensing snapshot with a target");
   const reasons = [...(snap.target.reasons ?? [])];
   const below = snap.limit - snap.target.v;
+  const { binding = reasons.at(-1) ?? null } = snap.target;
   return {
     targetMps: round(snap.target.v),
     limitMps: round(snap.limit),
     belowLimitMps: round(below),
     reasons,
-    binding: below > 1e-9 && reasons.length ? reasons.at(-1) : null,
+    binding: below > 1e-9 ? binding : null,
   };
 }
 
@@ -189,14 +194,14 @@ export function snapshotDiff(a, b) {
     throw new TypeError("snapshotDiff compares two snapshots");
   const out = {};
   const scalar = (x) => x === null || typeof x !== "object";
-  const same = (x, y) => Object.is(x, y) || (Number.isNaN(x) && Number.isNaN(y));
   const compare = (x, y, path) => {
     if (Array.isArray(x) || Array.isArray(y)) {
       const n = Array.isArray(x) ? x.length : null,
         m = Array.isArray(y) ? y.length : null;
       if (n !== m) out[`${path}.length`] = { from: n, to: m };
     } else if (scalar(x) || scalar(y)) {
-      if (!same(x, y)) out[path] = { from: scalar(x) ? (x ?? null) : "object", to: scalar(y) ? (y ?? null) : "object" };
+      if (!Object.is(x, y))
+        out[path] = { from: scalar(x) ? (x ?? null) : "object", to: scalar(y) ? (y ?? null) : "object" };
     } else return true;
     return false;
   };
@@ -217,9 +222,8 @@ export function snapshotDiff(a, b) {
   return out;
 }
 
-// What lies ahead along a route from arc length `s` (default: where a snapshot has the car): the next
-// controls (their kind, rule and the turn there), turns and speed-limit changes within `horizon` metres,
-// each with how far ahead it is, and the distance left.
+// From route distance `s`, list the controls, turns and speed-limit changes within `horizon` metres.
+// The starting distance, distances ahead and distance left are all in metres along the route.
 export function routeAhead(route, s, { horizon = 250, count = 5 } = {}) {
   if (!route || !Array.isArray(route.controls) || !Number.isFinite(route.length))
     throw new TypeError("routeAhead needs a built route");
@@ -249,8 +253,7 @@ export function routeAhead(route, s, { horizon = 250, count = 5 } = {}) {
   };
 }
 
-// How much of the instruction budget each question uses: its characters against the 4,000-character
-// target on the city suite and the server's 6,000-character refusal, and how many choices it offers.
+// City questions must stay under 4,000 characters. The server accepts up to 6,000.
 export function questionBudget(questions) {
   if (!questions || typeof questions !== "object" || Array.isArray(questions))
     throw new TypeError("Pass the questions a decision asked (request.questions)");
@@ -266,7 +269,7 @@ export function questionBudget(questions) {
       chars,
       choices: Object.keys(criteria).length,
       criteriaChars,
-      overTarget: chars > QUESTION_CHAR_TARGET,
+      overTarget: chars >= QUESTION_CHAR_TARGET,
       overLimit: chars > MAX_QUESTION_CHARS,
     };
   });

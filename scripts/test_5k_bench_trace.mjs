@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { compareTraces } from "./bench_trace.mjs";
 
 const pose = (x = 0, heading = 0) => ({ x, y: 0, heading, speed: 2 });
@@ -23,14 +23,12 @@ right.steps[2].traffic[0].x = 9;
 right.steps[2].decision.choice = "brake";
 
 const ranged = compareTraces(left, right, { fromTick: 1, toTick: 1, summary: true, window: 2 });
-assert.equal(ranged.stateOverTolerance.tick, 1);
-assert.equal(ranged.stateOverTolerance.path, "ego.speed");
+assertFields(ranged.stateOverTolerance, { tick: 1, path: "ego.speed" });
 assert.equal(ranged.summary.sharedTicks, 1);
 assert.equal(ranged.summary.ego.maxSpeedTick, 1);
 assert.equal(ranged.decision, null);
 assert.equal(ranged.window.ticks.map(({ tick }) => tick).join(), "1");
-assert.equal(ranged.scope.fromTick, 1);
-assert.equal(ranged.scope.toTick, 1);
+assertFields(ranged.scope, { fromTick: 1, toTick: 1 });
 assert.equal(compareTraces(left, right, { state: "ego" }).stateOverTolerance.path, "ego.x");
 assert.equal(compareTraces(left, right, { state: "traffic" }).stateOverTolerance.path, "traffic.0.x");
 assert.equal(compareTraces(left, right, { actor: "1" }).stateOverTolerance.tick, 2);
@@ -42,11 +40,20 @@ assert.throws(() => compareTraces(left, right, { fromTick: -1 }), /Tick range/);
 assert.throws(() => compareTraces(left, right, { fromTick: 2, toTick: 1 }), /ordered/);
 assert.throws(() => compareTraces(left, right, { toTick: 3 }), /last captured tick/);
 
-const reversed = fixture();
-reversed.steps[0].traffic.reverse();
-assert.equal(compareTraces(left, reversed).stateOverTolerance.path, "traffic.0.id");
-assert.equal(compareTraces(left, reversed, { ignoreTrafficOrder: true }).exactState, null);
-assert.equal(compareTraces(left, reversed, { ignoreTrafficOrder: true }).trafficMatchedById, true);
+const mixed = fixture();
+mixed.steps[2].traffic = [
+  { id: 7, ...pose(4) },
+  { id: "7", ...pose(6) },
+];
+const reversed = structuredClone(mixed);
+reversed.steps[2].traffic.reverse();
+assert.equal(compareTraces(mixed, reversed).stateOverTolerance.path, "traffic.0.id");
+const unordered = compareTraces(mixed, reversed, { ignoreTrafficOrder: true });
+assertFields(unordered, { exactState: null, trafficMatchedById: true });
+const ambiguous = /actor 7 is ambiguous between numeric and string IDs/;
+for (const ignoreTrafficOrder of [false, true])
+  assert.throws(() => compareTraces(mixed, reversed, { actor: "7", ignoreTrafficOrder }), ambiguous);
+
 const headings = fixture();
 left.steps[0].ego.heading = Math.PI - 0.01;
 headings.steps[0].ego.heading = -Math.PI + 0.01;
@@ -76,10 +83,7 @@ shortened.result.pass = false;
 shortened.steps[1].decision = null;
 const ignored = compareTraces(fixture(), shortened, { ignore: ["decision", "length", "result"], window: 2 });
 assert.equal(ignored.ignored.join(), "decision,length,result");
-assert.equal(ignored.window, null);
-assert.equal(ignored.decision, null);
-assert.equal(ignored.lengthDifference, null);
-assert.equal(ignored.resultDifference, null);
+assertFields(ignored, { window: null, decision: null, lengthDifference: null, resultDifference: null });
 assert.equal(compareTraces(fixture(), shortened, { toTick: 1 }).lengthDifference, null);
 assert.equal(compareTraces(fixture(), shortened, { fromTick: 2 }).lengthDifference.tick, 2);
 assert.throws(() => compareTraces(left, right, { ignore: ["bogus"] }), /Ignore accepts/);
@@ -96,87 +100,26 @@ assert.throws(() => compareTraces(fixture(), unknownChoice, strict), /decision c
 unknownChoice.steps[1].decision.choice = null;
 assert.equal(compareTraces(unknownChoice, unknownChoice, strict).decision, null);
 for (const [change, expected] of [
-  [
-    (t) => {
-      t.result.time_s = -1;
-    },
-    /on the right/,
-  ],
-  [
-    (t) => {
-      t.inputs.scenario.id = " ";
-    },
-    /on the right/,
-  ],
-  [
-    (t) => {
-      t.steps[0].ego = true;
-    },
-    /ego pose/,
-  ],
-  [
-    (t) => {
-      t.steps[0].ego.x = "0";
-    },
-    /ego pose/,
-  ],
-  [
-    (t) => {
-      t.steps[0].traffic = {};
-    },
-    /traffic list/,
-  ],
+  [(t) => Object.assign(t.result, { time_s: -1 }), /on the right/],
+  [(t) => Object.assign(t.inputs.scenario, { id: " " }), /on the right/],
+  [(t) => Object.assign(t.steps[0], { ego: true }), /ego pose/],
+  [(t) => Object.assign(t.steps[0].ego, { x: "0" }), /ego pose/],
+  [(t) => Object.assign(t.steps[0], { traffic: {} }), /traffic list/],
   [
     (t) => {
       t.steps[0].traffic[0] = null;
     },
     /traffic pose/,
   ],
-  [
-    (t) => {
-      t.steps[0].traffic[0].id = "";
-    },
-    /traffic actor ID/,
-  ],
-  [
-    (t) => {
-      t.steps[0].traffic[0].id = 1.5;
-    },
-    /traffic actor ID/,
-  ],
-  [
-    (t) => {
-      t.steps[0].traffic[1].id = 1;
-    },
-    /duplicate traffic actor/,
-  ],
-  [
-    (t) => {
-      t.steps[0].decision = [];
-    },
-    /decision\)/,
-  ],
-  [
-    (t) => {
-      t.steps[1].decision.count = -1;
-    },
-    /decision count/,
-  ],
-  [
-    (t) => {
-      t.steps[1].decision.motion = 1;
-    },
-    /decision motion/,
-  ],
-  [
-    (t) => {
-      t.steps[1].decision.headlights = false;
-    },
-    /decision headlights/,
-  ],
+  [(t) => Object.assign(t.steps[0].traffic[0], { id: "" }), /traffic actor ID/],
+  [(t) => Object.assign(t.steps[0].traffic[0], { id: 1.5 }), /traffic actor ID/],
+  [(t) => Object.assign(t.steps[0].traffic[1], { id: 1 }), /duplicate traffic actor/],
+  [(t) => Object.assign(t.steps[0], { decision: [] }), /decision\)/],
+  [(t) => Object.assign(t.steps[1].decision, { count: -1 }), /decision count/],
+  [(t) => Object.assign(t.steps[1].decision, { motion: 1 }), /decision motion/],
+  [(t) => Object.assign(t.steps[1].decision, { headlights: false }), /decision headlights/],
 ]) {
   const trace = fixture();
   change(trace);
   assert.throws(() => compareTraces(fixture(), trace), expected);
 }
-console.log("Benchmark trace scope, validation and drift options passed.");

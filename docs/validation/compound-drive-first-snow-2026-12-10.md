@@ -121,14 +121,19 @@ crossover:
 Unlike "Rush hour", the emergency brake fails nowhere here: no driver is close behind and there is
 no ice, so braking hard is never the fault.
 
-At 7 s the car is slowing to stop 4.6 m short of the crossover. `keep_lane_cautious` is the lane
+In the 10 December run, the prediction at 7 s ended 4.6 m short of the crossover with the car
+still moving at 2.9 m/s. `keep_lane_cautious` is the lane
 law at three quarters of the target speed. It slows the car but sets no stop, and its 3 s forward
 sim ends short of the crossing, so the filter leaves it on offer. After three seconds of it, Rules
 has too little room left to stop on snow. The car crosses the line before the person reaches the
 far curb, and the audit counts `left a pedestrian crossover before the far curb`.
-`scripts/test_compound_first_snow.mjs` pins this: a driver who takes `keep_lane_cautious` from 7 to
-10 s into the drive and otherwise drives as Rules fails exactly that way, and the same driver with
-nothing forced passes.
+
+**Later offline check.** The tables above record the original runs. In the current
+[`test_compound_first_snow.mjs`](../../scripts/test_compound_first_snow.mjs) drive,
+`keep_lane_cautious` from 7 to 10 s now leaves room to stop. The test also forces
+`left_0.5_hold` whenever offered from 6 to 9 s. That driver crosses the hold line while the
+pedestrian is still on the roadway and fails only for leaving early. Rules passes with no
+forced choices.
 
 The lights and the flagger leave nothing to the driver. At the work zone, Rules first sees the
 STOP paddle 36 m out at 6.6 m/s, the snow's speed cap on Somerset Street. It brakes gently to a stop over

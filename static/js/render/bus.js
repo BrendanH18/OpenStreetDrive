@@ -1,4 +1,4 @@
-import { REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
+import { printedFaces, REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
 import {
   rollWheels,
   flashPhase,
@@ -9,6 +9,7 @@ import {
   syncHeadMaterial,
   syncBodySway,
 } from "./actor-motion.js";
+import { destination, headlampTemplate } from "./vehicle-common.js";
 import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
 import {
   addCoachwork,
@@ -58,48 +59,12 @@ const shared = {
   // (the windows glow warm from the cabin lights after dark: syncCabinLights)
   glass: coachGlass(CABIN),
   inside: coachGlass(CABIN, true),
-  head: new THREE.MeshStandardMaterial({
-    color: 0xdfe6ee,
-    emissive: 0xfff1dc,
-    emissiveIntensity: 0.6,
-    roughness: 0.1,
-    metalness: 0.4,
-  }),
+  head: headlampTemplate,
   blink: new THREE.MeshBasicMaterial({ color: 0xffa21a }),
   pole: new THREE.MeshStandardMaterial({ color: 0x7b8585, roughness: 0.6, metalness: 0.65 }),
 };
 shareActorResources(Object.values(shared));
 const signs = new Map(); // destination sign text -> material
-
-// The destination sign: amber LED lettering on black, route number first.
-function destination(text) {
-  if (signs.has(text)) return signs.get(text);
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 64;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#050505";
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = "#ffb21e";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "center";
-  let size = 44;
-  ctx.font = `bold ${size}px sans-serif`;
-  while (ctx.measureText(text).width > c.width - 24 && size > 18) ctx.font = `bold ${--size}px sans-serif`;
-  ctx.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 24);
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshStandardMaterial({
-    map: texture,
-    emissive: 0xffffff,
-    emissiveMap: texture,
-    emissiveIntensity: 1.4,
-    roughness: 0.4,
-  });
-  shareActorResources([material]);
-  signs.set(text, material);
-  return material;
-}
 
 // The two doors: the middle of each, and half its width.
 const DOORS = [
@@ -133,7 +98,7 @@ function busShapes() {
   const [, rearDoor] = DOORS;
   for (const side of [-1, 1]) {
     // the livery: the skirt's blue swept up over the tail, a gold line along its edge
-    const sweep = (s) => 0.955 + 1.62 * smooth((0.62 - s) / 0.62);
+    const sweep = (s) => 0.955 + 1.62 * THREE.MathUtils.smoothstep((0.62 - s) / 0.62, 0, 1);
     const tail = xr + detail(0.12, 0.2); // (up close its first step dips under the round corner)
     paint.push(
       finished(
@@ -356,11 +321,6 @@ function busShapes() {
   };
 }
 
-const smooth = (t) => {
-  const v = Math.max(0, Math.min(1, t));
-  return v * v * (3 - 2 * v);
-};
-
 // `text`: the route number and where it goes, for its destination sign.
 export function createBusMesh(id = "bus", text = "") {
   const spec = BUS;
@@ -374,8 +334,8 @@ export function createBusMesh(id = "bus", text = "") {
     brake = brakeLamp();
   add(shapes.head, head, "headlamps", false);
   add(shapes.brake, brake, "brake-lamps", false);
-  const sign = add(shapes.sign, destination(text || " "), "destination", false);
-  const rearSign = add(shapes.rearSign, destination(text.split(" ")[0] || " "), "rear-route", false);
+  const sign = add(shapes.sign, destination(signs, text || " "), "destination", false);
+  const rearSign = add(shapes.rearSign, destination(signs, text.split(" ")[0] || " "), "rear-route", false);
   // doors on the curb side (+Z): front, by the driver, and centre; closed leaves hide the opening
   add(shapes.doorways, shared.inside, "doorway", false);
   const doors = shapes.leaves.map(({ direction, pane, frame }) => {
@@ -472,7 +432,7 @@ function flagMaterial(ground, name) {
   ctx.fillText("STOP", 32, 60);
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.6, side: THREE.DoubleSide });
+  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.6 });
 }
 
 // The map's bus and streetcar stops: a pole with a flag at each, square to the street beside it.
@@ -487,25 +447,21 @@ export function buildBusStops(map) {
       .flatMap((r) => r.runs.flatMap((run) => run.stops.map((st) => st.id))),
   );
   const count = tram.size;
-  const flags = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(0.42, 0.63),
-    flagMaterial("#1d4f9a", "BUS"),
-    stops.length - count,
-  );
-  const tramFlags = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(0.42, 0.63),
-    flagMaterial("#c8102e", "TTC"),
-    Math.max(1, count),
-  );
+  const width = 0.42,
+    radius = 0.04;
+  const flag = printedFaces(new THREE.PlaneGeometry(width, 0.63));
+  const flags = new THREE.InstancedMesh(flag, flagMaterial("#1d4f9a", "BUS"), stops.length - count);
+  const tramFlags = new THREE.InstancedMesh(flag, flagMaterial("#c8102e", "TTC"), Math.max(1, count));
   tramFlags.count = count;
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.04, 0.04, 2.9, 6), shared.pole, stops.length);
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(radius, radius, 2.9, 6), shared.pole, stops.length);
   const o = new THREE.Object3D();
   let nb = 0,
     nt = 0;
   stops.forEach((stop, i) => {
     const road = map.roadDistance(stop.x, stop.y),
       e = road?.edge;
-    let heading = 0;
+    let heading = 0,
+      towardRoad = -1;
     if (e) {
       let best = Infinity;
       for (let k = 0; k < e.pts.length - 1; k++) {
@@ -519,6 +475,7 @@ export function buildBusStops(map) {
         if (d < best) {
           best = d;
           heading = Math.atan2(dy, dx);
+          towardRoad = Math.sign(dx * (stop.y - ay) - dy * (stop.x - ax)) || -1;
         }
       }
     }
@@ -529,6 +486,7 @@ export function buildBusStops(map) {
     // (the flag sticks out from the pole toward the road, read by traffic coming along it)
     o.position.set(stop.x, 2.55, -stop.y);
     o.rotation.set(0, heading - Math.PI / 2, 0);
+    o.translateX(towardRoad * (width / 2 + radius));
     o.updateMatrix();
     if (tram.has(stop.id)) tramFlags.setMatrixAt(nt++, o.matrix);
     else flags.setMatrixAt(nb++, o.matrix);

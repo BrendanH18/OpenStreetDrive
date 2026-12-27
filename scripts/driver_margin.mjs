@@ -10,7 +10,7 @@
 // report holds are compared. Two drivers are "separated" when the pass counts of their repeats do
 // not overlap; the margin is the gap between the two ranges. With one run each there is no spread,
 // and the report says so instead of naming a margin.
-import { markdownCell, markdownTable } from "../static/js/bench/report.js";
+import { failureCounts, markdownCell, markdownTable } from "../static/js/bench/report.js";
 import { partMeans } from "../static/js/bench/score-display.js";
 import {
   drivesNeeded,
@@ -21,7 +21,7 @@ import {
   summaryStats,
   verdictDiscordance,
 } from "../static/js/bench/stats.js";
-import { commaList, isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
+import { commaList, isMain, parseOptions, runCliSync, showHelp, wholeNumber } from "./cli_tools.mjs";
 import { driveKey } from "./compare_runs.mjs";
 import {
   appendText,
@@ -66,6 +66,7 @@ function driverSide(driver, entries, ids) {
   const key = driveKey(entries[0].kind);
   const wanted = new Set(ids);
   const perRepeat = entries.map((entry) => entry.report.results.filter((result) => wanted.has(key(result))));
+  const repeatScores = perRepeat.map((results) => savedScores(results)?.score ?? null);
   const byId = perRepeat.map((results) => new Map(results.map((result) => [key(result), result])));
   const all = perRepeat.flat();
   return {
@@ -73,8 +74,8 @@ function driverSide(driver, entries, ids) {
     repeats: entries.length,
     reports: entries.map((entry) => entry.name),
     passed: summaryStats(perRepeat.map((results) => results.filter((result) => result.pass).length)),
-    score: summaryStats(perRepeat.map((results) => savedScores(results)?.score)),
-    repeat_scores: perRepeat.map((results) => savedScores(results)?.score ?? null),
+    score: summaryStats(repeatScores),
+    repeat_scores: repeatScores,
     ...decisionShares(all),
     // (the mean cost of one run)
     cost: mean(perRepeat.map((results) => recordedTotal(results, "cost_usd") ?? NaN)),
@@ -83,15 +84,12 @@ function driverSide(driver, entries, ids) {
       ids.map((id) => {
         const results = byId.map((map) => map.get(id));
         const passes = results.filter((result) => result.pass).length;
-        const reasons = {};
-        for (const result of results)
-          for (const reason of new Set(result.failures || [])) reasons[reason] = (reasons[reason] || 0) + 1;
         return [
           id,
           {
             verdict: passes === results.length ? true : passes === 0 ? false : null,
             score: round(mean(results.map(driveScore).filter(Number.isFinite))),
-            reasons,
+            reasons: Object.fromEntries(failureCounts(results)),
           },
         ];
       }),
@@ -131,7 +129,7 @@ export function driverMargin(a, b, { anyConditions = false, seed = 1 } = {}) {
 
   const passGap = rangeGap(left.passed, right.passed);
   // (older arena reports record no scores: the drivers are then told apart by their passes alone)
-  const scored = Boolean(left.score && right.score);
+  const scored = left.score?.n === left.repeats && right.score?.n === right.repeats;
   const scoreGap = scored ? rangeGap(left.score, right.score) : { overlap: true, higher: null, gap: null };
   const repeated = left.repeats > 1 && right.repeats > 1;
   const higher = (gap) => (gap.higher === "a" ? left.driver : gap.higher === "b" ? right.driver : null);
@@ -420,10 +418,7 @@ const VALUED = ["drivers", "json", "summary", "check-margin", "check-score-margi
 export function main(argv) {
   const { options, paths } = splitCli(argv, VALUED);
   const parsed = parseOptions(options, VALUED, ["all-pairs", "markdown", "any-conditions", "per-drive"]);
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const { args } = parsed;
   if (!paths.length) throw new Error("Name the saved reports of at least two drivers. Use --help for usage.");
   if (args.drivers && args["all-pairs"]) throw new Error("Choose either --drivers or --all-pairs.");
@@ -439,7 +434,7 @@ export function main(argv) {
     minScoreMargin = Number(args["check-score-margin"]);
   }
   const seed = wholeNumber("seed", args.seed, 1);
-  let groups = groupByDriver(loadReports(paths));
+  let groups = groupByDriver(loadReports(paths, args, { distinct: true }));
   if (wanted) {
     const missing = wanted.filter((driver) => !groups.has(driver));
     if (missing.length)
@@ -473,9 +468,11 @@ export function main(argv) {
     for (const m of margins.filter((m) => !m.repeated || m.score.overlap || m.score.margin < minScoreMargin)) {
       const detail = !m.repeated
         ? "one run has no spread"
-        : m.score.overlap
-          ? "score ranges overlap"
-          : `score margin is ${m.score.margin} points`;
+        : m.score.margin === null
+          ? "some repeats have no measured score"
+          : m.score.overlap
+            ? "score ranges overlap"
+            : `score margin is ${m.score.margin} points`;
       console.error(
         `driver_margin: ${m.a.driver} and ${m.b.driver} are not separated by ${minScoreMargin} score points (${detail}).`,
       );
@@ -485,11 +482,4 @@ export function main(argv) {
   return failed ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

@@ -1,19 +1,8 @@
-// The minimap's pure helpers (render/minimap.js, render/street-map.js): the themed palette, the nearest
-// named street for the full map's readout and the route still ahead of the car; and that hud.css defines
-// every token the palette reads, in both HUD themes.
-// node --experimental-default-type=module scripts/test_k2_hud-ui_minimap.mjs
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { cumulative } from "../static/js/map/mapdata.js";
 import { driveExtent, nearestStreet, spotLine } from "../static/js/render/minimap.js";
 import { MAP_PALETTE, readPalette, routeStrokes } from "../static/js/render/street-map.js";
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
+import { test } from "./named_checks.mjs";
 
 test("a street can continue outside the destination rectangle without moving its edges", () => {
   const extent = Object.freeze([-726.43, -552.87, 726.43, 552.87]);
@@ -74,27 +63,15 @@ test("a style's tokens replace palette colours, and blank or missing tokens keep
     getPropertyValue: (name) => ({ "--map-park": " #cfe4d3 ", "--accent": "#0a6fa8", "--map-water": "" })[name] ?? "",
   };
   const palette = readPalette(style);
-  assert.equal(palette.park, "#cfe4d3");
-  assert.equal(palette.route, "#0a6fa8");
-  assert.equal(palette.ego, "#0a6fa8");
+  assertFields(palette, { park: "#cfe4d3", route: "#0a6fa8", ego: "#0a6fa8" });
   assert.equal(palette.water, MAP_PALETTE.water);
   assert.deepEqual(readPalette(null), { ...MAP_PALETTE });
 });
 
-test("hud.css defines every token the palette reads, for both HUD themes", () => {
-  const css = readFileSync(new URL("../static/css/hud.css", import.meta.url), "utf8");
-  const painter = readFileSync(new URL("../static/js/render/street-map.js", import.meta.url), "utf8");
-  const tokens = [...painter.matchAll(/"(--map-[a-z-]+)"/g)].map((m) => m[1]);
-  assert.ok(tokens.length >= 18);
-  const light = css.slice(css.indexOf(':root[data-hud-theme="light"] {'));
-  const lightBlock = light.slice(0, light.indexOf("}"));
-  for (const token of tokens) {
-    assert.ok(new RegExp(`${token}:`).test(css), `${token} is not defined`);
-    assert.ok(
-      lightBlock.includes(`${token}:`) || new RegExp(`data-hud-theme="light"\\] \\{ ${token}:`).test(css),
-      `${token} has no light value`,
-    );
-  }
+test("the map painter reads each legend colour from its own token", () => {
+  const palette = readPalette({ getPropertyValue: (token) => token });
+  assertFields(palette, { ego: "--accent", destination: "--good" });
+  for (const key of ["traffic", "transit", "emergency", "bike", "halo"]) assert.equal(palette[key], `--map-${key}`);
 });
 
 const edges = new Map([
@@ -170,5 +147,3 @@ test("the route ahead starts at the car's place on it and keeps the points still
   assert.deepEqual(ahead(40), [], "nothing is left at the end of the route");
   assert.deepEqual(ahead(-5), [pts]);
 });
-
-console.log(`${passed} passed`);

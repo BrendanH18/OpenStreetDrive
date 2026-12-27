@@ -1,6 +1,4 @@
-import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { BUTTON, GamepadInput, buttonValue, deadZone, pickPad, readPad } from "../static/js/ui/gamepad.js";
 import { Input } from "../static/js/ui/input.js";
 import { steerFromDrag, touchWanted } from "../static/js/ui/touch.js";
@@ -52,14 +50,23 @@ assert.equal(camera, 0);
 assert.equal(down("constructor"), false, "inherited object names are never shortcut bindings");
 assert.equal(down(undefined), false, "a keyboard event missing its key is ignored");
 
-const withSelector = (part) => ({
-  composedPath: () => [{ closest: (selector) => (selector.includes(part) ? {} : null) }],
-});
-assert.equal(down("w", withSelector("[role='combobox']")), false, "editing in an ARIA combobox takes priority");
-assert.equal(down("ArrowUp", withSelector("[role='listbox']")), false, "leave listbox navigation available");
-assert.equal(down("ArrowRight", withSelector("[role='tree']")), false, "leave tree navigation available");
-assert.equal(down("ArrowLeft", withSelector("[role='grid']")), false, "leave grid navigation available");
-assert.equal(down("c", withSelector("[data-local-keys]")), false, "local overlays can reserve character keys");
+for (const [selector, value] of [
+  ["[role=combobox]", "w"],
+  ["[role=listbox]", "ArrowUp"],
+  ["[role=tree]", "ArrowRight"],
+  ["[role=grid]", "ArrowLeft"],
+  ["[data-local-keys]", "c"],
+]) {
+  const control = { closest: (list) => list.split(",").some((s) => s.trim().replaceAll(/['"]/g, "") === selector) };
+  const focus = { composedPath: () => [{}, control] };
+  down("w");
+  assert.equal(input.throttle, 1);
+  document.dispatchEvent(Object.assign(new Event("focusin"), focus));
+  assert.equal(input.anyDriving, false, `focus inside ${selector} releases the throttle`);
+  assert.equal(down(value, focus), false, `${selector} keeps ${value}`);
+  assert.equal(input.anyDriving, false, `${value} cannot drive inside ${selector}`);
+}
+assert.equal(camera, 0, "a local overlay keeps the camera shortcut");
 assert.equal(
   down("c", { composedPath: () => [{ isContentEditable: true }] }),
   false,
@@ -127,8 +134,7 @@ assert.equal(input.left, 0.5, "analog steering reaches the corresponding directi
 assert.equal(input.hardBrake, true);
 input.stepped();
 assert.equal(polls, 1, "consuming a one-step pulse does not poll the hardware again");
-assert.equal(input.throttle, 0);
-assert.equal(input.hardBrake, false);
+assertFields(input, { throttle: 0, hardBrake: false });
 assert.equal(input.left, 0.5, "consuming a pulse keeps sustained steering");
 window.dispatchEvent(new Event("pagehide"));
 assert.equal(releases, 1, "pagehide releases sources even before another frame runs");
@@ -226,26 +232,26 @@ gamepad.poll();
 live = { ...standard, buttons: [false, true] };
 gamepad.poll();
 assert.equal(horns, 1, "a fresh press works after the gamepad returns to neutral");
+live = { ...standard, buttons: [true] };
+assert.equal(gamepad.poll().hardBrake, true, "button A engages the hard brake");
 gamepad.release();
-assert.equal(gamepad.state.hardBrake, false);
+assert.equal(gamepad.state.hardBrake, false, "release clears the held brake before the next poll");
 live = { ...standard, axes: [1, 0], buttons: [false, false, false, false, false, false, false, false, false, true] };
 assert.equal(gamepad.poll().steer, 0, "an explicit source release requires the stick to return to centre");
 assert.equal(pauses, 0);
-live = { ...second, axes: [-1, 0] };
+live = standard;
 gamepad.poll();
+live = { ...standard, axes: [1, 0] };
+assert.equal(gamepad.poll().steer, 1, "the original controller can steer again before replacement");
+live = { ...second, axes: [-1, 0] };
+assert.equal(gamepad.poll().steer, 0, "a held replacement stick is idle on connection");
 assert.equal(
   lifecycle.join(","),
   "standard,1:standard,second",
   "controller replacement announces disconnect before connect",
 );
-assert.equal(gamepad.poll().steer, 0, "a replacement controller cannot immediately steer with a held stick");
+assert.equal(gamepad.poll().steer, 0, "the replacement remains idle until centred");
 live = second;
 gamepad.poll();
 live = { ...second, axes: [-1, 0] };
 assert.equal(gamepad.poll().steer, -1);
-console.log("Input accessibility and source lifecycle checks passed");
-
-// unittest discovery skips hyphenated modules. Run the markup checks under the batch slug.
-execFileSync("python3", [fileURLToPath(new URL("../tests/test_5k_input_a11y_markup.py", import.meta.url))], {
-  stdio: "inherit",
-});

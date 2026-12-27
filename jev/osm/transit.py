@@ -32,7 +32,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
 from .parse import OsmData
 from .project import Projection
 
@@ -71,13 +71,9 @@ def build_transit(
     """The cached transit for a bbox, built from its raw OSM download if that is on disk (it is never
     downloaded here). None when there is neither."""
     path = transit_path(maps_dir, bbox)
-    if not force:
-        cached = load_transit(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_transit, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     transit = transit_from_osm(osm, pack)
     log("map: built %s (%d routes, %d stops)" % (path.name, len(transit["routes"]), len(transit["stops"])))
     write_json(path, transit)
@@ -118,6 +114,8 @@ def transit_from_osm(osm: OsmData, pack: dict) -> dict:
                         "road": role.startswith("stop"),
                     }
                 )
+        # A platform supplies both the sign and its station when the route also lists a road stop.
+        signs.sort(key=lambda sign: sign["road"])
         runs = []
         tram = tags.get("route") == "tram"
         for chain in _chains(members, ways):
@@ -151,9 +149,6 @@ def transit_from_osm(osm: OsmData, pack: dict) -> dict:
                     "runs": runs,
                 }
             )
-    # (a stop is kept once, where a run first placed it)
-    for stop in stops.values():
-        stop.pop("road", None)
     return {
         "transit_version": TRANSIT_VERSION,
         "name": pack.get("name", ""),
@@ -296,8 +291,6 @@ def _track_runs(pts: List[Tuple[float, float]], tracks: _Tracks) -> List[Tuple[L
         if e is not None and cur and cur[-1]["to"] == e["from"] and ln == lane:
             cur.append(e)
             continue
-        if e is not None and cur and cur[-1] is e:
-            continue
         if cur:
             runs.append((cur, lane))
         cur, lane = ([e], ln) if e is not None else ([], None)
@@ -306,21 +299,20 @@ def _track_runs(pts: List[Tuple[float, float]], tracks: _Tracks) -> List[Tuple[L
 
 def _place_stops(run: List[dict], signs: List[dict], stops: Dict[str, dict]) -> List[dict]:
     """The route's stops along a run, in order: [{id, edge, s}]. New ones are added to `stops`."""
-    pts, owner, cum = [], [], [0.0]
+    segments, total = [], 0.0
     for e in run:
         epts = [tuple(p) for p in e["pts"]]
-        start = cum[-1] if pts else 0.0
+        start = total if segments else 0.0
         ecum = g.cumulative_s(epts)
         scale = e["length"] / ecum[-1] if ecum[-1] > 0 else 1.0
         for i in range(len(epts) - 1):
-            pts.append((epts[i], epts[i + 1]))
-            owner.append((e, start + ecum[i] * scale, ecum[i] * scale, (ecum[i + 1] - ecum[i]) * scale))
-        cum.append(start + e["length"])
-    total = cum[-1]
+            offset = ecum[i] * scale
+            segments.append((epts[i], epts[i + 1], e, start + offset, offset, (ecum[i + 1] - ecum[i]) * scale))
+        total = start + e["length"]
     placed = []
     for sign in signs:
         best = None
-        for (a, b), (e, s_run, s_edge, seg_len) in zip(pts, owner):
+        for a, b, e, s_run, s_edge, seg_len in segments:
             dx, dy = b[0] - a[0], b[1] - a[1]
             seg2 = dx * dx + dy * dy
             if seg2 == 0:
@@ -340,20 +332,16 @@ def _place_stops(run: List[dict], signs: List[dict], stops: Dict[str, dict]) -> 
         if s_run < STOP_END_M or s_run > total - STOP_END_M:
             continue
         # (one stop: a sign and its stop on the road, or a route listing both sides' stops)
-        near = next((p for p in placed if abs(p["s_run"] - s_run) < STOP_MERGE_M), None)
-        sid = "s%d" % sign["osm"]
-        if near:
-            # (the sign by the curb, rather than the stop on the road, says where the sign stands)
-            if not sign["road"] and stops[near["id"]].get("road"):
-                stops[near["id"]].update(x=g.r2(sign["xy"][0]), y=g.r2(sign["xy"][1]), road=False)
+        if any(abs(p["s_run"] - s_run) < STOP_MERGE_M for p in placed):
             continue
+        sid = "s%d" % sign["osm"]
         if sid not in stops:
             x, y = sign["xy"]
             if sign["road"] or lateral < e["asphalt"][1] + 0.3:
                 # (on the road: its sign stands just beyond the edge of the asphalt)
                 back = e["asphalt"][1] + SIGN_BACK_M
                 x, y = q[0] + math.sin(heading) * back, q[1] - math.cos(heading) * back
-            stops[sid] = {"id": sid, "name": sign["name"], "x": g.r2(x), "y": g.r2(y), "road": sign["road"]}
+            stops[sid] = {"id": sid, "name": sign["name"], "x": g.r2(x), "y": g.r2(y)}
         placed.append({"id": sid, "edge": e["id"], "s": g.r1(s_edge), "s_run": s_run})
     placed.sort(key=lambda p: p["s_run"])
     return [{"id": p["id"], "edge": p["edge"], "s": p["s"]} for p in placed]

@@ -1,5 +1,4 @@
 // Brakes ahead: the car ahead brakes hard on a wet street (shared/following.js, shared with Make room).
-import { followingScenario, installFollowing, stepFollowing } from "./shared/following.js";
 
 export const challenge = {
   id: "brakes-ahead",
@@ -18,10 +17,4 @@ export const challenge = {
     "Use a roadside marker to check your time gap before the lead car brakes. Build a longer gap in the rain, and start braking while there is room to stop smoothly.",
 };
 
-export const scenario = followingScenario;
-
-export function install(world, fleet, _challenge, scenario) {
-  installFollowing(world, fleet, scenario);
-}
-
-export const step = (world, fleet) => stepFollowing(world, fleet);
+export { followingScenario as scenario, install, stepFollowing as step } from "./shared/following.js";

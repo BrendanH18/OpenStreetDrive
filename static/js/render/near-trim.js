@@ -75,11 +75,7 @@ export class NearTrim extends THREE.Object3D {
   update(camera, photoMode = false, projection = 1) {
     const { x, z } = camera.position;
     const row = photoMode ? null : this.row;
-    const [[inward, outward]] = detailLimits(
-      [NEAR_TRIM_M],
-      this.detailScale * projection,
-      row?.map((m) => m / this.detailScale),
-    );
+    const [[inward, outward]] = detailLimits([NEAR_TRIM_M], this.detailScale * projection, row);
     // (a new place needs all of them at once)
     const jumped = !this.seen || Math.hypot(x - this.seen.x, z - this.seen.z) > 20 || row !== this.settled;
     this.seen = { x, z };
@@ -99,8 +95,10 @@ export class NearTrim extends THREE.Object3D {
         mesh.visible = cell.made = false;
       } else if (!cell.made && away < inward && budget > 0) {
         if (!cell.builder) Object.assign(cell, { builder: trimBuilder(), at: 0 });
-        while (budget-- > 0 && cell.at < cell.fronts.length)
+        while (cell.at < cell.fronts.length && budget > 0) {
+          budget--;
           for (const draw of cell.fronts[cell.at++].draw) draw(cell.builder);
+        }
         if (cell.at < cell.fronts.length) continue;
         cell.made = true;
         mesh.visible = !cell.builder.empty;

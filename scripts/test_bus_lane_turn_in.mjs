@@ -1,23 +1,13 @@
-// A right turn into a street ends in its curb lane (BC MVA s. 165), and where that lane is reserved the
-// car moves out at once: the lane change out is not driving in the bus lane. Mount Pleasant's city smoke
-// s1-2 turned right onto Main Street (curb lane reserved all day), 75 m before its next right turn, and
-// was failed for the 23 m it took to move over. Staying in the lane longer than a lane change, or being
-// in it on a block the car did not turn into, still counts.
-// node --experimental-default-type=module scripts/test_bus_lane_turn_in.mjs
+// Mount Pleasant s1-2 on Main Street. The car must exit the reserved curb lane between two right turns
+// 75 m apart (BC MVA s. 165).
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { Route } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { routeFromLanes } = await import("../static/js/demo/routing.js");
-const { auditBusLanes, routeBusLane } = await import("../static/js/sim/bus-lanes.js");
-const { laneChangeLength } = await import("../static/js/sim/controller.js");
+import { busLanePack, busLaneWorld } from "./drive_setup.mjs";
+import { MapData } from "../static/js/map/mapdata.js";
+import { auditBusLanes, routeBusLane } from "../static/js/sim/bus-lanes.js";
+import { laneChangeLength } from "../static/js/sim/controller.js";
 
 const key = "7165f1c807a8"; // Mount Pleasant
-const pack = JSON.parse(fs.readFileSync(`data/maps/${key}.v6.pack.json`));
-pack.buslanes = JSON.parse(fs.readFileSync(`data/maps/${key}.buslanes.v1.json`));
-const map = new MapData(pack);
+const map = new MapData(busLanePack(key));
 assert.equal(map.classifyTurn(map.turnAngle("e123", "e452")), "right", "Main Street bends right into e452");
 assert.equal(
   map.buslanes.some((l) => l.edge === "e452" && l.lane === 2 && !l.hours),
@@ -27,18 +17,7 @@ assert.equal(
 
 // Metres of bus-lane driving the audit counts for one second at `v`, `s` metres into Main Street (e452).
 function audit(chain, s, v) {
-  const world = new World(map, { seed: 1, parked: 0, pedestrians: 0, busLanes: true });
-  world.setClock({ hour: 15.5, weekday: 0 });
-  world.route = new Route(
-    routeFromLanes(
-      map,
-      chain.map(([id, k]) => map.lane(id, k)),
-      2,
-      30,
-    ),
-    map,
-    world.ego.spec,
-  );
+  const world = busLaneWorld(map, chain);
   world.placeOnLane(map.lane("e452", 2), s);
   world.ego.v = v;
   auditBusLanes(world, 1);

@@ -1,85 +1,31 @@
-// Giving way at a junction without a sign (or at a stop sign), the car stops anywhere from its line to
-// the point it looks from (Route `sPeek`), short of the junction. Already stopped there when an
-// emergency vehicle calls, or crawling up to it and stopping there, it has no more room to pull over
-// than at a control line, and holding that stop as the vehicle passes is yielding (sim/emergency-audit.js auditEmergency).
-// In Winnipeg's city smoke s1-1 the car had crept 3 m past its give-way line on Martha Street towards
-// where it looks from when an ambulance called from behind; it stopped there, in the curb lane, 9 m
-// from the centre of a wide junction, and the audit counted the ambulance drawing level as a failure
-// to yield. A car with room to pull over, or one that only stopped there after the call, still fails.
-// node --experimental-default-type=module scripts/test_emergency_give_way_look.mjs
+// A driver who stopped before the call may already be at the look point beyond the line, with no room
+// to pull over.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt } = await import("../static/js/map/mapdata.js");
-const { auditEmergency } = await import("../static/js/sim/emergency-audit.js");
-const { Route } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle, AMBULANCE } = await import("../static/js/sim/vehicle.js");
+import { junctionPack, resample } from "./junction_fixtures.mjs";
+import { MapData, joinLanes, cumulative } from "../static/js/map/mapdata.js";
+import { auditEmergency } from "../static/js/sim/emergency-audit.js";
+import { Route } from "../static/js/map/route.js";
+import { World } from "../static/js/sim/world.js";
+import { Vehicle, AMBULANCE } from "../static/js/sim/vehicle.js";
 
 // West Street (residential, one 3.2 m lane each way) meets the wide North Street (secondary, 9 m of
 // asphalt either side of its centre) at the origin; neither has a sign, so West Street gives way.
 // The car comes from the west (travel +x, its lane at y = -1.6) and goes straight on.
 const ARM = 150,
   HALF = 1.6;
-const ARMS = { w: 180, e: 0, n: 90, s: -90 };
 function junction(stopAt = null) {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [];
-  for (const [arm, deg] of Object.entries(ARMS))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const arm of Object.keys(ARMS))
-    for (const [id, from, to] of [
-      [`${arm}_in`, arm, "c"],
-      [`${arm}_out`, "c", arm],
-    ]) {
-      const pts = [ends[from], ends[to]],
-        d = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-      const rx = (pts[1][1] - pts[0][1]) / d,
-        ry = -(pts[1][0] - pts[0][0]) / d;
-      const west = arm === "w" || arm === "e";
-      edges.push({
-        id,
-        from,
-        to,
-        pts,
-        length: ARM,
-        lanes: 1,
-        lane_width: 3.2,
-        lane_offsets: [HALF],
-        asphalt: west ? [-3.2, 3.2] : [-9, 9],
-        parking: [0, 0],
-        cls: west ? "residential" : "secondary",
-        limit: 11.1,
-        oneway: false,
-        name: west ? "West Street" : "North Street",
-        // (a stop sign `stopAt` metres along West Street, coming in from the west)
-        ...(stopAt !== null && id === "w_in"
-          ? { control: { type: "stop", id: "stop_w", s_line: stopAt, all_way: false } }
-          : {}),
-      });
-      lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
-    }
-  return new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [],
-    stops: [],
-    buildings: [],
+  const pack = junctionPack(ARM, (arm, id) => {
+    if (arm === "n" || arm === "s") return { cls: "secondary", asphalt: [-9, 9] };
+    if (stopAt !== null && id === "w_in")
+      return { control: { type: "stop", id: "stop_w", s_line: stopAt, all_way: false } };
+    return {};
   });
+  return new MapData(pack);
 }
 let MAP = junction();
 function straight() {
-  const pts = joinLanes(MAP.lane("w_in", 0).pts, MAP.lane("e_out", 0).pts),
-    cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return { id: "straight", polyline: out, edges: ["w_in", "e_out"], turns: [], start_s: 0, goal_s: 120 };
+  const polyline = resample(joinLanes(MAP.lane("w_in", 0).pts, MAP.lane("e_out", 0).pts));
+  return { id: "straight", polyline, edges: ["w_in", "e_out"], turns: [], start_s: 0, goal_s: 120 };
 }
 
 // The car's front `front` metres along its route at `v` m/s when an ambulance coming up behind it, in
@@ -156,7 +102,6 @@ assert.ok(ARM - peek > 8.5, "where it looks from is outside the junction box the
   pass(world, ev);
   assert.equal(world.violations.failed_to_yield, 0, "a crawl cut short by the junction that stops at its line yields");
 }
-console.log("✓ stopped between a give-way line and where it looks from, the car may hold that stop");
 
 {
   // stopped well short of the line: room to pull over
@@ -179,7 +124,6 @@ console.log("✓ stopped between a give-way line and where it looks from, the ca
   pass(world, ev);
   assert.equal(world.violations.failed_to_yield, 1, "leaving the stop ends the exception");
 }
-console.log("✓ room to pull over, a late stop and leaving the stop still fail the audit");
 
 // A stop sign set back from its junction: 75 m along a 150 m street whose junction the car looks from at
 // about 140 m. The street between the sign and where it looks from is room to pull over in.
@@ -210,7 +154,6 @@ assert.ok(
   pass(world, ev);
   assert.equal(world.violations.failed_to_yield, 1, "a crawl mid-block that stops near the junction still fails");
 }
-console.log("✓ a stop sign set back from its junction excuses only stops at the sign or where the car looks from");
 
 // A crawl just over its stop line when the call comes, stopping between the line and where it looks from.
 MAP = junction(136);
@@ -226,5 +169,4 @@ assert.ok(near.sPeek - near.sRoute > 2 && near.sPeek - near.sRoute < 8, "the sig
     "a crawl over the line that stops short of where it looks is yielding",
   );
 }
-console.log("✓ a crawl just over a stop line that stops before where it looks from is yielding");
 process.exit(0);

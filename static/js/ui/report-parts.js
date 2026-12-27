@@ -51,7 +51,7 @@ const TITLES = {
 };
 
 // `picture` is an image address or null, `onReplay` rewinds to the moment (null when the recording is gone).
-// `whole` says that it shows the drive's whole route instead of one moment.
+// `whole` says that it shows the last planned route instead of one moment.
 export function momentBlock({ challenge, moment, picture, fromRecording = false, whole = false, onReplay }) {
   const time = momentTime(moment);
   const words = [moment?.text, moment?.advice].filter(Boolean);
@@ -67,7 +67,7 @@ export function momentBlock({ challenge, moment, picture, fromRecording = false,
           { class: "report-picture" },
           h("img", { src: picture, width: 640, height: 360, alt: "", decoding: "async" }),
           whole
-            ? h("figcaption", {}, "The whole drive, seen from above")
+            ? h("figcaption", {}, moment?.incident ? "Last planned route · Approximate marks" : "Last planned route")
             : fromRecording && moment?.kind !== "clean" && time
               ? h("figcaption", {}, `${time} into the drive, seen from above`)
               : null,

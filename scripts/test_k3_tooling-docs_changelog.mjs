@@ -1,8 +1,4 @@
-// scripts/changelog.mjs: the changelog parses into sections and entries, the structural check
-// fires on each kind of mistake and passes the repository's own file, and the release, due,
-// pull-request-line and cut modes answer from small changelogs written here.
-// node --experimental-default-type=module scripts/test_k3_tooling-docs_changelog.mjs
-import { readFileSync, writeFileSync } from "node:fs";
+import { linkSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   absoluteLinks,
@@ -22,7 +18,7 @@ import {
   sectionBody,
   unreleasedOf,
 } from "./changelog.mjs";
-import { cli, finish, REPO, tempTree, test } from "./check_support.mjs";
+import { fails, cli, finish, REPO, tempTree, test } from "./check_support.mjs";
 import assert from "./safe_assert.mjs";
 
 const GOOD = `# Changelog
@@ -49,8 +45,10 @@ The release paragraph.
 
 - An undated release from before dates were written.
 `;
+const BEFORE_PR = GOOD.replace("- Fix the other thing people noticed last week ([record](docs/a.md#part)).\n", "");
 const codes = (text, options) => checkChangelog(text, options).map((f) => `${f.code}@${f.line}`);
 const day = (iso) => dayNumber(iso);
+const file = (text = GOOD, extra = {}) => path.join(tempTree({ "CHANGELOG.md": text, ...extra }), "CHANGELOG.md");
 
 await test("the changelog parses into sections, dates, entries and groups", () => {
   const log = parseChangelog(GOOD);
@@ -144,13 +142,40 @@ await test("--check compares the newest release with pyproject.toml's version", 
   assert.equal(projectVersion('[project]\nname = "x"\nversion = "0.4.0"\n[tool.x]\nversion = "9"\n'), "0.4.0");
   assert.equal(projectVersion('[tool.x]\nversion = "9"\n'), undefined);
   assert.deepEqual(codes(GOOD, { version: "0.5.0" }), ["version@9"]);
-  const root = tempTree({ "CHANGELOG.md": GOOD, "pyproject.toml": '[project]\nversion = "0.3.0"\n' });
-  const run = cli("changelog.mjs", ["--check", "--file", path.join(root, "CHANGELOG.md"), "--github"]);
+  const check = (extra) => cli("changelog.mjs", ["--check", "--file", file(GOOD, extra), "--github"]);
+  const run = check({ "pyproject.toml": `  ["project"] # metadata\n  'version' = '0.3.0' # release\n` });
   assert.equal(run.status, 1);
-  assert.match(run.stdout, /^::error file=.*CHANGELOG\.md,line=9,title=changelog version::/m);
+  assert.match(run.stdout, /^::error file=.*CHANGELOG\.md,line=9,title=changelog version::.*version is 0\.3\.0/m);
+  const missing = check({ "pyproject.toml": '[project]\nname = "x"\n[tool.x]\nversion = "0.4.0"\n' });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /line=9,title=changelog version::cannot read a static version/);
+  assert.equal(check().status, 0, "a standalone changelog needs no project metadata");
 });
 
-const file = (text = GOOD, extra = {}) => path.join(tempTree({ "CHANGELOG.md": text, ...extra }), "CHANGELOG.md");
+await test("--json refuses to replace a changelog or its version metadata before writing a cut", () => {
+  const metadata = '[project]\nversion = "0.4.0"\n';
+  const target = file(GOOD, { "pyproject.toml": metadata });
+  const project = path.join(path.dirname(target), "pyproject.toml");
+  const run = (output, ...args) => cli("changelog.mjs", [...args, "--file", target, "--json", output]);
+  symlinkSync(target, `${target}.sym`);
+  linkSync(target, `${target}.hard`);
+  for (const output of [target, `${target}.sym`, `${target}.hard`]) {
+    for (const args of [["--list"], ["--cut", "0.5.0", "--write", "--today", "2026-12-18"]]) {
+      const result = run(output, ...args);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /--json and --file need different files/);
+      assert.equal(readFileSync(target, "utf8"), GOOD);
+      assert.equal(readFileSync(output, "utf8"), GOOD);
+    }
+  }
+  const collision = run(project, "--check");
+  assert.equal(collision.status, 2);
+  assert.match(collision.stderr, /--json and --pyproject need different files/);
+  assert.equal(readFileSync(project, "utf8"), metadata);
+  const stdout = run("-", "--check");
+  assert.equal(stdout.status, 0, stdout.stderr);
+  assert.deepEqual(JSON.parse(stdout.stdout), { mode: "check", result: [] });
+});
 
 await test("--list and --stats print the sections, their entry counts and release spacing", () => {
   const list = cli("changelog.mjs", ["--list", "--file", file()]);
@@ -206,8 +231,7 @@ await test("--find names the release an entry shipped in, and exits 1 when nothi
   assert.equal(hit.status, 0);
   assert.match(hit.stdout, /^0\.4\.0 \(26 November 2026\), line 13: Ship the big feature/);
   const none = cli("changelog.mjs", ["--find", "zebra", "--file", file()]);
-  assert.equal(none.status, 1);
-  assert.match(none.stderr, /no entry contains "zebra"/);
+  fails(none, /no entry contains "zebra"/);
 });
 
 await test("--next gives the following major, minor or patch version", () => {
@@ -258,9 +282,9 @@ await test("a change to something users notice needs a changelog line; tests, CI
 });
 
 await test("--pr-line finds the entry a change added under Unreleased, or says none was", () => {
-  const before = GOOD.replace("- Fix the other thing people noticed last week ([record](docs/a.md#part)).\n", "");
-  assert.equal(prLine(["static/js/a.js", "CHANGELOG.md"], GOOD, before).ok, true);
-  assert.equal(prLine(["static/js/a.js", "CHANGELOG.md"], GOOD, before).added[0].line, 7);
+  const change = prLine(["static/js/a.js", "CHANGELOG.md"], GOOD, BEFORE_PR);
+  assert.equal(change.ok, true);
+  assert.equal(change.added[0].line, 7);
   assert.equal(prLine(["static/js/a.js", "CHANGELOG.md"], GOOD, GOOD).ok, false);
   assert.equal(prLine(["tests/test_a.py"], GOOD, GOOD).needs_line, false);
   assert.equal(prLine(["server.py", "CHANGELOG.md"], GOOD, null).ok, true);
@@ -273,21 +297,27 @@ await test("--pr-line finds the entry a change added under Unreleased, or says n
     listed.stdout,
     /^::warning file=.*CHANGELOG\.md,line=3,title=Changelog line::This change touches 2 files/,
   );
-  const quiet = cli("changelog.mjs", ["--pr-line", "--changed", "tests/test_a.py", "--file", file(), "--strict"]);
+  const quiet = cli("changelog.mjs", [
+    "--pr-line",
+    "--changed",
+    "tests/test_a.py,static/tests/run.html",
+    "--file",
+    file(),
+    "--strict",
+  ]);
   assert.equal(quiet.status, 0);
-  assert.match(quiet.stdout, /No changelog line needed/);
+  assert.match(quiet.stdout, /No changelog line needed: none of the 2 changed files/);
 });
 
 await test("--pr-line --base compares the working tree with a git revision", () => {
-  const before = GOOD.replace("- Fix the other thing people noticed last week ([record](docs/a.md#part)).\n", "");
-  const root = tempTree({ "CHANGELOG.md": before, "server.py": "a = 1\n" }, { git: true });
+  const root = tempTree({ "CHANGELOG.md": BEFORE_PR, "static/js/Montréal.js": "export default 1;\n" }, { git: true });
   const log = path.join(root, "CHANGELOG.md");
   const untouched = cli("changelog.mjs", ["--pr-line", "--base", "HEAD", "--file", log]);
   assert.match(untouched.stdout, /No changelog line needed: none of the 0 changed files/);
-  writeFileSync(path.join(root, "server.py"), "a = 2\n");
+  writeFileSync(path.join(root, "static/js/Montréal.js"), "export default 2;\n");
   const missing = cli("changelog.mjs", ["--pr-line", "--base", "HEAD", "--file", log, "--strict"]);
   assert.equal(missing.status, 1, missing.stdout + missing.stderr);
-  assert.match(missing.stdout, /touches 1 file a user would notice \(server\.py\)/);
+  assert.match(missing.stdout, /touches 1 file a user would notice \(static\/js\/Montréal\.js\)/);
   writeFileSync(log, GOOD);
   const found = cli("changelog.mjs", ["--pr-line", "--base", "HEAD", "--file", log, "--strict"]);
   assert.equal(found.status, 0, found.stdout + found.stderr);
@@ -301,11 +331,13 @@ await test("--cut moves Unreleased into a dated release and leaves an empty Unre
   const cut = cutRelease(GOOD, "0.5.0", day("2026-12-18"));
   const log = parseChangelog(cut);
   assert.deepEqual(
-    log.sections.slice(0, 3).map((s) => [s.name, s.date, s.entries.length]),
+    log.sections.map((s) => [s.name, s.date, s.entries.length]),
     [
       ["Unreleased", null, 0],
       ["0.5.0", "18 December 2026", 2],
       ["0.4.0", "26 November 2026", 1],
+      ["0.3.0", "20 November 2026", 1],
+      ["0.2.0", null, 1],
     ],
   );
   assert.deepEqual(codes(cut, { version: "0.5.0", today: day("2026-12-18") }), []);
@@ -317,23 +349,16 @@ await test("--cut moves Unreleased into a dated release and leaves an empty Unre
 
 await test("--cut prints by default and rewrites the file only with --write", () => {
   const target = file();
-  const printed = cli("changelog.mjs", [
-    "--cut",
-    "0.5.0",
-    "--date",
-    "2026-12-18",
-    "--today",
-    "2026-12-18",
-    "--file",
-    target,
-  ]);
+  const args = ["--cut", "0.5.0", "--today", "2026-12-19", "--file", target];
+  const expected = (date) => GOOD.replace("## Unreleased", `## Unreleased\n\n## 0.5.0 (${date} December 2026)`);
+  const printed = cli("changelog.mjs", [...args, "--date", "2026-12-18"]);
   assert.equal(printed.status, 0, printed.stderr);
-  assert.match(printed.stdout, /## Unreleased\n\n## 0\.5\.0 \(18 December 2026\)\n\n- Add a thing/);
+  assert.equal(printed.stdout, expected(18));
   assert.equal(readFileSync(target, "utf8"), GOOD);
-  const written = cli("changelog.mjs", ["--cut", "0.5.0", "--today", "2026-12-18", "--file", target, "--write"]);
+  const written = cli("changelog.mjs", [...args, "--write"]);
   assert.equal(written.status, 0, written.stderr);
-  assert.match(written.stderr, /cut 2 entries into 0\.5\.0 \(18 December 2026\); now set pyproject\.toml's version/);
-  assert.match(readFileSync(target, "utf8"), /## 0\.5\.0 \(18 December 2026\)/);
+  assert.match(written.stderr, /cut 2 entries into 0\.5\.0 \(19 December 2026\); now set pyproject\.toml's version/);
+  assert.equal(readFileSync(target, "utf8"), expected(19));
 });
 
 await test("the CLI takes one mode and refuses options that belong to another", () => {

@@ -1,8 +1,7 @@
-// node --experimental-default-type=module scripts/test_k2_render-actors_overlays.mjs
-// The route line and its turn chevrons, destination marker, candidate paths and the perception view.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "./render_actor_test_support.mjs";
+import { cumulative as cumOf } from "../static/js/map/mapdata.js";
+import { shaderInput as shader } from "./render_actor_test_support.mjs";
 
 const THREE = await import("three");
 const ov = await import("../static/js/render/overlays.js");
@@ -15,18 +14,7 @@ const L = [
   ...Array.from({ length: 31 }, (_, i) => [i * 2, 0]),
   ...Array.from({ length: 30 }, (_, i) => [60, (i + 1) * 2]),
 ];
-const cumOf = (pts) => {
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++)
-    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  return cum;
-};
 const routeOf = (pts, hint = 0) => ({ pts, cum: cumOf(pts), hint, endPoint: () => pts.at(-1) });
-const shader = () => ({
-  uniforms: {},
-  vertexShader: "#include <common>\n#include <begin_vertex>",
-  fragmentShader: "#include <common>\n#include <alphamap_fragment>",
-});
 
 test("the route starts ahead of the car, gives way to chevrons at the next two turns and fades out", () => {
   const turns = routeTurns(L);
@@ -47,18 +35,21 @@ test("the route starts ahead of the car, gives way to chevrons at the next two t
   }
   assert.ok(Math.abs(across - ov.ROUTE_HALF_M) < 1e-6 && Math.abs(along - 120) < 1e-3);
   const s = shader();
-  overlays.mats.route.onBeforeCompile(s);
+  overlays.routeMesh.material.onBeforeCompile(s);
   const u = s.uniforms;
-  overlays.tick(1, null, { x: 10, y: 0, spec: { length: 4.6, rearOverhang: 0.9 } }, false);
-  assert.equal(u.uProgress.value, 10, "from the car's place on the route");
-  assert.ok(u.uStart.value >= 3.7, `it begins past the bumper, ${u.uStart.value} m ahead`);
   overlays.tick(1, null, { x: 10, y: 0 }, false);
-  assert.ok(u.uStart.value >= 3.7, "and ahead of a car that does not give its size");
-  assert.equal(u.uReach.value, ov.ROUTE_REACH_M);
+  assert.ok(u.uStart.value >= 3.7, "ahead of a car that does not give its size");
+  assert.equal(u.uReach.value, 130);
   assert.equal(u.uLength.value, 120);
   assert.deepEqual(u.uTurns.value.toArray(), [turns[0] + TURN.after, 0]);
-  // (nothing is drawn before uStart: the fade in starts there)
-  assert.match(s.fragmentShader, /smoothstep\( uStart, uStart \+ [\d.]+, s \)/);
+  // Turn east again at 120 m, with another 60 m of road to see the fade before the destination.
+  overlays.setRoute(routeOf([...L, [120, 60]], 5));
+  overlays.tick(1, null, { x: 10, y: 0, spec: { length: 10, rearOverhang: 1.5 } }, false);
+  assert.equal(u.uProgress.value, 10);
+  assert.ok(u.uStart.value > 8.5, "past the long vehicle's bumper");
+  assert.equal(u.uLength.value, 180);
+  assert.ok(u.uReach.value > u.uStart.value);
+  assert.ok(u.uTurns.value.y > u.uTurns.value.x, "both turns reach the route material");
   // the ends of the next two turns, from the car's progress
   assert.deepEqual(nextTurnEnds([60, 200, 300], 10), [60 + TURN.after, 200 + TURN.after]);
   assert.deepEqual(nextTurnEnds([60, 200], 70), [200 + TURN.after, 0]);
@@ -101,10 +92,26 @@ test("guidance dims at night, deepens on snow and answers the high-contrast sett
 test("rejected candidate paths are dashed and flagged ones dotted; the chosen path ends in a ring", () => {
   const scene = new THREE.Scene();
   const overlays = new Overlays(scene);
+  const paths = ["chosen", "eligible", "flagged", "rejected"];
+  overlays.setCandidates(
+    paths.map((status, i) => ({
+      id: i + 1,
+      trace: [0, 10].map((x) => [x, 3 * i]),
+      eligible: status !== "rejected",
+      flagged: status === "flagged",
+    })),
+    1,
+  );
+  assert.equal(overlays.candidateMeshes.length, paths.length);
   const dash = {};
-  for (const status of ["rejected", "flagged", "eligible", "chosen"]) {
+  for (const [i, status] of paths.entries()) {
+    const mesh = overlays.candidateMeshes.find((m) => m.material === overlays.mats[status]);
+    assert.ok(mesh, `missing ${status} ribbon`);
+    const p = mesh.geometry.attributes.position;
+    assert.ok(p.count >= 4, `empty ${status} ribbon`);
+    for (let k = 0; k < p.count; k++) assert.ok(Math.abs(p.getZ(k) + 3 * i) < 1, `wrong trace for ${status}`);
     const s = shader();
-    overlays.mats[status].onBeforeCompile(s);
+    mesh.material.onBeforeCompile(s);
     assert.ok(s.fragmentShader.includes("fract( vGuide.x * uDash.x )"), status);
     dash[status] = s.uniforms.uDash.value.toArray();
   }
@@ -112,12 +119,10 @@ test("rejected candidate paths are dashed and flagged ones dotted; the chosen pa
   assert.ok(dash.flagged[0] >= 2 * dash.rejected[0] && dash.flagged[1] > dash.rejected[1], "flagged: short dots");
   assert.equal(dash.eligible[0], 0);
   assert.equal(dash.chosen[0], 0);
-  const trace = Array.from({ length: 11 }, (_, i) => [i, 0]);
-  overlays.setCandidates([{ id: "a", trace, eligible: true }], "a");
   assert.ok(overlays.endMark, "an end ring");
   overlays.endMark.geometry.computeBoundingSphere();
   const sphere = overlays.endMark.geometry.boundingSphere;
-  assert.ok(Math.abs(sphere.center.x - 10) < 1e-6 && sphere.radius < 0.4, "at the end of the chosen path");
+  assert.ok(Math.hypot(sphere.center.x - 10, sphere.center.z) < 1e-6 && sphere.radius < 0.4, "at the chosen end");
   assert.equal(overlays.candidateMeshes.includes(overlays.endMark), false);
   overlays.setCandidates(null);
   assert.equal(overlays.endMark, null);
@@ -181,35 +186,48 @@ test("the pin carries the distance left to drive", () => {
   assert.ok(overlays.tag.position.y > overlays.pin.position.y);
 });
 
+function checkDisposal(owner, owned, shared) {
+  const counts = new Map(owned.map((item) => [item, 0]));
+  if (shared) counts.set(shared, 0);
+  const count = ({ target }) => counts.set(target, counts.get(target) + 1);
+  for (const item of counts.keys()) item.addEventListener("dispose", count);
+  owner.dispose();
+  for (const [item, n] of counts) {
+    item.removeEventListener("dispose", count);
+    assert.equal(n, item === shared ? 0 : 1, `${item.type} #${item.id}`);
+  }
+}
+
 test("photo mode leaves every overlay out; dispose releases them", () => {
   const scene = new THREE.Scene();
   const overlays = new Overlays(scene);
   overlays.setRoute(routeOf(L));
   overlays.setCandidates([{ id: "a", trace: L.slice(0, 5), eligible: true }], "a");
+  overlays.tick(1, null, { x: 0, y: 0 });
   assert.equal(overlays.routeMesh.parent, overlays.root);
   assert.equal(overlays.marker.parent, overlays.root);
   overlays.setVisible(false);
   assert.equal(overlays.root.visible, false);
   overlays.setVisible(true);
   assert.equal(overlays.root.visible, true);
-  let disposed = 0;
-  for (const m of [overlays.routeMesh, ...overlays.candidateMeshes])
-    m.geometry.addEventListener("dispose", () => disposed++);
-  for (const material of Object.values(overlays.mats)) material.addEventListener("dispose", () => disposed++);
-  overlays.dispose();
-  assert.equal(disposed, 2 + Object.keys(overlays.mats).length);
+  const { routeMesh, candidateMeshes, endMark, ring, pin, tag, mats } = overlays;
+  const geometries = [routeMesh, ...candidateMeshes, endMark, ring].map((m) => m.geometry);
+  const owned = [...geometries, ...Object.values(mats), pin.material, tag.material, tag.material.map];
+  assert.ok(pin.material.map?.isTexture);
+  checkDisposal(overlays, owned, pin.material.map);
   assert.equal(scene.children.includes(overlays.root), false);
 });
 
 test("perception: a stopping arc at the car's stopping distance, amber beyond what it can see", () => {
   assert.equal(stoppingDistance(0), 0);
-  assert.ok(Math.abs(stoppingDistance(13) - (13 + (13 * 13) / 13)) < 1e-9);
+  assert.equal(stoppingDistance(13), 26);
+  assert.equal(stoppingDistance(26), 78);
   assert.equal(stoppingDistance(Number.NaN), 0);
   const view = new PerceptionView(new THREE.Scene());
   view.setEnabled(true);
   view.heading = 0;
-  view.ranges = Float64Array.from({ length: 64 }, () => 80);
-  view.target = Float64Array.from(view.ranges);
+  view.target.fill(60);
+  view.ranges = view.target.slice();
   view.follow({ x: 0, y: 0, psi: 0, v: 0 }, 0);
   assert.equal(view.arc.visible, false, "standing still: no arc");
   view.follow({ x: 0, y: 0, psi: 0, v: 13 }, 16);
@@ -218,9 +236,12 @@ test("perception: a stopping arc at the car's stopping distance, amber beyond wh
   const mid = (p.count - 1) / 2;
   assert.ok(Math.abs(p.getX(mid) - 26) < 1e-4 && Math.abs(p.getZ(mid)) < 1e-4, "26 m straight ahead");
   assert.equal(view.arc.material.color.getHex(), 0xffffff);
+  view.follow({ x: 9, y: 7, psi: Math.PI / 2, v: 26 }, 32);
+  assert.ok(Math.abs(p.getX(mid) - 9) < 1e-4 && Math.abs(p.getZ(mid) + 85) < 1e-4, "78 m north of the car");
+  assert.equal(view.arc.material.color.getHex(), 0xf2b84b, "60 m of sight is too short at 26 m/s");
   view.ranges.fill(15);
   view.target.fill(15);
-  view.follow({ x: 0, y: 0, psi: 0, v: 13 }, 32);
+  view.follow({ x: 0, y: 0, psi: 0, v: 13 }, 48);
   assert.equal(view.arc.material.color.getHex(), 0xf2b84b, "the car cannot stop within what it sees");
 });
 
@@ -232,26 +253,29 @@ test("perception: the footprint warms toward amber as sight limits the speed, an
   assert.ok(limited.r > clear.r);
   assert.equal(footprintTint(Number.NaN, 14).getHex(), 0x4cc2ff);
   const view = new PerceptionView(new THREE.Scene());
-  view.setEnabled(true);
   view.heading = 0;
-  view.ranges = Float64Array.from({ length: 64 }, () => 10);
-  view.target = Float64Array.from(view.ranges);
-  view.follow({ x: 0, y: 0, psi: 0, v: 0 }, 0);
-  assert.equal(view.footprint.material.opacity, 0, "starts transparent");
-  view.follow({ x: 0, y: 0, psi: 0, v: 0 }, 150);
-  assert.ok(view.footprint.material.opacity > 0.4 && view.footprint.material.opacity < 0.6);
-  view.follow({ x: 0, y: 0, psi: 0, v: 0 }, 400);
-  assert.equal(view.footprint.material.opacity, 1);
-  view.setEnabled(false);
-  view.setEnabled(true);
-  assert.equal(view.shown, 0, "and again each time it is turned on");
+  view.target.fill(10);
+  for (const start of [0, 800]) {
+    view.setEnabled(true);
+    view.ranges = view.target.slice();
+    for (const [elapsed, opacity] of [
+      [0, 0],
+      [150, 0.5],
+      [400, 1],
+    ]) {
+      view.follow({ x: 0, y: 0, psi: 0, v: 0 }, start + elapsed);
+      assert.equal(view.footprint.material.opacity, opacity);
+      assert.equal(view.rim.material.opacity, 0.55 * opacity);
+    }
+    view.setEnabled(false);
+  }
   // the facing tick of an outlined vehicle ends at its front
   assert.deepEqual(facingTip({ center: [1, 2], heading: 0, halfLength: 2 }), [3, 2]);
-  let released = 0;
-  for (const o of [view.footprint, view.bounds, view.arc, view.rim])
-    o.geometry.addEventListener("dispose", () => released++);
-  view.dispose();
-  assert.equal(released, 4);
+  const shapes = [view.footprint, view.bounds, view.arc, view.rim];
+  checkDisposal(
+    view,
+    shapes.flatMap((o) => [o.geometry, o.material]),
+  );
 });
 
 test("off the route, the ribbon turns amber; back on it, blue again", () => {

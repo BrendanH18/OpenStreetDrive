@@ -1,29 +1,21 @@
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { hash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EVALUATION_SCHEMA } from "../static/js/lab/history.js";
+import { testCli } from "./check_support.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "jev-admission-evidence-"));
-const script = fileURLToPath(new URL("./admission_evidence.mjs", import.meta.url));
-const save = (file, value) => {
-  writeFileSync(join(dir, file), JSON.stringify(value));
+const write = (file, contents) => {
+  writeFileSync(join(dir, file), contents);
   return file;
 };
+const save = (file, value) => write(file, JSON.stringify(value));
 const run = (details = {}, status = 0) => {
   const plan = save("plan.json", { format: "jev-admission-evidence/1", drive: "new-drive", ...details });
-  const result = spawnSync(
-    process.execPath,
-    ["--experimental-default-type=module", script, "--plan", join(dir, plan), "--check"],
-    {
-      encoding: "utf8",
-      timeout: 10_000,
-    },
-  );
-  if (result.error) throw result.error;
+  const result = testCli("admission_evidence.mjs", ["--plan", join(dir, plan), "--check"], { timeout: 10_000 });
   assert.equal(result.status, status, result.stderr || result.stdout);
   return JSON.parse(result.stdout);
 };
@@ -33,11 +25,12 @@ try {
   const after = "b".repeat(40);
   const runtime = "node v22.23.5";
   const recorded = (commit) => ({ source_commit: commit, source_dirty: false, engine_version: "12.4" });
-  const old = { id: "old-drive", kind: "challenge", config: { map: "kitsilano", seed: 1, version: 1 } };
+  const conditions = { map: "kitsilano", version: 1, weather: "dry", time: "afternoon", car: "compact" };
+  const old = { id: "old-drive", kind: "challenge", config: { ...conditions, seed: 1 } };
   const candidate = {
     id: "new-drive",
     kind: "challenge",
-    config: { map: "kitsilano", seed: 2, version: 1 },
+    config: { ...conditions, seed: 2 },
     features: [{ option: "geese", value: true, audit_metric: "wildlife_conflicts" }],
     issues: [],
   };
@@ -50,18 +43,17 @@ try {
   });
   const before_setup = save("before-setup.json", capture(before, [old]));
   const after_setup = save("after-setup.json", capture(after, [old, candidate]));
-  const bench = (commit, features) => {
+  const bench = (commit, features, ids = ["s1-1", "s1-2"]) => {
     const config = {
       features,
       brain: "rules",
       mode: "lockstep",
-      count: 2,
+      count: ids.length,
       seed: 1,
       map: "kitsilano",
       weather: "dry",
       engine: runtime,
     };
-    const ids = ["s1-1", "s1-2"];
     return {
       config,
       manifest: {
@@ -85,21 +77,21 @@ try {
   const cityReport = bench(after, "city");
   cityReport.results[0].wildlife_conflicts = 0;
   const city = [save("city.json", cityReport)];
-  const snapshot = "saved-model-case.json";
-  copyFileSync(
-    fileURLToPath(new URL("../static/tests/fixtures/jev/mid_block_at.json", import.meta.url)),
-    join(dir, snapshot),
-  );
-  const snapshot_sha256 = hash("sha256", readFileSync(join(dir, snapshot)));
-  const liveLog = (tokens, pass = true) => {
-    const file = "saved-live.log";
-    writeFileSync(
-      join(dir, file),
-      `${snapshot}  ${pass ? "PASS" : "FAIL"}  100 ms  ${tokens} tok  $0.000120\n1 snapshot(s), ${pass ? 0 : 1} failure(s), total cost $0.00012, model jev-fixture\n`,
-    );
-    return file;
+  const original = readFileSync(new URL("../static/tests/fixtures/jev/mid_block_at.json", import.meta.url));
+  const snapshot = write("saved-model-case.json", original);
+  const snapshotDigest = () => hash("sha256", readFileSync(join(dir, snapshot)));
+  const verdict = (tokens, status = "PASS") => `${snapshot.padEnd(28)} ${status}   100 ms  ${tokens} tok  $0.000120`;
+  const summary = (failures = 0, count = 1) =>
+    `${count} snapshot(s), ${failures} failure(s), total cost $0.00012, model jev-fixture`;
+  const pass = verdict(2850);
+  const fail = verdict(2800, "FAIL");
+  const other = pass.replace(snapshot, "another-case.json");
+  const detail = "    motion: stop [stop 90%, drive 10%]";
+  const model = {
+    snapshot,
+    snapshot_sha256: snapshotDigest(),
+    live_log: write("saved-live.log", [pass, detail, "", summary(), ""].join("\r\n")),
   };
-  const model = { snapshot, snapshot_sha256, live_log: liveLog(2850) };
   const history = {
     schema: EVALUATION_SCHEMA,
     challenge_version: 2,
@@ -111,9 +103,6 @@ try {
         ...config,
         brain,
         pack: 6,
-        weather: "dry",
-        time: "afternoon",
-        car: "compact",
         mode: "lockstep",
         engine_version: "drive-lab-2",
         limit_s: 180,
@@ -166,8 +155,7 @@ try {
   assert.equal(complete.city[0].options[0].measured_routes, 1);
   assert.equal(complete.model.live.input_tokens, 2850);
   assert.ok(complete.model.questions[0].chars > 0);
-  assert.equal(complete.storage.measured_entries, 2);
-  assert.equal(complete.storage.exported_entries, 1);
+  assertFields(complete.storage, { measured_entries: 2, exported_entries: 1 });
   assert.deepEqual(complete.storage.attempts, [4, 4]);
   assert.ok(complete.storage.bytes > 0);
   assert.deepEqual(complete.manual_review, [
@@ -233,35 +221,66 @@ try {
   );
   assert.equal(incompleteRuntime.bare[0].status, "unconfirmed");
   assert.match(incompleteRuntime.bare[0].pending[0], /exact runtime is missing/);
-  const heldout = bench(after, "city");
-  heldout.config.seed = 101;
-  heldout.results[0].id = "s101-1";
-  const refused = run({ ...evidence, city: [save("heldout.json", heldout)] }, 1);
-  assert.match(refused.city[0].error, /outside scenario admission scope/);
-  assert.doesNotMatch(JSON.stringify(refused.city), /s101-1/);
+  const seedOnly = bench(after, "city");
+  seedOnly.config.seed = 101;
+  const idOnly = bench(after, "city", ["s101-1", "s1-2"]);
+  const refused = run({ ...evidence, city: [save("seed.json", seedOnly), save("id.json", idOnly)] }, 1);
+  const scopeError = { status: "invalid", error: "Held-out evidence is outside scenario admission scope." };
+  assert.deepEqual(refused.city, [scopeError, scopeError]);
 
-  const over = run({ ...evidence, model: { ...model, live_log: liveLog(5500) } }, 1);
-  assert.match(over.model.issues[0], /input-token ceiling/);
-  const unbound = run({ ...evidence, model: { snapshot, live_log: liveLog(2800) } }, 1);
-  assert.equal(unbound.model.status, "unconfirmed");
-  assert.match(unbound.model.pending[0], /SHA-256/);
-  const failedLive = run(
-    { ...evidence, model: { ...model, live_log: liveLog(2800, false), snapshot_sha256: "c".repeat(64) } },
-    1,
-  );
-  assert.equal(failedLive.model.live.verdict, "FAIL");
-  assert.match(failedLive.model.issues.join(" "), /expected answer.*checksum differs/);
+  for (const expect of [{ motion_absent: false }, { vector_not_in: ["unoffered"] }]) {
+    save(snapshot, { ...JSON.parse(original), expect, has_model_expectation: true });
+    const unchecked = run({ ...evidence, model: { ...model, snapshot_sha256: snapshotDigest() } }, 1);
+    assert.equal(unchecked.model.status, "unconfirmed");
+    assert.deepEqual(unchecked.model.pending, ["The snapshot has no expected model answer."]);
+  }
+  write(snapshot, original);
+  const checkLog = (lines, snapshot_sha256 = model.snapshot_sha256) => {
+    const live_log = write("attempt.log", lines.join("\n"));
+    return run({ ...evidence, model: { snapshot, snapshot_sha256, live_log } }, 1).model;
+  };
+  for (const lines of [
+    [other, summary()],
+    [pass, detail.trim(), summary()],
+    [pass, summary(), fail, summary(1)],
+    [pass, other, summary()],
+    [pass, summary(), summary()],
+    [pass, other, summary(0, 2), pass, summary()],
+  ]) {
+    const rejected = checkLog(lines);
+    assert.equal(rejected.status, "invalid");
+    assert.match(rejected.error, /single snapshot/);
+  }
+  assert.match(checkLog([pass, summary(1)]).error, /verdict disagrees/);
+  assert.match(checkLog([verdict(5500), summary()]).issues[0], /input-token ceiling/);
+  const unbound = run({ ...evidence, model: { snapshot, live_log: model.live_log } }, 1).model;
+  assert.equal(unbound.status, "unconfirmed");
+  assert.match(unbound.pending[0], /SHA-256/);
+  const failedLive = checkLog([fail, summary(1)], "c".repeat(64));
+  assert.equal(failedLive.live.verdict, "FAIL");
+  assert.match(failedLive.issues.join(" "), /expected answer.*checksum differs/);
   const large = structuredClone(history);
   large.results[0].extra = "x".repeat(2_500_000);
-  const largeHistory = run(
-    { ...evidence, model: { ...model, live_log: liveLog(2800) }, storage: save("large.json", large) },
-    1,
-  );
+  const largeHistory = run({ ...evidence, storage: save("large.json", large) }, 1);
   assert.match(largeHistory.storage.issues[0], /fallback history dropped an entry/);
-  const withoutTrace = structuredClone(history);
-  delete withoutTrace.results[0].decisions_trace;
-  const sparse = run({ after_setup, storage: save("sparse.json", withoutTrace) }, 1);
-  assert.match(sparse.storage.issues[0], /missing matching authored attempts.*old-drive/);
+  for (const [index, change] of [
+    [0, { decisions_trace: undefined }],
+    [1, { weather: "rain" }],
+    [2, { time: "night" }],
+    [3, { car: "sedan" }],
+  ]) {
+    const changed = structuredClone(history);
+    const attempt = Object.assign(changed.results[index], change);
+    const mismatch = run({ after_setup, storage: save("mismatch.json", changed) }, 1).storage;
+    assert.equal(mismatch.status, "different");
+    assert.equal(mismatch.issues[0], `Storage entries missing matching authored attempts: ${attempt.challenge}.`);
+  }
+  const missingCar = structuredClone(candidate);
+  delete missingCar.config.car;
+  const incomplete = save("no-car.json", capture(after, [old, missingCar]));
+  const uncertain = run({ after_setup: incomplete, storage }, 1).storage;
+  assert.equal(uncertain.status, "unconfirmed");
+  assert.match(uncertain.pending[0], /weather, time and car.*new-drive/);
   const wrongRevision = run({ after_setup, city: [save("old-city.json", bench(before, "city"))] }, 1);
   assert.match(wrongRevision.city[0].issues[0], /revision differs/);
   const sameRevision = run(
@@ -272,11 +291,7 @@ try {
 
   const archivedCity = fileURLToPath(new URL("../data/runs/20261201-144628-rules.json", import.meta.url));
   const archive = run({ city: [archivedCity] }, 1);
-  assert.equal(archive.city[0].status, "unconfirmed");
-  assert.equal(archive.city[0].passed, 2);
+  assertFields(archive.city[0], { status: "unconfirmed", passed: 2 });
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
-console.log(
-  "Saved scenario evidence checks parity, city coverage, model budgets and Arena history without running a drive.",
-);

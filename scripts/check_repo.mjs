@@ -11,9 +11,19 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { GROUPS, registerMore } from "./check_repo_more.mjs";
-import { annotate, isMain, parseOptions, readJson, writeArtifact } from "./cli_tools.mjs";
-import { buildGraph, closure, REPO } from "./import_graph.mjs";
+import {
+  browserChecks,
+  collectFindings,
+  GENERATED,
+  GROUPS,
+  indexModes,
+  lineOf,
+  nodeAssertions,
+  registerMore,
+  tableCells,
+} from "./check_repo_more.mjs";
+import { annotate, checkFiles, isMain, parseOptions, readJson, showHelp, writeArtifact } from "./cli_tools.mjs";
+import { buildGraph, changedSince, closure, mask, REPO } from "./import_graph.mjs";
 
 const USAGE = `Usage: node scripts/check_repo.mjs [--rule NAME[,NAME...]] [--group NAME[,NAME...]] [options]
   --rule LIST      run only these rules (see --list); * matches any run of characters, as in doc-*
@@ -32,7 +42,7 @@ const USAGE = `Usage: node scripts/check_repo.mjs [--rule NAME[,NAME...]] [--gro
 // ---------------------------------------------------------------------------------------------
 // The checkout
 
-export function repo(root = REPO) {
+export function repo(root = REPO, pathspecs = []) {
   const cache = new Map();
   let tracked;
   const self = {
@@ -40,7 +50,7 @@ export function repo(root = REPO) {
     tracked() {
       if (!tracked) {
         try {
-          tracked = execFileSync("git", ["ls-files", "-z"], {
+          tracked = execFileSync("git", ["ls-files", "-z", "--", ...pathspecs], {
             cwd: root,
             encoding: "utf8",
             maxBuffer: 64 << 20,
@@ -96,7 +106,6 @@ function walk(root, dir) {
   return out;
 }
 
-const lineOf = (text, offset) => text.slice(0, offset).split("\n").length;
 // A string matched literally inside a regular expression.
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -198,36 +207,32 @@ const rule = (name, about, fn) => {
 };
 
 rule("claude-md", "every CLAUDE.md is exactly `@AGENTS.md`, beside an AGENTS.md", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   for (const file of r.tracked().filter((f) => path.basename(f) === "CLAUDE.md")) {
     if (r.read(file).trim() !== "@AGENTS.md")
-      out.push({ file, line: 1, message: "CLAUDE.md holds only `@AGENTS.md`; agent instructions go in AGENTS.md" });
+      add(file, 1, "CLAUDE.md holds only `@AGENTS.md`; agent instructions go in AGENTS.md");
     const agents = path.posix.join(path.posix.dirname(file), "AGENTS.md");
-    if (!r.isTracked(agents)) out.push({ file, line: 1, message: `${agents} is missing beside it` });
+    if (!r.isTracked(agents)) add(file, 1, `${agents} is missing beside it`);
   }
-  if (!r.isTracked("CLAUDE.md")) out.push({ file: "CLAUDE.md", line: 1, message: "the root CLAUDE.md is not tracked" });
+  if (!r.isTracked("CLAUDE.md")) add("CLAUDE.md", 1, "the root CLAUDE.md is not tracked");
   return out;
 });
 
 rule("instructions-tracked", "AGENTS.md, CLAUDE.md and shared tool settings are tracked and never ignored", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const shared = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", "biome.jsonc", "pyproject.toml", "package.json"];
   for (const file of [
     ...shared,
     ...r.tracked().filter((f) => /(^|\/)(AGENTS|CLAUDE)\.md$/.test(f) && !shared.includes(f)),
   ]) {
-    if (!r.has(file) && file === ".claude/settings.json") continue;
-    if (r.ignored(file))
-      out.push({
-        file,
-        line: 1,
-        message: "is matched by a .gitignore rule; shared instructions and settings stay tracked",
-      });
-    else if (r.has(file) && !r.isTracked(file)) out.push({ file, line: 1, message: "exists but is not tracked" });
+    if (r.ignored(file)) add(file, 1, "is matched by a .gitignore rule; shared instructions and settings stay tracked");
+    else if (r.has(file) && !r.isTracked(file)) add(file, 1, "exists but is not tracked");
   }
   for (const local of [".claude/settings.local.json", ".claude/worktrees/x"])
-    if (!r.ignored(local))
-      out.push({ file: ".gitignore", line: 1, message: `${local} (machine-local) must be ignored` });
+    if (!r.ignored(local)) add(".gitignore", 1, `${local} (machine-local) must be ignored`);
+  for (const [file] of indexModes(r))
+    if (file === ".claude/settings.local.json" || /^\.claude\/worktrees(?:\/|$)/.test(file))
+      add(file, 1, "is tracked even though it is machine-local");
   return out;
 });
 
@@ -244,38 +249,28 @@ rule("python-test-names", "tests/test_*.py names are importable, so `unittest di
 });
 
 rule("browser-tests-in-ci", "each scripts/test_*.py browser check runs in a workflow", (r) => {
-  const workflows = r
-    .tracked()
-    .filter((f) => f.startsWith(".github/workflows/"))
-    .map((f) => r.read(f))
-    .join("\n");
+  const scheduled = browserChecks(r);
   return r
     .tracked()
     .filter((f) => /^scripts\/test_[^/]*\.py$/.test(f))
-    .filter((f) => !workflows.includes(f) && !workflows.includes(path.basename(f)))
+    .filter((f) => !scheduled.has(f))
     .map((file) => ({ file, line: 1, message: "no workflow runs this browser check" }));
 });
 
 // Node keeps a test alive through bench/runner.js's module-level MessageChannel; AGENTS.md has the
 // tests that build an Autopilot end with process.exit(0) too.
-rule("node-check-exit", "Node checks that build an Autopilot or load bench/runner.js end with process.exit", (r) => {
-  const out = [];
+rule("node-check-exit", "Node checks that build an Autopilot or load bench/runner.js end with process.exit(0)", (r) => {
+  const { out, add } = collectFindings();
   const graph = r.graph();
   for (const file of r.tracked().filter((f) => /^scripts\/test_[^/]*\.mjs$/.test(f))) {
-    const text = r.read(file);
-    if (/process\.exit\(/.test(text)) continue;
-    const reach = closure(graph, [file]);
-    const why = /new Autopilot\(/.test(text)
+    const { code } = nodeAssertions(r, file);
+    if (/(?:^|[;}])\s*process\s*\.\s*exit\s*\(\s*0\s*,?\s*\)\s*;?\s*$/.test(code)) continue;
+    const why = /\bnew\s+Autopilot\s*\(/.test(code)
       ? "builds an Autopilot"
-      : reach.has("static/js/bench/runner.js")
+      : closure(graph, [file]).has("static/js/bench/runner.js")
         ? "loads static/js/bench/runner.js, whose MessageChannel keeps Node alive"
         : null;
-    if (why)
-      out.push({
-        file,
-        line: lineOf(text, text.length),
-        message: `${why} but never calls process.exit(0) after its checks`,
-      });
+    if (why) add(file, lineOf(code, code.length), `${why} but never calls process.exit(0) after its checks`);
   }
   return out;
 });
@@ -285,23 +280,20 @@ rule("node-check-exit", "Node checks that build an Autopilot or load bench/runne
 // such as `freeDriveOptions().world` are plain data, so only these forms count.
 const SIM_ARG =
   /^(?:world|route|mapData|autopilot|fleet|vehicle|npc|ego|ctx\.world|(?:[\w$.]+\.)?world\.(?:route|car|fleet)|(?:[\w$.]+\.)?world\.[\w$]+\.world)$/;
-const COMPARE = "equal|strictEqual|deepEqual|deepStrictEqual|notEqual|notStrictEqual|notDeepEqual|notDeepStrictEqual";
 rule("sim-asserts", "Node checks compare primitives, never sim objects, in assert's comparisons", (r) => {
-  const out = [];
-  const call = new RegExp(`\\bassert\\.(?:${COMPARE})\\(`, "g");
+  const { out, add } = collectFindings();
   for (const file of r.tracked().filter((f) => /^scripts\/test_[^/]*\.mjs$/.test(f))) {
     const text = r.read(file);
-    // scripts/safe_assert.mjs refuses these comparisons itself, before Node can print a graph.
-    if (/import\s+assert\b[^;]*from\s+["']\.\/safe_assert\.mjs["']/.test(text)) continue;
-    let m;
-    while ((m = call.exec(text))) {
-      const args = splitArgs(text, m.index + m[0].length);
-      if (args.slice(0, 2).some((a) => SIM_ARG.test(a.trim())))
-        out.push({
-          file,
-          line: lineOf(text, m.index),
-          message: `${m[0].slice(0, -1)} on a sim object (${args.slice(0, 2).join(", ").trim()}); a failure prints its whole graph: compare ids or use assert.ok(a === b, ...)`,
-        });
+    const { code, comparisons } = nodeAssertions(r, file);
+    for (const { index, from } of comparisons) {
+      const compared = splitArgs(code, from).slice(0, 2);
+      if (!compared.some((a) => SIM_ARG.test(a.trim()))) continue;
+      const args = splitArgs(text, from).slice(0, 2).join(", ").trim();
+      add(
+        file,
+        lineOf(text, index),
+        `${text.slice(index, from - 1).trim()} on a sim object (${args}); a failure prints its whole graph: compare ids or use assert.ok(a === b, ...)`,
+      );
     }
   }
   return out;
@@ -339,95 +331,88 @@ export function splitArgs(text, from) {
 }
 
 rule("workflow-paths", "every repository path a workflow names exists", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   for (const file of r.tracked().filter((f) => /^\.github\/workflows\/.*\.ya?ml$/.test(f))) {
     const text = r.read(file);
     for (const m of text.matchAll(/(?<![\w./$-])((?:scripts|tests|\.github|static|jev|data)\/[\w./-]*\w)/g)) {
       const p = m[1];
       if (/[*$]/.test(p) || p.endsWith("/") || /[*$]/.test(text[m.index + p.length] ?? "")) continue;
       if (!r.has(p) && !r.tracked().some((f) => f.startsWith(`${p}/`)))
-        out.push({ file, line: lineOf(text, m.index), message: `names ${p}, which does not exist` });
+        add(file, lineOf(text, m.index), `names ${p}, which does not exist`);
     }
   }
   return out;
 });
 
 rule("tool-config", "package.json runs only Biome, and Biome and Ruff leave out the vendored and data trees", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const pkg = JSON.parse(r.read("package.json"));
   const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
   if (deps.join() !== "@biomejs/biome")
-    out.push({
-      file: "package.json",
-      line: 1,
-      message: `Biome is the only npm package (found ${deps.join(", ") || "none"})`,
-    });
+    add("package.json", 1, `Biome is the only npm package (found ${deps.join(", ") || "none"})`);
   for (const [name, command] of Object.entries(pkg.scripts ?? {}))
-    if (!/^biome\b/.test(command))
-      out.push({ file: "package.json", line: 1, message: `script ${name} runs ${command}, not Biome` });
+    if (!/^biome\b/.test(command)) add("package.json", 1, `script ${name} runs ${command}, not Biome`);
   for (const name of ["lint", "format"])
-    if (!pkg.scripts?.[name])
-      out.push({ file: "package.json", line: 1, message: `npm run ${name} is missing (AGENTS.md uses it)` });
+    if (!pkg.scripts?.[name]) add("package.json", 1, `npm run ${name} is missing (AGENTS.md uses it)`);
   if (pkg.scripts?.lint && !pkg.scripts.lint.includes("--error-on-warnings"))
-    out.push({ file: "package.json", line: 1, message: "npm run lint fails on warnings (--error-on-warnings)" });
+    add("package.json", 1, "npm run lint fails on warnings (--error-on-warnings)");
   const biome = r.read("biome.jsonc");
-  const includes = /"includes"\s*:\s*\[([^\]]*)\]/.exec(biome)?.[1] ?? "";
-  for (const glob of includes.match(/"[^"]+"/g) ?? []) {
-    if (/^"(?:\*\*|static\/vendor|data)\b/.test(glob) || glob === '"static/**"')
-      out.push({
-        file: "biome.jsonc",
-        line: lineOf(biome, biome.indexOf(glob)),
-        message: `${glob} reaches static/vendor/ or data/, which Biome leaves out`,
-      });
+  const { code, strings } = mask(biome);
+  const start = [...strings].find(([, value]) => value === "includes")?.[0];
+  if (start === undefined) return out;
+  const end = code.indexOf("]", start);
+  const patterns = [...strings].filter(([at]) => at > start && at < end);
+  const reached = new Set();
+  for (const file of [...r.tracked(), ...GENERATED]) {
+    if (!/^(static\/vendor|data)\//.test(file)) continue;
+    let included;
+    for (const [at, glob] of patterns) {
+      const pattern = glob.replace(/^!!?/, "").replace(/^\.\//, "").replace(/\/$/, "");
+      if (!file.startsWith(`${pattern}/`) && !path.posix.matchesGlob(file, pattern)) continue;
+      included = glob.startsWith("!") ? undefined : at;
+      if (glob.startsWith("!!")) break;
+    }
+    if (included !== undefined) reached.add(included);
   }
+  for (const at of reached)
+    add(
+      "biome.jsonc",
+      lineOf(biome, at),
+      `"${strings.get(at)}" reaches static/vendor/ or data/, which Biome leaves out`,
+    );
   return out;
 });
 
 rule("node-version", "every workflow and the Boat bootstrap use Node 22, as AGENTS.md says", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   for (const file of r.tracked().filter((f) => /^\.github\/workflows\/.*\.ya?ml$/.test(f))) {
     const text = r.read(file);
     for (const m of text.matchAll(/node-version:\s*['"]?([^'"\n]+)/g)) {
       const v = m[1].trim();
       if (v.startsWith("${{")) continue;
-      if (!/^22(?:\.|$)/.test(v))
-        out.push({ file, line: lineOf(text, m.index), message: `node-version ${v}; the checks run on Node 22` });
+      if (!/^22(?:\.|$)/.test(v)) add(file, lineOf(text, m.index), `node-version ${v}; the checks run on Node 22`);
     }
   }
   const boat = r.read("scripts/boat-check.sh");
   const majors = new Set([...boat.matchAll(/\bv(\d+)(?:\\\.|\.x)/g)].map((m) => m[1]));
   for (const major of majors)
-    if (major !== "22")
-      out.push({
-        file: "scripts/boat-check.sh",
-        line: 1,
-        message: `the Boat bootstrap installs Node ${major}, not 22`,
-      });
-  if (!majors.size)
-    out.push({ file: "scripts/boat-check.sh", line: 1, message: "the Boat bootstrap names no Node major version" });
+    if (major !== "22") add("scripts/boat-check.sh", 1, `the Boat bootstrap installs Node ${major}, not 22`);
+  if (!majors.size) add("scripts/boat-check.sh", 1, "the Boat bootstrap names no Node major version");
   return out;
 });
 
 rule("python-version", "CI's Python matches .python-version and pyproject's requires-python", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const pinned = r.has(".python-version") ? r.read(".python-version").trim() : null;
   const floor = /requires-python\s*=\s*">=\s*(\d+\.\d+)"/.exec(r.read("pyproject.toml"))?.[1];
   const target = /target-version\s*=\s*"py(\d)(\d+)"/.exec(r.read("pyproject.toml"));
   if (floor && target && `${target[1]}.${target[2]}` !== floor)
-    out.push({
-      file: "pyproject.toml",
-      line: 1,
-      message: `Ruff targets ${target[1]}.${target[2]} but requires-python is >=${floor}`,
-    });
+    add("pyproject.toml", 1, `Ruff targets ${target[1]}.${target[2]} but requires-python is >=${floor}`);
   for (const file of r.tracked().filter((f) => /^\.github\/workflows\/.*\.ya?ml$/.test(f))) {
     const text = r.read(file);
     for (const m of text.matchAll(/python-version:\s*['"]?([\d.]+)/g)) {
       if (pinned && m[1] !== pinned)
-        out.push({
-          file,
-          line: lineOf(text, m.index),
-          message: `python-version ${m[1]}, but .python-version pins ${pinned}`,
-        });
+        add(file, lineOf(text, m.index), `python-version ${m[1]}, but .python-version pins ${pinned}`);
     }
   }
   return out;
@@ -444,7 +429,7 @@ rule("reference-index", "docs/reference/README.md links every page in docs/refer
 
 // "`name` in `file`" and "`name` (`file`)": the name must appear in that file.
 rule("doc-identifiers", "a name the docs place in a file (`name` in `file`, `name` (`file`)) is in that file", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const claim = /`([A-Za-z_$][\w$.]*(?:\(\))?|--[a-z][\w-]*)`\s+(?:in|\()\s*`([\w./-]+\.(?:m?js|py|sh|swift))`/g;
   for (const file of docFiles(r)) {
     const { prose } = markdownParts(r.read(file));
@@ -453,7 +438,7 @@ rule("doc-identifiers", "a name the docs place in a file (`name` in `file`, `nam
       const where = locate(r, m[2]);
       const line = lineOf(prose, m.index);
       if (where === null) {
-        out.push({ file, line, message: `\`${m[2]}\` (for \`${m[1]}\`) names no file` });
+        add(file, line, `\`${m[2]}\` (for \`${m[1]}\`) names no file`);
         continue;
       }
       if (Array.isArray(where)) continue; // a bare name shared by several files: too vague to check
@@ -461,7 +446,7 @@ rule("doc-identifiers", "a name the docs place in a file (`name` in `file`, `nam
       const found = name.startsWith("--")
         ? source.includes(name) || source.includes(`"${name.slice(2)}"`)
         : new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`).test(source);
-      if (!found) out.push({ file, line, message: `\`${m[1]}\` is not in ${where}` });
+      if (!found) add(file, line, `\`${m[1]}\` is not in ${where}`);
     }
   }
   return out;
@@ -474,7 +459,7 @@ rule(
   "doc-paths",
   "repository paths named in the docs exist (and are committed under data/runs/ and data/snapshots/)",
   (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of docFiles(r)) {
       const { prose } = markdownParts(r.read(file));
       for (const m of prose.matchAll(/`((?:scripts|static|jev|tests|data|docs|\.github)\/[\w./-]*[\w/])`/g)) {
@@ -484,12 +469,11 @@ rule(
         const isDir = r.tracked().some((f) => f.startsWith(`${p}/`));
         if (/^data\/(?:runs|snapshots)\/[^/]+$/.test(p)) {
           if (!r.isTracked(p) && !r.isTracked(`${p}.json`))
-            out.push({ file, line, message: `${p} is not committed, so a clone does not have it` });
+            add(file, line, `${p} is not committed, so a clone does not have it`);
           continue;
         }
         if (r.isTracked(`${p}.json`)) continue; // a run named by its stem
-        if (!r.isTracked(p) && !isDir && !(r.has(p) && !r.ignored(p)))
-          out.push({ file, line, message: `${p} does not exist` });
+        if (!r.isTracked(p) && !isDir && !(r.has(p) && !r.ignored(p))) add(file, line, `${p} does not exist`);
       }
     }
     return out;
@@ -499,7 +483,7 @@ rule(
 // `node … scripts/x.mjs --opt`, `uv run scripts/x.py --opt`, `scripts/boat-check.sh --opt`: each
 // option must appear in the script's source (as --opt, or "opt" for parseOptions' name lists).
 rule("doc-options", "options the docs pass to a repository script are ones that script reads", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const cmd = /(scripts\/[\w-]+\.(?:mjs|py|sh))((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s`|;&#)]+))*)/g;
   for (const file of docFiles(r)) {
     const text = r.read(file);
@@ -510,12 +494,7 @@ rule("doc-options", "options the docs pass to a repository script are ones that 
       for (const m of span.text.matchAll(cmd)) {
         const script = m[1];
         if (!r.isTracked(script)) {
-          if (!r.has(script))
-            out.push({
-              file,
-              line: lineOf(span.from, span.at + m.index),
-              message: `runs ${script}, which does not exist`,
-            });
+          if (!r.has(script)) add(file, lineOf(span.from, span.at + m.index), `runs ${script}, which does not exist`);
           continue;
         }
         const source = r.read(script);
@@ -528,7 +507,7 @@ rule("doc-options", "options the docs pass to a repository script are ones that 
           const bare = opt.slice(2);
           if (source.includes(opt) || source.includes(`"${bare}"`) || source.includes(`'${bare}'`)) continue;
           const line = lineOf(span.from, span.at + m.index);
-          out.push({ file, line, message: `${script} does not read ${opt}` });
+          add(file, line, `${script} does not read ${opt}`);
         }
       }
     }
@@ -548,16 +527,15 @@ const dedupe = (list) => {
 
 // Versioned pack file names written into code must be the current PACK_VERSION's and exist.
 rule("pack-filenames", "hard-coded map pack names use the current PACK_VERSION and exist", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const version = /^PACK_VERSION\s*=\s*["']?(\d+)/m.exec(r.read("jev/osm/pack.py"))?.[1];
   const files = r.tracked().filter((f) => /^(scripts|tests|static\/js|static\/tests)\/.*\.(m?js|py)$/.test(f));
   for (const file of files) {
     const text = r.read(file);
     for (const m of text.matchAll(/([0-9a-f]{12})\.v(\d+)\.pack\.json/g)) {
       const line = lineOf(text, m.index);
-      if (m[2] !== version) out.push({ file, line, message: `${m[0]} is a v${m[2]} pack; PACK_VERSION is ${version}` });
-      else if (!r.isTracked(`data/maps/${m[0]}`))
-        out.push({ file, line, message: `data/maps/${m[0]} is not a committed pack` });
+      if (m[2] !== version) add(file, line, `${m[0]} is a v${m[2]} pack; PACK_VERSION is ${version}`);
+      else if (!r.isTracked(`data/maps/${m[0]}`)) add(file, line, `data/maps/${m[0]} is not a committed pack`);
     }
   }
   return out;
@@ -568,40 +546,51 @@ rule("fixtures-used", "every committed test fixture is read by a test or script"
   const readers = r
     .tracked()
     .filter((f) => /^(scripts|tests|static\/tests|static\/js)\/.*\.(m?js|py)$/.test(f) && !fixtures.includes(f));
-  const text = readers.map((f) => r.read(f)).join("\n");
+  const used = new Set();
+  for (const reader of readers) {
+    const text = r.read(reader);
+    if (!text.includes("fixtures")) continue;
+    const resolve = (ref) =>
+      /^(?:\.{1,2}|fixtures)(?:\/|$)/.test(ref) ? path.posix.join(path.posix.dirname(reader), ref) : ref;
+    const literals = reader.endsWith(".py") ? null : mask(text).strings;
+    const paths = /["'`]((?:[\w.-]+\/)*fixtures(?:\/[\w.-]+)*)\/?["'`](?!\s*:)(?:\s*[,/]\s*["'`]([\w.-]+\.\w+)["'`])?/g;
+    for (const m of text.matchAll(paths)) {
+      if (literals && !literals.has(m.index)) continue;
+      const ref = resolve(m[1]);
+      used.add(m[2] ? path.posix.join(ref, m[2]) : ref);
+    }
+
+    // verify_jev.py reads one glob in a named directory. Only that directory's matches count.
+    const dirs = /^\s*(\w+)\s*=\s*[^\n]*?["']((?:[\w.-]+\/)*fixtures(?:\/[\w.-]+)*)\/?["']/gm;
+    for (const [, variable, ref] of text.matchAll(dirs)) {
+      const glob = new RegExp(`\\b${variable}\\.glob\\(\\s*["']([^"']+)["']\\s*,?\\s*\\)`, "g");
+      for (const [, pattern] of text.matchAll(glob))
+        for (const file of fixtures)
+          if (path.posix.matchesGlob(file, path.posix.join(resolve(ref), pattern))) used.add(file);
+    }
+  }
   return fixtures
-    .filter((f) => {
-      const base = path.basename(f);
-      const dir = path.posix.dirname(f);
-      const stem = base.replace(/\.[^.]+$/, "");
-      return !(
-        text.includes(base) ||
-        text.includes(`"${stem}"`) ||
-        text.includes(`${path.basename(dir)}/`) ||
-        text.includes(dir)
-      );
-    })
+    .filter((file) => !used.has(file))
     .map((file) => ({ file, line: 1, message: "no test or script reads this fixture" }));
 });
 
 rule("issue-templates", "issue templates carry the name and about GitHub's chooser needs", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   for (const file of r.tracked().filter((f) => /^\.github\/ISSUE_TEMPLATE\/[^/]+\.md$/.test(f))) {
     const front = /^---\n([\s\S]*?)\n---\n/.exec(r.read(file))?.[1];
     if (!front) {
-      out.push({ file, line: 1, message: "has no front matter" });
+      add(file, 1, "has no front matter");
       continue;
     }
     for (const key of ["name", "about"])
-      if (!new RegExp(`^${key}:\\s*\\S`, "m").test(front))
-        out.push({ file, line: 1, message: `front matter has no ${key}` });
+      if (!new RegExp(`^${key}:\\s*\\S`, "m").test(front)) add(file, 1, `front matter has no ${key}`);
   }
   // Issue bodies are not repository pages, so the templates link the default branch's files by
   // URL; each such link must name a file that exists.
   for (const file of r.tracked().filter((f) => /^\.github\/ISSUE_TEMPLATE\//.test(f))) {
     const text = r.read(file);
     for (const m of text.matchAll(/https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/blob\/main\/([^\s)#"']+)/g)) {
-      if (!r.has(m[1])) out.push({ file, line: lineOf(text, m.index), message: `links ${m[1]}, which does not exist` });
+      if (!r.has(m[1])) add(file, lineOf(text, m.index), `links ${m[1]}, which does not exist`);
     }
   }
   return out;
@@ -609,20 +598,14 @@ rule("issue-templates", "issue templates carry the name and about GitHub's choos
 
 const OPTION = /(?:^|[\s(|`])(-{1,2}[a-z][\w-]*)/g;
 rule("boat-check-docs", "development.md documents every scripts/boat-check.sh option and JEV_BOAT_ variable", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const script = r.read("scripts/boat-check.sh");
   const doc = r.read("docs/reference/development.md");
   const options = new Set([...script.matchAll(/^\s+(--[a-z]+(?:\|--[a-z]+)*)\)/gm)].flatMap((m) => m[1].split("|")));
   for (const opt of options)
-    if (!doc.includes(opt))
-      out.push({ file: "docs/reference/development.md", line: 1, message: `boat-check.sh ${opt} is not documented` });
+    if (!doc.includes(opt)) add("docs/reference/development.md", 1, `boat-check.sh ${opt} is not documented`);
   for (const v of new Set(script.match(/JEV_BOAT_[A-Z_]+/g)))
-    if (!doc.includes(v))
-      out.push({
-        file: "docs/reference/development.md",
-        line: 1,
-        message: `${v} (scripts/boat-check.sh) is not documented`,
-      });
+    if (!doc.includes(v)) add("docs/reference/development.md", 1, `${v} (scripts/boat-check.sh) is not documented`);
   return out;
 });
 
@@ -671,6 +654,15 @@ rule("env-example", ".env.example lists every TYPESAFE_ and JEV_FSD_ variable th
       const name = m[1] ?? m[2] ?? m[3];
       if (!read.has(name)) read.set(name, { file, line: lineOf(text, m.index) });
     }
+    // The single-endpoint loader builds a setting for each field in a literal tuple.
+    const fields =
+      /\bfor\s+(\w+)\s+in\s+[([]([^)\]]+)[)\]]\s*:\s*(?:\w+\s*=\s*)?settings\.get\(\s*["']((?:TYPESAFE|JEV_FSD)_[A-Z0-9_]*_)["']\s*\+\s*\1\.upper\(\s*\)/dg;
+    for (const loop of text.matchAll(fields)) {
+      for (const field of loop[2].matchAll(/["']([a-zA-Z]\w*)["']/g)) {
+        const name = loop[3] + field[1].toUpperCase();
+        if (!read.has(name)) read.set(name, { file, line: lineOf(text, loop.indices[2][0] + field.index) });
+      }
+    }
   }
   return [...read]
     .filter(([name]) => !new RegExp(`(?<![A-Z0-9_])${name}(?![A-Z0-9_])`).test(template))
@@ -686,7 +678,7 @@ rule(
     const text = r.read(file);
     const blocks = text.split(/\n\s*- package-ecosystem:\s*/).slice(1);
     const byEcosystem = new Map(blocks.map((b) => [b.split(/\s/)[0], b]));
-    const out = [];
+    const { out, add } = collectFindings();
     const need = [
       ["github-actions", ".github/workflows"],
       ["uv", "uv.lock"],
@@ -695,13 +687,13 @@ rule(
     for (const [ecosystem, marker] of need) {
       if (!r.has(marker)) continue;
       const block = byEcosystem.get(ecosystem);
-      if (!block) out.push({ file, line: 1, message: `no ${ecosystem} updates, though ${marker} exists` });
+      if (!block) add(file, 1, `no ${ecosystem} updates, though ${marker} exists`);
       else if (!/cooldown:/.test(block))
-        out.push({
+        add(
           file,
-          line: lineOf(text, text.indexOf(`package-ecosystem: ${ecosystem}`)),
-          message: `${ecosystem} updates wait no cooldown`,
-        });
+          lineOf(text, text.indexOf(`package-ecosystem: ${ecosystem}`)),
+          `${ecosystem} updates wait no cooldown`,
+        );
     }
     return out;
   },
@@ -713,7 +705,6 @@ const UNITS = {
   "": 1,
   s: 1,
   ms: 1,
-  m: 1,
   KiB: 1024,
   KB: 1024,
   MiB: 1024 ** 2,
@@ -732,7 +723,7 @@ export function constantValue(expr) {
   }
 }
 rule("doc-constants", "a constant's value the docs give (`NAME` (20 MiB)) is the value the code defines", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const defs = new Map();
   for (const file of r
     .tracked()
@@ -759,11 +750,11 @@ rule("doc-constants", "a constant's value the docs give (`NAME` (20 MiB)) is the
         const [actual] = values;
         const stated = Number(number.replace(/,/g, "")) * UNITS[u];
         if (Math.abs(actual - stated) > 1e-9 * Math.max(1, Math.abs(actual)))
-          out.push({
+          add(
             file,
-            line: lineOf(prose, m.index),
-            message: `\`${name}\` is ${actual / UNITS[u]}${u ? ` ${u}` : ""} in the code, not ${number}${u ? ` ${u}` : ""}`,
-          });
+            lineOf(prose, m.index),
+            `\`${name}\` is ${actual / UNITS[u]}${u ? ` ${u}` : ""} in the code, not ${number}${u ? ` ${u}` : ""}`,
+          );
       }
     }
   }
@@ -774,7 +765,7 @@ rule("doc-constants", "a constant's value the docs give (`NAME` (20 MiB)) is the
 // names, one server.py reads, or a registered feature's flag (its key in lowercase unless the
 // record says otherwise).
 rule("doc-url-flags", "URL parameters the docs give (`?geese=0`) are ones the app reads", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   const known = new Set();
   const sources = r.tracked().filter((f) => /^static\/.*\.(js|html)$/.test(f) && !f.startsWith("static/vendor/"));
   for (const file of sources) {
@@ -797,44 +788,23 @@ rule("doc-url-flags", "URL parameters the docs give (`?geese=0`) are ones the ap
       )
         continue;
       for (const m of span[1].matchAll(/[?&]([a-z][a-z0-9_-]*)=/g))
-        if (!known.has(m[1]))
-          out.push({ file, line: lineOf(prose, span.index), message: `the app reads no URL parameter ${m[1]}` });
+        if (!known.has(m[1])) add(file, lineOf(prose, span.index), `the app reads no URL parameter ${m[1]}`);
     }
   }
   return dedupe(out);
 });
 
-// File modes and contents git records, read once: `git ls-files -s` modes and the text files.
-function modes(r) {
-  if (!r._modes) {
-    r._modes = new Map();
-    try {
-      const out = execFileSync("git", ["ls-files", "-s", "-z"], { cwd: r.root, encoding: "utf8", maxBuffer: 64 << 20 });
-      for (const entry of out.split("\0").filter(Boolean)) {
-        const [meta, file] = entry.split("\t");
-        r._modes.set(file, meta.split(" ")[0]);
-      }
-    } catch {
-      // not a repository: no modes to check
-    }
-  }
-  return r._modes;
-}
-
 rule(
   "executable-scripts",
   "shell scripts the docs run directly (scripts/*.sh) start with a shebang and are executable",
   (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
+    const modes = new Map(indexModes(r));
     for (const file of r.tracked().filter((f) => /^scripts\/[^/]+\.sh$/.test(f))) {
-      if (!r.read(file).startsWith("#!")) out.push({ file, line: 1, message: "starts without a #! line" });
-      const mode = modes(r).get(file);
+      if (!r.read(file).startsWith("#!")) add(file, 1, "starts without a #! line");
+      const mode = modes.get(file);
       if (mode && mode !== "100755")
-        out.push({
-          file,
-          line: 1,
-          message: `is not executable (git mode ${mode}); git update-index --chmod=+x ${file}`,
-        });
+        add(file, 1, `is not executable (git mode ${mode}); git update-index --chmod=+x ${file}`);
     }
     return out;
   },
@@ -849,17 +819,13 @@ rule("browser-groups", "every --group a workflow or doc passes to scripts/test_b
   );
   for (const m of (/--group",\s*choices=\(\s*\*GROUPS,([^)]*)\)/.exec(source)?.[1] ?? "").matchAll(/"([\w-]+)"/g))
     groups.add(m[1]);
-  const out = [];
+  const { out, add } = collectFindings();
   const files = [...r.tracked().filter((f) => f.startsWith(".github/workflows/")), ...docFiles(r)];
   for (const file of files) {
     const text = r.read(file);
     for (const m of text.matchAll(/test_browser_pages\.py[^\n`]*?--group[ =]([\w-]+)/g))
       if (!groups.has(m[1]))
-        out.push({
-          file,
-          line: lineOf(text, m.index),
-          message: `--group ${m[1]} is not a group of ${script} (${[...groups].join(", ")})`,
-        });
+        add(file, lineOf(text, m.index), `--group ${m[1]} is not a group of ${script} (${[...groups].join(", ")})`);
   }
   return out;
 });
@@ -872,10 +838,10 @@ rule(
   "line-endings",
   "tracked text files use LF line endings (a CRLF file breaks the Boat sync's tree check and shell scripts)",
   (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of textFiles(r).filter((f) => !f.startsWith("data/"))) {
       const at = r.read(file).indexOf("\r\n");
-      if (at >= 0) out.push({ file, line: lineOf(r.read(file), at), message: "has CRLF line endings" });
+      if (at >= 0) add(file, lineOf(r.read(file), at), "has CRLF line endings");
     }
     return out;
   },
@@ -889,7 +855,7 @@ rule(
   "large-files",
   "no tracked file over 5 MiB outside the map packs, recordings, runs, vendored code and doc media",
   (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked()) {
       if (LARGE_OK.test(file)) continue;
       let size;
@@ -899,11 +865,11 @@ rule(
         continue;
       }
       if (size > LARGE_BYTES)
-        out.push({
+        add(
           file,
-          line: 1,
-          message: `is ${(size / 2 ** 20).toFixed(1)} MiB; keep generated or binary artifacts out of the tree, or say why here`,
-        });
+          1,
+          `is ${(size / 2 ** 20).toFixed(1)} MiB; keep generated or binary artifacts out of the tree, or say why here`,
+        );
     }
     return out;
   },
@@ -924,17 +890,17 @@ rule(
   "no-secrets",
   "no tracked file is a secrets file or holds something shaped like a provider key or private key",
   (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked()) {
       if (/(?:^|\/)\.env(?:\.[^/]*)?$/.test(file) && !file.endsWith(".env.example"))
-        out.push({ file, line: 1, message: "an environment file is committed; keys belong in the untracked .env" });
-      if (/\.(?:pem|key)$/.test(file)) out.push({ file, line: 1, message: "a key file is committed" });
+        add(file, 1, "an environment file is committed; keys belong in the untracked .env");
+      if (/\.(?:pem|key)$/.test(file)) add(file, 1, "a key file is committed");
     }
     for (const file of textFiles(r)) {
       const text = r.read(file);
       for (const [re, what] of KEY_PATTERNS) {
         const m = re.exec(text);
-        if (m) out.push({ file, line: lineOf(text, m.index), message: `holds what looks like ${what}` });
+        if (m) add(file, lineOf(text, m.index), `holds what looks like ${what}`);
       }
     }
     return out;
@@ -943,24 +909,23 @@ rule(
 
 // The app refuses to save a key to .env unless git ignores it (jev/envfile.py); this keeps that true.
 rule("gitignore-secrets", ".gitignore keeps .env and key files out, and never the .env.example template", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   for (const local of [".env", ".env.local", "server.pem", "id.key"])
-    if (!r.ignored(local)) out.push({ file: ".gitignore", line: 1, message: `${local} would be committable` });
-  if (r.ignored(".env.example"))
-    out.push({ file: ".gitignore", line: 1, message: ".env.example is ignored, so the template cannot be committed" });
+    if (!r.ignored(local)) add(".gitignore", 1, `${local} would be committable`);
+  if (r.ignored(".env.example")) add(".gitignore", 1, ".env.example is ignored, so the template cannot be committed");
   return out;
 });
 
 rule("doc-titles", "every Markdown page opens with one level-1 heading (after any front matter)", (r) => {
-  const out = [];
+  const { out, add } = collectFindings();
   for (const file of docFiles(r).filter((f) => !f.startsWith(".github/") && path.basename(f) !== "CLAUDE.md")) {
     const text = r.read(file).replace(/^---\n[\s\S]*?\n---\n/, "");
     // (an HTML wrapper such as README's centred banner, or a comment, may come first)
     const first = text.split("\n").find((l) => l.trim() && !/^\s*<[^>]*>\s*$/.test(l));
-    if (!first || !/^# \S/.test(first)) out.push({ file, line: 1, message: "does not open with a `# Title` heading" });
+    if (!first || !/^# \S/.test(first)) add(file, 1, "does not open with a `# Title` heading");
     const { prose } = markdownParts(text);
     const h1 = prose.split("\n").filter((l) => /^# \S/.test(l)).length;
-    if (h1 > 1) out.push({ file, line: 1, message: `has ${h1} level-1 headings` });
+    if (h1 > 1) add(file, 1, `has ${h1} level-1 headings`);
   }
   return out;
 });
@@ -972,7 +937,7 @@ rule("challenge-count", "the number of challenges the docs give is the registry'
   globalThis.document ??= { querySelector: () => null };
   const { CHALLENGES } = await import(pathToFileURL(path.join(r.root, "static/js/lab/challenges.js")).href);
   const { ROAD_TESTS } = await import(pathToFileURL(path.join(r.root, "static/js/lab/road-tests.js")).href);
-  const out = [];
+  const { out, add } = collectFindings();
   // Only counts of the set itself ("the 60 challenges", "all 62 challenges and road tests", "Sixty
   // hand-built scenarios"), not how many a driver passed.
   const claim =
@@ -984,28 +949,23 @@ rule("challenge-count", "the number of challenges the docs give is the registry'
       const both = Boolean(m[3]);
       const want = both ? CHALLENGES.length + ROAD_TESTS.length : CHALLENGES.length;
       if (n !== want)
-        out.push({
+        add(
           file,
-          line: lineOf(prose, m.index),
-          message: `"${m[0].trim()}": the registry has ${CHALLENGES.length} challenges${both ? ` and ${ROAD_TESTS.length} road tests` : ""}`,
-        });
+          lineOf(prose, m.index),
+          `"${m[0].trim()}": the registry has ${CHALLENGES.length} challenges${both ? ` and ${ROAD_TESTS.length} road tests` : ""}`,
+        );
     }
   }
   return out;
 });
 
-// AGENTS.md's table of opt-in features against the registry's records.
 export function featureTable(text) {
   const rows = [];
   const lines = text.split("\n");
   const head = lines.findIndex((l) => /^\| Feature \| Option \| Flag \| Module \|/.test(l));
   if (head < 0) return rows;
   for (let i = head + 2; i < lines.length && lines[i].startsWith("|"); i++) {
-    const cells = lines[i]
-      .split("|")
-      .slice(1, -1)
-      .map((c) => c.trim());
-    const [feature, option, flag, modules, test, metric, seen] = cells;
+    const [feature, option, flag, modules, test, metric, seen] = tableCells(lines[i]);
     rows.push({ line: i + 1, feature, option, flag, modules, test, metric, seen });
   }
   return rows;
@@ -1013,11 +973,11 @@ export function featureTable(text) {
 
 rule(
   "feature-table",
-  "AGENTS.md's opt-in feature table matches the registry (option, flag, seen flag, modules)",
+  "the table in docs/reference/opt-in-features.md matches the registry (option, flag, seen flag, modules)",
   async (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     const tableFile = r.has("docs/reference/opt-in-features.md") ? "docs/reference/opt-in-features.md" : "AGENTS.md";
-    const at = (line, message) => out.push({ file: tableFile, line, message });
+    const at = (line, message) => add(tableFile, line, message);
     const rows = featureTable(r.read(tableFile));
     if (!rows.length) return [{ file: tableFile, line: 1, message: "the opt-in feature table is missing" }];
     globalThis.document ??= { querySelector: () => null };
@@ -1041,10 +1001,9 @@ rule(
       if (row.flag !== flag) at(row.line, `${row.feature}: the flag is ${flag}, not ${row.flag}`);
       if (/\bfleet\b/.test(row.option) !== Boolean(record.buildFleet))
         at(row.line, `${row.feature}: the record ${record.buildFleet ? "builds" : "does not build"} fleet state`);
-      const seen = row.seen.replace(/`/g, "");
-      if (seen !== "—" && seen !== "option on" && seen !== record.seen)
-        at(row.line, `${row.feature}: the seen flag is ${record.seen ?? "none"}, not ${seen}`);
-      if (seen === "—" && record.seen) at(row.line, `${row.feature}: the record's seen flag is ${record.seen}`);
+      const seen = (row.seen ?? "").replace(/`/g, "");
+      const expected = record.seen ?? (key === "passCyclists" ? "option on" : "—");
+      if (seen !== expected) at(row.line, `${row.feature}: the seen flag is ${expected}, not ${seen}`);
       for (const module of row.modules
         .split(",")
         .map((m) => m.trim())
@@ -1174,10 +1133,7 @@ async function main(argv) {
     ["rule", "group", "json", "changed", "since", "baseline", "save-baseline", "summary"],
     ["list", "github", "timings"],
   );
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   if (args.list) {
     for (const r of Object.values(RULES))
       console.log(`${r.name.padEnd(22)} ${(groupOf(r.name) ?? "").padEnd(6)} ${r.about}`);
@@ -1187,6 +1143,10 @@ async function main(argv) {
     throw new Error("--changed and --since each name the changed files; use one.");
   if (args.baseline !== undefined && args["save-baseline"] !== undefined)
     throw new Error("--baseline reads a baseline and --save-baseline writes one; use one.");
+  checkFiles(
+    { baseline: args.baseline },
+    { "save-baseline": args["save-baseline"], summary: args.summary, json: args.json === "-" ? null : args.json },
+  );
   let names = args.rule ? selectRules(args.rule) : Object.keys(RULES);
   if (args.group) {
     const grouped = new Set(selectGroups(args.group));
@@ -1199,15 +1159,8 @@ async function main(argv) {
       .map((f) => f.trim())
       .filter(Boolean);
   else if (args.since !== undefined) {
-    const git = (...a) => execFileSync("git", a, { cwd: REPO, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
     try {
-      const base = git("merge-base", args.since, "HEAD");
-      changed = [
-        ...new Set([
-          ...git("diff", "--name-only", base).split("\n"),
-          ...git("ls-files", "--others", "--exclude-standard").split("\n"),
-        ]),
-      ].filter(Boolean);
+      changed = changedSince(REPO, args.since);
     } catch (error) {
       throw new Error(
         `Cannot list the files changed since ${args.since}: ${String(error.stderr || error.message).trim()}`,
@@ -1221,7 +1174,9 @@ async function main(argv) {
     findings = findings.filter((f) => set.has(f.file));
   }
   if (args["save-baseline"]) {
-    writeArtifact(args["save-baseline"], `${JSON.stringify({ format: BASELINE_FORMAT, findings }, null, 2)}\n`);
+    const file = args["save-baseline"];
+    const text = `${JSON.stringify({ format: BASELINE_FORMAT, findings }, null, 2)}\n`;
+    writeArtifact(file, text, { gzip: file.endsWith(".gz") });
     console.error(
       `check_repo: saved ${findings.length} finding${findings.length === 1 ? "" : "s"} as the baseline ${args["save-baseline"]}`,
     );
@@ -1236,9 +1191,10 @@ async function main(argv) {
     known = findings.length - fresh.length;
     findings = fresh;
   }
+  const report = args.json === "-" ? console.error : console.log;
   for (const f of findings) {
-    if (args.github) console.log(`::error file=${f.file},line=${f.line},title=${f.rule}::${annotate(f.message)}`);
-    else console.log(`${f.file}:${f.line}: ${f.rule}: ${f.message}`);
+    if (args.github) report(`::error file=${f.file},line=${f.line},title=${f.rule}::${annotate(f.message)}`);
+    else report(`${f.file}:${f.line}: ${f.rule}: ${f.message}`);
   }
   const scope = `${changed ? ` in ${changed.length} changed file${changed.length === 1 ? "" : "s"}` : ""}${known ? ` (${known} in the baseline)` : ""}`;
   console.error(

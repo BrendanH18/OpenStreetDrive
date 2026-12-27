@@ -1,16 +1,15 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { benchmarkDownloadName, comparisonIssue, routeMatches } from "../static/js/bench/view-options.js";
 import { aggregate, decidedByText, failures } from "../static/js/bench/metrics.js";
 import { driveScores, driverScores, marginScore, rankDrivers } from "../static/js/bench/scores.js";
-
+import { bareMap } from "./drive_lab_maps.mjs";
 globalThis.document = { querySelector: () => null };
+
 const { benchmarkConfig, FEATURE_PRESETS, validateScenarioOptions } = await import("../static/js/bench/options.js");
 const { FEATURE_NAMES, coveringArray } = await import("../static/js/bench/features.js");
 const { heldoutPlan, buildHeldoutSuite, HELDOUT_SEEDS } = await import("../static/js/bench/heldout.js");
 const { buildSuite } = await import("../static/js/bench/scenarios.js");
 const { runScenario, scenarioTimeLimit, setupScenario } = await import("../static/js/bench/runner.js");
-const { MapData } = await import("../static/js/map/mapdata.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 
 assert.throws(() => FEATURE_PRESETS.pop(), TypeError);
@@ -43,8 +42,7 @@ assert.throws(() => scenarioTimeLimit({ id: "a" }), /Invalid route length.*a/);
 assert.throws(() => scenarioTimeLimit({ id: "a", tags: { length_m: -1 } }), /Invalid route length/);
 assert.equal(scenarioTimeLimit({ tags: { length_m: 350 } }, { features: "bare", weather: "snow" }), 140);
 
-const pack = JSON.parse(readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url)));
-const map = new MapData(pack);
+const map = bareMap("623b012bc8b5.v7.pack.json");
 const scenario = {
   ...challengeScenario(
     map,
@@ -68,17 +66,47 @@ const stopped = await runScenario(map, scenario, {
     samples++;
   },
 });
-assert.equal(stopped.stopped, true);
-assert.equal(stopped.pass, false);
+assertFields(stopped, { stopped: true, pass: false });
 assert.equal(samples, 0);
 assert.equal(await buildSuite(map, { signal }).then((rows) => rows.length), 0);
-assert.equal(await buildHeldoutSuite(map, "kitsilano", { signal }).then((rows) => rows.length), 0);
+const seedStop = new AbortController();
+let seedVisits = 0;
+const emptyMap = {
+  laneList: [],
+  get extent() {
+    seedVisits++;
+    seedStop.abort();
+    return [0, 0, 0, 0];
+  },
+};
+assert.equal((await buildHeldoutSuite(emptyMap, "kitsilano", { signal })).length, 0);
+assert.equal(seedVisits, 0);
+assert.equal((await buildHeldoutSuite(emptyMap, "kitsilano", { signal: seedStop.signal })).length, 0);
+assert.equal(seedVisits, 1);
 await assert.rejects(buildSuite(map, { count: Number.MAX_SAFE_INTEGER }), /safe search limit/);
 await assert.rejects(buildSuite(map, { seed: -1 }), /nonnegative integer/);
 await assert.rejects(buildSuite(map, { restrictions: { hour: 24, weekday: 0 } }), /restrictions require/);
 await assert.rejects(buildSuite(map, { restrictions: { hour: 12, weekday: 7 } }), /weekday/);
 const savedFetch = globalThis.fetch;
 try {
+  const driveStop = new AbortController();
+  const requested = Promise.withResolvers();
+  let modelCalls = 0;
+  globalThis.fetch = (path, { signal }) => {
+    modelCalls++;
+    requested.resolve({ path, signal });
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  };
+  const running = runScenario(map, scenario, { npcs: 0, brain: "jev", signal: driveStop.signal });
+  const request = await Promise.race([requested.promise, running]);
+  assert.equal(request.path, "/api/decide");
+  assert.equal(request.signal.aborted, false);
+  driveStop.abort();
+  assert.equal(request.signal.aborted, true, "the pending decision must be cancelled before its own timeout");
+  const interrupted = await running;
+  assert.equal(modelCalls, 1);
+  assertFields(interrupted, { stopped: true, pass: false, fallbacks: 0 });
+
   globalThis.fetch = async () => {
     throw new Error("offline example");
   };
@@ -90,6 +118,14 @@ try {
   });
   globalThis.fetch = async () => Response.json({ routes: null });
   await assert.rejects(buildSuite(map, { count: 1 }), /expected routes/);
+  const routeResponse = (...xs) =>
+    Response.json({ routes: [{ polyline: xs.map((x) => [x, 0]), edges: [], turns: [] }] });
+  globalThis.fetch = async () => routeResponse(0, Number.MAX_VALUE, 0);
+  await assert.rejects(buildSuite(map, { count: 1 }), /Route polyline length must be finite/);
+  const lengths = [349, 1401, 350, 1400];
+  globalThis.fetch = async () => routeResponse(0, lengths.shift());
+  const bounded = await buildSuite(map, { count: 2 });
+  assert.equal(bounded.map((row) => row.tags.length_m).join(), "350,1400");
   let calls = 0;
   globalThis.fetch = async () => {
     calls++;
@@ -98,34 +134,24 @@ try {
   assert.equal(await buildSuite(map, { count: 1 }).then((rows) => rows.length), 0);
   assert.ok(calls > 1);
   const controller = new AbortController();
+  const progress = [];
+  const onRoute = ({ id, ready, count }) => progress.push(`${id} ${ready}/${count}`);
+  calls = 0;
   globalThis.fetch = async (_url, options) => {
+    calls++;
     assert.equal(options.signal === controller.signal, true);
     controller.abort();
-    return Response.json({ routes: [] });
+    return routeResponse(0, 600);
   };
-  assert.equal(await buildSuite(map, { count: 1, signal: controller.signal }).then((rows) => rows.length), 0);
-  globalThis.fetch = async () =>
-    Response.json({
-      routes: [
-        {
-          polyline: [
-            [0, 0],
-            [600, 0],
-          ],
-          edges: [],
-          turns: [],
-        },
-      ],
-    });
-  let progress = "";
-  const route = await buildSuite(map, {
-    count: 1,
-    onRoute: ({ id, ready, count }) => {
-      progress = `${id} ${ready}/${count}`;
-    },
-  });
+  const cancelled = await buildSuite(map, { count: 1, signal: controller.signal, onRoute });
+  assert.equal(cancelled.length, 0);
+  assert.equal(progress.length, 0);
+  assert.equal(calls, 1);
+  globalThis.fetch = async () => routeResponse(0, 600);
+  const route = await buildSuite(map, { count: 1, onRoute });
   assert.equal(route.length, 1);
-  assert.equal(progress, "s1-1 1/1");
+  assert.equal(route[0].tags.length_m, 600);
+  assert.equal(progress.join(), "s1-1 1/1");
 } finally {
   globalThis.fetch = savedFetch;
 }
@@ -195,5 +221,4 @@ const ranked = rankDrivers([
 assert.equal(ranked.matched.join(), drive.id);
 assert.equal(ranked.ranking[0].driver, "alpha");
 assert.equal(ranked.ranking[1].rank, 1);
-console.log("Benchmark runtime validation, comparison and display metrics passed.");
 process.exit(0);

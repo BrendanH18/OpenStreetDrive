@@ -3,15 +3,14 @@
 // straight on from the block before it, with no sign or signal there, and whose light (with the
 // scramble running) is red from SCR_RED_S[0] to past the end of the all-walk, which starts within
 // SCR_RED_S: the car, setting off SCR_START_M short of the line, arrives on red, and waits through
-// the scramble. Two people stand at the corner opposite the one the car turns round
-// (SCR_CORNER_M of its route through the junction): on the walk, one crosses diagonally to it at an
-// even pace, the other at SCR_SLOW_MPS, still crossing as the car's light turns green.
+// the scramble. Two people cross diagonally to the corner the car turns round. The slower walker,
+// at SCR_SLOW_MPS, is still crossing as the car's light turns green.
 import { pointAt, headingAt } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { sidewalkOffset } from "../../map/streets.js";
 import { rng } from "../../common.js";
-import { laneScenario, pick } from "./shared/kit.js";
+import { laneScenario, pick, preferStreet } from "./shared/kit.js";
 
 export const challenge = {
   id: "scramble",
@@ -81,9 +80,7 @@ function scrambleSites(map, street) {
     sites.sort((a, b) => String(a.approach.edge).localeCompare(String(b.approach.edge)));
     scrambleSiteCache.set(map, sites);
   }
-  const sites = scrambleSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(scrambleSiteCache.get(map), street);
 }
 
 // (on into the scramble crossing's approach, and right round the corner)

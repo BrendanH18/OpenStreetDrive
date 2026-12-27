@@ -17,8 +17,11 @@ import {
   TAIL_STOP_DECEL,
 } from "../tailgaters.js";
 
+const returningRight = (snap) => snap.tailgater.can_move_right && snap.lane?.sides.right?.offer === "return";
+
 // A car tailgating the driven car, close behind it in its lane (sim/tailgaters.js).
-function tailgaterClause({ tailgater: t, intersection }) {
+function tailgaterClause(snap) {
+  const { tailgater: t, intersection } = snap;
   if (!t) return null;
   const lead = `Car \`${t.id}\` is tailgating the car, ${Math.max(0, Math.round(t.gap_m))} m behind (${r1(t.headway_s)} s)${t.flashing ? ", flashing its headlights" : ""}: far too close to stop if the car brakes suddenly.`;
   const brake = `Never brake-check it, and never brake harder than ${r1(t.gentle_mps2)} m/s^2 unless something ahead calls for more${t.need_for ? ` (the ${t.need_for} ahead needs ${r1(t.need_mps2)} m/s^2)` : ""}; never speed up to please it either. Leave twice the usual gap to whatever is ahead (\`car.target_speed\` already does), so the car can brake early and gently.`;
@@ -31,10 +34,12 @@ function tailgaterClause({ tailgater: t, intersection }) {
     const braking = intersection.amber.firm ? "Brake as firmly as needed" : "Brake gently";
     return `${lead} ${brake} Stopping for the yellow light takes priority over letting the tailgater pass. ${braking} and choose \`stop_at_line\` when offered. Wait for green.`;
   }
-  const by = t.can_move_right
-    ? "Another lane goes the car's way on the right and it is clear: choose `let_tailgater_pass` to move over at the car's speed and let it by."
-    : "There is no lane to move right into: ease off a little, gently (`ease_off_for_tailgater`, where it is offered), so it can pass when it is safe.";
-  return `${lead} ${brake} ${by}`;
+  if (returningRight(snap))
+    return `${lead} ${brake} Return right toward the route's lane when offered, without speeding up, to let it by.`;
+  if (t.can_move_right)
+    return `${lead} ${brake} Another lane goes the car's way on the right and it is clear: choose \`let_tailgater_pass\` when offered to move over at the car's speed and let it by.`;
+  const lane = t.lane_right ? "A move to the right is unavailable now" : "There is no lane to move right into";
+  return `${lead} ${brake} ${lane}: ease off a little, gently (\`ease_off_for_tailgater\`, where it is offered), so it can pass when it is safe.`;
 }
 
 const TAILGATER_COACH = "Someone’s on your bumper. Leave more room ahead, brake early and gently, and let them by.";
@@ -45,8 +50,14 @@ export default {
     if (c.id === "ease_off_for_tailgater") return -5;
     return 0;
   },
-  cautious: (snap, eligible) =>
-    snap.tailgater?.can_move_right ? eligible.find((c) => c.id === "let_tailgater_pass") : null,
+  cautious(snap, eligible) {
+    if (!snap.tailgater?.can_move_right) return null;
+    if (!returningRight(snap)) return eligible.find((c) => c.id === "let_tailgater_pass");
+    if (snap.intersection?.amber?.stop) return null;
+    return eligible.find(
+      (c) => c.change?.dir === "right" && c.change.offer === "return" && c.law.vTarget <= r1(snap.ego.v),
+    );
+  },
   key: "tailgaters",
   view: () => import("../../render/tailgaters.js"),
   coach: {
@@ -238,7 +249,9 @@ export default {
           brake_no_harder_than_mps2: r1(t.gentle_mps2),
           ...(t.need_for ? { ahead_requires_mps2: r1(t.need_mps2), because_of: t.need_for } : {}),
           gap_ahead: "twice the usual",
-          ...(t.can_move_right ? { move_right_to_let_it_pass: true } : { lane_to_the_right: t.lane_right }),
+          ...(t.can_move_right && !returningRight(snap)
+            ? { move_right_to_let_it_pass: true }
+            : { lane_to_the_right: t.lane_right }),
         };
       }
     },

@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import {
   EVALUATION_SCHEMA,
   EVALUATION_HISTORY_KEY,
@@ -19,35 +19,9 @@ import {
 } from "../static/js/lab/arena-view.js";
 import { EvaluationTrace } from "../static/js/lab/trace.js";
 import { makeArenaPlan } from "../static/js/lab/arena-plan.js";
+import { test, passed } from "./named_checks.mjs";
+import { at, big, local, result, times } from "./arena_history_fixtures.mjs";
 
-const result = {
-  challenge: "door-zone",
-  version: 1,
-  map: "kitsilano",
-  pack: 5,
-  seed: 1042,
-  weather: "dry",
-  time: "afternoon",
-  car: "compact",
-  brain: "rules",
-  mode: "lockstep",
-  engine_version: "drive-lab-2",
-  limit_s: 180,
-  arrived: true,
-  stopped: false,
-  pass: true,
-  failures: [],
-  time_s: 30,
-  collisions: 0,
-  red_lights: 0,
-  stop_signs: 0,
-  failed_to_yield: 0,
-  off_road_s: 0,
-  hard_brakes: 1,
-  latency_p50_ms: 0,
-  cost_usd: 0,
-  report: { model_version: 1, status: "arrived", score: 95, qualified: true, incidents: [] },
-};
 const run = {
   schema: EVALUATION_SCHEMA,
   challenge_version: 2,
@@ -55,14 +29,7 @@ const run = {
   status: "complete",
   results: [result],
 };
-let checks = 0;
-function test(label, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${label}`);
-}
-const values = new Map(),
-  storage = { getItem: (k) => values.get(k), setItem: (k, v) => values.set(k, v) };
+const storage = local();
 test("saved evaluations survive reload and retain original timestamps", () => {
   saveEvaluation(run, storage);
   assert.deepEqual(readEvaluations(storage), [run]);
@@ -89,14 +56,10 @@ test("an interrupted plan survives a round trip even without any results", () =>
     /disagree with its attempt plan/,
   );
 });
-test("history is bounded and deleting one persisted run keeps the others", () => {
-  for (let i = 0; i < 15; i++)
-    saveEvaluation({ ...run, created_at: new Date(Date.UTC(2026, 9, 3, 12, i)).toISOString() }, storage);
-  const history = readEvaluations(storage);
-  assert.equal(history.length, 10);
-  storage.setItem(EVALUATION_HISTORY_KEY, JSON.stringify(history.slice(1)));
-  assert.equal(readEvaluations(storage).length, 9);
-  assert.equal(readEvaluations(storage)[0].created_at, history[1].created_at);
+test("local history keeps the ten most recent runs, newest first", () => {
+  for (let i = 0; i < 15; i++) saveEvaluation(at(i), storage);
+  const expected = Array.from({ length: 10 }, (_, i) => at(14 - i));
+  assert.deepEqual(times(readEvaluations(storage)), times(expected));
 });
 test("corrupt or inaccessible storage does not break history reads", () => {
   assert.deepEqual(
@@ -111,80 +74,44 @@ test("corrupt or inaccessible storage does not break history reads", () => {
   assert.deepEqual(readEvaluations({ getItem: () => JSON.stringify([run, { schema: "other" }]) }), [run]);
 });
 test("storage write failures are reported without destroying prior history", () => {
-  assert.throws(
-    () =>
-      saveEvaluation(run, {
-        getItem: () => "[]",
-        setItem() {
-          throw new Error("quota");
-        },
-      }),
-    /quota/,
-  );
-});
-test("a shared browser quota trims older evaluations before giving up", () => {
-  const quota = {
-    getItem: () => JSON.stringify([run, run]),
-    setItem(_k, json) {
-      if (JSON.parse(json).length > 1) throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
-    },
+  const before = JSON.stringify([at(1)]);
+  const store = local([[EVALUATION_HISTORY_KEY, before]]);
+  const write = store.setItem;
+  store.setItem = (key, json) => {
+    if (JSON.parse(json).length) throw new Error("disk failed");
+    write(key, json);
   };
-  assert.equal(saveEvaluation(run, quota).length, 1);
+  assert.throws(() => saveEvaluation(at(2), store), /disk failed/);
+  assert.equal(store.getItem(EVALUATION_HISTORY_KEY), before);
 });
-test("trimming history keeps the chosen baseline, dropping other older evaluations first", () => {
-  const at = (m) => ({ ...run, created_at: new Date(Date.UTC(2026, 9, 3, 12, m)).toISOString() });
-  const quota = {
-    getItem: () => JSON.stringify([at(3), at(2), at(1)]),
-    setItem(_k, json) {
-      if (JSON.parse(json).length > 2) throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
-    },
-  };
-  assert.deepEqual(
-    saveEvaluation(at(4), quota, at(1)).map((r) => r.created_at),
-    [at(4).created_at, at(1).created_at],
-  );
-  assert.deepEqual(
-    saveEvaluation(at(4), quota).map((r) => r.created_at),
-    [at(4).created_at, at(3).created_at],
-  );
+test("a shared browser quota drops older evaluations, keeping the chosen baseline until last", () => {
+  for (const [keep, expected] of [
+    [null, [at(4)]],
+    [null, [at(4), at(3)]],
+    [at(1), [at(4), at(1)]],
+  ]) {
+    const store = local([[EVALUATION_HISTORY_KEY, JSON.stringify([at(3), at(2), at(1)])]]);
+    const write = store.setItem;
+    store.setItem = (key, json) => {
+      if (JSON.parse(json).length > expected.length)
+        throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+      write(key, json);
+    };
+    assert.deepEqual(times(saveEvaluation(at(4), store, keep)), times(expected));
+    assert.deepEqual(times(readEvaluations(store)), times(expected));
+  }
 });
 test("the local history run cap still leaves room for the chosen baseline", () => {
-  const at = (m) => ({ ...run, created_at: new Date(Date.UTC(2026, 9, 3, 12, m)).toISOString() });
   const old = Array.from({ length: 10 }, (_, i) => at(10 - i));
-  const store = { getItem: () => JSON.stringify(old), setItem() {} };
+  const store = local([[EVALUATION_HISTORY_KEY, JSON.stringify(old)]]);
   const saved = saveEvaluation(at(11), store, old.at(-1));
-  assert.deepEqual(
-    saved.map((entry) => entry.created_at),
-    [at(11), ...old.slice(0, 8), old.at(-1)].map((entry) => entry.created_at),
-  );
+  assert.deepEqual(times(saved), times([at(11), ...old.slice(0, 8), old.at(-1)]));
 });
-test("a full-size new evaluation is saved beside a full-size baseline", () => {
-  // (a run of every challenge with two drivers: some 1.1 million characters, mostly decision traces)
-  const decisions = Array.from({ length: 600 }, (_, i) => ({
-    id: i + 1,
-    at_s: i * 0.2,
-    chosen_id: "keep_lane_target",
-    motion: "drive",
-    source: "rules",
-    error: null,
-    context_recorded: false,
-    flags: [],
-    state: null,
-    candidates: null,
-  }));
-  const big = (m) => ({
-    ...run,
-    created_at: new Date(Date.UTC(2026, 9, 3, 12, m)).toISOString(),
-    results: Array.from({ length: 13 }, () => ({ ...result, decisions_trace: decisions, events: [] })),
-  });
-  const store = new Map(),
-    roomy = { getItem: (k) => store.get(k), setItem: (k, v) => store.set(k, v) };
-  assert.ok(JSON.stringify(big(1)).length > 1.1e6, "full size");
+test("a large evaluation is saved beside a large baseline", () => {
+  const roomy = local();
+  assert.ok(JSON.stringify(big(1)).length > 1.1e6);
   saveEvaluation(big(1), roomy);
-  assert.deepEqual(
-    saveEvaluation(big(2), roomy, readEvaluations(roomy)[0]).map((r) => r.created_at),
-    [big(2).created_at, big(1).created_at],
-  );
+  assert.deepEqual(times(saveEvaluation(big(2), roomy, readEvaluations(roomy)[0])), times([at(2), at(1)]));
 });
 test("untrusted pass labels cannot bypass the audited pass criteria", () => {
   assert.equal(validateEvaluation({ ...run, results: [{ ...result, collisions: 1 }] }).results[0].pass, false);
@@ -299,8 +226,7 @@ test("incident context is an immutable copy of the preceding executed decision",
   decision.state.car.speed = 99;
   assert.equal(trace.decisions[0].state.car.speed, 5);
   assert.equal(trace.events[0].decision_id, null);
-  assert.equal(trace.events[1].decision_id, 1);
-  assert.equal(trace.events[1].decision_age_s, 0.2);
+  assertFields(trace.events[1], { decision_id: 1, decision_age_s: 0.2 });
   validateEvaluation({ ...run, results: [{ ...result, ...trace.export() }] });
 });
 test("malformed trace data and links to future decisions are rejected", () => {
@@ -329,9 +255,7 @@ test("event-linked snapshots are retained while unassociated choices remain comp
   trace.event("arrived", "Arrived", 3.1);
   assert.equal(trace.decisions[0].state.car.speed, 5);
   assert.equal(trace.decisions[0].context_recorded, true);
-  assert.equal(trace.decisions[1].state, undefined);
-  assert.equal(trace.decisions[1].candidates, undefined);
-  assert.equal(trace.decisions[1].context_recorded, undefined);
+  assertFields(trace.decisions[1], { state: undefined, candidates: undefined, context_recorded: undefined });
   assert.equal(trace.decisions[2].context_recorded, true);
   validateEvaluation({ ...run, results: [{ ...result, ...trace.export() }] });
 });
@@ -402,6 +326,8 @@ test("v2 exports with full compact records still import; malformed v3 compact re
   const bad = (d0) => ({ ...run, results: [{ ...v3, decisions_trace: [d0, v3.decisions_trace[1]] }] });
   const c = v3.decisions_trace[0];
   for (const d0 of [
+    { ...c, chosen_check: "runs_red" },
+    { ...c, motion: "drive", chosen_check: 1 },
     { ...c, repeats: 1, until_s: 1 },
     { ...c, repeats: 3 },
     { ...c, repeats: 2, until_s: 0.5 },
@@ -466,18 +392,14 @@ test("trace limits explicitly label missing later context", () => {
 // (the arena keeps history in IndexedDB, scripts/test_arena_storage.mjs; without it, as here in Node,
 // it is the localStorage history above)
 {
-  const store = new Map(),
-    history = await openEvaluationHistory({
-      storage: { getItem: (k) => store.get(k), setItem: (k, v) => store.set(k, v) },
-    });
+  const store = local(),
+    history = await openEvaluationHistory({ storage: store });
   assert.equal(history.kind, "localStorage");
   await history.save(run);
   assert.deepEqual(await history.list(), [run]);
-  assert.deepEqual(readEvaluations({ getItem: (k) => store.get(k) }), [run]);
-  checks++;
-  console.log("✓ without IndexedDB the arena's history is this localStorage history");
+  assert.deepEqual(readEvaluations(store), [run]);
+  passed("without IndexedDB the arena's history is this localStorage history");
 }
-// Lab validation additions
 const withResult = (override) => ({ ...run, results: [{ ...result, ...override }] });
 const choices = [
   { id: "rain-drive", map: "montreal" },
@@ -609,8 +531,7 @@ test("Check that lockstep timing exports keep zero latency distinct from unmeasu
 });
 test("Check that an unknown imported run status becomes imported without changing its timestamp", () => {
   const loaded = validateEvaluation({ ...run, status: "unknown" });
-  assert.equal(loaded.status, "imported");
-  assert.equal(loaded.created_at, run.created_at);
+  assertFields(loaded, { status: "imported", created_at: run.created_at });
 });
 test("Check that an interrupted result remains in the attempt denominator", () => {
   const stopped = { ...result, stopped: true };
@@ -700,6 +621,3 @@ test("Check that the off-road threshold records exactly one evaluation event", (
     [["off_road", 1]],
   );
 });
-// End lab validation additions
-
-console.log(`${checks} arena history checks passed`);

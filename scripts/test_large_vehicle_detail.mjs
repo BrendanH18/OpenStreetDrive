@@ -1,4 +1,3 @@
-// node --experimental-default-type=module scripts/test_large_vehicle_detail.mjs
 // What a bus or a truck costs, and that its plainer versions (render/coachwork.js) look like it: the same
 // outline from every side, in the same colours, with every lamp, door, blade, ladder and sign where it was.
 import { test } from "node:test";
@@ -32,10 +31,9 @@ const FLEET = { ...EIGHT, "tow truck": () => createRoadsideMesh({ ...pose, kind:
 
 const vehicle = (create) => {
   const mesh = create();
-  const draws = { view: 0, shadow: 0 };
+  let draws = 0;
   mesh.traverse((o) => {
-    if (o.isMesh) draws.view++;
-    if (o.isMesh && o.castShadow) draws.shadow++;
+    if (o.isMesh) draws++;
   });
   const detail = new VehicleDetail(mesh);
   detail.prepare(true);
@@ -47,9 +45,11 @@ const triangles = ({ index, attributes, drawRange }) =>
   Math.min((index ?? attributes.position).count - drawRange.start, drawRange.count) / 3;
 const camera = new THREE.PerspectiveCamera();
 // (behind its tail, `away` metres from the nearest part of it)
-const stand = ({ detail }, away) => {
+const stand = ({ detail }, away, photo = false) => {
   camera.position.set(detail.box.min.x - away, 1.5, 0);
-  detail.update(camera);
+  detail.update(camera, photo);
+  for (const { mesh, versions } of detail.parts)
+    assert.ok(mesh.geometry === versions[detail.level], `${mesh.name} at level ${detail.level}`);
   return detail.level;
 };
 const sun = (half) => new THREE.OrthographicCamera(-half, half, half, -half);
@@ -132,13 +132,11 @@ test("a large vehicle keeps all its detail close by, changes past the same dista
     for (const [level, away] of [0, to1 + 1, to2 + 1].entries()) {
       stand(one, away);
       const view = inView(one);
-      assert.equal(view.draws, one.draws.view, `${name}: as many draws at level ${level}`);
+      assert.equal(view.draws, one.draws, `${name}: as many draws at level ${level}`);
       assert.ok(level === 0 || view.triangles < full * [1, 0.62, 0.36][level], `${name}: ${view.triangles} of ${full}`);
       for (const half of [18, 50, 130]) assert.equal(inShadow(one, half).draws, 1, `${name}: one draw for its shadow`);
     }
-    camera.position.set(500, 1.5, 0);
-    one.detail.update(camera, true);
-    assert.equal(one.detail.level, 0, `${name}: whole in a photo`);
+    assert.equal(stand(one, 500, true), 0, `${name}: whole in a photo`);
   }
 });
 

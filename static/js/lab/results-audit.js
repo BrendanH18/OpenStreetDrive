@@ -1,6 +1,6 @@
 // Consistency checks and inventories of a results file that checkResults (lab/results.js) accepts:
-// things that are valid JSON of the right shape and still wrong, such as a row the page can never
-// show. The leaderboard lists them under Sources (ui/results-widgets.js); Node checks them in
+// things that are valid JSON of the right shape and still wrong, such as missing driver details.
+// The leaderboard lists them under Sources (ui/results-widgets.js); Node checks them in
 // scripts/test_k3_leaderboard-demo_audit.mjs. Nothing here changes a result.
 import { suiteVersion } from "../bench/suite-version.js";
 
@@ -14,38 +14,38 @@ export function resultWarnings(data, now = Date.now()) {
   data.rows.forEach((row, index) => {
     const name = rowName(row, index);
     if (!Object.hasOwn(data.drivers, row.driver))
-      warn("unknown_driver", index, `${name} names a driver the file does not describe, so no table shows it.`);
+      warn("unknown_driver", index, `${name} names a driver missing from the catalog.`);
     const rowMaps = [row.map, ...(row.drives ?? []).map((drive) => drive.map)].filter((map) => typeof map === "string");
     const missing = [...new Set(rowMaps.filter((map) => !Object.hasOwn(maps, map)))];
     if (missing.length)
       warn("unknown_map", index, `${name} uses a map missing from the catalog: ${missing.join(", ")}.`);
+    const failed = row.failed ?? [];
     if (Array.isArray(row.drives)) {
       const passed = row.drives.filter((drive) => drive.pass).length;
       if (row.drives.length !== row.total)
         warn("drive_count", index, `${name} reports ${row.total} drives and lists ${row.drives.length}.`);
       if (passed !== row.passed) warn("pass_count", index, `${name} reports ${row.passed} passes and lists ${passed}.`);
       const verdicts = new Map(row.drives.map((drive) => [drive.id, drive.pass]));
-      for (const failure of row.failed ?? []) {
+      for (const failure of failed) {
         if (!verdicts.has(failure.id))
           warn("failed_unlisted", index, `${name} explains a failure of "${failure.id}", which it does not list.`);
         else if (verdicts.get(failure.id))
           warn("failed_passed", index, `${name} explains a failure of "${failure.id}", which it lists as a pass.`);
       }
-      const explained = new Set((row.failed ?? []).map((failure) => failure.id));
-      const unexplained = row.drives
-        .filter((drive) => !drive.pass && !explained.has(drive.id))
-        .map((drive) => drive.id);
-      if (unexplained.length)
-        warn("failure_unexplained", index, `${name} gives no reason for failing: ${unexplained.join(", ")}.`);
-    } else if (Array.isArray(row.failed) && row.failed.length > row.total - row.passed) {
-      warn("failed_count", index, `${name} explains ${row.failed.length} failures of ${row.total - row.passed}.`);
+    } else if (failed.length > row.total - row.passed) {
+      warn("failed_count", index, `${name} explains ${failed.length} failures of ${row.total - row.passed}.`);
     }
+    const explained = new Set(failed.filter((entry) => entry.failures.length).map((entry) => entry.id));
+    const misses = row.drives?.filter((drive) => !drive.pass) ?? failed;
+    const unexplained = misses.filter((drive) => !explained.has(drive.id)).map((drive) => drive.id);
+    if (unexplained.length)
+      warn("failure_unexplained", index, `${name} gives no reason for failing: ${unexplained.join(", ")}.`);
     if (row.date && Date.parse(row.date) > now + 86_400_000)
       warn("future_date", index, `${name} is dated ${row.date}, which is in the future.`);
     const shares = [row.model_share, row.local_share, row.fallback_share];
     if (shares.every(Number.isFinite) && Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) > 0.002)
       warn("decision_shares", index, `${name} has decision shares that do not add up to 1.`);
-    if (row.recording && !row.sources.includes(row.recording) && !/\.json(?:\.gz)?$/.test(row.recording))
+    if (row.recording && !/\.json(?:\.gz)?$/.test(row.recording))
       warn("recording_type", index, `${name} names a recording that is not a JSON tape: ${row.recording}.`);
   });
   return warnings;
@@ -53,8 +53,6 @@ export function resultWarnings(data, now = Date.now()) {
 
 // What the file holds, for the line above the source list.
 export function resultsDigest(data) {
-  const versions = new Map();
-  for (const row of data.rows) versions.set(suiteVersion(row), (versions.get(suiteVersion(row)) ?? 0) + 1);
   const dates = data.rows
     .map((row) => row.date)
     .filter(Boolean)
@@ -66,7 +64,7 @@ export function resultsDigest(data) {
     drives: data.rows.reduce((sum, row) => sum + (row.total || 0), 0),
     sources: new Set(data.rows.flatMap((row) => row.sources)).size,
     recordings: new Set(data.rows.map((row) => row.recording).filter(Boolean)).size,
-    versions: Object.fromEntries(versions),
+    versions: Object.fromEntries(suiteRunCounts(data)),
     oldest: dates[0] ?? null,
     newest: dates.at(-1) ?? null,
   };

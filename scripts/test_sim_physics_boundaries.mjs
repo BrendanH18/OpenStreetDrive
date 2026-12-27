@@ -1,23 +1,27 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { BIKE, G, ROAD, Vehicle, comfort } from "../static/js/sim/vehicle.js";
 import { setWeather } from "../static/js/sim/weather.js";
 import { WorldClock, parseHour } from "../static/js/sim/world-clock.js";
 import { capturePose, interpolatePose } from "../static/js/sim/interpolate.js";
+import {
+  applyLaw,
+  curveProfileSpeed,
+  laneCenterAt,
+  laneChangeLength,
+  lookahead,
+  speedControl,
+  stopSpeedFor,
+} from "../static/js/sim/controller.js";
+import { stepWorld } from "../static/js/sim/step.js";
+import { fixtureWorld } from "../static/tests/jev-fixtures.js";
 
-globalThis.document = { querySelector: () => null };
-const { applyLaw, curveProfileSpeed, laneCenterAt, laneChangeLength, lookahead, speedControl, stopSpeedFor } =
-  await import("../static/js/sim/controller.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { fixtureWorld } = await import("../static/tests/jev-fixtures.js");
 const DT = 1 / 60;
 
 test("Reject invalid vehicle step durations before mutating the integrator", () => {
   const car = new Vehicle(0, 0, 0, 5);
   for (const dt of [NaN, Infinity, -1, Number.MAX_VALUE]) assert.throws(() => car.step(dt), /duration/);
-  assert.equal(car.delta, 0);
-  assert.equal(car.v, 5);
-  assert.equal(car.x, 0);
+  assertFields(car, { delta: 0, v: 5, x: 0 });
 });
 
 test("Leave the physical state untouched on a zero-duration vehicle step", () => {
@@ -32,15 +36,13 @@ test("Fail a non-finite vehicle command before applying steering or throttle", (
   const car = new Vehicle();
   assert.throws(() => car.step(DT, { steer: 0.1, accel: NaN }), /command/);
   assert.throws(() => car.step(DT, { steer: Infinity, accel: 1 }), /command/);
-  assert.equal(car.delta, 0);
-  assert.equal(car.a, 0);
+  assertFields(car, { delta: 0, a: 0 });
 });
 
 test("Detect a poisoned starting pose before integrating a vehicle", () => {
   const car = new Vehicle(1, 2, Infinity, 0);
   assert.throws(() => car.step(DT, { accel: 1 }), /pose/);
-  assert.equal(car.x, 1);
-  assert.equal(car.a, 0);
+  assertFields(car, { x: 1, a: 0 });
 });
 
 test("Fall back to global road grip when a local surface returns invalid coefficients", () => {
@@ -56,7 +58,6 @@ test("Fall back to global road grip when a local surface returns invalid coeffic
       for (const key of ["x", "y", "psi", "v", "ax", "a", "latAccel"]) assert.equal(mixed[key], wet[key], key);
     } finally {
       ROAD.gripAt = null;
-      setWeather("rain");
     }
   }
   setWeather("dry");
@@ -67,8 +68,7 @@ test("Keep a true zero-grip patch distinct from missing surface data", () => {
   ROAD.gripAt = () => 0;
   try {
     car.step(DT, { accel: -4, steer: 0.2 });
-    assert.equal(car.v, 2);
-    assert.equal(car.psi, 0);
+    assertFields(car, { v: 2, psi: 0 });
   } finally {
     ROAD.gripAt = null;
   }
@@ -87,9 +87,7 @@ test("Clear residual yaw and lateral velocity when braking reaches a standstill"
   car.r = 0.5;
   car.a = -4;
   car.step(DT, { accel: -4, steer: 0.3 });
-  assert.equal(car.v, 0);
-  assert.equal(car.vy, 0);
-  assert.equal(car.r, 0);
+  assertFields(car, { v: 0, vy: 0, r: 0 });
 });
 
 test("Allow explicit reverse from a stationary rear axle", () => {
@@ -103,6 +101,21 @@ test("Keep hard braking opposed to reverse motion", () => {
   const car = new Vehicle(0, 0, 0, -1);
   applyLaw(car, { kind: "hard_brake" }, null, 0, DT);
   assert.ok(car.a > 0 && car.v > -1);
+});
+
+test("Holding the brake after reversing clears forward demand and keeps the car stopped", () => {
+  for (const demand of [0, 2]) {
+    const car = new Vehicle(0, 0, 0, -0.01);
+    car.a = demand;
+    let stoppedAt;
+    for (let tick = 0; tick < 10; tick++) {
+      applyLaw(car, { kind: "hard_brake" }, null, 0, DT);
+      if (car.v < 0 && tick < 3 && stoppedAt === undefined) continue;
+      stoppedAt ??= car.x;
+      assertFields(car, { v: 0, a: 0 });
+      assertFields(car, { x: stoppedAt, y: 0 });
+    }
+  }
 });
 
 test("Bound pure-pursuit lookahead equally in forward and reverse", () => {
@@ -177,7 +190,7 @@ test("Reduce comfortable stopping speed with weather while keeping full dry emer
 });
 
 test("Parse trimmed named presets and negative decimal hours", () => {
-  assert.equal(parseHour("  afternoon  "), 15.5);
+  assert.equal(parseHour("  night  "), 22.5);
   assert.equal(parseHour(-0.5), 23.5);
   assert.equal(parseHour("23:45"), 23.75);
 });
@@ -192,8 +205,7 @@ test("Carry positive elapsed time through multiple days and a Sunday rollover", 
   const clock = new WorldClock(23.5, 60, 6);
   clock.update(0);
   clock.update(1500);
-  assert.equal(clock.hour, 0.5);
-  assert.equal(clock.weekday, 1);
+  assertFields(clock, { hour: 0.5, weekday: 1 });
 });
 
 test("Ignore an invalid elapsed timestamp without moving the clock anchor", () => {
@@ -226,8 +238,7 @@ test("Reject invalid world steps before moving traffic or advancing its clock", 
   const ctx = { world, autopilot: { enabled: false }, fleet: { step: () => assert.fail("moved traffic") } };
   for (const dt of [0, -DT, NaN, Infinity, Number.MAX_VALUE]) assert.throws(() => stepWorld(ctx, dt, 0), /duration/);
   assert.throws(() => stepWorld(ctx, DT, Infinity), /clock/);
-  assert.equal(world.t, 0);
-  assert.equal(world.tick, 0);
+  assertFields(world, { t: 0, tick: 0 });
 });
 
 test("Stop a driver that writes a non-finite ego pose before the traffic step", () => {
@@ -243,8 +254,7 @@ test("Stop a driver that writes a non-finite ego pose before the traffic step", 
     fleet: { step: () => assert.fail("moved traffic") },
   };
   assert.throws(() => stepWorld(ctx, DT, 0), /ego pose/);
-  assert.equal(world.t, 0);
-  assert.equal(world.tick, 0);
+  assertFields(world, { t: 0, tick: 0 });
 });
 
 test("Carry current tyre slip into a vehicle clone and let its physics advance independently", () => {

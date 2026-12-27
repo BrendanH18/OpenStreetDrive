@@ -234,7 +234,15 @@ function layerIssues(pack, edges, lanes, checks) {
   records("parks", "areas", (area, path) => {
     require(`${path}.id`, area.id, id, "a park or water area id");
     parkIds.add(area.id);
-    require(`${path}.kind`, area.kind, oneOf("park", "garden", "grass", "river", "water"), "a park or water area kind");
+    require(`${path}.kind`, area.kind, oneOf(
+      "park",
+      "garden",
+      "recreation_ground",
+      "water",
+      "river",
+      "canal",
+      "grass",
+    ), "a park or water area kind");
     require(`${path}.closed`, area.closed, boolean, "a closed area flag");
     require(`${path}.rings`, area.rings, (value) =>
       Array.isArray(value) && Array.from(value).every(polygon), "area outline polygons");

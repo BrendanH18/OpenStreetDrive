@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
 import { test } from "node:test";
+import assert, { assertFields, near } from "./safe_assert.mjs";
 import { cumulative } from "../static/js/map/mapdata.js";
 import * as rail from "../static/js/sim/rail.js";
-import { CAR, HERITAGE_STREETCAR, Vehicle } from "../static/js/sim/vehicle.js";
+import { BUS, CAR, HERITAGE_STREETCAR, Vehicle } from "../static/js/sim/vehicle.js";
 
 const track = {
   id: "rails",
@@ -40,8 +40,8 @@ const makeMap = (tracks = [track], crossings = [crossing]) => ({
   edges: new Map([["road", { width: 8 }]]),
 });
 
-function train(gap, dir = 1, v = 3) {
-  const front = crossing.s - dir * (gap + crossing.half_m);
+function train(gap, dir = 1, v = 3, at = crossing) {
+  const front = at.s - dir * (gap + at.half_m);
   return Object.assign(new Vehicle(0, 0, 0, v, HERITAGE_STREETCAR), rail.trainState(track, front, dir, v), {
     kind: "train",
   });
@@ -149,9 +149,15 @@ test("treat touching the near crossing boundary as zero ETA", () => {
 });
 
 test("clear the crossing once the train's rear reaches the far boundary", () => {
-  const clear = HERITAGE_STREETCAR.length + 2 * crossing.half_m;
-  assert.equal(rail.approach(train(-clear + 0.01), crossing)?.on, true);
-  assert.equal(rail.approach(train(-clear - 0.01), crossing), null);
+  const n = train(0);
+  const boundary = 104 + n.spec.rearOverhang;
+  n.rail.s = boundary - 0.01;
+  assert.equal(rail.approach(n, crossing)?.on, true);
+  n.rail.s = boundary;
+  assert.equal(rail.trainSpan(n).rear, 104);
+  assert.equal(rail.approach(n, crossing), null);
+  n.rail.s = boundary + 0.01;
+  assert.equal(rail.approach(n, crossing), null);
 });
 
 test("the moving threshold is strict at the approach and inclusive at the gong distance", () => {
@@ -272,17 +278,37 @@ test("ignore malformed room blockers and unprojectable paths", () => {
 
 test("choose the closest eligible room blocker by the rear bumper", () => {
   const x = rail.crossingsAhead(makeMap(), road, cum, 10, CAR)[0];
-  const a = new Vehicle(55, 0, 0, 0);
-  const b = new Vehicle(58, 0, 0, 0);
-  assert.equal(rail.roomBlocker(road, cum, 10, CAR, x, [b, a])?.vehicle === a, true);
+  const car = new Vehicle(55, 0, 0, 0);
+  const bus = new Vehicle(56, 0, 0, 0, BUS);
+  for (const queue of [
+    [car, bus],
+    [bus, car],
+  ]) {
+    const blocker = rail.roomBlocker(road, cum, 10, CAR, x, queue);
+    assert.equal(blocker?.vehicle === bus, true);
+    near(blocker.rear_m, 0.2);
+  }
 });
 
-test("detect stationary cross traffic on the envelope, with no hold for it past the tracks", () => {
+test("only hold for stationary cross traffic whose body overlaps the envelope", () => {
   const x = rail.crossingsAhead(makeMap(), road, cum, 10, CAR)[0];
-  const car = new Vehicle(50, 0, Math.PI / 2, 0);
-  assert.equal(rail.roomBlocker(road, cum, 10, CAR, x, [car])?.vehicle === car, true);
-  car.x = 54;
-  assert.equal(rail.roomBlocker(road, cum, 10, CAR, x, [car]), null);
+  const blocks = (east, north) => {
+    const car = new Vehicle(east, north, Math.PI / 2, 0);
+    return rail.roomBlocker(road, cum, 10, CAR, x, [car])?.vehicle === car;
+  };
+  assert.equal(blocks(50, 0), true);
+  assert.equal(blocks(50, -3), true);
+  assert.equal(blocks(44, 0), false);
+  assert.equal(blocks(54, 0), false);
+});
+
+test("measure queue clearance beyond the end of a short route", () => {
+  const path = [road[0], [57, 0]];
+  const distances = cumulative(path);
+  const [x] = rail.crossingsAhead(makeMap(), path, distances, 10, CAR);
+  const blocker = (east) => rail.roomBlocker(path, distances, 10, CAR, x, [new Vehicle(east, 0, 0, 0)]);
+  near(blocker(58)?.rear_m, 4.6);
+  assert.equal(blocker(70) === null, true);
 });
 
 test("choose a train hold ahead of a room hold for the same crossing", () => {
@@ -303,21 +329,20 @@ test("allow a crossing inquiry before actor lists are initialised", () => {
   assert.equal(rail.crossingHold(makeMap(), road, cum, 10, CAR, 0), null);
 });
 
+const step = (n, dt, line = track) =>
+  rail.stepTrain(
+    n,
+    line,
+    dt,
+    [],
+    () => true,
+    () => 0,
+  );
+
 test("reject an invalid train timestep before changing the train", () => {
   const n = train(10);
   const at = n.rail.s;
-  assert.throws(
-    () =>
-      rail.stepTrain(
-        n,
-        track,
-        -1,
-        [],
-        () => true,
-        () => 0,
-      ),
-    RangeError,
-  );
+  assert.throws(() => step(n, -1), RangeError);
   assert.equal(n.rail.s, at);
   assert.equal(n.v, 3);
 });
@@ -325,22 +350,14 @@ test("reject an invalid train timestep before changing the train", () => {
 test("place a train without poisoning an equilibrium zero-duration step", () => {
   const n = train(10, 1, rail.LINE_MPS);
   const at = n.rail.s;
-  rail.stepTrain(
-    n,
-    track,
-    0,
-    [],
-    () => true,
-    () => 0,
-  );
-  assert.equal(n.a, 0);
-  assert.equal(n.v, rail.LINE_MPS);
+  step(n, 0);
+  assertFields(n, { a: 0, v: rail.LINE_MPS });
   assert.equal(n.rail.s, at);
   assert.equal(n.x, 50);
 });
 
 test("do not query the box of a car when the crossing refers to a missing track", () => {
-  const car = new Vehicle(50, 0);
+  const car = { x: 50, y: 0, obb: () => assert.fail("queried the car without a track") };
   assert.equal(rail.fouling(car, { ...crossing, track: "missing" }, makeMap()), false);
 });
 

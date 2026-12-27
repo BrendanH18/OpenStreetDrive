@@ -1,6 +1,6 @@
 // Signal phases as f(t), plus per-vehicle stop-sign memory.
 // Timing: yellow = 1 s reaction time + speed / (2 × 3.05 m/s²), clamped to 3–5 s; all-red clears the box;
-// cycle 60 s arterial / 50 s else; green split by lane×speed with walk + 1.2 m/s crossing floor.
+// cycle 60 s arterial / 50 s else; green split by lane×speed, extended to fit both crossings at 1.2 m/s.
 // Parallel pedestrians get a 7 s walk, then flashing don't-walk ending as yellow begins.
 //
 // Advance greens: where two multi-lane major streets cross, one approach on one of them may lead its
@@ -152,12 +152,12 @@ export function timingPlan(inter, map, { scramble = false } = {}) {
     yellow: round(clamp(1 + me.speed / (2 * 3.05), 3, 5)),
     allRed: round(clamp((other.width + 5.5) / me.speed, 1, 3)),
     // traffic on this phase runs alongside the pedestrians who cross the other group's street
-    minGreen: WALK_S + other.width / PED_SPEED,
+    minGreen: Math.ceil((WALK_S + other.width / PED_SPEED) * 10 - 1e-9) / 10,
   });
   const pA = phase(groups.A, groups.B),
     pB = phase(groups.B, groups.A);
-  const cycle = groups.A.arterial || groups.B.arterial ? 60 : 50;
-  const green = cycle - pA.yellow - pA.allRed - pB.yellow - pB.allRed;
+  const nominal = groups.A.arterial || groups.B.arterial ? 60 : 50;
+  const green = Math.max(nominal - pA.yellow - pA.allRed - pB.yellow - pB.allRed, pA.minGreen + pB.minGreen);
   let gA = round((green * groups.A.weight) / (groups.A.weight + groups.B.weight));
   gA = round(clamp(gA, pA.minGreen, green - pB.minGreen));
   const gB = round(green - gA);
@@ -168,7 +168,8 @@ export function timingPlan(inter, map, { scramble = false } = {}) {
     gB2 = round(gB + (advance?.group === "B" ? extra : 0));
   const A = { start: 0, green: gA2, yellow: pA.yellow, allRed: pA.allRed };
   const B = { start: round(gA2 + pA.yellow + pA.allRed), green: gB2, yellow: pB.yellow, allRed: pB.allRed };
-  const plan = { cycle: cycle + extra, A, B, ...(advance ? { advance } : {}) };
+  const cycle = round(B.start + B.green + B.yellow + B.allRed);
+  const plan = { cycle, A, B, ...(advance ? { advance } : {}) };
   if (!scramble) return plan;
   const flash = round(Math.max(WALK_S, (Math.hypot(groups.A.width, groups.B.width) + SCRAMBLE_CORNER_M) / PED_SPEED));
   plan.scramble = { start: plan.cycle, walk: SCRAMBLE_WALK_S, flash, allRed: SCRAMBLE_CLEAR_S };
@@ -315,7 +316,6 @@ export function signalRule(intersection, edgeId, t, turn, { direction = null, la
 // walk starts; 0 during it), ends_in_s (until the walk and its flashing hand are over, during them) },
 // or null where there is none.
 export function scrambleState(intersection, t) {
-  if (specialSignalPhase(intersection)) return null;
   if (!isScramble(intersection)) return null;
   const plan = planOf(intersection),
     sc = plan.scramble,

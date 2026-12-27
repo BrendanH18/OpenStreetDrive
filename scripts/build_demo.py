@@ -98,18 +98,12 @@ PAGE_TITLES = {
 MAX_FILE_BYTES = 100 * 1024 * 1024
 MAX_SITE_BYTES = 1_000_000_000
 COMMIT = re.compile(r"[0-9a-f]{40}")
-# Files the build writes besides the pages and the data: what crawlers read, and the page GitHub
-# Pages serves for an address that does not exist.
-SITE_FILES = ("sitemap.xml", "robots.txt", "404.html")
-
-
-_bundlers: dict[Path, bundle.Bundler] = {}
+_bundler_for = functools.cache(bundle.Bundler)
 
 
 def bundler() -> bundle.Bundler:
     """Joins the modules of the pages in static/ into one script, as server.py does (jev/bundle.py)."""
-    static = ROOT / "static"
-    return _bundlers.setdefault(static, bundle.Bundler(static))
+    return _bundler_for(ROOT / "static")
 
 
 @functools.lru_cache(maxsize=1)
@@ -161,7 +155,10 @@ def not_found_page() -> str:
     )
 
 
+# Files the build writes besides the pages and the data: what crawlers read, and the page GitHub
+# Pages serves for an address that does not exist.
 SITE_FILE_TEXT = {"sitemap.xml": sitemap, "robots.txt": robots, "404.html": not_found_page}
+SITE_FILES = tuple(SITE_FILE_TEXT)
 
 
 def build_commit(value: str | None) -> str | None:
@@ -193,9 +190,9 @@ class DemoPage(HTMLParser):
         self.duplicate_ids: set[str] = set()
         self.demo_markers: list[str | None] = []
         self.session_tokens = 0
-        self.importmaps: list[tuple[str, int]] = []
-        self.modules: list[tuple[str, int]] = []
-        self.preloads: list[tuple[str, int]] = []
+        self.importmaps: list[tuple[str, tuple[int, int]]] = []
+        self.modules: list[tuple[str, tuple[int, int]]] = []
+        self.preloads: list[tuple[str, tuple[int, int]]] = []
         self.styles: list[str] = []
         self.forbidden: list[str] = []
         self.social_images: list[str | None] = []
@@ -214,13 +211,14 @@ class DemoPage(HTMLParser):
 
     def handle_starttag(self, tag, pairs):
         attrs = dict(pairs)
+        position = self.getpos()
         if tag == "html":
             self.languages.append(attrs.get("lang"))
         if tag == "title":
             self._in_title = True
             self.titles.append("")
         if tag == "link" and "modulepreload" in (attrs.get("rel") or "").lower().split():
-            self.preloads.append((attrs.get("href") or "", self.getpos()[0]))
+            self.preloads.append((attrs.get("href") or "", position))
         if tag == "link" and "canonical" in (attrs.get("rel") or "").lower().split():
             # (the one absolute address a page may name: its own published URL)
             self.canonicals.append(attrs.get("href"))
@@ -235,7 +233,7 @@ class DemoPage(HTMLParser):
             self.ids.add(id_)
         if tag == "a" and attrs.get("name"):
             self.ids.add(attrs["name"])
-        line = self.getpos()[0]
+        line = position[0]
         for name, value in attrs.items():
             if value and name in ("href", "src", "action", "poster", "formaction", "xlink:href"):
                 kind = "navigation" if name == "href" and tag in ("a", "area") else "resource"
@@ -269,12 +267,12 @@ class DemoPage(HTMLParser):
         if tag == "script":
             script_type = (attrs.get("type") or "").lower()
             if script_type == "module":
-                self.modules.append((attrs.get("src") or "", line))
+                self.modules.append((attrs.get("src") or "", position))
             if script_type == "importmap":
                 if attrs.get("src"):
                     self.forbidden.append("import maps must be inline")
                 self._in_importmap = True
-                self.importmaps.append(("", line))
+                self.importmaps.append(("", position))
 
     def handle_endtag(self, tag):
         if tag == "script":
@@ -286,8 +284,11 @@ class DemoPage(HTMLParser):
         if self._in_title:
             self.titles[-1] += data
         if self._in_importmap:
-            source, line = self.importmaps[-1]
-            self.importmaps[-1] = (source + data, line)
+            source, position = self.importmaps[-1]
+            self.importmaps[-1] = (source + data, position)
+
+    def stylesheet_paths(self, output: Path, page: Path) -> list[Path]:
+        return [local_target(output, page, url, kind="stylesheet") for url in self.styles]
 
 
 def read_text(path: Path) -> str:
@@ -377,10 +378,10 @@ def verify_importmap(output: Path, page: Path, doc: DemoPage, expected: bundle.P
         raise ValueError(f"{page.name}: expected {'one import map' if expected else 'no import map'}")
     if expected is None:
         return
-    source, line = doc.importmaps[0]
-    if any(module_line < line for _, module_line in doc.modules):
+    source, position = doc.importmaps[0]
+    if any(start < position for _, start in doc.modules):
         raise ValueError(f"{page.name}: import map must precede module scripts")
-    config = decode(source, f"{page.name}:{line}: import map")
+    config = decode(source, f"{page.name}:{position[0]}: import map")
     imports = config.get("imports") if isinstance(config, dict) else None
     if not isinstance(imports, dict) or not all(isinstance(target, str) and target for target in imports.values()):
         raise ValueError(f"{page.name}: invalid import map")
@@ -442,11 +443,14 @@ def verify_pages(output: Path) -> None:
         if modules != [output / expected_module]:
             raise ValueError(f"{page.name}: expected one entry module, {expected_module}")
         verify_preloads(output, page, doc, output / expected_module, joined)
-        styles = [local_target(output, page, url, kind="stylesheet") for url in doc.styles]
+        styles = doc.stylesheet_paths(output, page)
         if len(styles) != len(set(styles)):
             raise ValueError(f"{page.name}: duplicate stylesheets")
         if not {output / stylesheet for stylesheet in expected_styles} <= set(styles):
             raise ValueError(f"{page.name}: missing a required stylesheet")
+        source = DemoPage(read_text(ROOT / "static" / page.name))
+        if doc.styles != [rebase_url(url) for url in source.styles]:
+            raise ValueError(f"{page.name}: stylesheets differ from the source page")
         expected_image_url = f"{DEMO_URL}assets/social.jpg"
         if doc.social_images != [expected_image_url]:
             raise ValueError(f"{page.name}: expected the published social image URL")
@@ -469,7 +473,7 @@ def verify_preloads(
         raise ValueError(
             f"{page.name}: the first module preload must be {'the bundle' if joined else 'the entry module'}"
         )
-    if doc.importmaps and any(line < doc.importmaps[0][1] for _, line in doc.preloads):
+    if doc.importmaps and any(start < doc.importmaps[0][1] for _, start in doc.preloads):
         raise ValueError(f"{page.name}: module preloads must follow the import map")
     if joined:
         expected = {(output / url).resolve() for url in joined.preloads}
@@ -651,7 +655,7 @@ def verify_data(output: Path, maps: list) -> None:
         raise ValueError("Bundled leaderboard differs from the committed data/results.json")
 
 
-def verify(output: Path) -> None:
+def verify(output: Path) -> tuple[int, int]:
     if output.is_symlink():
         raise ValueError("The output directory must not be a symbolic link.")
     output = output.resolve()
@@ -713,6 +717,7 @@ def verify(output: Path) -> None:
         raise ValueError(f"Unexpected file in the demo: {name}")
     verify_code_assets(output, files)
     verify_data(output, maps)
+    return len(files), total
 
 
 REBASED = ("/css/", "/js/", "/vendor/", "/replays/", "/assets/", f"/{bundle.PREFIX}/")
@@ -824,17 +829,9 @@ def assemble(stage: Path, maps: list, assets: dict[str, Path], commit: str | Non
     (stage / "ATTRIBUTION.txt").write_text(ATTRIBUTION, encoding="utf-8")
 
 
-def site_size(output: Path) -> tuple[int, int]:
-    files = [path for path in paths_in(output) if path.is_file()]
-    return len(files), sum(path.stat().st_size for path in files)
-
-
-def check_budget(output: Path, limit: int | None) -> None:
+def check_budget(total: int, limit: int | None) -> None:
     """Fail when the site holds more bytes than the caller's budget."""
-    if limit is None:
-        return
-    _, total = site_size(output)
-    if total > limit:
+    if limit is not None and total > limit:
         raise ValueError(f"The demo is {total} bytes, {total - limit} over the budget of {limit}")
 
 
@@ -857,9 +854,8 @@ def build(output: Path, commit: str | None = None, max_total_bytes: int | None =
         stage = working / "stage"
         stage.mkdir(mode=0o755)
         assemble(stage, maps, assets, commit)
-        verify(stage)
-        check_budget(stage, max_total_bytes)
-        count, size = site_size(stage)
+        count, size = verify(stage)
+        check_budget(size, max_total_bytes)
         check_destination(output)
         if not output.exists():
             stage.rename(output)
@@ -919,7 +915,8 @@ def page_weights(output: Path) -> list[dict]:
     """
     weights = []
     joined = next(iter(output.glob(f"{bundle.PREFIX}/*/{bundle.NAME}")))
-    for page, (module, *styles) in PAGES.items():
+    for page, (module, *_) in PAGES.items():
+        styles = DemoPage(read_text(output / page)).stylesheet_paths(output, output / page)
         entry = output / module
         eager = module_closure(output, [entry])
         everything = module_closure(output, [entry], LAZY_IMPORT)
@@ -931,7 +928,7 @@ def page_weights(output: Path) -> list[dict]:
                 "bundle_bytes": joined.stat().st_size if page in bundle.PAGES else 0,
                 "modules": len(eager),
                 "module_bytes": sum(path.stat().st_size for path in eager),
-                "style_bytes": sum((output / style).stat().st_size for style in styles),
+                "style_bytes": sum(style.stat().st_size for style in styles),
                 "lazy_modules": len(lazy),
                 "lazy_module_bytes": sum(path.stat().st_size for path in lazy),
             }
@@ -973,8 +970,8 @@ def leaderboard_summary(results: dict) -> dict:
 
 
 def report(output: Path, max_total_bytes: int | None = None) -> dict:
-    verify(output)
-    check_budget(output, max_total_bytes)
+    count, size = verify(output)
+    check_budget(size, max_total_bytes)
     output = output.resolve()
     files = [path for path in paths_in(output) if path.is_file()]
     maps = artifact_json(output / "demo-data/catalog.json", list)
@@ -985,8 +982,8 @@ def report(output: Path, max_total_bytes: int | None = None) -> dict:
         "commit": commits[0] if commits else None,
         "leaderboard_sha256": hashlib.sha256((output / "demo-data/results.json").read_bytes()).hexdigest(),
         "leaderboard": leaderboard_summary(artifact_json(output / "demo-data/results.json", dict)),
-        "files": len(files),
-        "total_bytes": sum(path.stat().st_size for path in files),
+        "files": count,
+        "total_bytes": size,
         "by_directory": directory_sizes(output, files),
         "page_weights": page_weights(output),
         "unreachable_modules": unreachable_modules(output),
@@ -1113,9 +1110,8 @@ def main(argv=None):
         if args.list_maps:
             print(json.dumps(catalog(MAPS_DIR)))
         elif args.check:
-            verify(args.output)
-            check_budget(args.output, args.max_total_bytes)
-            count, size = site_size(args.output)
+            count, size = verify(args.output)
+            check_budget(size, args.max_total_bytes)
             print(f"Verified demo in {args.output} ({count} files, {megabytes(size)})")
         elif args.serve is not None:
             verify(args.output)

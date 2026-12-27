@@ -4,6 +4,7 @@ import { $, h, pct, ms, usd, num, copyText, api } from "../common.js";
 import { downloadJson } from "./export.js";
 import { decidedBy, decidedByText } from "../bench/metrics.js";
 import { describe } from "./hud.js";
+import { tabAfter } from "./hud-layout.js";
 import { displaySource, orderedProbabilities } from "./readouts.js";
 import { preference } from "./preferences.js";
 
@@ -18,6 +19,28 @@ function formatLatency(value) {
 const tokenCount = (value) => (Number.isFinite(value) && value >= 0 ? num(value) : "–");
 
 const llmRequest = (d) => (Array.isArray(d?.trace?.request?.messages) ? d.trace.request : null);
+
+// As in jev/llm.py, only Chat Completions accepts a text part without a type.
+function messageText(content, requireType = false) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return;
+  return content
+    .filter(
+      (part) => typeof part?.text === "string" && (part.type === "text" || (!requireType && part.type === undefined)),
+    )
+    .map((part) => part.text)
+    .join("");
+}
+
+function exportPayload(panel, verb) {
+  if (!panel.displayed) {
+    panel.hud.badge(`No decision to ${verb} yet`, "", 1200);
+    return;
+  }
+  const payload = panel.tabPayload();
+  if (payload === undefined) panel.hud.badge("This decision has no data in the selected tab", "", 1200);
+  return payload;
+}
 
 export class Panel {
   constructor(autopilot, hud) {
@@ -46,15 +69,7 @@ export class Panel {
         if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.isComposing) return;
         ev.preventDefault();
         ev.stopPropagation();
-        const i = this.tabButtons.indexOf(b);
-        const next =
-          ev.key === "Home"
-            ? this.tabButtons[0]
-            : ev.key === "End"
-              ? this.tabButtons.at(-1)
-              : this.tabButtons[
-                  (i + (ev.key === "ArrowLeft" ? -1 : 1) + this.tabButtons.length) % this.tabButtons.length
-                ];
+        const next = tabAfter(this.tabButtons, b, ev.key);
         this.selectTab(next.dataset.tab, true);
       });
     }
@@ -279,6 +294,10 @@ export class Panel {
       this.body.replaceChildren(h("pre", {}, "No decision yet. Set a destination and enable autopilot."));
       return;
     }
+    if (!this.pinned) {
+      this.displayedTotals = { ...this.autopilot.totals };
+      this.displayedDecidedBy = decidedByText(decidedBy(this.autopilot));
+    }
     if (this.tab === "state") {
       this.body.replaceChildren(h("pre", {}, d.state ? JSON.stringify(d.state, null, 1) : "No state was recorded."));
     } else if (this.tab === "questions") {
@@ -288,16 +307,23 @@ export class Panel {
         : "No model questions.";
       this.body.replaceChildren(...(request ? this.renderPrompt(request) : [h("pre", {}, questions)]));
     } else if (this.tab === "answers") this.body.replaceChildren(...this.renderAnswers(d));
-    else {
-      this.displayedTotals = { ...this.autopilot.totals };
-      this.body.replaceChildren(...this.renderMeta(d));
-    }
+    else this.body.replaceChildren(...this.renderMeta(d));
   }
 
   renderAnswers(d) {
     const out = [];
     const answers = d.answers || {};
-    if (!Object.keys(answers).length) out.push(h("pre", {}, "Resolved locally; nothing was asked."));
+    const fallback =
+      d.decidedBy === "fallback" || d.meta?.source === "rules_fallback" || d.meta?.fallback || d.meta?.error;
+    if (!Object.keys(answers).length) {
+      const local = d.decidedBy === "local" || d.meta?.source === "local" || d.meta?.source === "rules";
+      const message = fallback
+        ? "No usable model answer. Rules took over."
+        : local
+          ? "Resolved locally. No model was asked."
+          : "No answers were recorded.";
+      out.push(h("pre", {}, message));
+    }
     for (const [qid, a] of Object.entries(answers)) {
       if (!a) continue;
       const title = a.local ? `${qid} (resolved locally)` : qid;
@@ -318,13 +344,16 @@ export class Panel {
       if (Number.isFinite(a.confidence) && a.confidence >= 0 && a.confidence <= 1 && !a.local)
         out.push(h("div", { class: "muted" }, `confidence ${pct(a.confidence)}`));
     }
-    const reply = llmRequest(d) && d.trace.response?.choices?.[0]?.message?.content;
+    const response = llmRequest(d) && d.trace.response;
+    const reply = Array.isArray(response?.content)
+      ? messageText(response.content, true)
+      : messageText(response?.choices?.[0]?.message?.content);
     if (typeof reply === "string") {
       out.push(
         h(
           "div",
           { class: "label", style: { margin: "10px 0 4px" } },
-          d.meta?.error ? "model reply (not used)" : "model reply",
+          fallback ? "model reply (not used)" : "model reply",
         ),
       );
       out.push(h("pre", {}, reply || "(empty)"));
@@ -338,7 +367,9 @@ export class Panel {
   // LLM endpoint drivers: the chat messages exactly as sent (the key never reaches the browser).
   renderPrompt(request) {
     const out = [h("div", { class: "muted" }, `${request.model} · POST ${request.url}`)];
-    for (const m of request.messages) {
+    const system = messageText(request.system, true);
+    const messages = system ? [{ role: "system", content: system }, ...request.messages] : request.messages;
+    for (const m of messages) {
       out.push(
         h("div", { class: "label", style: { margin: "8px 0 4px" } }, m.role),
         h("pre", {}, typeof m.content === "string" ? m.content : JSON.stringify(m.content, null, 1)),
@@ -375,8 +406,7 @@ export class Panel {
       `${t.decisions} decisions · ${t.calls} live calls · ${num(t.tokens)} tokens · ${usd(t.cost)}`,
     ]);
     // (who made them, for every driver but Rules: bench/metrics.js)
-    const decided = decidedByText(decidedBy(this.autopilot));
-    if (decided) rows.push(["decided by", decided]);
+    if (this.displayedDecidedBy) rows.push(["decided by", this.displayedDecidedBy]);
     const kv = h("div", { class: "kv" });
     for (const [k, v] of rows) kv.append(h("span", { class: "label" }, k), h("span", {}, String(v ?? "–")));
     return [kv];
@@ -398,32 +428,17 @@ export class Panel {
 
   // Saves the displayed tab as a JSON file named for the tab ("jev-decision-state.json").
   downloadJson() {
-    if (!this.displayed) {
-      this.hud.badge("No decision to download yet", "", 1200);
-      return false;
-    }
-    const payload = this.tabPayload();
-    if (payload === undefined) {
-      this.hud.badge("This decision has no data in the selected tab", "", 1200);
-      return false;
-    }
+    const payload = exportPayload(this, "download");
+    if (payload === undefined) return false;
     downloadJson(`jev-decision-${this.displayedTab}.json`, payload);
     this.hud.badge(`Saved ${this.displayedTab} JSON`, "", 1200);
     return true;
   }
 
   async copyJson() {
-    const d = this.displayed;
-    if (!d) {
-      this.hud.badge("No decision to copy yet", "", 1200);
-      return;
-    }
+    const payload = exportPayload(this, "copy");
+    if (payload === undefined) return;
     const tab = this.displayedTab;
-    const payload = this.tabPayload();
-    if (payload === undefined) {
-      this.hud.badge("This decision has no data in the selected tab", "", 1200);
-      return;
-    }
     this.hud.badge(
       (await copyText(JSON.stringify(payload, null, 2))) ? `Copied ${tab} JSON` : "Clipboard is unavailable",
       "",
@@ -442,8 +457,15 @@ export class Panel {
     let curl;
     if (request) {
       const { url, api_key_env: keyEnv, ...payload } = request;
-      const body = JSON.stringify(payload, null, 2);
-      curl = `curl -s --url ${shellQuote(url)} \\\n${/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(keyEnv || "") ? `  -H "Authorization: Bearer $${keyEnv}" \\\n` : ""}  -H "Content-Type: application/json" \\\n  -d ${shellQuote(body)}`;
+      // Older recordings carry the Messages URL but predate the API and version fields.
+      const { api, anthropic_version: version = "2026-10-21" } = d.trace.meta ?? {};
+      const anthropic = api ? api === "anthropic" : llmRequest(d) && url.endsWith("/messages");
+      const args = [`curl -s --url ${shellQuote(url)}`];
+      if (anthropic) args.push(`-H ${shellQuote(`anthropic-version: ${version}`)}`);
+      if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(keyEnv || ""))
+        args.push(`-H "${anthropic ? "x-api-key:" : "Authorization: Bearer"} $${keyEnv}"`);
+      args.push('-H "Content-Type: application/json"', `-d ${shellQuote(JSON.stringify(payload, null, 2))}`);
+      curl = args.join(" \\\n  ");
     } else {
       const body = JSON.stringify({ model: "jev-latest", state: d.state, questions: d.questions }, null, 2);
       curl = `curl -s https://api.typesafe.ai/v1/systemone \\\n  -H "Authorization: Bearer $TYPESAFE_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d ${shellQuote(body)}`;

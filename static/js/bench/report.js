@@ -1,6 +1,7 @@
 // Markdown summaries of a finished benchmark or arena run, shared by the Node runners' --summary
 // (scripts/run_summary.mjs, for a CI job summary or a pull request comment) and the /bench page's
 // Markdown export. Display only: nothing here enters a saved report.
+import { plural } from "../spelling.js";
 import { FEATURE_METRICS } from "../sim/features/index.js";
 import { isHeldoutRun } from "./heldout.js";
 import { decidedByText, decidedByTotals } from "./metrics.js";
@@ -55,7 +56,6 @@ function routeVerdict(result, drifted) {
   return parts.join("; ");
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const sum = (results, key) => results.reduce((total, result) => total + (Number(result[key]) || 0), 0);
 
 // "Scores: progress 100% · pace 41.5 · comfort 58.0 · margin 71.3 · lost 48.2 s/km", or null.
@@ -72,10 +72,10 @@ export function scoreDistributionLine(results) {
   return dist.quartiles ? `Score spread: ${dist.text}` : null;
 }
 
-// The lowest-scoring comfort or margin habit across a run, or null when unmeasured.
+// The comfort or margin measure with the lowest mean fraction retained.
 export function weakestHabitLine(results) {
   const [weakest] = partMeans(results);
-  return weakest ? `Costliest habit: ${weakest.label} (${Math.round(weakest.mean * 100)}%)` : null;
+  return weakest ? `Weakest measure: ${weakest.label} (${Math.round(weakest.mean * 100)}% retained)` : null;
 }
 
 // "Driven: 4.21 km · 1 collision (1 at fault) · 0.48 violations per km", from the drives' own fields.
@@ -95,15 +95,24 @@ export function totalsLine(results) {
 }
 
 // Who decided (model drivers only) and what the run cost, or nothing for Rules.
-export function decisionLines(results) {
+export function decisionLines(results, summary) {
   const lines = [];
   const shares = decidedByText(decidedByTotals(results));
   if (shares) lines.push(`Decisions: ${sum(results, "decisions")} (${shares})`);
-  const cost = sum(results, "cost_usd");
-  if (cost > 0)
+  // Arena keeps a single verdict per drive. Repeated and interrupted attempts can add to the bill.
+  const extra = summary?.additional_attempt_cost_usd;
+  const hasExtraCost = Number.isFinite(extra) && extra > 0 && Number.isFinite(summary.cost_usd);
+  if (hasExtraCost)
     lines.push(
-      `Cost: $${cost.toFixed(4)} over ${plural(sum(results, "calls"), "call")} and ${sum(results, "tokens").toLocaleString("en-US")} tokens`,
+      `All attempts together cost $${summary.cost_usd.toFixed(6)}, including $${extra.toFixed(6)} for additional attempts`,
     );
+  const cost = sum(results, "cost_usd");
+  if (cost > 0) {
+    const usage = results.every((r) => Number.isFinite(r.calls) && Number.isFinite(r.tokens))
+      ? ` over ${plural(sum(results, "calls"), "call")} and ${sum(results, "tokens").toLocaleString("en-US")} tokens`
+      : "";
+    lines.push(`${hasExtraCost ? "Drives with verdicts cost" : "Cost:"} $${cost.toFixed(4)}${usage}`);
+  }
   return lines;
 }
 
@@ -174,6 +183,9 @@ export function runSummaryMarkdown({
   title,
   conditions = [],
   results,
+  summary,
+  config,
+  heldout = false,
   kind = "route",
   idOf = (result) => result.id,
   drifted = [],
@@ -209,7 +221,7 @@ export function runSummaryMarkdown({
     flaggedLine(finished),
     parkingLine(finished),
     mapsLine(finished),
-    ...decisionLines(finished),
+    ...decisionLines(finished, kind === "drive" ? summary : null),
   ])
     if (line) lines.push(`${markdownCell(line)}.`, "");
   if (stopped) lines.push(`Stopped early: ${markdownCell(stopped)}.`, "");
@@ -226,7 +238,7 @@ export function runSummaryMarkdown({
     if (flagged.length > limit) lines.push("", `${flagged.length - limit} more are listed in the job log.`);
     lines.push("");
   }
-  const lowest = lowestScores(results, { idOf });
+  const lowest = heldout || isHeldoutRun({ config, results }) ? null : lowestScores(results, { idOf });
   if (lowest?.length) {
     lines.push(
       `Lowest-scoring passes:`,
@@ -243,11 +255,12 @@ export function runSummaryMarkdown({
 
 // The conditions line of a benchmark config: map, preset, weather and the nondefault options.
 export function benchConditions(config) {
+  const plan = Array.isArray(config.seeds) && config.seeds.length && isHeldoutRun({ config });
   return [
-    config.map,
+    ...(config.map ? [config.map] : []),
     config.features || "bare",
     config.weather || "dry",
-    ...(config.heldout ? [`held-out seeds ${config.seeds.join(", ")}`] : [`seed ${config.seed}`]),
+    ...(plan ? [`held-out seeds ${config.seeds.join(", ")}`] : config.seed == null ? [] : [`seed ${config.seed}`]),
     ...(config.hour !== undefined ? [`hour ${config.hour}`] : []),
     ...(config.park ? ["parking"] : []),
     ...(config.without?.length ? [`without ${config.without.join(", ")}`] : []),
@@ -263,12 +276,14 @@ export function benchConditions(config) {
 export function savedRunHeading(report) {
   if (report?.config && Array.isArray(report.results) && report.results.every((r) => typeof r?.id === "string")) {
     const config = report.config;
+    const heldout = isHeldoutRun(report);
     return {
-      title: `${config.heldout ? "Held-out benchmark" : "Benchmark"}: ${config.brain ?? "unknown driver"}`,
+      title: `${heldout ? "Held-out benchmark" : "Benchmark"}: ${config.brain ?? "unknown driver"}`,
       conditions: benchConditions(config),
       kind: "route",
       idOf: (result) => result.id,
-      notes: config.heldout
+      heldout,
+      notes: heldout
         ? ["Held-out routes: report them apart and never debug against them (docs/rules-baseline.md)"]
         : [],
     };
@@ -280,10 +295,14 @@ export function savedRunHeading(report) {
       conditions: [summary.set ?? "challenges", `${summary.track ?? "guarded"} track`],
       kind: "drive",
       idOf: (result) => result.challenge,
+      heldout: isHeldoutRun(report),
       notes: [],
     };
   return null;
 }
+
+export const replayDrifted = ({ model_recording: tape }) =>
+  tape?.mode === "replay" && (!tape.exact || tape.same_result !== true);
 
 // The Markdown summary of a saved report, as its runner would have written it.
 // `notes` are added after the heading's own (the page adds its comparison with another run). A held-out
@@ -291,17 +310,19 @@ export function savedRunHeading(report) {
 export function savedRunMarkdown(report, { notes = [], scoreBreakdown = false } = {}) {
   const heading = savedRunHeading(report);
   if (!heading) throw new Error("Not a saved benchmark or arena report.");
-  const finished = report.results.filter((result) => !result.stopped);
+  const drifted = report.results.filter(replayDrifted).map(heading.idOf);
+  const stopped = report.stopped || report.config?.stopped;
   const extra =
-    scoreBreakdown && !isHeldoutRun(report)
-      ? [scoreDistributionLine(finished), weakestHabitLine(finished)].filter(Boolean)
+    scoreBreakdown && !heading.heldout
+      ? [scoreDistributionLine(report.results), weakestHabitLine(report.results)].filter(Boolean)
       : [];
   return runSummaryMarkdown({
     ...heading,
     notes: [...heading.notes, ...extra, ...notes],
     results: report.results,
-    stopped:
-      typeof report.stopped === "string" ? report.stopped : report.config?.stopped ? "stopped from the page" : null,
+    summary: report.summary,
+    drifted,
+    stopped: stopped === true ? "stopped from the page" : stopped,
     suiteVersion: report.suite_version,
   });
 }

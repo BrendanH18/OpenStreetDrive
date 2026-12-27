@@ -1,12 +1,11 @@
-import { scoredResult } from "./columns.js";
+import { hashText } from "../brain/recording.js";
+import { ROUTE_TAGS, scoredResult } from "./columns.js";
 import { isHeldoutRoute, isHeldoutRun } from "./heldout.js";
 import { paceParts, scoreLoss, weakestPart } from "./score-display.js";
 import { driveScores } from "./scores.js";
 import { compatibleSuiteVersions, suiteVersion } from "./suite-version.js";
 
-const ROUTE_TAGS = ["length_m", "signals", "stops", "lefts", "rights"];
-
-function routeComparisonIssue(current, baseline) {
+function routeComparisonIssue(current, baseline, overlapOnly) {
   const a = current.results;
   const b = baseline.results;
   if (
@@ -20,20 +19,25 @@ function routeComparisonIssue(current, baseline) {
     return "route identity unavailable";
   const byId = new Map(b.map((result) => [result.id, result]));
   const ids = new Set(a.map((result) => result.id));
-  if (a.length !== b.length || ids.size !== a.length || byId.size !== b.length || a.some(({ id }) => !byId.has(id)))
-    return "completed routes";
+  if (ids.size !== a.length || byId.size !== b.length) return "completed routes";
+  if (!overlapOnly && (a.length !== b.length || a.some(({ id }) => !byId.has(id)))) return "completed routes";
   // The fingerprint covers the whole generated suite, so it only identifies the driven routes of a
   // complete run. Subset (--only) runs fall back to the per-route geometry tags.
   const whole = (run) => run.manifest?.suite && !run.manifest.suite.only;
   const aSha = whole(current) && current.manifest.suite.route_sha;
   const bSha = whole(baseline) && baseline.manifest.suite.route_sha;
-  if (aSha && bSha) return aSha === bSha ? null : "route fingerprints";
+  if (aSha && bSha) {
+    if (aSha !== bSha) return "route fingerprints";
+    if (!overlapOnly) return null;
+  }
   // Older runs have no fingerprint. Match the same geometry tags as the offline inspector.
   for (const { id, tags } of a) {
+    if (!byId.has(id)) continue;
     const other = byId.get(id).tags;
     for (const key of ROUTE_TAGS) {
       const x = tags?.[key];
       const y = other?.[key];
+      if (overlapOnly && (x == null || y == null)) continue;
       const valid = key === "length_m" ? Number.isFinite : Number.isInteger;
       if (!valid(x) || x < 0 || !valid(y) || y < 0) return "route identity unavailable";
       if (x !== y) return "route tags";
@@ -54,16 +58,25 @@ export function comparisonIssue(current, baseline) {
   if (!compatibleSuiteVersions(current, baseline))
     return `The selected run uses suite ${suiteVersion(baseline)}. Deltas require compatible suite versions.`;
   if (!current?.config || !baseline?.config) return "Benchmark conditions are unavailable. Deltas are hidden.";
+  const differences = benchmarkDifferences(current, baseline);
+  return differences.length ? `Benchmark conditions differ (${differences.join(", ")}). Deltas are hidden.` : null;
+}
+
+// Offline comparisons can join just the overlapping drives, including older rows with no geometry.
+export function benchmarkDifferences(current, baseline, { overlapOnly = false, mapId = (map) => map } = {}) {
   const a = current.config;
   const b = baseline.config;
   const differences = [];
   const test = (name, x, y) => {
     if (x !== undefined && y !== undefined && x !== y) differences.push(name);
   };
-  if (Array.isArray(a.bbox) && Array.isArray(b.bbox)) test("map", a.bbox.join(","), b.bbox.join(","));
-  else test("map", a.map, b.map);
+  const bounds = Array.isArray(a.bbox) && Array.isArray(b.bbox);
+  if (bounds) test(overlapOnly ? "map bounds" : "map", a.bbox.join(","), b.bbox.join(","));
+  if (!bounds || overlapOnly) test("map", mapId(a.map), mapId(b.map));
   test("map pack", a.pack, b.pack);
-  test("map fingerprint", current.manifest?.maps?.[a.map]?.fingerprint, baseline.manifest?.maps?.[b.map]?.fingerprint);
+  const fingerprint = ({ manifest, config }) =>
+    manifest?.maps?.[config.map]?.fingerprint ?? manifest?.maps?.[mapId(config.map)]?.fingerprint;
+  test("map fingerprint", fingerprint(current), fingerprint(baseline));
   test("JavaScript engine", a.engine?.split(" ")[0], b.engine?.split(" ")[0]);
   test("traffic", a.npcs, b.npcs);
   test("clock mode", a.mode, b.mode);
@@ -78,11 +91,13 @@ export function comparisonIssue(current, baseline) {
   test("hour", a.hour ?? (a.features === "city" ? 15.5 : null), b.hour ?? (b.features === "city" ? 15.5 : null));
   test("covering row", a.cover ?? null, b.cover ?? null);
   test("feature exclusions", [...(a.without || [])].sort().join(","), [...(b.without || [])].sort().join(","));
-  if (current.complete === false || baseline.complete === false) differences.push("a run is in progress");
-  if (stoppedEarly(current) || stoppedEarly(baseline)) differences.push("a run stopped before its suite finished");
-  const routeIssue = routeComparisonIssue(current, baseline);
+  if (!overlapOnly) {
+    if (current.complete === false || baseline.complete === false) differences.push("a run is in progress");
+    if (stoppedEarly(current) || stoppedEarly(baseline)) differences.push("a run stopped before its suite finished");
+  }
+  const routeIssue = routeComparisonIssue(current, baseline, overlapOnly);
   if (routeIssue) differences.push(routeIssue);
-  return differences.length ? `Benchmark conditions differ (${differences.join(", ")}). Deltas are hidden.` : null;
+  return differences;
 }
 
 export function validateRunInputs({ count, npcs, seed, mode, weather, heldout }, weatherNames, { form = false } = {}) {
@@ -114,8 +129,8 @@ const COMPARE = {
 // `signals>=2`, `ttc<2`) must hold for the route's tags or its measured and display-score fields
 // (a route without the field does not match). What a score lost and to what is never searched among
 // held-out routes: they are not diagnosed one by one (docs/rules-baseline.md).
-export function routeMatches(query, scenario, result) {
-  const explained = result && !isHeldoutRoute(scenario.id);
+export function routeMatches(query, scenario, result, heldout = false) {
+  const explained = result && !heldout && !result.heldout && !isHeldoutRoute(scenario.id);
   const verdict = result ? (result.pass ? "verdict:pass" : "verdict:fail") : "verdict:pending";
   const parking = result?.no_space
     ? "parking:no-space"
@@ -137,8 +152,10 @@ export function routeMatches(query, scenario, result) {
       values = {
         ...(scenario.tags || {}),
         ...(result ? scoredResult(result) : {}),
-        ...(loss ? { score_loss: loss.lost } : {}),
-        ...(pace ? { stopped_share: pace.stopped_share, moving_kmh: pace.moving_kmh } : {}),
+        weakest_part: weak?.part,
+        score_loss: loss?.lost,
+        stopped_share: pace?.stopped_share,
+        moving_kmh: pace?.moving_kmh,
       };
     }
     const value = values[ALIASES[name] ?? name];
@@ -207,11 +224,12 @@ function mapOption({ map, bbox }, maps) {
 }
 
 // The bench_node.mjs command that reruns `ids` under `config`'s conditions (the map, preset, weather,
-// seed, count, traffic, track and options a saved run was made with). Null for a run whose map is not
-// known and for a held-out run: its routes are never rerun to debug them (docs/rules-baseline.md).
-export function rerunCommand(config, ids, maps = []) {
+// seed, count, traffic, track and options a saved run was made with). The runner only supports lockstep.
+// Held-out routes are never rerun to debug them (docs/rules-baseline.md).
+export function rerunCommand(config, ids, maps = [], results = []) {
+  if (config.mode === "realtime" || isHeldoutRun({ config, results }) || ids.some(isHeldoutRoute)) return null;
   const map = mapOption(config, maps);
-  if (!map || isHeldoutRun({ config })) return null;
+  if (!map) return null;
   const flags = [
     ["--map", map],
     ["--brain", config.brain && config.brain !== "rules" ? config.brain : null],
@@ -244,7 +262,7 @@ export function runConditionsText(run) {
   if (!c) return "";
   return [
     c.map_label || c.map,
-    c.brain,
+    c.model ? `${c.brain} (${c.model})` : c.brain,
     c.features || "bare",
     c.weather || "dry",
     c.heldout ? `held-out seeds ${(c.seeds || []).join(", ")}` : `seed ${c.seed}`,
@@ -319,7 +337,7 @@ export function benchmarkDownloadName(config, extension, { stopped = false, driv
     .filter(Boolean)
     .join("-")
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .slice(0, 100);
-  return `jev-benchmark-${slug}.${extension}`;
+    .replace(/[^a-z0-9_-]+/g, "-");
+  const suffix = slug.length > 100 ? `-${hashText(slug)}` : "";
+  return `jev-benchmark-${slug.slice(0, 100 - suffix.length)}${suffix}.${extension}`;
 }

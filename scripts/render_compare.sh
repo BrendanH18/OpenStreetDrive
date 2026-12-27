@@ -34,6 +34,7 @@ case "${1:-}" in
 esac
 base=$1
 shift
+command -v sfw >/dev/null || { echo "render_compare: Socket Firewall (sfw) is required" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 playwright=${PLAYWRIGHT:-playwright==1.65.3}
 work=$(mktemp -d)
@@ -50,8 +51,16 @@ git -C "$root" archive "$base" | tar -x -C "$work"
 serve() { # DIR PORT
     # setsid: a process group to stop as one. 9>&-: never hold boat-check's lock open, or a later
     # check would wait on a server this script left behind.
-    setsid bash -c 'cd "$1" && PORT=$2 exec uv run --quiet server.py' _ "$1" "$2" >"$work/server-$2.log" 2>&1 9>&- &
-    pids+=($!)
+    setsid bash -c 'cd "$1" && PORT=$2 exec sfw uv run --quiet server.py' _ "$1" "$2" >"$work/server-$2.log" 2>&1 9>&- &
+    local pid=$!
+    pids+=("$pid")
+    for _ in $(seq 120); do
+        kill -0 "$pid" 2>/dev/null || break
+        curl -fs "http://127.0.0.1:$2/" >/dev/null && return 0
+        sleep 1
+    done
+    cat "$work/server-$2.log" >&2
+    return 1
 }
 base_port=${BASE_PORT:-8323}
 head_port=${HEAD_PORT:-8322}
@@ -61,15 +70,8 @@ for port in "$base_port" "$head_port"; do
 done
 serve "$work" "$base_port"
 serve "$root" "$head_port"
-for port in "$head_port" "$base_port"; do
-    for _ in $(seq 120); do
-        curl -fs "http://127.0.0.1:$port/" >/dev/null && break
-        sleep 1
-    done
-    curl -fs "http://127.0.0.1:$port/" >/dev/null || { cat "$work/server-$port.log"; exit 1; }
-done
-uv run --quiet --with "$playwright" python -m playwright install --with-deps chromium >/dev/null 2>&1 ||
-    uv run --quiet --with "$playwright" python -m playwright install chromium >/dev/null
 cd "$root"
-uv run --quiet --with "$playwright" python scripts/render_profile.py \
+echo "render_compare: Playwright's Chromium and OS dependency downloads are outside the uv package check" >&2
+sfw uv run --quiet --with "$playwright" python -m playwright install --with-deps chromium >&2
+sfw uv run --quiet --with "$playwright" python scripts/render_profile.py \
     --url "base=http://127.0.0.1:$base_port" --url "head=http://127.0.0.1:$head_port" "$@"

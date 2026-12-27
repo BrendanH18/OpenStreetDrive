@@ -1,18 +1,10 @@
-// A newcomer's hints: when each step counts as done, which one shows, where its hint stands, and the
-// keyboard drawn in the help (ui/first-drive.js, ui/help-view.js), without a browser.
-// node --experimental-default-type=module scripts/test_first_drive.mjs
 import { FIRST_STEPS, FirstDriveSteps, firstDrivePreference, holds, placeHint } from "../static/js/ui/first-drive.js";
 import { KEY_WORDS, keyboardCaps } from "../static/js/ui/help-view.js";
 import { SHORTCUT_KEYS } from "../static/js/ui/input.js";
 import { BINDING_PRESETS, DEFAULT_BINDINGS } from "../static/js/ui/key-bindings.js";
+import { test } from "./named_checks.mjs";
 import assert from "./safe_assert.mjs";
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 const drive = (more = {}) => ({
   speed: 0,
   steer: 0,
@@ -26,7 +18,7 @@ const drive = (more = {}) => ({
 // Holds a reading for `seconds` and returns the steps that finished.
 const hold = (steps, now, seconds) => {
   const done = [];
-  for (let t = 0; t < seconds; t += 0.1) done.push(...steps.watch(now, 0.1));
+  for (let tick = 0; tick < seconds * 10; tick++) done.push(...steps.watch(now, 0.1));
   return done;
 };
 
@@ -46,6 +38,15 @@ test("a newcomer goes through the four steps in order, one at a time", () => {
   assert.deepEqual(steps.watch(drive({ reviewing: true }), 0.1), ["rewind"]);
   assert.deepEqual(steps.left, []);
   assert.equal(steps.next(drive({ recorded: 40 })), null);
+});
+
+test("steering alone cannot finish the first hint until the car travels over 12 m", () => {
+  const steps = new FirstDriveSteps();
+  const steering = drive({ speed: 2, steer: 0.1 });
+  assert.deepEqual(steps.watch(steering, 1), []);
+  assert.equal(steps.next(steering), "go");
+  assert.deepEqual(steps.watch(steering, 5), []); // exactly 12 m
+  assert.deepEqual(steps.watch(steering, 0.1), ["go"]);
 });
 
 test("what is done unprompted, or while watching, is never asked for", () => {
@@ -137,5 +138,4 @@ test("the drawn keyboard names every one-key shortcut, and marks the driving key
   assert.equal(arrows.find((cap) => cap.key === "w").driving, false);
 });
 
-console.log(`${passed} first-drive and help tests passed`);
 process.exit(0);

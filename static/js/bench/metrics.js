@@ -2,10 +2,10 @@
 // comfort (acceleration, jerk, lateral acceleration), lane keeping, legality, and progress.
 // Kinematics are sampled every 0.1 s so the numbers describe the car, not integration noise.
 
+import { recordHardBrake, reportedOffRoadSeconds } from "../sim/drive-score.js";
 import { featureFailures, featureMetrics, featureVerdicts } from "../sim/features/index.js";
 
 const SAMPLE_S = 0.1;
-const HARD_BRAKE = -3.5; // m/s^2, sustained for 0.2 s counts as a hard brake
 const SPEEDING = 1.1; // over 110% of the limit counts as speeding
 
 export class DriveMetrics {
@@ -23,7 +23,7 @@ export class DriveMetrics {
     this.maxJerk = 0;
     this.maxLatAccel = 0;
     this.hardBrakes = 0;
-    this.hardFor = 0;
+    this.brakingFor = 0;
     this.latSq = 0;
     this.latN = 0;
     this.maxLat = 0;
@@ -77,10 +77,7 @@ export class DriveMetrics {
       const a = (v - this.lastV) / h;
       this.maxAccel = Math.max(this.maxAccel, a);
       this.maxDecel = Math.min(this.maxDecel, a);
-      if (a < HARD_BRAKE) {
-        this.hardFor += h;
-        if (this.hardFor >= 0.2 && this.hardFor - h < 0.2) this.hardBrakes++;
-      } else this.hardFor = 0;
+      recordHardBrake(this, a, h);
       if (this.lastA !== null) {
         const j = (a - this.lastA) / h;
         this.jerkSq += j * j;
@@ -125,7 +122,7 @@ export class DriveMetrics {
       ...featureMetrics(world, v, "rearTraffic"),
       ...featureMetrics(world, v, "late"),
       ...featureMetrics(world, v, "junctions"),
-      off_road_s: r(v.off_road_s),
+      off_road_s: reportedOffRoadSeconds(v.off_road_s),
       safety_brakes: v.safety_brakes,
       deadlocks: v.deadlock_overrides,
       fallbacks: v.fallbacks,

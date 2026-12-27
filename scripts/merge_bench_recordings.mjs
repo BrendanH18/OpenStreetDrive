@@ -18,6 +18,7 @@ import {
   isDateTime,
   isId,
   isRecord,
+  manifestPackIssue,
   MAX_RECORDING_BYTES,
   readArtifactJson,
   readRecordingJson,
@@ -79,6 +80,7 @@ function readPart(path) {
     canonicalJson(manifest) !== canonicalJson(header.manifest) ||
     canonicalJson(config) !== canonicalJson(header.bench) ||
     canonicalJson(config) !== canonicalJson(manifest.suite.config) ||
+    manifestPackIssue(manifest) ||
     manifest.cost_usd !== cost ||
     report.suite_version !== header.suite_version ||
     report.results.some((result) => result.suite_version !== report.suite_version) ||
@@ -86,11 +88,12 @@ function readPart(path) {
   )
     throw mismatched(path, "report, tape and manifest disagree");
   const { recorded_at: _recordedAt, manifest: _manifest, ...identity } = header;
+  const { suite: _suite, cost_usd: _cost, ...provenance } = manifest;
   return {
     report,
     tape,
     path,
-    identity: canonicalJson({ identity, config, maps: manifest.maps, source: manifest.source_commit }),
+    identity: canonicalJson({ identity, provenance }),
   };
 }
 
@@ -150,7 +153,7 @@ function merge(paths, reportPath, recordingPath, suitePath, dryRun) {
   for (const part of parts) {
     const { report, tape } = part;
     if (part.identity !== first.identity)
-      throw mismatched(part.path, "the parts must share source, engine, driver, map and suite");
+      throw mismatched(part.path, "the parts must share source, engine, driver, prompt, map and suite");
     const partSha = report.manifest.suite.route_sha;
     if (partSha ? partSha !== routeSha : !reference)
       throw mismatched(part.path, "a part generated a different seeded suite");

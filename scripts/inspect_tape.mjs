@@ -1,11 +1,12 @@
 // Inspect stored decision queues without starting a server or reconstructing a request.
-import { HELDOUT_SEEDS } from "../static/js/bench/heldout.js";
+import { isHeldoutRun, isWholeHeldoutSet } from "../static/js/bench/heldout.js";
 import { suiteVersion } from "../static/js/bench/suite-version.js";
 import { ModelRecording, canonicalJson, sameResult } from "../static/js/brain/recording.js";
 import { parseArenaTape } from "./arena_tape.mjs";
-import { checkMode, commaList, isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
+import { checkMode, commaList, isMain, parseOptions, showHelp, wholeNumber } from "./cli_tools.mjs";
 import { LOCAL_RECORDING_FORMAT } from "./local_recording.mjs";
 import { MAX_RECORDING_BYTES, isId, isRecord, parseArtifactJson, readRecordingJson } from "./recording_artifacts.mjs";
+import { mapId } from "./run_groups.mjs";
 
 const USAGE = `Inspect saved decisions offline. Reports never include prompts, response bodies or error messages.
 
@@ -47,13 +48,7 @@ function openTape(raw) {
       ...Object.keys(tape.scenarios ?? {}),
     ]),
   ];
-  const heldout =
-    !arena &&
-    (config.heldout === true ||
-      [header.seed, config.seed, ...(Array.isArray(config.seeds) ? config.seeds : [])].some(
-        (seed) => (typeof seed === "number" || typeof seed === "string") && HELDOUT_SEEDS.includes(Number(seed)),
-      ) ||
-      ids.some((id) => HELDOUT_SEEDS.includes(Number(/^s(\d+)-\d+$/.exec(id)?.[1]))));
+  const heldout = !arena && isHeldoutRun(tape);
   const fingerprints = arena ? header.maps : { [header.map ?? config.map ?? "map"]: header.map_sha };
   const maps = Object.fromEntries(Object.entries(fingerprints).map(([id, hash]) => [id, text(hash)]));
   return {
@@ -126,9 +121,22 @@ function coverage(input, ids) {
   const complete =
     target !== null &&
     target > 0 &&
-    totals.passed + totals.failed === target &&
+    ids.length === target &&
+    totals.unknown_verdict === 0 &&
     totals.incomplete === 0 &&
     totals.unexpected === 0;
+  if (input.heldout) {
+    const map = mapId(tape.header.bench.map ?? tape.header.map ?? tape.header.manifest?.suite?.config?.map);
+    const routes = ids.map((id) => ({ id }));
+    if (
+      !complete ||
+      !isWholeHeldoutSet(routes, map) ||
+      ids.some((id) => results[id].stopped || (results[id].id !== undefined && results[id].id !== id))
+    ) {
+      const { finished, incomplete, unexpected } = totals;
+      return { finished, incomplete, unexpected, expected: target, complete, unlisted };
+    }
+  }
   return { ...totals, expected: target, complete, unlisted, ...(input.heldout ? {} : { missing }) };
 }
 
@@ -401,9 +409,12 @@ async function readInput(path) {
 function render(report) {
   const { provenance, coverage, heldout, drives, baseline, comparison } = report;
   const show = JSON.stringify;
+  const progress = `${coverage.finished}/${coverage.expected ?? "?"} finished`;
   const lines = [
     `${heldout ? "Held-out " : ""}${provenance.kind} recording for ${show(provenance.driver)} (${show(provenance.track)}, ${show(provenance.suite)})`,
-    `${coverage.finished}/${coverage.expected ?? "?"} finished · ${coverage.passed} passed · ${coverage.failed} failed · ${coverage.unknown_verdict} unknown verdicts`,
+    coverage.passed === undefined
+      ? progress
+      : `${progress} · ${coverage.passed} passed · ${coverage.failed} failed · ${coverage.unknown_verdict} unknown verdicts`,
     `Coverage ${coverage.complete ? "complete" : "unverified"} · ${coverage.incomplete} incomplete · ${coverage.unexpected} unexpected`,
   ];
   if (provenance.source_commit)
@@ -460,10 +471,7 @@ async function main(argv) {
     ["tape", "against", "drive", "request", "limit", "check"],
     ["json", "requests"],
   );
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   if (!args.tape) throw new Error("--tape is required. Use --help for usage.");
   if (args.tape === "-" && args.against === "-") throw new Error("Read only one recording from stdin.");
   if (args.request && args.requests) throw new Error("Choose --request or --requests.");

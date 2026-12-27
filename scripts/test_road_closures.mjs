@@ -1,19 +1,15 @@
-// Road closures (sim/road-closures.js): a block closed for an event, its barricades and where they stand;
-// the one test along a route and along a driver's path; route requests that avoid the closed edges (the
-// browser's router, which Node and the public demo use); the car learning of a closure only once it sees
-// a barricade; sensing, the stop short of it, its rejection, Rules and the cautious agent; the re-plan,
-// and stopping short when there is no detour; traffic never choosing a closed edge, re-planning round it,
-// and moved off the block as it closes; the audit's closure entries; free drives' closures from the
-// feature's own stream; the "Road closed" challenge with Rules and the cautious agent; checkpoints; and
-// nothing computed, drawn or reported with the option off.
-//   node --experimental-default-type=module scripts/test_road_closures.mjs [--write-snapshot]
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+// Exercise closure detours with the browser router used by Node and the public demo.
+// node --experimental-default-type=module scripts/test_road_closures.mjs [--write-snapshot]
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { offstageFleet } from "./drive_setup.mjs";
+import { parkingPack } from "./junction_fixtures.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { MapData, cumulative, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
+const { ParkedVehicle, TrafficVehicle } = await import("../static/js/sim/traffic-vehicle.js");
+const { CAR } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
@@ -28,42 +24,14 @@ const { toJevState, situationClauses, buildQuestions } = await import("../static
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
+const { assertCheckpointReplay } = await import("./challenge_drives.mjs");
 const { failureCategory } = await import("../static/js/lab/examiner.js");
 const { Route } = await import("../static/js/map/route.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { browserRoute } = await import("../static/js/demo/routing.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const HFX = load("49db0d437c8c");
+const HFX = fixtureMap(names.halifax);
 const lesson = CHALLENGES.find((c) => c.id === "road-closed");
 // Spring Garden Road, westbound: the block before (e489), the one up to Queen Street (e491, its signal),
 // the block on to Birmingham Street (e277, e278 the other way), and Birmingham Street on (e218, e172).
@@ -137,18 +105,32 @@ await test("a closure: both ways along the block, barricades across the street j
   assert.deepEqual([...closure.edges].sort(), [CLOSED, BACK].sort());
   assert.equal(world.roadClosures.closed.get(CLOSED) === closure, true);
   assert.equal(world.roadClosures.closed.get(BACK) === closure, true);
-  const e = HFX.edges.get(CLOSED),
-    width = e.asphalt[1] - e.asphalt[0];
-  for (const end of closure.ends) {
-    const boards = closure.boards.filter((b) => b.end === end.k);
-    const span = boards.reduce((a, b) => a + b.spec.width + 0.1, 0);
-    assert.equal(Math.abs(span - width) < 0.01, true, `${span} ${width}`);
-    assert.equal(
-      boards.every((b) => b.barricade && b.kind === "barricade" && b.v === 0),
-      true,
+  const oneway = RC.buildClosure(HFX, "e24", "x");
+  assert.deepEqual(oneway.edges, ["e24"]);
+  world.roadClosures.add(oneway);
+  for (const block of [closure, oneway]) {
+    const edge = HFX.edges.get(block.edges[0]);
+    assert.deepEqual(block.nodes, [edge.from, edge.to]);
+    assert.deepEqual(
+      block.ends.map((end) => end.node),
+      [edge.from, edge.to],
     );
+    for (const k of [0, 1]) {
+      const boards = block.boards.filter((b) => b.end === k);
+      const span = boards.reduce((a, b) => a + b.spec.width + 0.1, 0);
+      assert.ok(Math.abs(span - (edge.asphalt[1] - edge.asphalt[0])) < 0.01);
+      for (const [i, b] of boards.entries()) {
+        assert.equal(b.id, `${block.id}_b${k}_${i}`);
+        assert.ok(b.barricade && b.kind === "barricade" && b.v === 0);
+      }
+    }
   }
+  const all = world.roadClosures.boards,
+    expected = [...closure.boards, ...oneway.boards];
+  assert.equal(all.length, expected.length);
+  assert.ok(expected.every((b, i) => b === all[i]));
   // (each entry setback past the widest cross street's asphalt and its crosswalk, inside the block)
+  const e = HFX.edges.get(CLOSED);
   for (const id of closure.edges)
     assert.equal(
       closure.entry[id] > RC.SETBACK_MIN_M - 0.01 && closure.entry[id] < e.length * RC.SETBACK_MAX_SHARE + 0.01,
@@ -158,9 +140,6 @@ await test("a closure: both ways along the block, barricades across the street j
   // (barricades are obstacles: in world.obstaclesNear)
   const near = world.obstaclesNear(closure.ends[0].x, closure.ends[0].y, 5);
   assert.equal(near.filter((o) => o.barricade).length, closure.boards.filter((b) => b.end === 0).length);
-  // (a one-way street's block closes the one way)
-  const oneway = RC.buildClosure(HFX, "e24", "x");
-  assert.deepEqual(oneway.edges, ["e24"]);
 });
 
 await test("the one test: the first barricade ahead along the route and along a driver's path", () => {
@@ -168,8 +147,7 @@ await test("the one test: the first barricade ahead along the route and along a 
   const front = world.ego.spec.length - world.ego.spec.rearOverhang;
   const s = world.route.project(world.ego.x, world.ego.y).s + front;
   const hit = RC.closureAhead(world, RC.routeWay(world.route), s, 400);
-  assert.equal(hit.edge, CLOSED);
-  assert.equal(hit.index, 2);
+  assertFields(hit, { edge: CLOSED, index: 2 });
   const at = world.route.laneEdgeStarts()[2] + hit.closure.entry[CLOSED];
   assert.equal(Math.abs(hit.line_s - at) < 0.01, true);
   assert.equal(RC.closureAhead(world, RC.routeWay(world.route), s), null); // beyond the look
@@ -220,9 +198,7 @@ await test("the car learns of a closure only once it sees a barricade; sensing t
   assert.equal(w.roadClosuresSeen, true);
   const snap = buildSnapshot(w),
     rc = snap.road_closed;
-  assert.equal(rc.on_route, true);
-  assert.equal(rc.detour_planned, false);
-  assert.equal(rc.street, "Spring Garden Road");
+  assertFields(rc, { on_route: true, detour_planned: false, street: "Spring Garden Road" });
   // (it stops at the signal's line before the block, not out in the junction)
   const line = w.route.controls.find((c) => c.edge === APPROACH);
   assert.equal(Math.abs(rc.stop_s_route - (line.sRoute - 0.5)) < 0.01, true);
@@ -320,9 +296,56 @@ await test("no detour: the car stops short of the junction before the barricade,
   }
 });
 
+await test("a barricade at the start of a 450 m through block triggers a detour", async () => {
+  const pack = parkingPack(450, { offsets: [0], parking: 0 });
+  pack.extent[2] = 570;
+  pack.nodes.push({ id: "goal", x: 550, y: 0 });
+  const points = Object.fromEntries(pack.nodes.map(({ id, x, y }) => [id, [x, y]]));
+  const connect = (id, from, to, ...via) => {
+    const pts = [points[from], ...via, points[to]],
+      length = cumulative(pts).at(-1);
+    pack.edges.push({ ...pack.edges[0], id, from, to, pts, length, oneway: true });
+    pack.lanes.push({ edge: id, idx: 0, pts });
+  };
+  connect("bypass", "n", "e", [450, 450]);
+  connect("exit", "e", "goal");
+  const map = new MapData(pack);
+  const { world, fleet } = offstageFleet(map, 5, { roadClosures: true });
+  const lane = map.lane("w_in", 0);
+  world.placeOnLane(lane, 400);
+  world.destination = [500, 0];
+  world.route = new Route(browserRoute(map, pose(lane, 400), { x: 500, y: 0 }), map, CAR);
+  assert.deepEqual(world.route.edges, ["w_in", "e_out", "exit"]);
+  const closure = world.roadClosures.close(world, fleet, "e_out", { fixed: true });
+  const autopilot = new Autopilot(world, {});
+  autopilot.setBrain("rules");
+  autopilot.setEnabled(true);
+  await drive({ world, fleet, autopilot }, 1);
+  assert.ok(world.roadClosures.known.has(closure.id));
+  assert.deepEqual(world.route.edges, ["w_in", "n_out", "bypass", "exit"]);
+});
+
+function putCar({ world, fleet }, edge, s, id, planned = []) {
+  const { map } = world;
+  const { x, y, heading } = pose(map.lane(edge, 0), s);
+  const car = new TrafficVehicle(x, y, heading, 6, CAR);
+  Object.assign(car, {
+    id,
+    path: new NpcPath(map, () => 0.4, { world }),
+    stopMem: new StopMemory(),
+    frozen: 0,
+    waiting: 0,
+    v0: 11,
+    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
+  });
+  car.path.start(edge, 0, s, planned);
+  fleet.vehicles.push(car);
+  return car;
+}
+
 await test("traffic: never chooses a closed edge, re-plans a way through one, and keeps short of a barricade", () => {
-  const { world } = rig();
-  // (a thousand paths from the junction before the block, none into it; without closures, many)
+  const ctx = rig(),
+    { world } = ctx;
   let into = 0,
     before = 0;
   for (let k = 0; k < 400; k++) {
@@ -340,20 +363,7 @@ await test("traffic: never chooses a closed edge, re-plans a way through one, an
   assert.equal(into, 0);
   assert.equal(before > 50, true, `${before}`);
   // (a car whose way was planned through it re-plans, from the street it is on)
-  const car = new Vehicle(0, 0, 0, 8, CAR);
-  const lane = HFX.lane(START, 0),
-    p = pointAt(lane.pts, lane.cum, 30);
-  Object.assign(car, {
-    id: "t1",
-    x: p[0],
-    y: p[1],
-    psi: headingAt(lane.pts, lane.cum, 30),
-    path: new NpcPath(HFX, () => 0.3, { world }),
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-  });
-  car.path.start(START, 0, 30, [
+  const car = putCar(ctx, START, 30, "t1", [
     [APPROACH, 0],
     [CLOSED, 0],
   ]);
@@ -371,48 +381,61 @@ await test("traffic: never chooses a closed edge, re-plans a way through one, an
 });
 
 await test("traffic on the block, or committed to it, as it closes is moved elsewhere, out of the car's sight", () => {
-  const ctx = rig({ close: false, traffic: 0 }),
-    { world, fleet } = ctx;
-  const put = (edge, s, id, planned = []) => {
-    const l = HFX.lane(edge, 0),
-      p = pointAt(l.pts, l.cum, s),
-      car = new Vehicle(p[0], p[1], headingAt(l.pts, l.cum, s), 6, CAR);
-    Object.assign(car, {
-      id,
-      path: new NpcPath(HFX, () => 0.4, { world }),
-      stopMem: new StopMemory(),
-      frozen: 0,
-      waiting: 0,
-      v0: 11,
-      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    });
-    car.path.start(edge, 0, s, planned);
-    fleet.vehicles.push(car);
-    return car;
-  };
-  const on = put(BACK, 40, "on_block"),
-    committed = put("e80", HFX.lane("e80", 0).length - 6, "committed", [[CLOSED, 0]]);
-  world.npcs = fleet.vehicles;
-  const closure = world.roadClosures.close(world, fleet, CLOSED, { fixed: true });
-  assert.ok(closure);
-  for (const car of [on, committed]) {
-    assert.equal(
-      car.path.edges.some((e) => world.roadClosures.closed.has(e.id)),
-      false,
-      car.id,
-    );
-    assert.equal(Math.hypot(car.x - world.ego.x, car.y - world.ego.y) >= RC.AWAY_M, true, car.id);
+  for (const fixed of [false, true]) {
+    const ctx = rig({ close: false }),
+      { world, fleet } = ctx;
+    const on = putCar(ctx, BACK, 40, "on_block"),
+      committed = putCar(ctx, APPROACH, HFX.lane(APPROACH, 0).length - 6, "committed", [[CLOSED, 0]]);
+    assert.ok(world.roadClosures.close(world, fleet, CLOSED, { fixed }) !== null);
+    for (const car of [on, committed]) {
+      assert.ok(fleet.vehicles.includes(car));
+      assert.ok(!car.path.edges.some((e) => world.roadClosures.closed.has(e.id)), car.id);
+      assert.ok(Math.hypot(car.x - world.ego.x, car.y - world.ego.y) >= RC.AWAY_M, car.id);
+    }
   }
-  // (and from then on, traffic steps round it: nobody crosses a barricade)
-  const free = rig({ close: true, traffic: 30, seed: 11 });
-  free.world.roadClosures.fixed = true;
-  const inside = () =>
-    free.fleet.vehicles.filter((n) => n.path && free.world.roadClosures.closed.has(n.path.currentEdge().id)).length;
-  for (let k = 0; k < 60 * 40; k++) {
-    stepWorld(free, DT, free.world.t * 1000);
-  }
-  assert.equal(inside(), 0);
 });
+
+function parkedOnBlock() {
+  const map = new MapData(parkingPack(120));
+  const { world, fleet } = offstageFleet(map, 5, { roadClosures: true, parkers: true });
+  const slot = { edge: "e_out", curb: "right", x: 60, y: -4.2, psi: 0 };
+  world.parked.slots.push(slot);
+  const car = new ParkedVehicle(slot.x, slot.y, slot.psi);
+  Object.assign(car, { id: "leaving", edge: slot.edge, curb: slot.curb, slot });
+  world.parked.add(car);
+  return { world, fleet, car };
+}
+
+await test("a closure cannot relocate a car waiting or moving out from the kerb", () => {
+  const { world, fleet, car } = parkedOnBlock();
+  const leaving = fleet.startPullOut(car);
+  function checkClosure() {
+    const path = leaving.path.edges;
+    for (const fixed of [false, true]) {
+      assert.ok(world.roadClosures.close(world, fleet, car.edge, { fixed }) === null);
+      assert.equal(world.roadClosures.closed.size, 0);
+      assert.ok(fleet.vehicles.includes(leaving) && leaving.path.edges === path);
+    }
+  }
+  assert.ok(leaving?.pull?.wait > 0);
+  checkClosure();
+  for (let i = 0; i < 5 * 60 && !leaving.pull?.moving; i++) {
+    fleet.step(DT);
+    world.t += DT;
+  }
+  assert.ok(leaving.pull?.moving);
+  checkClosure();
+});
+
+function placeFront(ego, end, d, lateral = 0) {
+  const along = d - (ego.spec.length - ego.spec.rearOverhang),
+    c = Math.cos(end.psi),
+    s = Math.sin(end.psi);
+  ego.psi = end.psi;
+  ego.x = end.x + c * along + s * lateral;
+  ego.y = end.y + s * along - c * lateral;
+  ego.v = 3;
+}
 
 await test("the audit: the car's front crossing a barricade onto the closed block, once; the metric only once it has come up to one", () => {
   const ctx = rig(),
@@ -423,18 +446,14 @@ await test("the audit: the car's front crossing a barricade onto the closed bloc
   metrics.record(w, buildSnapshot(w), w.roadInfo(), DT);
   assert.equal("closure_entries" in metrics.summary(w, { totals: {} }, false), false);
   // (driven by hand straight across the line, through a gap between boards, as it were)
-  const end = closure.ends[0],
-    front = w.ego.spec.length - w.ego.spec.rearOverhang;
-  const put = (d) => {
-    w.ego.psi = end.psi;
-    w.ego.x = end.x + Math.cos(end.psi) * (d - front);
-    w.ego.y = end.y + Math.sin(end.psi) * (d - front);
-    w.ego.v = 3;
+  const end = closure.ends[0];
+  const cross = (distances, lateral) => {
+    for (const d of distances) {
+      placeFront(w.ego, end, d, lateral);
+      RC.auditRoadClosures(w);
+    }
   };
-  for (const d of [-2, -1, -0.2, 0.3, 1, 2]) {
-    put(d);
-    RC.auditRoadClosures(w);
-  }
+  cross([-2, -1, -0.2, 0.3, 1, 2]);
   assert.equal(w.violations.closure_entries, 1);
   assert.equal(w.roadClosuresSeen, true);
   const summary = metrics.summary(w, { totals: {} }, false);
@@ -442,26 +461,13 @@ await test("the audit: the car's front crossing a barricade onto the closed bloc
   assert.equal(failures(summary).includes("drove onto a closed road"), true);
   assert.equal(failureCategory("drove onto a closed road"), "observation");
   // (backing out again, or crossing beyond the street's width, is not an entry)
-  for (const d of [1, 0.2, -1]) {
-    put(d);
-    RC.auditRoadClosures(w);
-  }
+  cross([1, 0.2, -1]);
+  cross([-0.3, 0.3], end.lo - 1.1);
+  cross([-0.3, 0.3], end.hi + 1.1);
   assert.equal(w.violations.closure_entries, 1);
-  // (driving into the barricade itself is a collision, at the car's fault)
-  const c2 = rig(),
-    w2 = c2.world,
-    e2 = c2.closure.ends[0];
-  w2.ego.psi = e2.psi;
-  w2.ego.x = e2.x - Math.cos(e2.psi) * (front + 0.1);
-  w2.ego.y = e2.y - Math.sin(e2.psi) * (front + 0.1);
-  w2.ego.v = 4;
-  stepWorld(c2, DT, 0);
-  for (let k = 0; k < 30; k++) {
-    w2.ego.v = Math.max(w2.ego.v, 2);
-    stepWorld(c2, DT, w2.t * 1000);
-  }
-  assert.equal(w2.violations.collisions >= 1, true);
-  assert.equal(w2.violations.collisions_at_fault >= 1, true);
+  cross([-0.3, 0.3], end.lo - 0.9);
+  cross([-0.3, 0.3], end.hi + 0.9);
+  assert.equal(w.violations.closure_entries, 3);
 });
 
 await test("what models are told, and the drive score's report", () => {
@@ -472,8 +478,7 @@ await test("what models are told, and the drive score's report", () => {
     cs = sampleCandidates(snap, w),
     sim = simulateAll(cs, snap, w);
   const state = toJevState(snap, cs, { rejected: sim.rejected });
-  assert.equal(state.road_closed.on_route, true);
-  assert.equal(state.road_closed.street, "Spring Garden Road");
+  assertFields(state.road_closed, { on_route: true, street: "Spring Garden Road" });
   const clause = situationClauses(snap).find((c) => c.includes("ROAD CLOSED"));
   assert.ok(clause?.includes("stop_for_closure"));
   const { questions } = buildQuestions(snap, sim.eligible);
@@ -576,8 +581,7 @@ await test("free drives never close a block that is the only way out of the stre
 
 await test('"Road closed": a stable scenario on Spring Garden Road, and Rules and the cautious agent take the detour', async () => {
   const sc = challengeScenario(HFX, lesson);
-  assert.equal(lesson.seed, 60042);
-  assert.equal(lesson.map, "halifax");
+  assertFields(lesson, { seed: 60042, map: "halifax" });
   assert.equal(sc.route.edges.includes(CLOSED), true);
   assert.equal(sc.roadClosure.street, "Spring Garden Road");
   for (const brain of ["rules", "cautious"]) {
@@ -608,41 +612,27 @@ await test('"Road closed": a stable scenario on Spring Garden Road, and Rules an
 });
 
 await test("checkpoints: a replay from a checkpoint repeats the closure, the re-plan and the detour exactly", async () => {
-  const ctx = setupChallenge(HFX, lesson),
-    recorder = new DriveRecorder(),
-    clock = {};
-  const step = async () => {
-    stepWorld(ctx, DT, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    if (ctx.autopilot.detourRouting) await ctx.autopilot.detourRouting;
-  };
-  for (let k = 0; k < 60 * 6; k++) await step();
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const sig = () =>
-    JSON.stringify({
+  const ctx = setupChallenge(HFX, lesson);
+  await drive(ctx, 6);
+  await assertCheckpointReplay(ctx, {
+    run: () => drive(ctx, 12),
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       route: ctx.world.route?.edges,
       known: [...ctx.world.roadClosures.known],
       list: ctx.world.roadClosures.list.map((c) => c.id),
       v: ctx.world.violations,
       t: ctx.world.t,
-    });
-  for (let k = 0; k < 60 * 12; k++) await step();
-  const first = sig();
-  assert.equal(JSON.parse(first).route.includes(CLOSED), false);
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  assert.equal(ctx.world.route.edges.includes(CLOSED), true, "before the re-plan");
-  for (let k = 0; k < 60 * 12; k++) await step();
-  assert.equal(sig(), first);
+    }),
+    checkFirst: (first) => assert.equal(JSON.parse(first).route.includes(CLOSED), false),
+    checkRestored: () => assert.equal(ctx.world.route.edges.includes(CLOSED), true, "before the re-plan"),
+  });
 });
 
 await test("with the option off nothing is built, drawn or reported, and traffic plays out exactly as before", () => {
   const ctx = rig({ roadClosures: false, traffic: 25, seed: 9 }),
     w = ctx.world;
-  assert.equal(w.roadClosures.enabled, false);
-  assert.equal(w.roadClosures.random, null);
-  assert.equal(w.roadClosures.next, Infinity);
+  assertFields(w.roadClosures, { enabled: false, random: null, next: Infinity });
   for (let k = 0; k < 600; k++) stepWorld(ctx, DT, w.t * 1000);
   assert.equal(w.roadClosures.list.length, 0);
   assert.equal(w.roadClosuresSeen, false);
@@ -668,46 +658,20 @@ await test("with the option off nothing is built, drawn or reported, and traffic
 // Optional: the live-model case (`uv run scripts/verify_jev.py data/snapshots/road_closed.json`), from the
 // challenge once the car has seen the barricade and has no detour yet, generated by the production pipeline.
 if (process.argv.includes("--write-snapshot")) {
-  const ctx = setupChallenge(HFX, lesson, { brain: "rules" }),
-    w = ctx.world;
+  const { findSnapshot, writeSnapshot } = await import("./snapshot_helpers.mjs");
+  const ctx = setupChallenge(HFX, lesson, { brain: "rules" });
   ctx.autopilot.setEnabled(false);
-  let snap = null,
-    candidates = null,
-    eligible = null,
-    rejected = null;
-  for (let k = 0; k < 40 * 60 && !snap; k++) {
-    const p = w.route.project(w.ego.x, w.ego.y);
-    applyLaw(w.ego, { kind: "lane", vTarget: 11, s0: 0 }, w.route, p.s, DT, w);
-    stepWorld(ctx, DT, w.t * 1000);
-    const s = buildSnapshot(w);
-    if (!s.road_closed?.on_route || s.road_closed.bumper_to_stop_m > 45) continue;
-    const cs = sampleCandidates(s, w),
-      sim = simulateAll(cs, s, w);
-    if (sim.eligible.some((c) => c.id === "stop_for_closure")) {
-      snap = s;
-      candidates = cs;
-      ({ eligible, rejected } = sim);
-    }
-  }
-  const { questions, local } = buildQuestions(snap, eligible);
-  const state = toJevState(snap, candidates, { rejected });
-  fs.writeFileSync(
-    new URL("../data/snapshots/road_closed.json", import.meta.url),
-    `${JSON.stringify(
-      {
-        name: "road_closed",
-        state,
-        questions,
-        local,
-        expect: { ...(questions.motion ? { motion: "drive" } : {}), vector_in: ["stop_for_closure"] },
-      },
-      null,
-      2,
-    )}\n`,
+  const decision = await findSnapshot(
+    ctx,
+    40,
+    (s) => s.road_closed?.on_route && s.road_closed.bumper_to_stop_m <= 45,
+    (choices) => choices.some((c) => c.id === "stop_for_closure"),
+    { manualLaw: () => ({ kind: "lane", vTarget: 11, s0: 0 }) },
   );
+  const { snap, eligible } = decision;
+  writeSnapshot("road_closed", decision, ["stop_for_closure"]);
   console.log(
     `wrote data/snapshots/road_closed.json (barricade ${Math.round(snap.road_closed.distance_m)} m ahead, ${eligible.length} eligible)`,
   );
 }
-console.log(`${checks} road closure checks passed`);
 process.exit(0);

@@ -6,7 +6,7 @@
 // the bus, in its lane (the curb lane). On the challenge's `street` where it has one.
 import { BUS } from "../../sim/vehicle.js";
 import { BUS_YIELD_LIMIT_MPS, busStopFront, curbShift } from "../../sim/bus.js";
-import { ONCOMING_TRIGGER_M, laneScenario, pick, reach, stepAuthored } from "./shared/kit.js";
+import { ONCOMING_TRIGGER_M, laneScenario, pick, preferStreet, reach, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "bus-pulling-out",
@@ -58,9 +58,7 @@ function busSites(map, street) {
     sites.sort((a, b) => a.bus.stop.localeCompare(b.bus.stop));
     busSiteCache.set(map, sites);
   }
-  const sites = busSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(busSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>

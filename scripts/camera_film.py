@@ -15,15 +15,14 @@ A commit without a camera is filmed from the hood instead. --trace draws nothing
 import argparse
 import base64
 import json
+import math
 import os
-import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from browser_driving_view import MANUAL_FRAMES
-from screen_shots import ROOT, TIMEOUT_MS, broken_shader, serve
+from screen_shots import TIMEOUT_MS, broken_shader, comparison_servers
 
 # name: (address, from, to, every) in simulation seconds
 SCENES = {
@@ -47,6 +46,7 @@ START = """camera => {
     until(t, drawn) {
       const { world, egoMesh } = app, { camera } = view;
       const steps = Math.round((t + this.begun - world.t) * 60), from = world.t;
+      if (drawn && steps === 0 && !this.trace.length) app.advance(0);
       for (let i = 0; i < steps; i++) {
         view.render = drawn && i >= steps - 2 ? draw : (dt, photo) => { view.prepareFrame(dt, photo); view.shadowFrame++; };
         app.advance(1 / 60, 59.99999);
@@ -148,10 +148,14 @@ def film(url, address, camera, window, path, args):
             page.evaluate("([t, drawn]) => window.__film.until(t, drawn)", [end, False])
             trace = page.evaluate("() => window.__film.trace")
             seen = [s for s in trace if s["t"] >= start - 1e-6]
-            path.with_suffix(".json").write_text(json.dumps({"figures": figures(seen), "trace": trace}))
+            if not frames and not seen:
+                errors.append(f"No samples in the requested window ({start:g} to {end:g} s)")
+                return None, errors
+            summary = figures(seen)
+            path.with_suffix(".json").write_text(json.dumps({"figures": summary, "trace": trace}))
             if frames:
                 sheet(browser, frames, path, args.columns, args.width or args.size[0] // 2)
-            return figures(seen), errors
+            return summary, errors
         except Error as error:
             errors.append(str(error).split("\n")[0])
             return None, errors
@@ -184,42 +188,30 @@ def main():
         scenes[name] = (address, 0, 10, 1)
     if not scenes:
         parser.error("name a --scene or give a --page")
+    takes = []
+    for name, (address, start, end, every) in scenes.items():
+        start = start if args.start is None else args.start
+        end = end if args.end is None else args.end
+        every = every if args.every is None else args.every
+        if not 0 <= start <= end < math.inf:
+            parser.error(f"{name}: --from and --to must be finite and satisfy 0 <= start <= end (got {start}, {end})")
+        if not 0 < every < math.inf:
+            parser.error("--every must be positive and finite")
+        takes.append((name, address + args.add, (start, end, every)))
     args.out.mkdir(parents=True, exist_ok=True)
 
-    servers, failed = [], False
-    with tempfile.TemporaryDirectory() as temporary:
-        before = Path(temporary) / "base"
-        try:
-            trees = [("after", ROOT)]
-            if args.base and Path(args.base, "server.py").exists():
-                trees.insert(0, ("before", Path(args.base).resolve()))
-            elif args.base:
-                subprocess.run(
-                    ["git", "worktree", "add", "--detach", "-f", str(before), args.base], cwd=ROOT, check=True
-                )
-                trees.insert(0, ("before", before))
-            jobs = []
-            for label, tree in trees:
-                process, url = serve(tree)
-                servers.append(process)
-                for name, (address, start, end, every) in scenes.items():
-                    window = (
-                        start if args.start is None else args.start,
-                        end if args.end is None else args.end,
-                        args.every or every,
-                    )
-                    for camera in args.camera.split(","):
-                        file = args.out / f"{name}-{camera}{f'.{label}' if args.base else ''}.jpg"
-                        jobs.append((url, address + args.add, camera, window, file, args))
-            with ThreadPoolExecutor(args.jobs) as pool:
-                for job, (result, errors) in zip(jobs, pool.map(lambda job: film(*job), jobs), strict=True):
-                    print(f"{job[4].stem}: {json.dumps(result)}{' ' + '; '.join(errors) if errors else ''}", flush=True)
-                    failed = failed or bool(errors)
-        finally:
-            for process in servers:
-                process.terminate()
-            if before.exists():
-                subprocess.run(["git", "worktree", "remove", "--force", str(before)], cwd=ROOT, check=False)
+    failed = False
+    with comparison_servers(args.base, allow_checkout=True) as servers:
+        jobs = []
+        for label, url in servers:
+            for name, address, window in takes:
+                for camera in args.camera.split(","):
+                    file = args.out / f"{name}-{camera}{f'.{label}' if args.base else ''}.jpg"
+                    jobs.append((url, address, camera, window, file, args))
+        with ThreadPoolExecutor(args.jobs) as pool:
+            for job, (result, errors) in zip(jobs, pool.map(lambda job: film(*job), jobs), strict=True):
+                print(f"{job[4].stem}: {json.dumps(result)}{' ' + '; '.join(errors) if errors else ''}", flush=True)
+                failed = failed or bool(errors)
     return 1 if failed else 0
 
 

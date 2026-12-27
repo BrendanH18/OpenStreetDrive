@@ -1,12 +1,5 @@
-// Cars pulling out of a parking spot, and a destination with a car parked across it. A pull-out
-// boxed in by the car parked in front cannot move off when its gap check passes; it must look
-// again before it moves, not cut in front of a car that has come up meanwhile. Near the
-// destination, a car that cannot get any closer because something parked is in the way has
-// arrived; one held up by traffic has not.
-// node --experimental-default-type=module scripts/test_pull_out.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+const { oneWay } = await import("./straight_roads.mjs");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
@@ -17,47 +10,18 @@ const { Autopilot, goalBlocker } = await import("../static/js/brain/brain.js");
 // One lane eastbound (+x) with a parking lane on its right (-y).
 const LENGTH = 400,
   CURB_Y = -3.05;
-const edge = {
+const street = {
   id: "main",
-  from: "a",
-  to: "b",
-  pts: [
-    [0, 0],
-    [LENGTH, 0],
-  ],
+  name: "Curb Street",
   length: LENGTH,
-  lanes: 1,
+  halfHeight: 60,
+  separateLane: true,
   lane_width: 3.5,
-  lane_offsets: [0],
   asphalt: [-2, 4.2],
   parking: [0, 2.2],
-  cls: "residential",
   limit: 11.2,
-  oneway: true,
-  name: "Curb Street",
 };
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-20, -60, LENGTH + 20, 60],
-  edges: [edge],
-  lanes: [
-    {
-      edge: "main",
-      idx: 0,
-      pts: [
-        [0, 0],
-        [LENGTH, 0],
-      ],
-    },
-  ],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: LENGTH, y: 0 },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
+const { map } = oneWay(street);
 
 function parkedCar(world, id, x, y = CURB_Y) {
   const car = new Vehicle(x, y, 0, 0);
@@ -78,7 +42,7 @@ function parkedCar(world, id, x, y = CURB_Y) {
   parkedCar(world, "in_front", front);
   Object.assign(world.ego, { x: x - 80, y: 0, psi: 0, v: 10 });
   const merging = fleet.startPullOut(leaving);
-  assert.ok(merging, "the parked car starts to pull out");
+  assert.ok(!!merging, "the parked car starts to pull out");
   merging.pull.wait = 0.1;
   const dt = 1 / 60;
   let movedOffAt = null,
@@ -107,24 +71,35 @@ function parkedCar(world, id, x, y = CURB_Y) {
 }
 
 {
-  // With nobody coming, the same boxed-in car still gets out.
-  const world = new World(map, { parked: 0, pedestrians: 0 });
+  // The rider is 3 m ahead and 4 m to the left, outside the fleet's vehicle list.
+  const { map: bikeMap } = oneWay(street);
+  bikeMap.contraflow.set("main", { edge: "main", kind: "shared", side: "left" });
+  const world = new World(bikeMap, { parked: 0, pedestrians: 0, contraflow: true });
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 3 });
-  const x = 150;
-  const leaving = parkedCar(world, "leaving", x);
-  parkedCar(world, "in_front", x + CAR.length + 1.2);
   Object.assign(world.ego, { x: 20, y: 0, psi: 0, v: 0 });
-  const merging = fleet.startPullOut(leaving);
+  const merging = fleet.startPullOut(parkedCar(world, "leaving", 150, -2.6));
+  const rider = world.contraflow.place({ edge: "main", at: LENGTH - 153 });
+  const { riders } = world.contraflow;
+  assert.equal(fleet.vehicles.includes(rider), false);
+  assert.ok(Math.abs(Math.hypot(merging.x - rider.x, merging.y - rider.y) - 5) < 1e-9);
   const dt = 1 / 60;
-  for (let i = 0; i < 15 / dt; i++) {
+  function tick() {
     fleet.step(dt);
     world.t += dt;
   }
-  assert.ok(
-    !merging.pull && merging.x > x + 10 && Math.abs(merging.y) < 0.6,
-    `pulled out and away (x=${merging.x.toFixed(1)}, y=${merging.y.toFixed(2)})`,
-  );
-  console.log("✓ with the street clear, a boxed-in car still pulls out");
+  merging.pull.wait = dt;
+  tick();
+  assert.equal(merging.pull.wait, dt, "the cyclist pauses the countdown");
+  riders.pop();
+  tick();
+  assert.equal(merging.pull.wait, 0);
+  riders.push(rider);
+  tick();
+  assert.equal(merging.pull.wait, 0.5, "the cyclist returns before the first move");
+  assert.equal(merging.v, 0);
+  riders.pop();
+  for (let i = 0; i < 4 / dt; i++) tick();
+  assert.ok(merging.v > 0.3 && merging.x > 150, "the car leaves once the cyclist clears");
 }
 
 // However long the car in front holds it, a pull-out stays one (signalling, and checking for a
@@ -137,23 +112,35 @@ for (let seed = 1; seed <= 8; seed++) {
   parkedCar(world, "in_front", x + CAR.length + 1.2);
   Object.assign(world.ego, { x: 20, y: 0, psi: 0, v: 0 });
   const merging = fleet.startPullOut(leaving);
-  let movedOff = false;
+  let movedOff = false,
+    held = 0;
   for (let i = 0; i < 15 * 60; i++) {
+    const waiting = merging.pull?.wait > 0;
     fleet.step(1 / 60);
     world.t += 1 / 60;
+    if (waiting) {
+      held++;
+      assert.equal(merging.signal, "left", `seed ${seed}: signal while waiting at the right curb`);
+    }
     if (merging.v > 0.3) movedOff = true;
     assert.ok(
-      merging.pull || movedOff,
+      !!merging.pull || movedOff,
       `seed ${seed}: the pull-out ended at ${world.t.toFixed(2)} s with the car still at the curb (v=${merging.v.toFixed(2)})`,
     );
   }
+  assert.ok(held > 0, `seed ${seed}: waited at the curb`);
   assert.ok(movedOff && !merging.pull, `seed ${seed}: pulled out`);
+  if (seed === 3) {
+    assert.ok(
+      merging.x > x + 10 && Math.abs(merging.y) < 0.6,
+      `pulled out and away (x=${merging.x.toFixed(1)}, y=${merging.y.toFixed(2)})`,
+    );
+  }
 }
-console.log("✓ a boxed-in car keeps signalling and checking for a gap until it is moving");
 
-function drive(blocker) {
+const goal = 300;
+function atGoal(pose, blocker, timed = false) {
   const world = new World(map, { parked: 0, pedestrians: 0 });
-  const goal = 300;
   const routeData = {
     id: "r",
     polyline: Array.from({ length: goal + 1 }, (_, i) => [i, 0]),
@@ -162,17 +149,22 @@ function drive(blocker) {
     start_s: 0,
     goal_s: goal,
   };
-  Object.assign(world.ego, { x: goal - 70, y: 0, psi: 0, v: 8 });
+  Object.assign(world.ego, { y: 0, psi: 0, v: 0, ...pose });
   world.route = new Route(routeData, map);
   world.destination = [goal, 0];
-  const fleet = { step() {} };
   world.npcs = [];
-  blocker(world, goal);
+  const car = blocker?.(world, goal);
   const autopilot = new Autopilot(world);
   const events = [];
-  autopilot.onEvent = (e) => events.push({ t: world.t, ...e });
+  autopilot.onEvent = (e) => events.push(timed ? { t: world.t, ...e } : e);
   autopilot.brainName = "rules";
   autopilot.setEnabled(true);
+  return { world, car, autopilot, events };
+}
+
+function drive(blocker) {
+  const { world, autopilot, events } = atGoal({ x: goal - 70, v: 8 }, blocker, true);
+  const fleet = { step() {} };
   const dt = 1 / 30;
   for (let i = 0; i < 40 / dt && world.route; i++) stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
   return {
@@ -207,35 +199,14 @@ function drive(blocker) {
     events.some((e) => e.type === "arrived"),
     false,
   );
-  assert.ok(world.route, "still on its route");
+  assert.ok(!!world.route, "still on its route");
   assert.equal(world.violations.collisions, 0);
-  console.log("✓ held up near the destination by a stopped traffic car, the car waits and has not arrived");
 }
 
 {
   // Stopped 4 m from the end of the route but facing away from it, with a car parked in front: the
   // car is off its route, so a blocker found from there says nothing about the destination
-  const world = new World(map, { parked: 0, pedestrians: 0 });
-  parkedCar(world, "facing", 287, 0);
-  Object.assign(world.ego, { x: 296, y: 0, psi: Math.PI, v: 0 });
-  world.route = new Route(
-    {
-      id: "r",
-      polyline: Array.from({ length: 301 }, (_, i) => [i, 0]),
-      edges: ["main"],
-      turns: [],
-      start_s: 0,
-      goal_s: 300,
-    },
-    map,
-  );
-  world.destination = [300, 0];
-  world.npcs = [];
-  const autopilot = new Autopilot(world);
-  const events = [];
-  autopilot.onEvent = (e) => events.push(e);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
+  const { world, autopilot, events } = atGoal({ x: 296, psi: Math.PI }, (w) => parkedCar(w, "facing", 287, 0));
   autopilot.goalBlockedBy = "facing";
   autopilot.step(1 / 30, 0);
   assert.equal(autopilot.snap.onRoute, false);
@@ -244,37 +215,16 @@ function drive(blocker) {
     events.some((e) => e.type === "arrived"),
     false,
   );
-  assert.ok(world.route, "still has its route");
-  console.log("✓ off its route near the end of it, a parked car in front does not count as arrival");
+  assert.ok(!!world.route, "still has its route");
 }
 
 {
   // The blocker is found at a decision and used until the next one: a parked car that pulls out in
   // between must not end the drive, and one still there does
   const stoppedBehind = () => {
-    const world = new World(map, { parked: 0, pedestrians: 0 });
-    const car = parkedCar(world, "across", 299, 0);
-    Object.assign(world.ego, { x: 299 - CAR.length - 2.5, y: 0, psi: 0, v: 0 });
-    world.route = new Route(
-      {
-        id: "r",
-        polyline: Array.from({ length: 301 }, (_, i) => [i, 0]),
-        edges: ["main"],
-        turns: [],
-        start_s: 0,
-        goal_s: 300,
-      },
-      map,
-    );
-    world.destination = [300, 0];
-    world.npcs = [];
-    const autopilot = new Autopilot(world);
-    const events = [];
-    autopilot.onEvent = (e) => events.push(e);
-    autopilot.brainName = "rules";
-    autopilot.setEnabled(true);
-    autopilot.goalBlockedBy = "across";
-    return { world, car, autopilot, events };
+    const setup = atGoal({ x: 299 - CAR.length - 2.5 }, (w) => parkedCar(w, "across", 299, 0));
+    setup.autopilot.goalBlockedBy = "across";
+    return setup;
   };
   const gone = stoppedBehind();
   gone.world.parked.remove(gone.car);
@@ -283,7 +233,7 @@ function drive(blocker) {
     gone.events.some((e) => e.type === "arrived"),
     false,
   );
-  assert.ok(gone.world.route, "still has its route");
+  assert.ok(!!gone.world.route, "still has its route");
   assert.equal(gone.autopilot.goalBlockedBy, null);
   const still = stoppedBehind();
   still.autopilot.step(1 / 30, 0);
@@ -291,15 +241,13 @@ function drive(blocker) {
     still.events.find((e) => e.type === "arrived"),
     { type: "arrived", blocked_by: "across" },
   );
-  console.log("✓ a parked car that pulls out after the decision that found it no longer ends the drive");
 }
 
 {
   // Nothing in the way: the ordinary arrival, with no blocker reported
-  const { events, remaining } = drive(() => {});
+  const { events, remaining } = drive();
   const arrived = events.find((e) => e.type === "arrived");
   assert.ok(arrived && arrived.blocked_by === undefined && remaining < 3.5);
-  console.log("✓ with the destination clear the car arrives at it as before");
 }
 
 {
@@ -358,9 +306,6 @@ function drive(blocker) {
     sim: { progress_m: 4, collision: hits("beyond") },
   };
   assert.equal(goalBlocker([creep], world), null);
-  console.log(
-    "✓ a blocked destination needs every move along the route's lane to hit something parked, not a red light or traffic",
-  );
 }
 
 // The Autopilot is done with: end here, as every check that builds one does (AGENTS.md).

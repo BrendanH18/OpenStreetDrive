@@ -1,82 +1,43 @@
-// Cars backing out of driveways: the driveways layer; the way a car backs out (the shared car model in
-// reverse, creeping, looking, into the near lane, then off as traffic); the one conflict test shared by
-// sensing, candidates, traffic and the audit; parked cars hiding it; pedestrians waiting for it; what
-// models are told; the "Reverse lights" challenge with Rules and the cautious agent, and a driver who
-// ignores the car backing out; checkpoints; and nothing computed, drawn or reported with the option off.
-// node --experimental-default-type=module scripts/test_driveway_reversers.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+const { sidewalkOffset } = await import("../static/js/map/streets.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step, runUntil } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { applyLaw } = await import("../static/js/sim/controller.js");
-const { Pedestrian } = await import("../static/js/sim/pedestrians.js");
+const { ParkedCars } = await import("../static/js/sim/parking.js");
+const { Crowd, Pedestrian } = await import("../static/js/sim/pedestrians.js");
 const RV = await import("../static/js/sim/driveway-reversers.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { DriveMetrics, failures } = await import("../static/js/bench/metrics.js");
+const { failures } = await import("../static/js/bench/metrics.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, situationClauses, buildQuestions } = await import("../static/js/brain/state.js");
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
-const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
+const { setupChallenge } = await import("../static/js/lab/evaluation.js");
+const { assertCheckpointReplay, assertChallengeRoster, assertNoDriveMetric, driveIgnoringHazard, recordChallenge } =
+  await import("./challenge_drives.mjs");
+const { keyMoment, momentScene, situationTime } = await import("../static/js/lab/key-moment.js");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const CGY = load("a53c5bcf6438"),
-  OTT = load("d25b07def0d2");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const CGY = fixtureMap("a53c5bcf6438"),
+  OTT = fixtureMap("d25b07def0d2");
 const idle = { enabled: false, step() {} };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const lesson = CHALLENGES.find((c) => c.id === "reverse-lights");
 const scenario = challengeScenario(CGY, lesson);
 const D = CGY.driveways.find((d) => d.id === scenario.reverser.driveway);
 
-function world({
-  map = CGY,
-  driveways = true,
-  seed = 3,
-  hazards = false,
-  traffic = 0,
-  parked = 0,
-  pedestrians = 0,
-} = {}) {
+function world({ driveways = true, seed = 3, hazards = false, traffic = 0 } = {}) {
   setWeather("dry");
-  const w = new World(map, { seed, parked, pedestrians, driveways, hazards });
+  const w = new World(CGY, { seed, parked: 0, pedestrians: 0, driveways, hazards });
   const fleet = new NpcFleet(w, { count: traffic, bikes: 0, seed: 5 });
   w.parked.nextDoor = 1e9;
   fleet.nextPark = 1e9;
@@ -94,24 +55,18 @@ function egoAt(ctx, back, v = 0) {
   ctx.world.placeOnLane(lane, s);
   ctx.world.ego.v = v;
   ctx.world.route = new Route(routeFromLanes(CGY, [lane], s, (D.s + 30) * k), CGY, ctx.world.ego.spec);
-  return lane;
-}
-function runUntil(ctx, cond, seconds) {
-  for (let k = 0; k < seconds * 60; k++) {
-    step(ctx);
-    if (cond()) return true;
-  }
-  return false;
 }
 
-await test("the layer: driveways beside every pack, mapped onto two-way streets' right side", () => {
+await test("Calgary and Ottawa driveways use the right side of two-way streets", () => {
   for (const map of [CGY, OTT]) {
     assert.equal(map.driveways.length > 100, true);
-    for (const d of map.driveways) {
+    const driveways = map.servedPack.driveways.driveways;
+    for (const d of driveways) {
       const e = map.edges.get(d.edge);
-      assert.equal(!!e, true);
-      if (d.side === "left") assert.equal(!!e.oneway, true, d.id);
+      assert.equal(!!e, true, d.id);
+      if (!e.oneway) assert.equal(d.side, "right", d.id);
     }
+    assert.equal(map.driveways.length, driveways.length);
   }
   assert.equal(D.side, "right");
   assert.equal(CGY.edges.get(D.edge).name, "13 Avenue SW");
@@ -125,7 +80,7 @@ await test("the way out: straight back across the sidewalk, then an arc into the
   // (it starts behind the sidewalk, nose in, and ends in the lane's centre facing the edge's way)
   const lp = projectPoint(g.lane.pts, g.lane.cum, [g.end.x, g.end.y]);
   assert.equal(Math.abs(lp.lateral) < 0.05, true);
-  assert.equal(Math.abs(wrap(g.end.psi - g.h)) < 0.01, true);
+  assert.ok(Math.abs(wrap(g.path.headingAt(g.sEnd) + Math.PI - lp.heading)) < 0.01);
   assert.equal(Math.abs(wrap(g.start.psi - (g.h - Math.PI / 2))) < 0.01, true);
   // (where it stops to look, all of its body is LOOK_GAP_M outside the lane)
   const p = g.path.pointAt(g.sCheck),
@@ -150,8 +105,7 @@ await test("the car model in reverse: creep, look, back into the lane, pause, th
   const ctx = world();
   egoAt(ctx, 160);
   const r = ctx.world.driveways.place(D);
-  assert.equal(r.phase, "creep");
-  assert.equal(r.reverseLamps, true);
+  assertFields(r, { phase: "creep", reverseLamps: true });
   const seen = new Set();
   let fastest = 0,
     lampsInOut = true;
@@ -221,7 +175,7 @@ await test("it looks before going into the lane: waits for a car coming close, g
 
 await test("cars parked at the kerb hide it from the driven car (hidden hazards on), and the driven car from it", () => {
   const ctx = world({ hazards: true });
-  egoAt(ctx, 45);
+  egoAt(ctx, 25, 9);
   const r = ctx.world.driveways.place(D, { trigger: 0, routeS: 0 });
   // (a wall of parked cars along the kerb short of the driveway)
   const e = CGY.edges.get(D.edge),
@@ -235,8 +189,12 @@ await test("cars parked at the kerb hide it from the driven car (hidden hazards 
   }
   assert.equal(RV.reverserHidden(ctx.world, ctx.world.ego, r), true);
   assert.equal(ctx.world.sees(ctx.world.ego, r), false);
+  assert.equal(ctx.world.driveways.sees(r, ctx.world.ego), false);
+  assert.equal(ctx.world.driveways.laneClear(r), true);
   ctx.world.hazards = false;
   assert.equal(ctx.world.sees(ctx.world.ego, r), true);
+  assert.equal(ctx.world.driveways.sees(r, ctx.world.ego), true);
+  assert.equal(ctx.world.driveways.laneClear(r), false);
 });
 
 await test("the driven car's sensing, candidates and rejections", () => {
@@ -246,8 +204,7 @@ await test("the driven car's sensing, candidates and rejections", () => {
   r.phase = "look";
   r.reverseLamps = true;
   let snap = buildSnapshot(ctx.world);
-  assert.equal(snap.reversing_vehicle.wait, false);
-  assert.equal(snap.reversing_vehicle.reverse_lights, true);
+  assertFields(snap.reversing_vehicle, { wait: false, reverse_lights: true });
   assert.equal(snap.limit <= snap.reversing_vehicle.limit_mps + 1e-9, true);
   r.phase = "out";
   egoAt(ctx, 32, 8);
@@ -266,7 +223,6 @@ await test("the driven car's sensing, candidates and rejections", () => {
   );
   // (driving on at speed takes the car past where it stops for it)
   const on = { id: "keep_on", law: { ...yieldTo.law, stopAtRoute: undefined, stopAt: undefined, vTarget: 9 } };
-  delete on.law.stopAtRoute;
   simulateAll([on], snap, ctx.world);
   assert.equal(on.reject, "passes_reversing_vehicle_too_close");
   assert.equal(
@@ -276,6 +232,15 @@ await test("the driven car's sensing, candidates and rejections", () => {
   // what models are told
   const state = toJevState(snap, eligible, {});
   assert.equal(state.reversing_vehicle.yield, true);
+  for (const [phase, action] of [
+    [rv.phase, "backing out"],
+    ["returning_to_driveway", "returning to the driveway"],
+  ]) {
+    const observation = { ...snap, reversing_vehicle: { ...rv, phase, bumper_to_stop_m: 12 } };
+    const moving = { ...yieldTo, sim: { ...yieldTo.sim, progress_m: 12.5, end_speed: 1 } };
+    const [choice] = toJevState(observation, [moving]).candidates;
+    assert.ok(choice.outcome.endsWith(`ends 0.5 m past the wait point for the car ${action} at 1 m/s`), choice.outcome);
+  }
   assert.equal(
     situationClauses(snap).some((c) => c.includes("`yield_to_reversing`")),
     true,
@@ -334,76 +299,76 @@ await test("traffic slows for one backing out and stops for one coming into its 
   assert.equal(ctx.world.violations.collisions, 0);
 });
 
-await test("people on the sidewalk wait for it to go by", () => {
-  const ctx = world();
-  egoAt(ctx, 200);
-  const r = ctx.world.driveways.place(D);
-  const g = r.geo,
-    e = g.e,
-    h = g.h;
-  // (on the sidewalk, 4 m upstream of the driveway, walking toward it)
-  const out = e.asphalt[1] + 0.3 + 0.22 + 1.8 + 0.75,
-    q = [g.q[0] - Math.cos(h) * 4 + Math.sin(h) * out, g.q[1] - Math.sin(h) * 4 - Math.cos(h) * out];
-  const to = [q[0] + Math.cos(h) * 30, q[1] + Math.sin(h) * 30];
+// Signed distance along the street. Both approaches use the same sidewalk.
+function sidewalkWalker(ctx, r, start) {
+  const { e, h, q, t, n } = r.geo;
+  const out = sidewalkOffset(e, 1);
+  const at = (s) => q.map((p, i) => p + t[i] * s + n[i] * out);
+  const [x, y] = at(start);
   const ped = new Pedestrian({
     id: "walker",
-    x: q[0],
-    y: q[1],
-    psi: h,
+    x,
+    y,
+    psi: start < 0 ? h : h + Math.PI,
     v: 0,
     speed: 1.3,
     home: true,
-    path: [{ p: to }],
+    path: [{ p: at(start - Math.sign(start) * 30) }],
     crossing: null,
     waiting: 0,
     phase: 0,
     look: 0,
   });
   ctx.world.crowd.list.push(ped);
-  let held = 0;
-  runUntil(
+  return ped;
+}
+
+function crossDriveway(start, driveway = D) {
+  const ctx = world();
+  const r = ctx.world.driveways.place(driveway);
+  const { lane, laneS, n } = r.geo;
+  ctx.world.placeOnLane(lane, laneS - 60);
+  const ped = sidewalkWalker(ctx, r, start);
+  const approach = `${driveway.name} from ${start} m`;
+  let held = 0,
+    walkerAt,
+    carAt;
+  const done = runUntil(
     ctx,
     () => {
-      if (ped.pause > 0 && (r.phase === "creep" || r.phase === "look" || r.phase === "out")) held++;
-      return r.phase === "gone";
+      assert.equal(obbOverlap(r.obb(), ped.obb()), false, `${approach}: contact at ${ctx.world.t} s`);
+      const { ahead } = ped.toLocal(...r.geo.q);
+      if (ahead <= 0) walkerAt ??= ctx.world.t;
+      const [x, y] = r.center;
+      if ((x - ped.x) * n[0] + (y - ped.y) * n[1] <= 0) carAt ??= ctx.world.t;
+      if (ped.pause > 0 && ped.v === 0 && ahead > 0 && carAt === undefined) held++;
+      return r.phase === "gone" && ahead < -3;
     },
     40,
   );
-  assert.equal(held > 30, true, `held ${held}`);
-  assert.equal(ctx.world.violations.collisions, 0);
+  assert.ok(done, `${approach}: both cleared the driveway`);
+  return { held, walkerAt, carAt };
+}
+
+await test("people outside the turn wait for the car to cross the sidewalk", () => {
+  function checkWait(start, driveway) {
+    const { held, walkerAt, carAt } = crossDriveway(start, driveway);
+    assert.ok(held > 30, `from ${start} m: held ${held} steps`);
+    assert.ok(carAt < walkerAt, "the car crossed the sidewalk first");
+  }
+  for (const start of [-4, -3, -2.5, 4]) checkWait(start, D);
+  // On 16 Avenue SW there is no parking lane. The car starts turning sooner, while the walker approaches.
+  const narrow = CGY.driveways.find((d) => d.id === "d1043081808");
+  assert.ok(!!narrow);
+  checkWait(4, narrow);
 });
 
-await test("someone already in its way walks on, and it goes once they are by", () => {
-  const ctx = world();
-  egoAt(ctx, 200);
-  const r = ctx.world.driveways.place(D);
-  const g = r.geo,
-    e = g.e,
-    h = g.h;
-  // (on the sidewalk, 2 m upstream of the driveway, walking toward it: close enough to be in its way)
-  const out = e.asphalt[1] + 0.3 + 0.22 + 1.8 + 0.75,
-    q = [g.q[0] - Math.cos(h) * 2 + Math.sin(h) * out, g.q[1] - Math.sin(h) * 2 - Math.cos(h) * out];
-  const to = [q[0] + Math.cos(h) * 30, q[1] + Math.sin(h) * 30];
-  const ped = new Pedestrian({
-    id: "close_walker",
-    x: q[0],
-    y: q[1],
-    psi: h,
-    v: 0,
-    speed: 1.3,
-    home: true,
-    path: [{ p: to }],
-    crossing: null,
-    waiting: 0,
-    phase: 0,
-    look: 0,
-  });
-  ctx.world.crowd.list.push(ped);
-  const start = [ped.x, ped.y];
-  runUntil(ctx, () => r.phase === "gone", 60);
-  assert.equal(r.phase, "gone");
-  assert.equal(Math.hypot(ped.x - start[0], ped.y - start[1]) > 5, true);
-  assert.equal(ctx.world.violations.collisions, 0);
+await test("walkers in the car's way, including where its nose swings downstream, cross first", () => {
+  for (const start of [-2, 2, 2.5, 3]) {
+    const { held, walkerAt, carAt } = crossDriveway(start);
+    assert.equal(held, 0, "the walker already in the way was free to move");
+    assert.ok(walkerAt < carAt, "the walker crossed the driveway first");
+  }
 });
 
 for (const brain of ["rules", "cautious"])
@@ -425,29 +390,22 @@ for (const brain of ["rules", "cautious"])
     }
     assert.equal(stoppedFor, true);
     assert.equal(minGap > 2, true, `gap ${minGap}`);
-    const result = await evaluateChallenge(CGY, lesson, { brain });
+    const { result, report, recorder } = await recordChallenge(CGY, lesson, brain);
     assert.equal(result.pass, true, JSON.stringify(result.failures));
-    assert.equal(result.reversing_conflicts, 0);
-    assert.equal(result.collisions, 0);
+    assertFields(result, { reversing_conflicts: 0, collisions: 0 });
     assert.equal(result.report.reversing_conflicts, 0);
+    const scene = momentScene(recorder, report, keyMoment(lesson, report));
+    assert.equal(scene.others.find((o) => o.about)?.id, "challenge_reversing");
+    assert.ok(scene.trail.length > 1);
+    const at = recorder.frames.findIndex((frame) => frame.state.drive.elapsed === scene.at_s);
+    assert.ok(at > 0);
+    assert.equal(situationTime(recorder.frames.slice(at)), null, "the start of the encounter has rolled away");
   });
 
 await test(`"Reverse lights": a driver who keeps going fails, with reversing_conflicts`, () => {
-  const ctx = setupChallenge(CGY, lesson, { brain: "rules" }),
-    w = ctx.world;
-  ctx.autopilot.setEnabled(false);
-  const blind = { ...ctx, autopilot: idle };
-  const metrics = new DriveMetrics(w.route.length);
-  const law = { kind: "lane", offset: 0, vTarget: 9 };
-  for (let k = 0; k < 40 * 60; k++) {
-    const p = w.route.project(w.ego.x, w.ego.y);
-    applyLaw(w.ego, { ...law, s0: p.s }, w.route, p.s, 1 / 60, w);
-    const road = step(blind);
-    metrics.record(w, null, road, 1 / 60);
-  }
+  const { world: w, summary } = driveIgnoringHazard(CGY, lesson, { seconds: 40, vTarget: 9 });
   assert.equal(w.drivewaysSeen, true);
   assert.equal((w.violations.reversing_conflicts || 0) >= 1, true, JSON.stringify(w.violations));
-  const summary = metrics.summary(w, ctx.autopilot, true);
   assert.equal(summary.reversing_conflicts >= 1, true);
   assert.equal(failures(summary).includes("squeezed past or failed to stop for a car backing out"), true);
   console.log(
@@ -463,26 +421,28 @@ await test("the challenge's car waits in its driveway however long the driver ta
   assert.equal(r.phase, "parked");
 });
 
-await test("checkpoints: a restored drive replays the car backing out exactly", () => {
-  const ctx = setupChallenge(CGY, lesson, { brain: "rules" }),
-    recorder = new DriveRecorder(),
-    clock = {};
+await test("checkpoints: a restored drive replays the car backing out exactly", async () => {
+  const ctx = setupChallenge(CGY, lesson, { brain: "rules" });
   for (let k = 0; k < 9 * 60; k++) step(ctx);
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const sig = () =>
-    JSON.stringify({
+  await assertCheckpointReplay(ctx, {
+    run() {
+      for (let k = 0; k < 600; k++) step(ctx);
+    },
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       cars: ctx.world.driveways.cars.map((r) => [r.id, r.phase, r.x, r.y, r.v]),
       npcs: ctx.fleet.vehicles.map((n) => [n.id, n.x, n.y]),
       t: ctx.world.t,
-    });
-  for (let k = 0; k < 600; k++) step(ctx);
-  const first = sig();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  for (let k = 0; k < 600; k++) step(ctx);
-  assert.equal(sig(), first);
+    }),
+  });
 });
+
+function checkSharedStreams(w) {
+  const parked = new ParkedCars(CGY, { seed: w.seed, density: 0 });
+  const crowd = new Crowd(w, { seed: w.seed, count: 0 });
+  assert.equal(w.parked.random.getState(), parked.random.getState(), "only the initial door draw");
+  for (const key of ["random", "habits", "marking"]) assert.equal(w.crowd[key].getState(), crowd[key].getState(), key);
+}
 
 await test("free drives: one now and then in a driveway ahead on the route, clear of parked cars, from its own stream", () => {
   setWeather("dry");
@@ -521,11 +481,12 @@ await test("free drives: one now and then in a driveway ahead on the route, clea
     lane = CGY.lane(e.id, e.lanes - 1);
   w.placeOnLane(lane, 2);
   w.route = new Route(routeFromLanes(CGY, [lane], 2, lane.length - 2), CGY, w.ego.spec);
-  assert.equal(typeof w.driveways.random, "function");
-  w.driveways.next = 0;
+  const before = w.driveways.random.getState();
   // (on the route's street, AHEAD_M along it, nothing parked across its way out)
   const r = w.driveways.spawn();
   assert.equal(!!r, true);
+  assert.notEqual(w.driveways.random.getState(), before, "spawning draws from the driveway stream");
+  checkSharedStreams(w);
   assert.equal(r.geo.e.id, e.id);
   assert.equal(r.phase, "parked");
   assert.equal(w.driveways.clearWay(r.geo), false); // (it stands there itself now)
@@ -543,9 +504,8 @@ await test("free drives: one now and then in a driveway ahead on the route, clea
 await test("with the option off nothing is built, drawn or reported", () => {
   const ctx = world({ driveways: false, traffic: 10 }),
     w = ctx.world;
-  assert.equal(w.driveways.enabled, false);
-  assert.equal(w.driveways.random, null);
-  assert.equal(w.driveways.next, Infinity);
+  assertFields(w.driveways, { enabled: false, random: null, next: Infinity });
+  checkSharedStreams(w);
   egoAt(ctx, 60, 8);
   for (let k = 0; k < 300; k++) step(ctx);
   assert.equal(w.driveways.cars.length, 0);
@@ -553,18 +513,11 @@ await test("with the option off nothing is built, drawn or reported", () => {
   assert.equal("reversing_conflicts" in w.violations, false);
   const snap = buildSnapshot(w);
   assert.equal("reversing_vehicle" in snap, false);
-  const metrics = new DriveMetrics(w.route.length);
-  metrics.record(w, snap, w.roadInfo(), 1 / 60);
-  assert.equal("reversing_conflicts" in metrics.summary(w, { totals: {} }, false), false);
-  // (no other challenge turns it on)
-  assert.deepEqual(
-    CHALLENGES.filter((c) => c.driveways).map((c) => c.id),
-    ["reverse-lights"],
-  );
-  // (and a world without it steps exactly as one built before the option existed: the same random draws)
+  assertNoDriveMetric(w, snap, "reversing_conflicts");
+  assertChallengeRoster("driveways", ["reverse-lights"]);
+  // Stepping with the option off needs only the disabled flag and an empty list.
   const a = world({ driveways: false, traffic: 10, seed: 9 }),
     b = world({ driveways: false, traffic: 10, seed: 9 });
-  delete b.world.driveways.enabled;
   b.world.driveways = { enabled: false, cars: [] };
   for (let k = 0; k < 300; k++) {
     step(a);
@@ -579,51 +532,24 @@ await test("with the option off nothing is built, drawn or reported", () => {
 // Optional: the live-model case (`uv run scripts/verify_jev.py data/snapshots/reverse_lights.json`), from
 // the challenge at the moment the car backing out comes into the lane, generated by the production pipeline.
 if (process.argv.includes("--write-snapshots")) {
-  const ctx = setupChallenge(CGY, lesson, { brain: "rules" }),
-    w = ctx.world;
-  let snap = null,
-    candidates = null,
-    eligible = null,
-    rejected = null;
-  for (let k = 0; k < 40 * 60 && !snap; k++) {
-    step(ctx);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    const s = buildSnapshot(w);
-    if (!s.reversing_vehicle?.wait || s.reversing_vehicle.bumper_to_stop_m < 3) continue;
-    const cs = sampleCandidates(s, w),
-      sim = simulateAll(cs, s, w);
+  const { findSnapshot, writeSnapshot } = await import("./snapshot_helpers.mjs");
+  const decision = await findSnapshot(
+    setupChallenge(CGY, lesson, { brain: "rules" }),
+    40,
+    (s) => s.reversing_vehicle?.wait && s.reversing_vehicle.bumper_to_stop_m >= 3,
     // (once giving it room is on offer: the first moment the car can still stop comfortably for it)
-    if (sim.eligible.some((c) => c.id === "yield_to_reversing")) {
-      snap = s;
-      candidates = cs;
-      ({ eligible, rejected } = sim);
-    }
-  }
-  const { questions, local } = buildQuestions(snap, eligible);
-  const state = toJevState(snap, candidates, { rejected });
+    (choices) => choices.some((c) => c.id === "yield_to_reversing"),
+  );
+  const { snap, eligible } = decision;
   const slowing = eligible
     .filter(
       (c) =>
         c.id === "yield_to_reversing" || (c.sim.end_speed < snap.ego.v - 0.5 && Math.abs(c.sim.lane_err_end) < 0.8),
     )
     .map((c) => c.id);
-  fs.writeFileSync(
-    new URL("../data/snapshots/reverse_lights.json", import.meta.url),
-    `${JSON.stringify(
-      {
-        name: "reverse_lights",
-        state,
-        questions,
-        local,
-        expect: { ...(questions.motion ? { motion: "drive" } : {}), vector_in: slowing },
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  writeSnapshot("reverse_lights", decision, slowing);
   console.log(
     `wrote data/snapshots/reverse_lights.json (stop in ${snap.reversing_vehicle.bumper_to_stop_m.toFixed(1)} m, ${eligible.length} eligible)`,
   );
 }
-console.log(`${checks} driveway reverser checks passed`);
 process.exit(0);

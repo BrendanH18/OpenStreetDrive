@@ -12,16 +12,16 @@ import urllib.request
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from helpers import model_settings
 from test_5k_models_endpoints import http_error
 from test_5k_models_protocol import KEY, LLM_REQUEST, completion, endpoint
 
 from jev import client, decide, decision, endpoints, llm, llm_setup
-from jev.config import Settings
 
 
 class TypeSafeContracts(unittest.TestCase):
     def setUp(self):
-        self.driver = client.JevClient(Settings({}), api_key=KEY, timeout=5)
+        self.driver = client.JevClient(model_settings(), api_key=KEY, timeout=5)
 
     def test_connection_snapshot(self):
         def exchange(payload, *, config):
@@ -115,7 +115,7 @@ class TypeSafeContracts(unittest.TestCase):
         self.assertEqual(client.chosen({"choice": "a", "confidence": 0.67}), ("a", 0.67))
 
     def test_ranked_probabilities_sort_before_limiting(self):
-        ranking = client.ranked({"probabilities": {"first": 0.3, "best": 0.5, "tail": 0.2}}, limit=2)
+        ranking = client.ranked({"probabilities": {"first": 0.3, "tail": 0.2, "best": 0.5}}, limit=2)
         self.assertEqual([entry["value"] for entry in ranking], ["best", "first"])
 
     def test_choice_builder_keeps_option_order(self):
@@ -207,8 +207,11 @@ class TransportContracts(unittest.TestCase):
 
 
 class RegistryContracts(unittest.TestCase):
+    def registry(self, kind=llm.LlmRegistry):
+        return kind(model_settings(), client.SpendGuard())
+
     def test_reload_serializes_loads(self):
-        registry = llm.LlmRegistry(Settings({}), client.SpendGuard())
+        registry = self.registry()
         first = threading.Event()
         release = threading.Event()
         failures = []
@@ -232,7 +235,7 @@ class RegistryContracts(unittest.TestCase):
         self.assertFalse(failures)
 
     def test_consistent_status_snapshot(self):
-        registry = llm.LlmRegistry(Settings({}), client.SpendGuard())
+        registry = self.registry()
         registry.problems = ["old problem"]
 
         def swap_during_status():
@@ -246,14 +249,13 @@ class RegistryContracts(unittest.TestCase):
         self.assertEqual(status["problems"], ["old problem"])
 
     def test_empty_registry_never_starts_executor(self):
-        registry = llm.LlmRegistry(Settings({}), client.SpendGuard())
-        registry.endpoints = {}
+        registry = self.registry()
         with patch.object(endpoints, "ThreadPoolExecutor") as executor:
             self.assertEqual(registry.check_all(), [])
         executor.assert_not_called()
 
     def test_unknown_name_mentions_configured_choices(self):
-        registry = decision.DecisionRegistry(Settings({}), client.SpendGuard())
+        registry = self.registry(decision.DecisionRegistry)
         registry.endpoints = {"first": Mock(), "second": Mock()}
         with self.assertRaisesRegex(decision.InvalidDecisionRequest, "configured: first, second"):
             registry.get("elsewhere")
@@ -446,7 +448,7 @@ class CallContracts(unittest.TestCase):
     def test_no_catalog_key_is_sent_to_unknown_provider(self):
         with patch.object(llm_setup, "fetch_json") as fetch:
             with self.assertRaises(llm_setup.SetupError):
-                llm_setup.list_models(Settings({}), {"provider": "unconfigured", "api_key": KEY})
+                llm_setup.list_models(model_settings(), {"provider": "unconfigured", "api_key": KEY})
         fetch.assert_not_called()
 
     def test_unkeyed_catalog_has_explicit_accept_header(self):

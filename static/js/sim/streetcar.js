@@ -13,8 +13,8 @@
 // (DOORS_DELAY_S after stopping) and waits DWELL_S[0] to DWELL_S[1] s; meanwhile up to RIDERS_OFF
 // riders get off by its doors and walk across to the curb, and up to RIDERS_ON waiting by the pole
 // walk out to its doors and get on, each stepping into the street once nothing coming is too close
-// to stop. Its doors close once the dwell is over and none of its riders is still in the street (by
-// DWELL_MAX_S whatever happens), and it moves off DEPART_S later.
+// to stop. DWELL_MAX_S caps waiting for unserved riders. The doors still stay open while held or
+// while a rider is in the street. The streetcar moves off DEPART_S after they close.
 //
 // Who must stop: a driver going its way (within 30 deg) whose path runs past the streetcar's right
 // side, from its own lane to SIDE_M right of its centreline. The law's line is HOLD_M behind its rear

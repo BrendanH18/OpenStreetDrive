@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HELDOUT_SEEDS } from "../static/js/bench/heldout.js";
+import { isHeldoutRun } from "../static/js/bench/heldout.js";
 import { presetOptions } from "../static/js/bench/options.js";
 import { characterCount, QUESTION_CHAR_TARGET } from "../static/js/brain/model-contract.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
 import { saveEvaluation, validateEvaluation } from "../static/js/lab/history.js";
 import { DEFAULT_INPUT_TOKEN_TARGET } from "./audit_jev_tokens.mjs";
-import { compareReports, reportKind } from "./compare_runs.mjs";
+import { compareReports, reportKind, stopReason } from "./compare_runs.mjs";
 import { validateRepeatVerdict } from "./compare_repeats.mjs";
 import { isMain, parseOptions } from "./cli_tools.mjs";
 import { isCommit, isId, isRecord, isSha256, readArtifactBytes, readArtifactJson } from "./recording_artifacts.mjs";
@@ -84,22 +84,9 @@ function loadReport(path, kind) {
   const keys = report.results.map((row) => (kind === "bench" ? row.id : row.challenge));
   if (new Set(keys).size !== keys.length || !keys.every(isId))
     throw new Error(`${path}: invalid or repeated drive ID.`);
-  if (
-    report.config?.heldout ||
-    report.config?.seeds?.some?.((seed) => HELDOUT_SEEDS.includes(seed)) ||
-    HELDOUT_SEEDS.includes(report.config?.seed) ||
-    report.results.some(
-      ({ heldout, id }) => heldout === true || HELDOUT_SEEDS.some((seed) => id?.startsWith(`s${seed}-`)),
-    )
-  )
-    throw new Error("Held-out evidence is outside scenario admission scope.");
-  if (
-    report.stopped ||
-    report.config?.stopped ||
-    report.summary?.stopped ||
-    report.results.some((row) => row.stopped || row.simulation_error || typeof row.pass !== "boolean")
-  )
-    throw new Error(`${path}: the run is stopped, errored or missing a verdict.`);
+  if (isHeldoutRun(report)) throw new Error("Held-out evidence is outside scenario admission scope.");
+  if (stopReason(report) !== null || report.results.some((row) => row.simulation_error))
+    throw new Error(`${path}: the run is stopped or errored.`);
   for (const row of report.results) validateRepeatVerdict(row, path);
   return report;
 }
@@ -259,7 +246,7 @@ function savedModel(model, path) {
   }));
   const issues = [];
   const pending = [];
-  if (!Object.keys(snapshot.expect ?? {}).length) pending.push("The snapshot has no expected model answer.");
+  if (row.has_model_expectation !== true) pending.push("The snapshot has no expected model answer.");
   if (questions.some(({ chars }) => chars >= QUESTION_CHAR_TARGET))
     issues.push("The snapshot reaches the question instruction ceiling.");
   let live = null;
@@ -267,17 +254,14 @@ function savedModel(model, path) {
   else {
     const lines = readArtifactBytes(path(model.live_log), 1024 * 1024)
       .toString("utf8")
-      .split(/\r?\n/);
+      .split(/\r?\n/)
+      .filter((line) => line.trim());
     const filename = basename(snapshotPath);
-    const result = lines
-      .find((line) => line.startsWith(`${filename} `))
-      ?.slice(filename.length)
-      .trim();
+    const result = lines[0]?.startsWith(`${filename} `) ? lines[0].slice(filename.length).trim() : null;
     const details = result?.match(/^(PASS|FAIL)\s+\d+\s+ms\s+(\d+)\s+tok\s+\$(\d+\.\d+)$/);
-    const summary = lines
-      .map((line) => line.match(/^1 snapshot\(s\), ([01]) failure\(s\), total cost \$\d+\.\d+, model (\S+)$/))
-      .find(Boolean);
-    if (!details || !summary) throw new Error("Expected a saved verify_jev.py log for this single snapshot.");
+    const summary = lines.at(-1)?.match(/^1 snapshot\(s\), ([01]) failure\(s\), total cost \$\d+\.\d+, model (\S+)$/);
+    if (!details || !summary || lines.slice(1, -1).some((line) => !line.startsWith("    ")))
+      throw new Error("Expected a saved verify_jev.py log for this single snapshot.");
     const [, verdict, tokens, cost] = details;
     const input = Number(tokens);
     if (!Number.isSafeInteger(input)) throw new Error("The live log has an invalid input token count.");
@@ -305,6 +289,10 @@ function historyStorage(file, { path, candidate, afterSetup }) {
   if (!candidate || afterSetup.value.scope !== "roster")
     pending.push("A full after setup roster is needed to check storage coverage.");
   const expected = [...(afterSetup?.rows.values() ?? [])].filter(({ kind }) => kind === candidate?.kind);
+  const conditions = ["weather", "time", "car"];
+  const incomplete = expected.filter(({ config }) => conditions.some((field) => !isId(config[field])));
+  if (incomplete.length)
+    pending.push(`After setup needs weather, time and car for: ${incomplete.map(({ id }) => id).join(", ")}.`);
   for (const run of runs) {
     const indexed = new Map(run.results.map((row) => [`${row.challenge}/${row.brain}`, row]));
     if (indexed.size !== run.results.length) issues.push("The history export repeats a drive/driver pair.");
@@ -317,7 +305,8 @@ function historyStorage(file, { path, candidate, afterSetup }) {
           row.simulation_error ||
           row.map !== config.map ||
           row.seed !== config.seed ||
-          row.version !== config.version
+          row.version !== config.version ||
+          conditions.some((field) => isId(config[field]) && row[field] !== config[field])
         );
       }),
     );

@@ -1,6 +1,6 @@
 // A map's quays, wharves and the paved waterfront between them, worked out from its coast layer (jev/osm/coast.py).
 // Numbers only, so a worker can ask what ground they take (render/yard-worker.js); render/harbour.js draws them.
-import { seaBodies, waterFinder, waterMask } from "./waters.js";
+import { inside as insideRing, seaBodies, waterFinder, waterMask } from "./waters.js";
 
 export const APRON_REACH_M = 150; // a waterfront apron lies within this of a quay or wharf...
 export const APRON_STREET_M = 160; // ...and between a street a quay lines and the water, this far apart
@@ -201,16 +201,6 @@ export function waterfrontRuns(map, { quays = [], piers = [], wet = () => false,
     }
   }
   return runs;
-}
-
-function insideRing(ring, x, y) {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i],
-      [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
 }
 
 // The quays' rows, the wharves, the water and the waterfront apron, once per map (the plan and the filler

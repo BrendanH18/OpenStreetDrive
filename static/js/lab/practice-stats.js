@@ -1,15 +1,10 @@
 // Your practice at a glance: totals, breakdowns, activity, milestones and what to drive next, from the
 // saved practice records (lab/practice.js) and the saved drive reports' start times. Pure functions,
 // checked in Node; ui/practice-summary.js and the challenge library (ui/lab.js) draw them.
-import { challengeCity, filterChallenges, practiceStatus } from "./practice.js";
+import { plural } from "../spelling.js";
+import { dayNumber } from "./day.js";
+import { challengeCity, filterChallenges, practiceDays, practiceStatus } from "./practice.js";
 
-const DAY_MS = 86_400_000;
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-// Calendar days in the viewer's time zone, as lab/practice.js counts a streak.
-const dayNumber = (t) => {
-  const d = new Date(t);
-  return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
-};
 const recordOf = (challenge, records) =>
   practiceStatus(challenge, records) === "untried" ? null : records[challenge.id];
 
@@ -105,7 +100,8 @@ export function weekActivity(times, now = Date.now()) {
   }
   const days = [];
   for (let back = 6; back >= 0; back--) {
-    const date = new Date(now - back * DAY_MS);
+    const date = new Date(now);
+    date.setDate(date.getDate() - back);
     days.push({
       label: date.toLocaleDateString([], { weekday: "short" }),
       count: counts.get(today - back) ?? 0,
@@ -124,14 +120,7 @@ export function weekActivityText(days) {
 
 // The longest run of calendar days in a row with a drive, among the given start times.
 export function longestStreak(times) {
-  const days = [
-    ...new Set(
-      times
-        .map((t) => Date.parse(t))
-        .filter(Number.isFinite)
-        .map(dayNumber),
-    ),
-  ].sort((a, b) => a - b);
+  const days = [...practiceDays(times)].sort((a, b) => a - b);
   let best = 0,
     run = 0;
   for (const [i, day] of days.entries()) {
@@ -143,12 +132,7 @@ export function longestStreak(times) {
 
 // A streak of two days or more that ends yesterday: a drive today keeps it.
 export function streakAtRisk(times, now = Date.now()) {
-  const days = new Set(
-    times
-      .map((t) => Date.parse(t))
-      .filter(Number.isFinite)
-      .map(dayNumber),
-  );
+  const days = practiceDays(times);
   const today = dayNumber(now);
   if (days.has(today)) return 0;
   let streak = 0;
@@ -196,8 +180,7 @@ export function gradeCountsText(counts) {
   return parts.length ? `Best clean scores: ${parts.join(", ")}` : null;
 }
 
-// Today's manual challenge drives among the saved reports, and how many passed the challenge's own
-// audit (`verdictOf`: lab/drive-history.js historyVerdict with `challengeFailures`).
+// Today's manual challenge and road-test drives, with the verdict supplied by the library.
 export function todaySummary(reports, verdictOf, now = Date.now()) {
   const today = dayNumber(now);
   const drives = reports.filter(

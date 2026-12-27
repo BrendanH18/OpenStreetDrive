@@ -224,7 +224,7 @@ both hit the [3,000-footprint cap](maps.md) yet their building estimates differ 
 than a factor of two. Include Ottawa when testing load and memory.
 
 There were no builder failures or inspection errors. The sole static warning was the
-Saskatoon bird mesh reaching 0.98 m below ground. [Bird placement](../static/js/render/birds.js#L163-L193)
+Saskatoon bird mesh reaching 0.98 m below ground. [Bird placement](../static/js/render/birds.js#L155)
 centres the ducks at 0.02 m and expands their conservative box by 1 m. The
 [inspector](../static/js/render/scene-inspection.js#L166-L178) measures that box.
 This is evidence of a loose bound, insufficient to diagnose a visible bird under the road.
@@ -601,8 +601,8 @@ if ! command -v sfw >/dev/null; then
   npm install -g sfw
 fi
 
-for pack in data/maps/*.v6.pack.json; do
-  key=$(basename "$pack" .v6.pack.json)
+for pack in data/maps/*.v7.pack.json; do
+  key=$(basename "$pack" .v7.pack.json)
   node --experimental-default-type=module scripts/render_inspect.mjs \
     --map "$key" --memory --census --json > "$HOME/$key.json"
 done

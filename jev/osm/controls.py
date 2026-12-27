@@ -53,17 +53,22 @@ def _crossing_half_width(graph: RoadGraph, edge: dict) -> float:
     return widest
 
 
+def control_station(length: float, station: float) -> float:
+    """Keep the usual metre of approach where the edge is long enough."""
+    return min(length, max(1.0, station))
+
+
 def _stop_line_s(graph: RoadGraph, edge: dict, clearance: float = CURB_CLEARANCE_M) -> float:
     """Stop line just short of the crossing road's curb, so the line (and the car stopped at it)
     never sits inside the other road's asphalt."""
     setback = max(STOP_LINE_SETBACK_M, _crossing_half_width(graph, edge) + clearance)
-    return max(1.0, edge["length"] - setback)
+    return control_station(edge["length"], edge["length"] - setback)
 
 
 def attach_controls(osm: OsmData, graph: RoadGraph, proj: Projection, seed: int = 11) -> dict:
     """Mutates graph edges (adds `control`) and returns {intersections, stops, stats}."""
     rng = random.Random(seed)
-    signal_vertices: Dict[str, List[int]] = {}
+    parent: Dict[str, str] = {}
     dropped_signals = 0
     for nid, (lat, lon, tags) in osm.nodes.items():
         if tags.get("highway") != "traffic_signals":
@@ -75,11 +80,10 @@ def attach_controls(osm: OsmData, graph: RoadGraph, proj: Projection, seed: int 
         if vid is None:
             dropped_signals += 1
             continue
-        signal_vertices.setdefault(vid, []).append(nid)
+        parent[vid] = vid
 
     # union-find clustering of signal vertices within CLUSTER_M
-    vids = list(signal_vertices)
-    parent = {v: v for v in vids}
+    vids = list(parent)
 
     def find(v):
         while parent[v] != v:
@@ -171,7 +175,7 @@ def attach_controls(osm: OsmData, graph: RoadGraph, proj: Projection, seed: int 
                         continue
                 elif e["length"] - s > STOP_AHEAD_M:
                     continue  # junction is not ahead in this direction
-                targets.append((eid, max(1.0, min(s, e["length"] - 1.0))))
+                targets.append((eid, control_station(e["length"], min(s, e["length"] - 1.0))))
         for eid, s_line in targets:
             e = graph.edges[eid]
             if e.get("control") or e.get("ring"):  # signals win; one control per edge; a ring never stops
@@ -204,7 +208,7 @@ def attach_controls(osm: OsmData, graph: RoadGraph, proj: Projection, seed: int 
                 # the leg meets the ring at its vertex; the line sits YIELD_CLEARANCE_M outside the ring
                 to_center = math.hypot(vx - rb["x"], vy - rb["y"])
                 setback = max(1.0, rb["outer_r"] + YIELD_CLEARANCE_M - to_center)
-                s_line = max(1.0, e["length"] - setback)
+                s_line = control_station(e["length"], e["length"] - setback)
                 yid = "yield%d" % len(yields)
                 yields.append(
                     {"id": yid, "edge": eid, "s_line": round(s_line, 2), "roundabout": rb["id"], "junction": v}

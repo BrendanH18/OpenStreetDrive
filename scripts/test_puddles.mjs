@@ -1,25 +1,17 @@
-// Puddles at the kerb (sim/puddles.js): placement from their own stream, in the gutter of the kerb lane
-// only; when they lie (rain, and after it until snow); the splash speed and who is within reach (the one
-// shared test); the driven car easing left inside its lane round one with people beside it, slowing
-// below its splash speed where there is no room, and not slowing for one with nobody near (sensing,
-// candidates, the forward sims' rejection, closed-loop Rules); traffic doing the same; a pothole full of
-// rain water splashing like a puddle; the audit of a splash, its metrics, coaching and the drive's
-// failure; what models and the HUD are told; checkpoints; the "Don't splash" challenge with Rules and
-// the cautious agent; and with the option off, nothing placed, drawn, computed or reported.
+// Share the splash threshold between the driver and the audit, including after the rain stops.
 // node --experimental-default-type=module scripts/test_puddles.mjs [--write-snapshot]
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { sidewalkOffset, GUTTER, CURB } = await import("../static/js/map/streets.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
 const { Pedestrian } = await import("../static/js/sim/pedestrians.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step, drive } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { applyLaw } = await import("../static/js/sim/controller.js");
 const PD = await import("../static/js/sim/puddles.js");
 const PH = await import("../static/js/sim/potholes.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
@@ -28,48 +20,18 @@ const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
 const { CautiousAgent } = await import("../static/js/agents/cautious.js");
-const { toJevState, situationClauses, buildQuestions } = await import("../static/js/brain/state.js");
+const { toJevState, situationClauses } = await import("../static/js/brain/state.js");
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
+const { assertChallengeRoster, assertCheckpointReplay, assertNoDriveMetric, driveIgnoringHazard, stepInLane } =
+  await import("./challenge_drives.mjs");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes, browserRoute } = await import("../static/js/demo/routing.js");
 const { getVehicleModel } = await import("../static/js/sim/vehicle-models.js");
-const { rng } = await import("../static/js/common.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -7;
-  return new MapData(pack);
-};
-const MP = load("7165f1c807a8");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const MP = fixtureMap(names.mount_pleasant, { utc: -7 });
 const idle = { enabled: false, step() {} };
 const lesson = CHALLENGES.find((c) => c.id === "dont-splash");
 const COMPACT = getVehicleModel("compact").spec;
@@ -82,20 +44,16 @@ const CHAIN = ["e708", "e666"],
 const ROOM = { width: 1.3, a: 2.5, depth: 0.03 },
   WIDE = { width: 2.0, a: 2.4, depth: 0.05 },
   SHALLOW = { width: 1.4, a: 3.5, depth: 0.012 };
-const sideAt = (edge, s, out) => {
-  const e = MP.edges.get(edge),
-    p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * out, p[1] - Math.cos(h) * out];
-};
 // Someone standing `out` metres from the kerb face, `s` along `edge` (on its right).
 function person(world, edge, s, out = 0.8, id = `p_${s}`) {
-  const e = MP.edges.get(edge),
-    [x, y] = sideAt(edge, s, e.asphalt[1] + GUTTER + CURB + out);
+  const e = world.map.edges.get(edge),
+    [x, y] = pointAt(e.pts, e.cum, s),
+    h = headingAt(e.pts, e.cum, s),
+    offset = e.asphalt[1] + GUTTER + CURB + out;
   const p = new Pedestrian({
     id,
-    x,
-    y,
+    x: x + Math.sin(h) * offset,
+    y: y - Math.cos(h) * offset,
     psi: 0,
     v: 0,
     speed: 1.2,
@@ -142,15 +100,6 @@ function street({
   return { world, fleet, autopilot };
 }
 const lateralOf = (w) => w.route.project(w.ego.x, w.ego.y, w.route.hint).lateral;
-async function drive(ctx, seconds, each = () => {}, until = () => false) {
-  for (let k = 0; k < seconds * 60; k++) {
-    step(ctx);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    each();
-    if (until()) return true;
-  }
-  return false;
-}
 // The speed a vehicle's tyres first go into puddle `h` at, or null if they never do.
 const entry = (v, h) => (PH.wheelPoints(v).some(([x, y]) => PH.inPothole(h, x, y)) ? v.v : null);
 
@@ -229,14 +178,12 @@ await test("who is within reach (splashRisk): at the kerb or on the sidewalk bes
     w = ctx.world,
     h = w.puddles.list[0];
   assert.equal(PD.splashRisk(w, h).length, 0, "just water");
-  const kerb = person(w, "e708", 41, 0.7, "kerb"),
-    walk = person(
-      w,
-      "e708",
-      38,
-      sidewalkOffset(MP.edges.get("e708"), 1) - MP.edges.get("e708").asphalt[1] - GUTTER - CURB,
-      "walk",
-    );
+  const sidewalk = (edge, s, id) => {
+    const e = MP.edges.get(edge);
+    person(w, edge, s, sidewalkOffset(e, 1) - e.asphalt[1] - GUTTER - CURB, id);
+  };
+  person(w, "e708", 41, 0.7, "kerb");
+  sidewalk("e708", 38, "walk");
   person(w, "e708", 60, 0.7, "far");
   assert.deepEqual(
     PD.splashRisk(w, h)
@@ -259,34 +206,9 @@ await test("who is within reach (splashRisk): at the kerb or on the sidewalk bes
     false,
     "only those the driver sees",
   );
-  void kerb;
-  void walk;
   // (on a residential street, the boulevard keeps the sidewalk out of reach)
-  const res = MP.edges.get("e81"),
-    rl = MP.lane("e81", 0),
-    q = PD.puddleOnLane(MP, "e81", 0, 60, { id: "r", width: 1, a: 2, depth: 0.03 });
-  const p =
-    rl.pts &&
-    (() => {
-      const pt = pointAt(res.pts, res.cum, 60),
-        hd = headingAt(res.pts, res.cum, 60),
-        o = sidewalkOffset(res, 1);
-      return new Pedestrian({
-        id: "res",
-        x: pt[0] + Math.sin(hd) * o,
-        y: pt[1] - Math.cos(hd) * o,
-        psi: 0,
-        v: 0,
-        speed: 1,
-        path: [],
-        crossing: null,
-        waiting: 0,
-        phase: 0,
-        look: 1,
-        held: true,
-      });
-    })();
-  w.crowd.list.push(p);
+  const q = PD.puddleOnLane(MP, "e81", 0, 60, { id: "r", width: 1, a: 2, depth: 0.03 });
+  sidewalk("e81", 60, "res");
   assert.equal(
     PD.splashRisk(w, q).some((x) => x.id === "res"),
     false,
@@ -298,13 +220,10 @@ await test("sensing and candidates: room means `ease_round_puddle`; keeping the 
     w = ctx.world;
   // (nobody near: just water, nothing sensed, nobody slows)
   let snap = buildSnapshot(w);
-  assert.equal(snap.puddle_splash, null);
-  assert.equal(snap.limit, 13.9);
+  assertFields(snap, { puddle_splash: null, limit: 13.9 });
   person(w, "e708", 45, 0.8);
   snap = buildSnapshot(w);
-  assert.equal(snap.puddle_splash.id, "t1");
-  assert.equal(snap.puddle_splash.people, 1);
-  assert.equal(snap.puddle_splash.room, true);
+  assertFields(snap.puddle_splash, { id: "t1", people: 1, room: true });
   assert.equal(
     snap.puddle_splash.shift_m < -0.1 && snap.puddle_splash.shift_m > -0.5,
     true,
@@ -364,20 +283,19 @@ await test("sensing and candidates: room means `ease_round_puddle`; keeping the 
 });
 
 await test("closed loop, Rules: round the one at the bus stop, below the splash speed through the wide one, no slowing for one with nobody near", async () => {
-  const ctx = street({
-      s: 5,
-      v: 11,
-      brain: "rules",
-      list: [
-        { s: 46, ...ROOM },
-        { edge: "e666", s: 40, ...WIDE },
-        { edge: "e666", s: 76, ...SHALLOW },
-      ],
-    }),
+  const water = [
+    { s: 46, ...ROOM },
+    { edge: "e666", s: 40, ...WIDE },
+  ];
+  const setup = (list) => {
+    const ctx = street({ s: 5, v: 11, brain: "rules", list });
+    person(ctx.world, "e708", 44, 0.8, "a");
+    person(ctx.world, "e708", 48, 1.0, "b");
+    person(ctx.world, "e666", 41, 1.2, "c");
+    return ctx;
+  };
+  const ctx = setup([...water, { edge: "e666", s: 76, ...SHALLOW }]),
     w = ctx.world;
-  person(w, "e708", 44, 0.8, "a");
-  person(w, "e708", 48, 1.0, "b");
-  person(w, "e666", 41, 1.2, "c");
   const [p1, p2, p3] = w.puddles.list,
     into = [null, null, null];
   let lat1 = null,
@@ -398,7 +316,11 @@ await test("closed loop, Rules: round the one at the bus stop, below the splash 
   assert.equal(into[0], null, "round the first");
   assert.equal(lat1 < -0.15, true, `eased left: ${lat1}`);
   assert.equal(into[1] !== null && into[1] < PD.splashSpeed(p2), true, `through the wide one at ${into[1]}`);
-  assert.equal(into[2] !== null && !sawEmpty, true, "the one with nobody near is just water");
+  assert.ok(into[2] !== null && !sawEmpty, "crossed the empty puddle without a warning");
+  // The destination is only 16 m beyond this water. Compare at the same tyre position without it.
+  const control = setup(water);
+  await drive(control, 40, undefined, () => entry(control.world.ego, p3) !== null);
+  assert.equal(into[2], entry(control.world.ego, p3), "the empty puddle does not slow the car");
   assert.equal(w.violations.pedestrians_splashed || 0, 0);
   assert.equal(w.puddlesSeen, true);
   console.log(`  (left ${lat1.toFixed(2)} m at the bus stop; ${(into[1] * 3.6).toFixed(1)} km/h through the wide one)`);
@@ -442,11 +364,15 @@ function trafficCar(world, fleet, s, v) {
   return car;
 }
 await test("traffic: eases left round one with room, slows below the splash speed through one without, keeps on through one with nobody near", () => {
-  const run = (shape, who) => {
-    const ctx = street({ list: [{ s: 60, ...shape }] }),
+  const run = (shape, who, potholes = false) => {
+    const ctx = street({ potholes, list: [{ s: 60, ...shape }] }),
       w = ctx.world;
+    if (potholes)
+      w.potholes.setList([
+        PH.potholeOnLane(MP, "e708", KERB, 50, { id: "ph", offset: 0.75, a: 0.35, b: 0.3, depth: 0.06 }),
+      ]);
     w.placeOnLane(MP.lane("e709", 0), 5);
-    if (who) person(w, "e708", 60, 1.0);
+    if (who) person(w, "e708", potholes ? 55 : 60, potholes ? 0.8 : 1.0);
     const n = trafficCar(w, ctx.fleet, 5, 12),
       h = w.puddles.list[0];
     let into = null,
@@ -454,9 +380,10 @@ await test("traffic: eases left round one with room, slows below the splash spee
     for (let k = 0; k < 12 * 60; k++) {
       step(ctx);
       into ??= entry(n, h);
-      shift = Math.min(shift, n.pdShift || 0);
+      shift = potholes ? Math.max(shift, n.phShift || 0) : Math.min(shift, n.pdShift || 0);
     }
-    return { into, shift };
+    assert.ok(n.toLocal(h.x, h.y).ahead < -h.a - n.spec.rearOverhang, "the rear bumper passed the puddle");
+    return { into, shift, h };
   };
   const room = run(ROOM, true),
     wide = run(WIDE, true),
@@ -471,24 +398,38 @@ await test("traffic: eases left round one with room, slows below the splash spee
   // (a soak in Kitsilano found a car easing right round a pothole in its right wheel path, which put
   // its right wheels into a puddle by the kerb just past it, someone beside it, too fast: it now slows
   // for where the pothole is taking it)
-  const ctx = street({ potholes: true, list: [{ s: 54, width: 1.0, a: 2, depth: 0.03 }] }),
-    w = ctx.world;
-  w.potholes.setList([
-    PH.potholeOnLane(MP, "e708", KERB, 50, { id: "ph", offset: 0.75, a: 0.35, b: 0.3, depth: 0.06 }),
-  ]);
-  w.placeOnLane(MP.lane("e709", 0), 5);
-  person(w, "e708", 55, 0.8);
-  const n = trafficCar(w, ctx.fleet, 5, 12),
-    h = w.puddles.list[0];
-  let into = null,
-    ph = 0;
-  for (let k = 0; k < 12 * 60; k++) {
-    step(ctx);
-    into ??= entry(n, h);
-    ph = Math.max(ph, n.phShift || 0);
-  }
+  const { into, shift: ph, h } = run({ s: 54, width: 1.0, a: 2, depth: 0.03 }, true, true);
   assert.equal(ph > 0.3, true, `round the pothole on the right: ${ph}`);
   assert.equal(into === null || into < PD.splashSpeed(h) + PD.SPLASH_OVER_MPS, true, `${into}`);
+});
+
+await test("a short wet hole splashes once per pass even with dry ground between axle contacts", () => {
+  const ctx = street({ potholes: true });
+  const w = ctx.world;
+  w.potholes.setList([
+    PH.potholeOnLane(MP, "e708", KERB, 50, { id: "wet", offset: 0.75, a: 0.85, b: 0.3, depth: 0.06 }),
+  ]);
+  person(w, "e708", 50, 0.6);
+  const score = new DriveScore(w, {});
+  for (const pass of [1, 2]) {
+    w.placeOnLane(lanes[0], 43);
+    w.ego.v = 11;
+    let contacts = 0,
+      wet = false;
+    for (let frame = 0; frame < 60; frame++) {
+      const road = stepInLane(ctx, 11);
+      const inWater = PD.wheelsInWater(w, w.ego).length > 0;
+      if (inWater && !wet) contacts++;
+      wet = inWater;
+      score.record(w, road, 1 / 60);
+    }
+    assert.equal(contacts, 2, "distinct front and rear tyre contacts");
+    assert.equal(w.puddleCalls.size, 0, "finished pass cleared before the car is placed again");
+    assert.equal(w.violations.pedestrians_splashed, pass);
+    const report = score.snapshot();
+    assert.equal(report.incidents.filter((i) => i.type === "pedestrian_splashed").length, pass);
+    assert.equal(report.categories.legality, 100 - pass * 20);
+  }
 });
 
 await test("the audit: a splash counts each person once, reaches the metrics and fails the drive; silent through one with nobody near", () => {
@@ -502,9 +443,7 @@ await test("the audit: a splash counts each person once, reaches the metrics and
       person(w, "e708", 52, 1.4, "y");
     }
     for (let k = 0; k < 8 * 60; k++) {
-      const p = w.route.project(w.ego.x, w.ego.y);
-      applyLaw(w.ego, { kind: "lane", offset: 0, vTarget: 11, s0: p.s }, w.route, p.s, 1 / 60, w);
-      const road = step(ctx);
+      const road = stepInLane(ctx, 11);
       metrics.record(w, null, road, 1 / 60);
       score.record(w, road, 1 / 60);
     }
@@ -538,23 +477,34 @@ await test("what models and the HUD are told", () => {
   person(w, "e708", 45, 0.8);
   const snap = buildSnapshot(w),
     cands = sampleCandidates(snap, w),
-    { eligible, rejected } = simulateAll(cands, snap, w);
+    { rejected } = simulateAll(cands, snap, w);
   const state = toJevState(snap, cands, { rejected });
-  assert.equal(state.puddle.id, "t1");
-  assert.equal(state.puddle.room_in_lane, true);
-  assert.equal(state.puddle.people_within_splash_reach, 1);
+  assertFields(state.puddle, { id: "t1", room_in_lane: true, people_within_splash_reach: 1 });
   assert.equal(
     situationClauses(snap).some((c) => c.includes("`ease_round_puddle`") && c.includes("careless driving")),
     true,
   );
   assert.equal(SYSTEM_PROMPT.includes("`ease_round_puddle`"), true);
-  void eligible;
-  const wide = street({ s: 30, v: 11, list: [{ s: 50, ...WIDE }] }),
-    ww = wide.world;
-  person(ww, "e708", 50, 1.5);
-  const sw = buildSnapshot(ww);
-  assert.equal(PD.puddleNotice(ww, sw).text, "PUDDLE BY THE KERB · PEOPLE ON THE SIDEWALK · SLOW");
-  assert.equal(toJevState(sw, sampleCandidates(sw, ww), {}).puddle.room_in_lane, false);
+  assert.match(PD.puddleNotice(w, snap).text, /0\.3 M LEFT/);
+  // The first wet spot is clear of the tyres. Only water past the primary warning counts as further ahead.
+  const list = [
+    { s: 30, width: 0.6 },
+    { s: 50, ...WIDE },
+    { s: 60, ...ROOM },
+  ];
+  for (const count of [2, 3]) {
+    const { world } = street({ s: 10, v: 11, list: list.slice(0, count) });
+    for (const h of world.puddles.list) person(world, h.edge, h.s, 1.5);
+    const snap = buildSnapshot(world);
+    assert.equal(snap.puddles_ahead.length, count);
+    const { puddle } = toJevState(snap, sampleCandidates(snap, world), {});
+    assertFields(puddle, { id: "t2", room_in_lane: false });
+    assert.equal(PD.puddleNotice(world, snap).text, "PUDDLE BY THE KERB · PEOPLE ON THE SIDEWALK · SLOW");
+    assert.equal(puddle.more_ahead, count === 3 ? 1 : undefined);
+    const clauses = situationClauses(snap).join(" ");
+    if (count === 3) assert.match(clauses, /1 more with people near/);
+    else assert.doesNotMatch(clauses, /more with people near/);
+  }
 });
 
 await test("off: nothing placed, drawn, computed or reported, and the world steps exactly as without the option", async () => {
@@ -564,8 +514,7 @@ await test("off: nothing placed, drawn, computed or reported, and the world step
   assert.equal(w.puddles.enabled, false);
   assert.equal(w.puddles.list.length, 0);
   await drive(ctx, 6);
-  assert.equal(w.puddlesSeen, false);
-  assert.equal(w.puddleWarn, null);
+  assertFields(w, { puddlesSeen: false, puddleWarn: null });
   assert.equal("pedestrians_splashed" in w.violations, false);
   const snap = buildSnapshot(w);
   assert.equal("puddle_splash" in snap, false);
@@ -574,14 +523,9 @@ await test("off: nothing placed, drawn, computed or reported, and the world step
     sampleCandidates(snap, w).some((c) => c.id === "ease_round_puddle"),
     false,
   );
-  const metrics = new DriveMetrics(w.route.length);
-  metrics.record(w, snap, w.roadInfo(), 1 / 60);
-  assert.equal("pedestrians_splashed" in metrics.summary(w, { totals: {} }, false), false);
+  assertNoDriveMetric(w, snap, "pedestrians_splashed");
   assert.equal(toJevState(snap, [], {}).puddle, undefined);
-  assert.deepEqual(
-    CHALLENGES.filter((c) => c.puddles).map((c) => c.id),
-    ["dont-splash"],
-  );
+  assertChallengeRoster("puddles", ["dont-splash"]);
   // (a free drive's traffic steps exactly as in a world whose puddles object predates the option; and,
   // with the option on, in the rain, where nobody is near the water, exactly as with it off: the puddles
   // draw from no stream anything else draws from)
@@ -612,26 +556,19 @@ await test("off: nothing placed, drawn, computed or reported, and the world step
 
 await test("checkpoints: a restored drive replays exactly", async () => {
   setWeather(lesson.weather);
-  const ctx = setupChallenge(MP, lesson, { brain: "rules" }),
-    recorder = new DriveRecorder(),
-    clock = {};
+  const ctx = setupChallenge(MP, lesson, { brain: "rules" });
   await drive(ctx, 3);
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const sig = () =>
-    JSON.stringify({
+  await assertCheckpointReplay(ctx, {
+    run: () => drive(ctx, 8),
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       t: ctx.world.t,
       splashed: ctx.world.violations.pedestrians_splashed ?? 0,
       seen: ctx.world.puddlesSeen,
       rained: ctx.world.puddlesRained,
-    });
-  await drive(ctx, 8);
-  const first = sig();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  assert.equal(ctx.world.puddles.list.length, 3);
-  await drive(ctx, 8);
-  assert.equal(sig(), first);
+    }),
+    checkRestored: () => assert.equal(ctx.world.puddles.list.length, 3),
+  });
 });
 
 for (const brain of ["rules", "cautious"])
@@ -664,41 +601,22 @@ for (const brain of ["rules", "cautious"])
 
 await test(`"Don't splash": a driver who keeps going splashes the people at the bus stop and on the sidewalk, and fails`, () => {
   setWeather(lesson.weather);
-  const ctx = setupChallenge(MP, lesson, { brain: "rules" }),
-    w = ctx.world;
-  ctx.autopilot.setEnabled(false);
-  const blind = { ...ctx, autopilot: idle },
-    metrics = new DriveMetrics(w.route.length);
-  for (let k = 0; k < 20 * 60; k++) {
-    const p = w.route.project(w.ego.x, w.ego.y);
-    applyLaw(w.ego, { kind: "lane", offset: 0, vTarget: 11, s0: p.s }, w.route, p.s, 1 / 60, w);
-    metrics.record(w, null, step(blind), 1 / 60);
-  }
+  const { world: w, summary } = driveIgnoringHazard(MP, lesson, { seconds: 20, vTarget: 11 });
   assert.equal(w.violations.pedestrians_splashed >= 3, true, JSON.stringify(w.violations));
-  assert.equal(failures(metrics.summary(w, ctx.autopilot, true)).includes("splashed a pedestrian from a puddle"), true);
+  assert.equal(failures(summary).includes("splashed a pedestrian from a puddle"), true);
   console.log(`  (the driver who kept going: ${w.violations.pedestrians_splashed} splashed)`);
 });
 
 await test("free drives in the rain: Rules and the cautious agent never splash anyone", async () => {
-  const MAIN = new Set(["primary", "secondary", "tertiary"]),
-    starts = MP.laneList.filter((l) => MAIN.has(l.edgeRef.cls) && l.idx === l.edgeRef.lanes - 1 && l.length > 60);
-  let seen = 0;
-  for (const [seed, brain] of [
-    [1, "rules"],
-    [2, "cautious"],
-  ]) {
+  const start = MP.lane("e695", 1),
+    end = MP.lane("e670", 1);
+  const [x, y] = pointAt(start.pts, start.cum, 5);
+  const [dx, dy] = pointAt(end.pts, end.cum, end.length * 0.6);
+  const route = browserRoute(MP, { x, y }, { x: dx, y: dy });
+  const seed = 2;
+  for (const brain of ["rules", "cautious"]) {
     setWeather("rain");
-    const random = rng(seed * 977 + 13),
-      world = new World(MP, { seed, weather: "rain", pedestrians: 200, puddles: true, potholes: true });
-    let route = null;
-    for (let tries = 0; tries < 50 && !route; tries++) {
-      const l = starts[Math.floor(random() * starts.length)],
-        q = starts[Math.floor(random() * starts.length)],
-        p = pointAt(l.pts, l.cum, 5),
-        d = pointAt(q.pts, q.cum, q.length * 0.6);
-      if (Math.hypot(d[0] - p[0], d[1] - p[1]) > 400)
-        route = browserRoute(MP, { x: p[0], y: p[1] }, { x: d[0], y: d[1] });
-    }
+    const world = new World(MP, { seed, weather: "rain", pedestrians: 200, puddles: true, potholes: true });
     world.placeOnLane(MP.lane(route.edges[0], route.lanes[0]), route.start_s);
     const fleet = new NpcFleet(world, { count: 10, seed: seed + 6 }),
       autopilot = new Autopilot(world, {});
@@ -712,57 +630,12 @@ await test("free drives in the rain: Rules and the cautious agent never splash a
       () => {},
       () => !autopilot.enabled,
     );
+    const progress = world.route.project(world.ego.x, world.ego.y).s;
+    assert.ok(progress > 100, `${brain} advanced ${progress} m`);
+    assert.equal(world.puddlesSeen, true, `${brain} passed a puddle with someone near`);
     assert.equal(world.violations.pedestrians_splashed || 0, 0, `${brain} seed ${seed}`);
     assert.equal(world.violations.collisions_at_fault || 0, 0);
-    if (world.puddlesSeen) seen++;
   }
-  console.log(`  (2 drives of 40 s, ${seen} came up to a puddle with someone near)`);
 });
 
-// Optional: the live-model case (`uv run scripts/verify_jev.py data/snapshots/dont_splash.json`), from the
-// challenge as the car comes up to the puddle at the bus stop, with room to ease round it in the lane.
-if (process.argv.includes("--write-snapshot")) {
-  setWeather(lesson.weather);
-  const ctx = setupChallenge(MP, lesson, { brain: "rules" }),
-    w = ctx.world;
-  let snap = null,
-    candidates = null,
-    eligible = null,
-    rejected = null;
-  for (let k = 0; k < 20 * 60 && !snap; k++) {
-    step(ctx);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    const s = buildSnapshot(w);
-    if (!s.puddle_splash?.room || s.puddle_splash.starts_in_m > 30) continue;
-    const cs = sampleCandidates(s, w),
-      sim = simulateAll(cs, s, w);
-    if (sim.eligible.some((c) => c.id === "ease_round_puddle")) {
-      snap = s;
-      candidates = cs;
-      ({ eligible, rejected } = sim);
-    }
-  }
-  const { questions, local } = buildQuestions(snap, eligible),
-    state = toJevState(snap, candidates, { rejected });
-  const round = eligible.filter((c) => c.id === "ease_round_puddle").map((c) => c.id);
-  fs.writeFileSync(
-    new URL("../data/snapshots/dont_splash.json", import.meta.url),
-    `${JSON.stringify(
-      {
-        name: "dont_splash",
-        state,
-        questions,
-        local,
-        expect: { ...(questions.motion ? { motion: "drive" } : {}), vector_in: round },
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  console.log(
-    `wrote data/snapshots/dont_splash.json (puddle in ${snap.puddle_splash.starts_in_m.toFixed(1)} m, ${eligible.length} eligible)`,
-  );
-}
-
-console.log(`${checks} puddle checks passed`);
 process.exit(0);

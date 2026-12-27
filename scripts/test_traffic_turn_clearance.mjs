@@ -1,55 +1,21 @@
 // Ordinary cars, like buses, must account for their real nose swinging through a turn.
-// node --experimental-default-type=module scripts/test_traffic_turn_clearance.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const main = {
-  id: "main",
-  from: "a",
-  to: "b",
-  pts: [
-    [0, 0],
-    [100, 0],
-  ],
-  length: 100,
-  lanes: 1,
-  lane_width: 3.2,
-  lane_offsets: [0],
-  asphalt: [-5, 5],
-  parking: [0, 0],
-  cls: "residential",
-  limit: 11,
-  oneway: true,
-};
-const next = {
-  ...main,
-  id: "next",
-  from: "b",
-  to: "c",
-  pts: [
-    [100, 0],
-    [100, 100],
-  ],
-};
-const map = new MapData({
+import { MapData } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { singleLanePack } from "./junction_fixtures.mjs";
+
+const pack = singleLanePack({
   bbox: [0, 0, 1, 1],
   extent: [-20, -30, 150, 150],
-  edges: [main, next],
-  lanes: [main, next].map((e) => ({ edge: e.id, idx: 0, pts: e.pts })),
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 100, y: 0 },
-    { id: "c", x: 100, y: 100 },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
+  nodes: { a: [0, 0], b: [100, 0], c: [100, 100] },
+  links: { main: ["a", "b"], next: ["b", "c"] },
+  road: { lane_width: 3.2, asphalt: [-5, 5], limit: 11, oneway: true },
 });
+const map = new MapData(pack);
 for (const followingDistance of [true, false])
   for (const weather of ["dry", "rain", "snow"]) {
     const world = new World(map, { parked: 0, pedestrians: 0, weather, followingDistance });

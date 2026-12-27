@@ -196,15 +196,22 @@ export class WeatherView {
   apply(name) {
     this.name = Object.hasOwn(PRESETS, name) ? name : "dry";
     const P = PRESETS[this.name];
-    const v = this.view;
+    this.applySurfaces(this.view.scene);
+    movingSnow.value = (P.snow ?? 0) * SNOW_COVER.car;
+    setPersonWeather(this.name);
+    this.setParticles(P.particles || null);
+  }
+
+  applySurfaces(root) {
+    const P = PRESETS[this.name];
     const updated = new Set();
     // (scenery that changes its shapes with the weather does so first: it may add materials)
     const changing = [];
-    v.scene.traverse((o) => {
+    root.traverse((o) => {
       if (o.userData?.onWeather) changing.push(o);
     });
     for (const o of changing) o.userData.onWeather(this.name);
-    v.scene.traverse((o) => {
+    root.traverse((o) => {
       if (o.userData?.snowOnly) o.visible = !!P.snow;
       if (o.userData?.noSnow) o.visible = !P.snow;
       const mats = !o.material ? [] : Array.isArray(o.material) ? o.material : [o.material];
@@ -227,24 +234,24 @@ export class WeatherView {
             : 0;
       }
     });
-    movingSnow.value = (P.snow ?? 0) * SNOW_COVER.car;
-    setPersonWeather(this.name);
-    this.setParticles(P.particles || null);
+  }
+
+  // SnowWake borrows the flakes' mesh. Only the rain spray has a mesh of its own.
+  ownedParticles() {
+    if (this.snow) return [this.snow];
+    return this.rain ? [this.rain, this.spray, this.splash] : [];
   }
 
   setParticles(kind) {
     const quality = Object.hasOwn(PARTICLES, this.view.quality) ? this.view.quality : "high";
     if (((kind === "rain" && this.rain) || (kind === "snow" && this.snow)) && this.quality === quality) return;
     this.quality = quality;
-    for (const k of ["rain", "snow", "spray", "splash"]) {
-      if (this[k]) {
-        const { mesh } = this[k];
-        mesh.removeFromParent();
-        mesh.geometry.dispose();
-        mesh.material.dispose();
-        this[k] = null;
-      }
+    for (const { mesh } of this.ownedParticles()) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
     }
+    this.rain = this.snow = this.spray = this.splash = null;
     if (kind === "rain") {
       this.rain = makeRain(PARTICLES[quality].rain);
       this.splash = makeSplashes(PARTICLES[quality].splash);
@@ -269,18 +276,15 @@ export class WeatherView {
   // Drops, flakes and spray take the light of the sky they fall through: dim at night (except
   // where a lamp or headlight catches them) and cooler under a grey sky.
   tint() {
-    const a = this.view.atmosphere;
-    if (!a) return;
-    for (const effect of [this.rain, this.snow, this.spray, this.splash]) if (effect) tintPrecipitation(effect, a);
+    this.atmosphere = this.view.atmosphere;
+    if (!this.atmosphere) return;
+    for (const effect of this.ownedParticles()) tintPrecipitation(effect, this.atmosphere);
   }
 
   update(dt) {
     // a quality change while it rains or snows redraws the particles at the new count
     if (this.kind && this.view.quality && this.view.quality !== this.quality) this.setParticles(this.kind);
-    if (this.view.atmosphere !== this.atmosphere) {
-      this.atmosphere = this.view.atmosphere;
-      this.tint();
-    }
+    if (this.view.atmosphere !== this.atmosphere) this.tint();
     const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
     const effect = this.rain ?? this.snow;
     if (effect) updatePrecipitation(effect, step, this.view.camera, this.view.mirrors?.active);

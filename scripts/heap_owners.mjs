@@ -8,7 +8,7 @@
 import fs from "node:fs";
 
 const USAGE = `Usage: node --max-old-space-size=24000 scripts/heap_owners.mjs AFTER.heapsnapshot [BEFORE.heapsnapshot]
-  --least MB   leave out what holds less (default 2)
+  --least MB   minimum size, or absolute change in the two lists with BEFORE (default 2)
   --depth N    how deep the tree goes (default 14)`;
 const files = [];
 const options = { least: 2, depth: 14 };
@@ -176,7 +176,6 @@ function walk(heap) {
     retained[n] += heap.size(n);
     if (n) retained[idom[n]] += retained[n];
   }
-  heap.reached = done;
 }
 
 const isBuffer = (heap, n) => heap.word(n) === "system / JSArrayBufferData";
@@ -208,9 +207,7 @@ function way(heap, n, steps = 7) {
     const word = heap.label(heap.from[at]),
       name = heap.edgeName(heap.via[at]);
     if (/^system \/|^\(|^$/.test(word) && word !== "system / Context") continue;
-    if (/^(backing_store|buffer|elements|table|properties)$/.test(name) && word !== "system / Context") {
-      if (/Array$/.test(word)) continue;
-    }
+    if (/^(backing_store|buffer|elements|table|properties)$/.test(name) && /Array$/.test(word)) continue;
     parts.push(`${word === "system / Context" ? "(scope)" : word}.${name}`);
   }
   return parts.reverse().join(" → ");
@@ -268,14 +265,10 @@ function tree(heap, least, deepest) {
 }
 
 const [after, before] = files.map(read);
-const total = (heap) => {
-  let all = 0;
-  for (let n = 0; n < heap.count; n++) if (heap.from[n] >= 0) all += heap.size(n);
-  return all;
-};
+const total = (heap) => heap.retained[0];
 console.log(
   `${files[0]}: ${mb(total(after)).trim()} MB${before ? `, ${mb(total(before)).trim()} MB in ${files[1]}` : ""}`,
 );
 list("By kind: MB, how many, change", byKind(after), before && byKind(before), options.least);
-list("Array buffers by who holds them", buffers(after), before && buffers(before), options.least / 2);
+list("Array buffers by who holds them", buffers(after), before && buffers(before), options.least);
 tree(after, options.least, options.depth);

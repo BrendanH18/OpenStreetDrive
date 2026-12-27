@@ -20,7 +20,7 @@ export function projectionScale(camera, height) {
 // A single update handles a jump across any number of limits. In photo mode
 // keep full detail up to the final silhouette switch, including wheel spokes.
 export function detailLevel(level, distanceSquared, limits, photo) {
-  const first = photo ? Math.max(1, limits.length - 1) : 0;
+  const first = photo ? Math.max(0, limits.length - 1) : 0;
   level = Math.max(first, level);
   while (level < limits.length && distanceSquared > limits[level][1] ** 2) level++;
   while (level > first && distanceSquared < limits[level - 1][0] ** 2) level--;

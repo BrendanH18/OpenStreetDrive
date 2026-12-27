@@ -1,4 +1,4 @@
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
 import { linkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +27,7 @@ try {
   const a = run(
     "a.json",
     [
-      check("display name for flaky check", 3, { path: flaky }),
+      check("display name for flaky check", 15, { path: flaky }),
       fail(failed, 7, { timed_out: true, signal: "SIGKILL", truncated: true, output: "hidden stdout" }),
       check(slow, 6),
       check(recovered, 0),
@@ -42,8 +42,8 @@ try {
     [recovered],
   );
   const c = run("baseline.json", [
-    check(flaky, 1),
-    check(failed, 2),
+    check(flaky, 7),
+    check(failed, 14),
     check(slow, 2),
     fail(recovered, 0),
     check(removed, 1),
@@ -82,20 +82,18 @@ try {
   assert.equal(row(added).comparison.transition, "added");
   assert.equal(row(removed).comparison.transition, "removed");
   assert.equal(row(skipped).current.median_seconds, null);
-  assert.deepEqual(
-    json("--match", "flaky", "--status", "flaky").rows.map(({ file }) => file),
-    [flaky],
-  );
-  assert.equal(json("--baseline", c, "--status", "absent").rows[0].file, removed);
-  assert.equal(json("--baseline", c, "--transition", "recovered").rows[0].file, recovered);
-  assert.equal(json("--failure-mode", "timeout").rows[0].file, failed);
-  assert.equal(json("--sort", "duration", "--limit", "1").rows[0].file, failed);
-  assert.equal(json("--sort", "failures", "--limit", "1").rows[0].file, failed);
-  assert.equal(json("--baseline", c, "--sort", "change", "--limit", "1").rows[0].file, failed);
-  assert.equal(json("--limit", "1").selected_checks, 6);
+  const files = (...args) => json(...args).rows.map(({ file }) => file);
+  assert.deepEqual(files("--match", "_s", "--status", "passed"), [slow]); // also matches skipped
+  assert.deepEqual(files("--status", "flaky"), [flaky]);
+  assert.deepEqual(files("--baseline", c, "--status", "absent"), [removed]);
+  assert.deepEqual(files("--baseline", c, "--transition", "recovered"), [recovered]);
+  assert.deepEqual(files("--failure-mode", "timeout"), [failed]);
+  assert.deepEqual(files("--sort", "duration", "--limit", "1"), [flaky]); // 8 s
+  assert.deepEqual(files("--sort", "failures", "--limit", "1"), [failed]); // 2 failures
+  assert.deepEqual(files("--baseline", c, "--sort", "change", "--limit", "1"), [slow]); // +3 s vs -8 s for failed
 
   const plan = join(dir, "retry.json.gz");
-  json("--limit", "1", "--rerun-report", plan);
+  assert.equal(json("--limit", "1", "--rerun-report", plan).selected_checks, 6);
   assert.deepEqual(readJson(plan), {
     checks: [
       { file: failed, path: failed, ok: false },
@@ -178,9 +176,7 @@ try {
   assert.equal(measured.file, target);
   assert.equal(measured.comparison.seconds_change, 20);
   const { matched, current_unmatched_samples, baseline_unmatched_samples } = measured.comparison.passing_timing;
-  assert.equal(matched[0].context_complete, true);
-  assert.equal(matched[0].seconds_change, 2);
-  assert.equal(matched[0].current_samples, 1);
+  assertFields(matched[0], { context_complete: true, seconds_change: 2, current_samples: 1 });
   assert.equal(current_unmatched_samples, 1);
   assert.equal(baseline_unmatched_samples, 0);
   const censored = timingReport.rows.find(({ file }) => file === slow);

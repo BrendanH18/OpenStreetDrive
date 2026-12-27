@@ -13,6 +13,7 @@ import { syncEndpointAgents, checkEndpoints, checkedStatus, defaultFrom } from "
 import { buildLlmPrompt } from "./llm-prompt.js";
 
 import {
+  QUESTION_FIELDS,
   callModel,
   checkCoordinates,
   endpointTimeout,
@@ -66,12 +67,7 @@ export function llmDecision(answer, request, meta, trace = null) {
   const local = request.local || {};
   const pick = (choice) => ({ type: "choice", choice, probabilities: { [choice]: 1 }, confidence: null });
   const answers = { ...local };
-  for (const [field, question] of [
-    ["motion", "motion"],
-    ["candidate", "vector"],
-    ["headlights", "headlights"],
-    ["route", "route"],
-  ]) {
+  for (const [question, field] of Object.entries(QUESTION_FIELDS)) {
     const choice = own(answer, field);
     if (typeof choice === "string" && choice && !Object.hasOwn(answers, question)) answers[question] = pick(choice);
   }
@@ -89,7 +85,7 @@ export function llmDecision(answer, request, meta, trace = null) {
 // Register the endpoints listed in /api/status (or returned by the setup dialog). Safe to call more
 // than once: changed endpoints are updated and endpoints no longer configured are removed. The
 // public demo has no server, so it lists none. Returns the ids that were added, changed or removed.
-export const registerLlmAgents = (llm) => syncEndpointAgents("llm", llm?.endpoints ?? [], llmBrainFor);
+export const registerLlmAgents = (llm) => syncEndpointAgents("llm", llm?.endpoints, llmBrainFor);
 export const llmBrainFor = (id) => {
   const e = agentDefinition(id)?.llm;
   return e ? new LlmBrain(e) : null;

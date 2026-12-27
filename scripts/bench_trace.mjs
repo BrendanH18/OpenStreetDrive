@@ -1,8 +1,7 @@
 // Compare two captures from bench_node.mjs --trace.
-import { statSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { checkFiles, commaList, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import { isHeldoutRun } from "../static/js/bench/heldout.js";
+import { isMain, checkFiles, commaList, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
 import { source } from "./run_manifest.mjs";
 
 const VERSION = 1;
@@ -38,7 +37,13 @@ function traceSettings(config, mapSha) {
   return { settings, map_sha: mapSha };
 }
 
+function requireTunedTrace({ settings, scenario }, result) {
+  if (isHeldoutRun({ config: settings, results: [scenario, result] }))
+    throw new Error("Benchmark traces require tuned drives. Held-out routes cannot be inspected.");
+}
+
 export function captureTrace(config, mapSha, scenario) {
+  requireTunedTrace({ settings: config, scenario });
   const runtime = process.versions.bun
     ? { name: "Bun (JavaScriptCore)", version: process.versions.bun }
     : { name: "Node (V8)", version: process.version, v8: process.versions.v8 };
@@ -109,7 +114,7 @@ const validPose = (pose, strict) =>
   POSE_FIELDS.every((field) => Number.isFinite(pose[field]) || (!strict && pose[field] === undefined));
 const validId = (id) => Number.isSafeInteger(id) || (typeof id === "string" && id.length > 0);
 
-function validateTrace(trace, side, strict) {
+export function validateTrace(trace, side, strict) {
   if (
     trace?.version !== VERSION ||
     typeof trace.inputs?.scenario?.id !== "string" ||
@@ -122,6 +127,7 @@ function validateTrace(trace, side, strict) {
     trace.result.time_s < 0
   )
     throw new Error(`Invalid benchmark trace on the ${side}.`);
+  requireTunedTrace(trace.inputs, trace.result);
   for (const [tick, step] of trace.steps.entries()) {
     const bad = (field) => {
       throw new Error(`Invalid benchmark trace on the ${side} at tick ${tick} (${field}).`);
@@ -168,8 +174,7 @@ function projectStep(step, state, actor, unordered) {
           a.id === b.id ? 0 : typeof a.id === typeof b.id ? (a.id < b.id ? -1 : 1) : typeof a.id === "number" ? -1 : 1,
         )
       : cars;
-  if (actor !== undefined)
-    return { decision, state: { traffic: step.traffic.filter((car) => String(car.id) === actor) } };
+  if (actor !== undefined) return { decision, state: { traffic: step.traffic.filter((car) => car.id === actor) } };
   if (state === "ego") return { decision, state: { ego: step.ego } };
   if (state === "traffic") return { decision, state: { traffic: ordered(step.traffic) } };
   return { decision, state: { ...poseState, traffic: ordered(step.traffic) } };
@@ -188,14 +193,12 @@ function emptyDriftStats() {
 
 function recordPoseDrift(stats, a, b, tick, wrapHeading) {
   if (!a || !b) return;
-  if (Number.isFinite(a.x) && Number.isFinite(b.x)) {
-    const dx = a.x - b.x;
-    const dy = Number.isFinite(a.y) && Number.isFinite(b.y) ? a.y - b.y : 0;
-    const pos = Math.hypot(dx, dy);
-    if (pos > stats.maxPositionDrift) {
-      stats.maxPositionDrift = pos;
-      stats.maxPositionTick = tick;
-    }
+  const dx = Number.isFinite(a.x) && Number.isFinite(b.x) ? a.x - b.x : 0;
+  const dy = Number.isFinite(a.y) && Number.isFinite(b.y) ? a.y - b.y : 0;
+  const pos = Math.hypot(dx, dy);
+  if (pos > stats.maxPositionDrift) {
+    stats.maxPositionDrift = pos;
+    stats.maxPositionTick = tick;
   }
   if (Number.isFinite(a.heading) && Number.isFinite(b.heading)) {
     const heading = wrapHeading ? angularDistance(a.heading, b.heading) : Math.abs(a.heading - b.heading);
@@ -214,13 +217,11 @@ function recordPoseDrift(stats, a, b, tick, wrapHeading) {
 }
 
 export function readTraceScenario(path, destination, config, mapSha) {
-  const sourceFile = statSync(path);
-  const destinationFile = statSync(destination, { throwIfNoEntry: false });
-  if (destinationFile?.dev === sourceFile.dev && destinationFile.ino === sourceFile.ino)
-    throw new Error("--trace-from and --trace need different files.");
+  checkFiles({ "trace-from": path }, { trace: destination });
   const trace = readJson(path);
   if (trace?.version !== VERSION || typeof trace.inputs?.scenario?.id !== "string")
     throw new Error("Invalid benchmark trace.");
+  requireTunedTrace(trace.inputs, trace.result);
   const { scenario, ...settings } = trace.inputs;
   const mismatch = difference(settings, traceSettings(config, mapSha), 0);
   if (mismatch) throw new Error(`Benchmark trace inputs differ at ${mismatch.path}.`);
@@ -292,14 +293,22 @@ export function compareTraces(
   const end = toTick ?? captureEnd;
   const sharedEnd = Math.min(shared - 1, end);
   const scope = { fromTick, toTick: end, state, ...(actor !== undefined ? { actor } : {}) };
-  const projected = (step) => projectStep(step, state, actor, ignoreTrafficOrder);
-  if (
-    actor !== undefined &&
-    ![left, right].some((trace) =>
-      trace.steps.slice(fromTick, end + 1).some((step) => step.traffic.some((car) => String(car.id) === actor)),
-    )
-  )
-    throw new Error(`Traffic actor ${actor} is absent from the selected ticks.`);
+  let actorId;
+  if (actor !== undefined) {
+    const last = ignore.includes("length") ? sharedEnd : end;
+    for (const trace of [left, right]) {
+      for (let tick = fromTick; tick <= last && tick < trace.steps.length; tick++) {
+        for (const { id } of trace.steps[tick].traffic) {
+          if (String(id) !== actor) continue;
+          if (actorId !== undefined && id !== actorId)
+            throw new Error(`Traffic actor ${actor} is ambiguous between numeric and string IDs.`);
+          actorId = id;
+        }
+      }
+    }
+    if (actorId === undefined) throw new Error(`Traffic actor ${actor} is absent from the selected ticks.`);
+  }
+  const projected = (step) => projectStep(step, state, actorId, ignoreTrafficOrder);
   const comparisonOptions = { wrapHeading };
   let firstStateDetails;
   for (let tick = fromTick; tick <= sharedEnd; tick++) {
@@ -325,14 +334,11 @@ export function compareTraces(
     }
     if (summary) {
       recordPoseDrift(egoDrift, aState.ego, bState.ego, tick, wrapHeading);
-      const aTraffic = Array.isArray(aState.traffic) ? aState.traffic : [];
-      const bTraffic = Array.isArray(bState.traffic) ? bState.traffic : [];
-      const bById = new Map(bTraffic.map((car, index) => [car?.id ?? index, car]));
-      if (aTraffic.length !== bTraffic.length || aTraffic.some((car, index) => !bById.has(car?.id ?? index)))
-        unmatchedTrafficTicks++;
-      for (const [index, aCar] of aTraffic.entries()) {
-        recordPoseDrift(trafficDrift, aCar, bById.get(aCar?.id ?? index), tick, wrapHeading);
-      }
+      const aTraffic = aState.traffic ?? [];
+      const bTraffic = bState.traffic ?? [];
+      const bById = new Map(bTraffic.map((car) => [car.id, car]));
+      if (aTraffic.length !== bTraffic.length || aTraffic.some((car) => !bById.has(car.id))) unmatchedTrafficTicks++;
+      for (const car of aTraffic) recordPoseDrift(trafficDrift, car, bById.get(car.id), tick, wrapHeading);
     }
     if (!summary && exactState && stateOverTolerance && (decision || ignore.includes("decision"))) break;
   }
@@ -412,7 +418,7 @@ export function compareTraces(
   return result;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({
       options: {
@@ -454,11 +460,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (values.exact && names.some((name) => values[name] !== undefined))
       throw new Error("--exact cannot be combined with tolerance options.");
     const [tolerance, positionTolerance, headingTolerance, speedTolerance] = names.map(numeric);
-    let window = null;
-    if (values.window !== undefined) {
-      if (!/^\d+$/.test(values.window)) throw new Error("--window must be a nonnegative integer.");
-      window = Number(values.window);
-    }
+    const window = values.window === undefined ? null : wholeNumber("window", values.window);
     if (values.output !== undefined) {
       if (!values.output) throw new Error("--output needs a path.");
       for (const file of positionals) checkFiles({ trace: file }, { output: values.output });

@@ -1,4 +1,4 @@
-import { $, api, appUrl, copyText, h } from "../common.js";
+import { $, actionButton, api, appUrl, copyText, h } from "../common.js";
 import { readHistory } from "../sim/drive-score.js";
 import {
   INCIDENT_CSV_HEADERS,
@@ -26,6 +26,8 @@ import { ROAD_TESTS } from "../lab/road-tests.js";
 import {
   readPractice,
   readRoadTests,
+  practiceStatus,
+  roadTestRecord,
   practiceEligible,
   challengeFailures,
   practiceReportNote,
@@ -43,13 +45,14 @@ import { fold, momentBlock, newsList, nextStep, reportTop } from "./report-parts
 import { licencePanel } from "./licence.js";
 import { showDriveHistory } from "./drive-history.js";
 import { comeBack } from "./lab-title.js";
+import { compareUrl } from "./lab-detail.js";
 import { placeText } from "./drive-card.js";
 import { challengeArtUrl } from "./challenge-art.js";
 import { driveIcon } from "./drive-icons.js";
 import { comparisonExtras, speedChart, versusGlance } from "./versus.js";
 import { speedDifference, versusLine } from "../lab/versus-glance.js";
 import { nextReason, roadTestWarmUps } from "../lab/practice-stats.js";
-import { deltaWords, publishedDrive, runNote, versusModel } from "../lab/versus.js";
+import { deltaWords, versusModel } from "../lab/versus.js";
 import { decidedByText } from "../bench/metrics.js";
 import {
   comparisonHeadline,
@@ -62,13 +65,16 @@ import {
 
 import { driveScores } from "../bench/scores.js";
 import { CHALLENGE_SCORE_METHOD } from "../lab/score-inputs.js";
-import { checkResults, compatibleChallengeDrive, driverDisplayName } from "../lab/results.js";
+import { checkResults } from "../lab/results.js";
 import { incidentDrive, loadPublishedDrive, publishedReplayFor } from "./published-replay.js";
 import { downloadCsv, downloadJson } from "./export.js";
 
 const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const labels = { safety: "Safety", legality: "Road rules", comfort: "Smoothness", control: "Control" };
 const signed = (n, digits = 1) => `${n > 0 ? "+" : ""}${n.toFixed(digits)}`;
+const demo = !!globalThis.document?.querySelector('meta[name="jev-demo"]');
+const practiceRecord = (challenge, records) =>
+  practiceStatus(challenge, records) === "untried" ? null : records[challenge.id];
 
 const DRIVER_NAMES = { rules: "Rules", jev: "Jev", mixed: "you and an AI driver" };
 const driverName = (driver) => (Object.hasOwn(DRIVER_NAMES, driver) ? DRIVER_NAMES[driver] : driver);
@@ -79,7 +85,7 @@ function savedFailures(challenge, report) {
   const sheet = examine(challenge, report);
   return sheet.available ? sheet.fails.map(({ reason }) => reason) : null;
 }
-const savedVerdict = (report) => historyVerdict(report, challengeById, savedFailures);
+const verdictOf = (report) => historyVerdict(report, challengeById, savedFailures);
 
 let cachedResultsPromise = null;
 
@@ -92,7 +98,6 @@ function fetchResultsCached(signal) {
         throw err;
       });
   }
-  if (!signal) return cachedResultsPromise;
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(new DOMException("Request aborted", "AbortError"));
     if (signal.aborted) {
@@ -254,10 +259,8 @@ export class DriveReport {
 
   debrief(challenge, report) {
     // (the saved record of this challenge at its current version, for where the attempt stands)
-    const saved = readPractice().records;
-    const record = Object.hasOwn(saved, challenge.id) ? saved[challenge.id] : null;
     return debriefSection(challenge, report, {
-      record: record?.version === (challenge.version || 1) ? record : null,
+      record: practiceRecord(challenge, readPractice().records),
     });
   }
 
@@ -308,9 +311,7 @@ export class DriveReport {
     const body = h("tbody", {}, manual);
     const status = h("p", { class: "muted", role: "status" }, "Loading published drives…");
     const headline = h("p", { class: "comparison-headline", hidden: true });
-    const resultsPage = document.querySelector('meta[name="jev-demo"]') ? "results.html" : "results";
-    const leaderboard = new URL(appUrl(resultsPage, { "challenges-query": challenge.id }));
-    leaderboard.hash = "challenges-heading";
+    const resultsPage = demo ? "results.html" : "results";
     // (the browser replays in the leaderboard's gallery of this challenge: ui/published-replay.js)
     const gallery = publishedReplayFor(challenge.id).map(([id, title]) => {
       const url = new URL(appUrl(resultsPage, { replay: id }));
@@ -343,7 +344,7 @@ export class DriveReport {
       h(
         "p",
         { class: "comparison-links" },
-        h("a", { href: leaderboard.href }, "Find this drive on the leaderboard"),
+        h("a", { href: this.leaderboardUrl(challenge) }, "Find this drive on the leaderboard"),
         gallery.flatMap((link) => [" · ", link]),
       ),
     );
@@ -357,30 +358,34 @@ export class DriveReport {
     fetchResultsCached(request.signal)
       .then((data) => {
         if (request.signal.aborted || !body.isConnected) return;
-        let matched = 0;
-        const theirs = [];
-        for (const id of ["rules", "jev", "llm:claude-haiku-5-5"]) {
-          const cell = compatibleChallengeDrive(data, id, report.config);
-          const label = driverDisplayName(data, id);
-          theirs.push({ label, pass: cell ? cell.pass : null });
-          if (!cell) {
+        const model = versusModel(
+          data,
+          report.config,
+          {
+            pass: reasons === null ? null : !reasons.length,
+            arrived: report.status === "arrived",
+            time_s: manualDuration,
+            score: manualScore,
+            inputs: method ? manualInputs : null,
+            reasons: reasons ?? [],
+          },
+          method,
+        );
+        for (const cell of model.rows) {
+          const { label, score: theirScore } = cell;
+          if (!cell.matched) {
             body.append(row(label, "No matching published drive", null, "—", "—"));
             continue;
           }
-          matched++;
           const counts = Object.entries(cell.incident_counts || {})
             .filter(([, value]) => value > 0)
             .map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`);
           const incidents =
             [...new Set([...cell.failures, ...counts])].join(" · ") ||
             (cell.incident_counts ? "None recorded" : "Incident counts unavailable");
-          const theirScore =
-            method && cell.comparison_score_inputs?.method === method
-              ? driveScores(cell.comparison_score_inputs).score
-              : null;
           const durationDelta =
             // (a drive that stopped short was not quicker)
-            manualDuration !== null && Number.isFinite(cell.time_s) && report.status === "arrived"
+            model.you.arrived && cell.arrived && manualDuration !== null && cell.time_s !== null
               ? deltaTag(
                   manualDuration - cell.time_s,
                   " s",
@@ -397,23 +402,11 @@ export class DriveReport {
               durationDelta,
               scoreDelta,
               // (the model version and the date the row was published)
-              note: runNote(data, id, publishedDrive(data, id, report.config)),
+              note: cell.note,
             }),
           );
         }
-        const model = versusModel(
-          data,
-          report.config,
-          {
-            pass: reasons === null ? null : !reasons.length,
-            time_s: manualDuration,
-            score: manualScore,
-            inputs: method ? manualInputs : null,
-            reasons: reasons ?? [],
-          },
-          method,
-        );
-        headline.textContent = comparisonHeadline(reasons === null ? null : !reasons.length, theirs);
+        headline.textContent = comparisonHeadline(model.you.pass, model.rows);
         headline.hidden = false;
         // (what differed most, on the fold's own line as well as at the top of it)
         const glance = versusGlance(model);
@@ -428,9 +421,10 @@ export class DriveReport {
             comparisonExtras(data, model, { title: challenge.title || challenge.id, slug: challenge.id }),
           ),
         );
-        status.textContent = matched
+        status.textContent = model.rows.some((cell) => cell.matched)
           ? "Published rows use the guarded track. Deltas show your drive minus theirs. Scores here use measurements from the car’s path."
-          : "No guarded results match this challenge version and map.";
+          : "No guarded results match this challenge version and map." +
+            (report.config.pack ? ` Your drive uses map pack ${report.config.pack}.` : "");
       })
       .catch((err) => {
         if (request.signal.aborted || err?.name === "AbortError" || !status.isConnected) return;
@@ -463,12 +457,8 @@ export class DriveReport {
     }
   }
 
-  // The leaderboard narrowed to one challenge (results.html in the demo).
   leaderboardUrl(challenge) {
-    const page = document.querySelector('meta[name="jev-demo"]') ? "results.html" : "results";
-    const url = new URL(appUrl(page, { "challenges-query": challenge.id }));
-    url.hash = "challenges-heading";
-    return url.href;
+    return compareUrl(challenge, demo);
   }
 
   replayIncident(report, incident, comparison) {
@@ -581,7 +571,6 @@ export class DriveReport {
     this.neighbours = fromHistory ? historyNeighbours(this.historyList ?? [], report) : null;
     // (this attempt beside your other saved ones at the same drive: lab/history-tools.js)
     const history = readHistory();
-    const verdictOf = (r) => savedVerdict(r);
     const verdict = reportVerdict(challenge, report);
     const eligible = !!challenge && practiceEligible(challenge, report);
     const moment = keyMoment(challenge, report);
@@ -595,7 +584,9 @@ export class DriveReport {
             report,
             roadTest,
             clean: verdict.result === "clean",
-            before: (roadTest ? before.testRecords : before.records)[challenge.id] ?? null,
+            before: roadTest
+              ? roadTestRecord(challenge, before.testRecords)
+              : practiceRecord(challenge, before.records),
             change,
             run: cleanRun(history, challengeById, verdictOf),
             history,
@@ -645,7 +636,7 @@ export class DriveReport {
         this.moment(challenge, report, moment),
         this.next(challenge, report, verdict, next, records),
         challenge ? licencePanel(mine, { heading: "h3", moved: change?.moved.map((skill) => skill.id) }) : null,
-        this.details(challenge, report, { history, verdictOf, saved, eligible }),
+        this.details(challenge, report, { history, saved, eligible }),
       ].filter(Boolean),
     );
     this.open();
@@ -771,7 +762,7 @@ export class DriveReport {
   }
 
   // Everything else, folded away with the one line worth knowing beside each name.
-  details(challenge, report, { history, verdictOf, saved, eligible }) {
+  details(challenge, report, { history, saved, eligible }) {
     const roadTest = !!challenge?.roadTest;
     const earlier = previousAttempt(history, report);
     const tally = incidentTallyText(incidentTally(report));
@@ -799,19 +790,11 @@ export class DriveReport {
           report.incidents.map((i) => this.incidentRow(report, i)),
         ),
         events
-          ? h(
-              "button",
-              {
-                type: "button",
-                class: "button report-events-csv",
-                onclick: () =>
-                  downloadCsv(
-                    exportFilename(report, "csv", "jev-events"),
-                    INCIDENT_CSV_HEADERS,
-                    incidentCsvRows(report),
-                  ),
-              },
+          ? actionButton(
               "Export events CSV",
+              () =>
+                downloadCsv(exportFilename(report, "csv", "jev-events"), INCIDENT_CSV_HEADERS, incidentCsvRows(report)),
+              "button report-events-csv",
             )
           : null,
         challenge
@@ -871,12 +854,12 @@ export class DriveReport {
         // (beside any other saved drive of this one, and your own note on it)
         attemptPicker(report, history, verdictOf),
         challenge ? noteEditor(challenge) : null,
-        this.shareActions(challenge, report, verdictOf),
+        this.shareActions(challenge, report),
       ),
     );
   }
 
-  shareActions(challenge, report, verdictOf) {
+  shareActions(challenge, report) {
     const action = (label, onclick, attrs = {}) =>
       h("button", { type: "button", class: "button", onclick, ...attrs }, label);
     return h(
@@ -916,7 +899,7 @@ export class DriveReport {
   showHistory() {
     this.cancelComparisons();
     this.neighbours = null;
-    showDriveHistory(this, savedVerdict);
+    showDriveHistory(this, verdictOf);
     this.open();
   }
 
@@ -931,11 +914,13 @@ export class DriveReport {
     downloadJson(exportFilename(report, "json", "jev-report"), report);
   }
   async share(action, success) {
+    const status = this.shareStatus;
     try {
       await action();
-      this.shareStatus.textContent = success;
+      if (status === this.shareStatus) status.textContent = success;
     } catch (error) {
-      this.shareStatus.replaceChildren(
+      if (status !== this.shareStatus) return;
+      status.replaceChildren(
         error.message,
         error.link
           ? h("input", {

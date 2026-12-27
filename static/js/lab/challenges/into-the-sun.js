@@ -7,8 +7,7 @@
 // westbound street), which is when Calgary's avenues are known for it.
 import { routeFromLanes } from "../../demo/routing.js";
 import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
-import { Pedestrian } from "../../sim/pedestrians.js";
-import { releasePedestrian, stepAuthored } from "./shared/kit.js";
+import { placeWalker } from "./shared/kit.js";
 
 export const challenge = {
   id: "into-the-sun",
@@ -80,31 +79,18 @@ export const SIGNAL_OFFSET_S = 25;
 export function installSunGlare(world, scenario, seed) {
   const { at, from, to } = scenario.sunGlare;
   world.t = SIGNAL_OFFSET_S;
-  const ped = new Pedestrian({
+  const pedestrianId = placeWalker(world, from, to, Math.atan2(to[1] - from[1], to[0] - from[0]), {
     id: "challenge_pedestrian",
-    x: from[0],
-    y: from[1],
-    psi: Math.atan2(to[1] - from[1], to[0] - from[0]),
-    v: 0,
     speed: 1.35,
-    path: [{ p: to, cross: { node: null, from, to, jaywalk: true } }],
-    crossing: null,
-    waiting: 0,
-    phase: 0,
     look: seed,
-    at: null,
   });
-  ped.frozen = 1e6;
-  world.crowd.list.push(ped);
-  Object.assign(world.challenge, { at, pedestrianId: ped.id });
+  Object.assign(world.challenge, { at, pedestrianId });
 }
 
-export const scenario = sunGlareScenario;
+export { sunGlareScenario as scenario };
 
 export function install(world, _fleet, challenge, scenario) {
   installSunGlare(world, scenario, challenge.seed);
 }
 
-// (the person crossing mid-block sets off once the car is 43 m from them)
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, { release: (world, _fleet, state) => releasePedestrian(world, state) });
+export { stepCrossing as step } from "./shared/kit.js";

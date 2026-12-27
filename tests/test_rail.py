@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import helpers  # noqa: F401  (puts the project on the path)
 
@@ -16,8 +17,7 @@ from test_crossings import LAT0, LON0, avenue
 
 
 def with_track(osm, first, way_id, pts, tags=None, crossing=None):
-    """Add a railway way through `pts` (x, y), its nodes numbered from `first`; `crossing`: the index
-    of a point that is a level crossing, which the avenue's way at y = 0 then shares."""
+    """Add a railway way through `pts` (x, y), tagging the node at index `crossing` if given."""
     proj = Projection(LAT0, LON0)
     ids = []
     for i, (x, y) in enumerate(pts):
@@ -34,8 +34,8 @@ class RailTests(unittest.TestCase):
         # (the avenue's east way, from x = 300 to 0, gets the crossing node at x = 100)
         self.east = next(w for w in self.osm.ways if w["id"] == 11)
 
-    def cross_at(self, nid, index=1):
-        self.east["nodes"].insert(index, nid)
+    def cross_at(self, nid):
+        self.east["nodes"].insert(1, nid)
 
     def test_a_track_across_the_avenue_is_a_level_crossing_of_both_its_ways(self):
         # a tram line from a buffer stop north of the avenue, across it at x = 100 at 60 deg, and on
@@ -62,13 +62,34 @@ class RailTests(unittest.TestCase):
         self.assertAlmostEqual(c["x"], 100, delta=0.1)
         self.assertFalse(c["lights"] or c["gates"] or c["bell"])
         edges = {e["id"]: e for e in pack["edges"]}
-        self.assertEqual(len(c["edges"]), 2, "both ways of the avenue")
+        directions = {(e["from"], e["to"]): e["id"] for e in edges.values()}
+        self.assertCountEqual([on["edge"] for on in c["edges"]], [directions["n3", "n5"], directions["n5", "n3"]])
         for on in c["edges"]:
             e = edges[on["edge"]]
             self.assertEqual(e["name"], "Main Ave")
             self.assertAlmostEqual(on["angle_deg"], 60, delta=0.5)
             x = e["pts"][0][0] + (on["s"] if e["pts"][-1][0] > e["pts"][0][0] else -on["s"])
             self.assertAlmostEqual(x, 100, delta=0.6)
+        tags = self.osm.nodes[ids[-1]][2]
+        for tag, expected in (
+            ("light", (True, False, False)),
+            ("barrier", (False, True, False)),
+            ("bell", (False, False, True)),
+        ):
+            with self.subTest(tag=tag), patch.dict(tags, {f"crossing:{tag}": "yes"}):
+                crossing = rail_from_osm(self.osm, pack)["crossings"][0]
+                self.assertEqual((crossing["lights"], crossing["gates"], crossing["bell"]), expected)
+
+    def test_closed_loop_and_branch_each_get_one_crossing_at_the_shared_node(self):
+        loop = with_track(self.osm, 1000, 60, [(100, 0), (100, 50), (150, 50)], crossing=0)
+        self.osm.ways[-1]["nodes"].append(loop[0])
+        self.cross_at(loop[0])
+        self.osm.add_way(61, [loop[0], 203], {"railway": "tram"})
+        rail = rail_from_osm(self.osm, pack_from_osm(self.osm, self.bbox))
+        self.assertEqual([t["id"] for t in rail["tracks"]], ["t60", "t61"])
+        self.assertCountEqual(
+            [(c["track"], c["id"]) for c in rail["crossings"]], [("t60", "lx1000"), ("t61", "lx1000-t61")]
+        )
 
     def test_a_track_is_cut_where_it_crosses_the_map_s_edge_either_way(self):
         extent = [-100, -100, 100, 100]
@@ -81,8 +102,10 @@ class RailTests(unittest.TestCase):
         self.assertEqual(ends, (False, True))
 
     def test_no_crossing_where_the_track_does_not_meet_a_street_or_runs_along_it(self):
-        # tracks over the avenue on a bridge (no shared node), a disused one, and one laid along it
-        with_track(self.osm, 1000, 60, [(100, 50), (100, -50)])
+        # A tagged but unshared node, a shared but untagged node, a disused track and one laid along the road.
+        with_track(self.osm, 1000, 60, [(100, 50), (100, 0), (100, -50)], crossing=1)
+        ids = with_track(self.osm, 1050, 63, [(125, 50), (125, 0), (125, -50)])
+        self.cross_at(ids[1])
         ids = with_track(self.osm, 1100, 61, [(150, 50), (150, 0), (150, -50)], {"disused": "yes"}, crossing=1)
         self.cross_at(ids[1])
         ids = with_track(self.osm, 1200, 62, [(200, 0.5), (250, 0.5)], crossing=0)
@@ -110,7 +133,7 @@ class RailTests(unittest.TestCase):
         self.assertEqual((track["kind"], track["usage"]), ("tram", "tourism"))
         self.assertEqual(track["ends"], ["edge", "terminus"])
         self.assertEqual([s["name"] for s in track["stops"]], ["107 Street", "Old Strathcona", "Whyte Avenue"])
-        pack = json.loads((MAPS_DIR / ("%s.v6.pack.json" % fetch.cache_key(PRESET_BBOXES["edmonton"]))).read_text())
+        pack = json.loads((MAPS_DIR / ("%s.v7.pack.json" % fetch.cache_key(PRESET_BBOXES["edmonton"]))).read_text())
         names = {e["id"]: e["name"] for e in pack["edges"]}
         streets = sorted({names[on["edge"]] for c in rail["crossings"] for on in c["edges"] if names[on["edge"]]})
         self.assertEqual(

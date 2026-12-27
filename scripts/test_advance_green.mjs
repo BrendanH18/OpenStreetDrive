@@ -1,22 +1,13 @@
-// Advance greens and left-turn arrows: which junctions get one and how it shows by province, each
-// approach's lights through a cycle, the walk alongside it held back, traffic turning left on the arrow
-// while traffic going straight waits, a right turn on red held while the approach opposite has one,
-// sensing (the light for the car's own movement, a protected left), what models are told, the audit,
-// the HUD, and the "Not your arrow" challenge with Rules, the cautious agent, and a driver who goes with
-// the cars turning left.
-// node --experimental-default-type=module scripts/test_advance_green.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { names as KEYS, strictMap, v1Map } from "./drive_lab_maps.mjs";
+import { test, testAsync } from "./named_checks.mjs";
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { NpcPath } = await import("../static/js/sim/npc.js");
 const signals = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { stepWithInput: step } = await import("./drive_steps.mjs");
+const { contextCandidates: decide } = await import("./drive_checks.mjs");
 const { toJevState, situationClauses } = await import("../static/js/brain/state.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
@@ -34,47 +25,14 @@ const {
   StopMemory,
 } = signals;
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-async function testAsync(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const KEYS = {
-  kitsilano: "623b012bc8b5",
-  mount_pleasant: "7165f1c807a8",
-  victoria: "d7454a9751b7",
-  montreal: "bb9df59633e0",
-  toronto: "4a96d42cb3f2",
-  ottawa: "d25b07def0d2",
-  calgary: "a53c5bcf6438",
-  edmonton: "3e794edbefcb",
-  winnipeg: "19bb885c9cae",
-  halifax: "49db0d437c8c",
-  saskatoon: "ca5573a8d934",
-  quebec_city: "8e99888cb743",
-};
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const MAPS = Object.fromEntries(Object.entries(KEYS).map(([id, key]) => [id, load(key)]));
+const MAPS = Object.fromEntries(
+  Object.entries(KEYS).map(([id, key]) => [id, id === "winnipeg" ? strictMap(id) : v1Map(key)]),
+);
 const WINNIPEG = MAPS.winnipeg,
   OTTAWA = MAPS.ottawa;
 const CHALLENGE = CHALLENGES.find((c) => c.id === "left-arrow");
 const FRONT = CAR.length - CAR.rearOverhang;
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
-const step = (ctx, input = null) => stepWorld({ ...ctx, input }, 1 / 60, ctx.world.t * 1000);
 // (Isabel Street northbound at William Avenue: its left arrow from 25 s to 33 s, yellow to 36 s, red
 // to 37 s, then the whole group green to 62.5 s; Isabel southbound, opposite, red until 37 s)
 const SIG16 = WINNIPEG.intersections.get("sig16"),
@@ -149,7 +107,7 @@ test("an advance goes to one multi-lane approach on a major street with one oppo
   assert.ok(total >= 40, `${total} advances`);
   // (Saint-Roch has none; built again, a map gets the same ones)
   assert.ok([...MAPS.quebec_city.intersections.values()].every((i) => !i.plan.advance));
-  const again = load(KEYS.ottawa);
+  const again = v1Map(KEYS.ottawa);
   assert.deepEqual(
     [...again.intersections.values()].map((i) => i.plan),
     [...OTTAWA.intersections.values()].map((i) => i.plan),
@@ -239,11 +197,7 @@ test("people walking alongside a group led by an advance start their walk once i
   assert.equal(pedPhase(SIG16, "A", 36.5), "dont");
   assert.equal(pedPhase(SIG16, "A", 37.5), "walk");
   assert.equal(pedPhase(SIG16, "A", 44.5), "flash");
-  assert.equal(
-    pedPhase(SIG16, "B", SIG16.plan.B.start + 1 - (SIG16.offset_s || 0) + SIG16.plan.cycle),
-    "walk",
-    "the other group's walk as ever",
-  );
+  assert.equal(pedPhase(SIG16, "B", SIG16.plan.B.start + 1 - (SIG16.offset_s || 0) + SIG16.plan.cycle), "walk");
 });
 
 test("a right turn on red waits while the approach opposite has its advance and clearance", () => {
@@ -253,15 +207,12 @@ test("a right turn on red waits while the approach opposite has its advance and 
   assert.ok(!advanceHolds(SIG16, "e342", 26), "not the street across");
 });
 
-// The challenge's world (the car in the right lane of Isabel Street, going straight on, or on `route`
-// from the left lane), its car placed with its front `toLine` metres short of the line at `v`, at `t`
-// seconds.
+// Going straight from Isabel's right lane or following a supplied turn, front `toLine` metres short.
+const lineAt = (lane) => (lane.edgeRef.control.s_line * lane.length) / lane.edgeRef.length;
 function atIsabel({ toLine = 1.5, v = 0, t = 26, route = null } = {}) {
   const ctx = setupChallenge(WINNIPEG, CHALLENGE),
     { world } = ctx;
-  const e = WINNIPEG.edges.get(ISABEL),
-    lane = WINNIPEG.lane(ISABEL, route ? 0 : e.lanes - 1);
-  // (turning left, from the left lane: the cars waiting there to turn are taken off)
+  const lane = WINNIPEG.lane(route?.edges[0] ?? ISABEL, route?.lanes[0] ?? WINNIPEG.edges.get(ISABEL).lanes - 1);
   if (route) {
     world.route = new Route(route, WINNIPEG, world.ego.spec);
     for (const id of world.challenge.turnerIds)
@@ -270,7 +221,7 @@ function atIsabel({ toLine = 1.5, v = 0, t = 26, route = null } = {}) {
         1,
       );
   }
-  world.placeOnLane(lane, (e.control.s_line * lane.length) / e.length - toLine - FRONT);
+  world.placeOnLane(lane, lineAt(lane) - toLine - FRONT);
   world.ego.v = v;
   world.t = t;
   world.egoStop = new StopMemory();
@@ -280,47 +231,29 @@ const leftRoute = () => {
   const left = WINNIPEG.successors(ISABEL).find((x) => WINNIPEG.classifyTurn(WINNIPEG.turnAngle(ISABEL, x)) === "left");
   return routeFromLanes(WINNIPEG, [WINNIPEG.lane(ISABEL, 0), WINNIPEG.lane(left, 0)], 20, 80);
 };
-const decide = (ctx) => {
-  const snap = buildSnapshot(ctx.world),
-    cands = sampleCandidates(snap, ctx.world);
-  simulateAll(cands, snap, ctx.world);
-  return {
-    snap,
-    cands,
-    by: (id) => cands.find((c) => c.id === id),
-    drives: cands.filter((c) => c.id === "keep_lane_limit" || c.id === "keep_lane_hold"),
-  };
-};
-// An oncoming car coming down Isabel Street southbound, `back` metres short of its line at `v`.
-function oncoming(ctx, back, v) {
-  const e = WINNIPEG.edges.get(OPPOSITE),
-    lane = WINNIPEG.lane(OPPOSITE, 0),
-    s = (e.control.s_line * lane.length) / e.length - back;
+// The traffic car's rear axle starts `back` metres short of the line.
+function trafficCar({ fleet }, id, lane, back, v, planned) {
   const n = new Vehicle(0, 0, 0, v);
   Object.assign(n, {
-    id: "oncoming_t",
+    id,
     v0: 11,
     driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
     stopMem: new StopMemory(),
-    path: new NpcPath(WINNIPEG, ctx.fleet.random),
+    path: new NpcPath(WINNIPEG, fleet.random),
     frozen: 0,
     waiting: 0,
   });
-  n.path.start(OPPOSITE, 0, s);
-  const [px, py] = n.path.offsetPointAt(n.path.s, 0);
-  n.x = px;
-  n.y = py;
+  n.path.start(lane.edge, lane.idx, lineAt(lane) - back, planned);
+  [n.x, n.y] = n.path.offsetPointAt(n.path.s, 0);
   n.psi = n.path.headingAt(n.path.s);
-  ctx.fleet.vehicles.push(n);
+  fleet.vehicles.push(n);
   return n;
 }
 
 test("going straight on, the car's light is red under the arrow: it is told so, offered the stop, and driving on at the limit runs the red", () => {
   const { snap, by } = decide(atIsabel({ toLine: 25, v: 8 }));
   const i = snap.intersection;
-  assert.equal(i.id, "sig16");
-  assert.equal(i.turn, "straight");
-  assert.equal(i.signal, "red");
+  assertFields(i, { id: "sig16", turn: "straight", signal: "red" });
   assert.deepEqual(i.advance, { light: "left_arrow", protected: false });
   near(i.seconds_to_green, 11, 0.2, "to its green");
   assert.ok(by("stop_at_line")?.eligible);
@@ -332,17 +265,16 @@ test("going straight on, the car's light is red under the arrow: it is told so, 
   // (and once the arrow turns yellow, its light is still red; at the group's green it goes)
   assert.equal(decide(atIsabel({ t: 34 })).snap.intersection.signal, "red");
   const green = decide(atIsabel({ t: 38 }));
-  assert.equal(green.snap.intersection.signal, "green");
-  assert.equal(green.snap.intersection.advance, null);
+  assertFields(green.snap.intersection, { signal: "green", advance: null });
 });
 
 test("turning left on the arrow, the turn is protected: green, no waiting for oncoming traffic, and models are told so", () => {
   const ctx = atIsabel({ route: leftRoute(), toLine: 10, v: 6 });
-  oncoming(ctx, 30, 0);
+  const opposite = WINNIPEG.lane(OPPOSITE, 0);
+  trafficCar(ctx, "oncoming_t", opposite, 30, 0);
   const { snap, by } = decide(ctx);
   const i = snap.intersection;
-  assert.equal(i.turn, "left");
-  assert.equal(i.signal, "green");
+  assertFields(i, { turn: "left", signal: "green" });
   assert.deepEqual(i.advance, { light: "left_arrow", protected: true });
   assert.equal(i.oncoming, null);
   assert.ok(by("keep_lane_limit")?.eligible || by("keep_lane_hold")?.eligible);
@@ -352,35 +284,26 @@ test("turning left on the arrow, the turn is protected: green, no waiting for on
   const yellow = decide(atIsabel({ route: leftRoute(), toLine: 25, v: 8, t: 34 })).snap;
   assert.equal(yellow.intersection.signal, "yellow");
   assert.match(situationClauses(yellow).join(" "), /left arrow has turned yellow/);
-  const after = atIsabel({ route: leftRoute(), toLine: 1, v: 0, t: 40 });
-  oncoming(after, 25, 11);
-  assert.equal(decide(after).snap.intersection.advance, null);
-  assert.ok(decide(after).snap.intersection.oncoming, "yields to oncoming traffic on the plain green");
+  // Keep both cars in exactly the same state and change only the signal clock.
+  const moving = atIsabel({ route: leftRoute(), toLine: 1, t: 26 });
+  const car = trafficCar(moving, "oncoming_t", opposite, 25, 11);
+  const arrow = decide(moving).snap.intersection;
+  assert.equal(arrow.advance?.protected, true);
+  assert.equal(arrow.oncoming, null);
+  moving.world.t = 40;
+  const green = decide(moving).snap.intersection;
+  assertFields(green, { advance: null, signal: "green" });
+  assert.equal(green.oncoming?.id, car.id);
 });
 
 test("on the approach opposite, the car is held: told why, and a right turn on red waits for the advance to end", () => {
   const right = WINNIPEG.successors(OPPOSITE).find(
     (x) => WINNIPEG.classifyTurn(WINNIPEG.turnAngle(OPPOSITE, x)) === "right",
   );
-  const ctx = setupChallenge(WINNIPEG, CHALLENGE),
-    { world } = ctx;
-  for (const id of world.challenge.turnerIds)
-    ctx.fleet.vehicles.splice(
-      ctx.fleet.vehicles.findIndex((n) => n.id === id),
-      1,
-    );
-  const e = WINNIPEG.edges.get(OPPOSITE),
-    lane = WINNIPEG.lane(OPPOSITE, e.lanes - 1);
-  world.route = new Route(
-    routeFromLanes(WINNIPEG, [lane, WINNIPEG.lane(right, WINNIPEG.edges.get(right).lanes - 1)], 30, 40),
-    WINNIPEG,
-    world.ego.spec,
-  );
-  world.placeOnLane(lane, (e.control.s_line * lane.length) / e.length - 1 - FRONT);
-  world.ego.v = 0;
-  world.t = 24;
+  const lanes = [OPPOSITE, right].map((edge) => WINNIPEG.lane(edge, WINNIPEG.edges.get(edge).lanes - 1));
+  const ctx = atIsabel({ route: routeFromLanes(WINNIPEG, lanes, 30, 40), toLine: 1, t: 24 });
   for (let k = 0; k < 90; k++) step(ctx); // (a full stop at the line, on the red)
-  world.t = 27;
+  ctx.world.t = 27;
   const { snap } = decide(ctx);
   assert.equal(snap.intersection.signal, "red");
   assert.deepEqual(snap.intersection.advance, { light: "held", protected: false });
@@ -398,26 +321,11 @@ test("traffic turns left on the arrow without waiting, while traffic going strai
   ctx.autopilot.setEnabled(false);
   const e = WINNIPEG.edges.get(ISABEL),
     lane = WINNIPEG.lane(ISABEL, e.lanes - 1);
-  world.placeOnLane(WINNIPEG.lane(ISABEL, e.lanes - 1), 5);
-  const through = new Vehicle(0, 0, 0, 0);
-  Object.assign(through, {
-    id: "through_t",
-    v0: 11,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(WINNIPEG, fleet.random),
-    frozen: 0,
-    waiting: 0,
-  });
+  world.placeOnLane(lane, 5);
   const ahead = WINNIPEG.successors(ISABEL).find(
     (x) => WINNIPEG.classifyTurn(WINNIPEG.turnAngle(ISABEL, x)) === "straight",
   );
-  through.path.start(ISABEL, e.lanes - 1, (e.control.s_line * lane.length) / e.length - 1 - FRONT, [
-    [ahead, WINNIPEG.edges.get(ahead).lanes - 1],
-  ]);
-  [through.x, through.y] = through.path.offsetPointAt(through.path.s, 0);
-  through.psi = through.path.headingAt(through.path.s);
-  fleet.vehicles.push(through);
+  const through = trafficCar(ctx, "through_t", lane, FRONT + 1, 0, [[ahead, WINNIPEG.edges.get(ahead).lanes - 1]]);
   const turner = () => fleet.vehicles.find((n) => n.id === "challenge_turner_1");
   const from = [through.x, through.y],
     moved = () => Math.hypot(through.x - from[0], through.y - from[1]);
@@ -448,8 +356,7 @@ await testAsync(
   "challenge: Isabel Street at William Avenue, a red, the arrow for the cars beside the car; Rules and the cautious agent wait for their own green",
   async () => {
     const { world, scenario } = setupChallenge(WINNIPEG, CHALLENGE);
-    assert.equal(scenario.start.edge, ISABEL);
-    assert.equal(scenario.start.lane, 1);
+    assertFields(scenario.start, { edge: ISABEL, lane: 1 });
     assert.equal(scenario.leftArrow.signal, "sig16");
     assert.equal(world.route.controls.find((c) => c.control.id === "sig16").turn, "straight");
     assert.equal(world.challenge.turnerIds.length, 3);
@@ -469,11 +376,9 @@ test("a driver who goes with the cars turning left runs the red", () => {
   ctx.autopilot.setEnabled(false);
   while ((world.t < 40 && Math.hypot(world.ego.x - SIG16.x, world.ego.y - SIG16.y) < 20) || world.t < 30)
     step(ctx, { throttle: world.ego.v < 4 ? 0.4 : 0, brake: 0, steer: 0 });
-  assert.equal(world.violations.red_lights_run, 1);
-  assert.equal(world.violations.collisions, 0);
+  assertFields(world.violations, { red_lights_run: 1, collisions: 0 });
   // (and a car turning left on the arrow does not)
   const left = atIsabel({ route: leftRoute(), toLine: 3, v: 3 });
-  left.world.autopilot = left.autopilot;
   for (let k = 0; k < 60 * 10; k++) step(left);
   assert.equal(left.world.violations.red_lights_run, 0);
   assert.ok(Math.hypot(left.world.ego.x - SIG16.x, left.world.ego.y - SIG16.y) > 15, "through the turn");
@@ -505,5 +410,4 @@ test("a car that crossed on an arrow is judged on its way out of the junction, h
   }
 });
 
-console.log(`\n${checks} advance green checks passed`);
 process.exit(0);

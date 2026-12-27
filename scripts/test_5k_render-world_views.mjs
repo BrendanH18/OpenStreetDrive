@@ -1,15 +1,6 @@
-import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
+import assert, { assertFields } from "./safe_assert.mjs";
+import { getEventListeners } from "node:events";
+import "./three_test_hooks.mjs";
 
 const THREE = await import("three");
 const { atmosphereFor, glowsAtNight, lighting, sunPosition, updateNightMaterials } = await import(
@@ -131,6 +122,7 @@ camera.updateProjectionMatrix = () => {
 const view = Object.assign(Object.create(SceneView.prototype), {
   camera,
   scene,
+  frameId: 0,
   camPos: new THREE.Vector3(),
   camLook: new THREE.Vector3(),
   orbit,
@@ -153,8 +145,7 @@ view.setCamera("hood");
 view.updateCamera(ego, 0); // (cut to while time stands still)
 view.updateCamera({ ...ego, ax: Infinity, latAccel: NaN }, 0.1);
 assert.equal(Number.isFinite(camera.quaternion.x), true);
-assert.equal(view.cameraPitch, 0);
-assert.equal(view.cameraRoll, 0);
+assertFields(view, { cameraPitch: 0, cameraRoll: 0 });
 assert.equal(projectionUpdates, 1);
 view.updateCamera(ego, 0.1);
 assert.equal(projectionUpdates, 1);
@@ -215,23 +206,28 @@ mini.draw({ route: planned });
 assert.equal(mini.routePath === path, false, "resize invalidates projected route pixels");
 assert.equal(mini.roads.width > roadsWidth, true);
 delete globalThis.devicePixelRatio;
+const size = mini.logicalSize();
 mini.logical = [mini.logical[0], 0];
 mini.draw({ route: planned });
 assert.equal(clear.hidden, true);
-assert.equal(mini.pickKeyboard(0, 0), false);
+assert.equal(mini.pick(0, 0), false);
+mini.logical = size;
+mini.draw({ route: planned });
+const click = Object.assign(new Event("click"), { clientX: 60, clientY: 57.5 });
+canvas.dispatchEvent(click);
+assert.equal(picks.at(-1), "50,50");
 clear.dispatchEvent(new Event("click"));
 assert.equal(clears, 1);
 mini.dispose();
-clear.dispatchEvent(new Event("click"));
-assert.equal(clears, 1);
-canvas.height = 150;
-const click = new Event("click");
-Object.assign(click, { clientX: 60, clientY: 50 });
+for (const target of [canvas, clear]) assert.equal(getEventListeners(target, "click").length, 0);
 canvas.dispatchEvent(click);
-assert.equal(picks.length, 1, "dispose removes the pointer listener");
+clear.dispatchEvent(new Event("click"));
+assert.equal(picks.length, 2);
+assert.equal(clears, 1);
 assert.equal(mini.roads.width, 0);
-const invalid = new Minimap(new Canvas(), { ...map, extent: [0, 0, 0, 10] });
-assert.equal(invalid.pick(0, 0), false);
+const invalid = new Minimap(new Canvas(), { ...map, extent: [0, 0, 0, 10] }, () => assert.fail("invalid extent"));
+assert.equal(invalid.pick(100, 75), false);
+invalid.dispose();
 
 const marker = new Overlays(scene);
 marker.setRoute({
@@ -303,14 +299,13 @@ glowsAtNight(mock, 1, 3);
 glowsAtNight(mock, 0.25, 1, "opacity");
 lighting.night.value = 0.5;
 updateNightMaterials();
-assert.equal(mock.emissiveIntensity, 2);
-assert.equal(mock.opacity, 0.625);
+assertFields(mock, { emissiveIntensity: 2, opacity: 0.625 });
 mock.dispose();
 lighting.night.value = 1;
 updateNightMaterials();
 assert.equal(mock.emissiveIntensity, 2, "disposed materials leave the night-light registry");
 assert.equal(atmosphereFor(NaN).hour, 15.5);
-assert.equal(sunPosition(Infinity).dir.length(), sunPosition(15.5).dir.length());
+assert.deepEqual(sunPosition(Infinity).dir.toArray(), sunPosition(15.5).dir.toArray());
 const backdrop = buildBackdrop(new THREE.Vector3());
 tintBackdrop(backdrop, atmosphereFor(15.5, "snow"));
 assert.equal(backdrop.material.uniforms.snowCover.value, 1);
@@ -476,8 +471,7 @@ assert.equal(wet.render(), true);
 assert.equal(wet.mirror.projectionMatrix.elements[8], weatherCamera.projectionMatrix.elements[8]);
 assert.equal(active === oldTarget && face === 4 && mip === 2, true);
 wet.setSize(111, 222);
-assert.equal(wet.rt.width, 28);
-assert.equal(wet.rt.height, 56);
+assertFields(wet.rt, { width: 28, height: 56 });
 assert.equal(reflection.texture.value, null, "resize invalidates the reflection sampler");
 assert.equal(wet.render(), true);
 wet.setSamples(2);
@@ -521,10 +515,8 @@ assert.equal(post.sceneRT.width, 1);
 post.setSize(Infinity, 10);
 assert.equal(post.sceneRT.width, 1);
 post.setSize(103.5, 83.5);
-assert.equal(post.sceneRT.width, 103);
-assert.equal(post.sceneRT.height, 83);
-assert.equal(post.displayRT.width, 103);
-assert.equal(post.displayRT.height, 83);
+assertFields(post.sceneRT, { width: 103, height: 83 });
+assertFields(post.displayRT, { width: 103, height: 83 });
 post.renderPasses = () => {
   gl.setRenderTarget(null);
   gl.setClearColor(new THREE.Color(0xffffff), 0);
@@ -533,16 +525,17 @@ post.renderPasses = () => {
 };
 assert.throws(() => post.render(), /post draw failed/);
 assert.equal(gl.clearColor.getHex(), 0x123456);
-assert.equal(gl.clearAlpha, 0.75);
-assert.equal(gl.autoClear, true);
+assertFields(gl, { clearAlpha: 0.75, autoClear: true });
 assert.equal(active === oldTarget && face === 4 && mip === 2, true);
-let postReleases = 0;
-post.sceneRT.addEventListener("dispose", () => postReleases++);
-post.displayRT.addEventListener("dispose", () => postReleases++);
+const postReleases = [post.sceneRT, post.displayRT, post.bloom.materialHighPassFilter].map((resource) => {
+  let releases = 0;
+  resource.addEventListener("dispose", () => releases++);
+  return () => releases;
+});
 post.dispose();
 post.dispose();
 post.render();
-assert.equal(postReleases, 2);
+for (const count of postReleases) assert.equal(count(), 1);
 
 // Check quality and resource ownership with the real Three scene graph and a recording renderer.
 globalThis.window = { devicePixelRatio: 2.5, innerWidth: 101, innerHeight: 81 };
@@ -604,6 +597,7 @@ assert.equal(view.post.ao.width, Math.ceil(view.post.sceneRT.width / 2));
 view.setQuality("ultra");
 assert.equal(pixelRatioCalls, 1);
 assert.equal(resizeCalls, 1);
+globalThis.devicePixelRatio = 2;
 window.devicePixelRatio = NaN;
 view.setQuality("low");
 assert.equal(dpr, 1);
@@ -633,7 +627,6 @@ lod.update = (activeCamera) => {
 view.addScenery(scenery);
 view.addScenery(scenery);
 assert.equal(view.sceneryLODs.size, 1);
-view.sky.material = { uniforms: { cloudTime: { value: 0 } } };
 const frameStages = [];
 // Every pass draws from the frame's own flat list (frame-scene.js), and the scene comes back whole.
 const actor = new THREE.Group();
@@ -657,6 +650,7 @@ view.post.render = () => {
   assert.equal(list.includes(actorBody) && list.includes(actorLamp) && !list.includes(actor), true);
   assert.equal(actorBody.children.length === 0 && view.scene.matrixWorldAutoUpdate === false, true);
 };
+view.sky.material = { uniforms: { cloudTime: { value: 0 } } };
 const skyTime = lighting.time.value;
 view.render(Infinity);
 assert.equal(lighting.time.value, skyTime);
@@ -670,9 +664,12 @@ view.render(0.125);
 assert.equal(lodCalls, 1);
 assert.equal(view.sceneryLODs.size, 0);
 assert.equal(view.sky.material.uniforms.cloudTime.value, skyTime + 0.125);
-const submitted = view.frameId;
+assert.equal(view.frameId, 2);
+const passes = frameStages.length;
+assert.equal(passes, 4);
 view.prepareFrame(0.25);
-assert.equal(view.frameId, submitted, "advancing a recording to a still submits no GPU work");
+assert.equal(view.frameId, 2, "preparing a still does not advance the frame counter");
+assert.equal(frameStages.length, passes, "preparing a still submits no GPU work");
 assert.equal(view.sky.material.uniforms.cloudTime.value, skyTime + 0.375);
 view.post.render = () => {
   throw new Error("composite failed");
@@ -689,7 +686,7 @@ gl.render = () => order.push("scene");
 gl.toneMappingExposure = 0.84;
 high.renderBloom = () => {
   order.push("bloom");
-  return null;
+  return high.bloom.renderTargetsHorizontal[0].texture;
 };
 high.displayQuad.render = () => {
   assert.equal(gl.getRenderTarget(), high.displayRT);
@@ -704,7 +701,7 @@ high.render();
 assert.equal(high.display.uniforms.seed.value, 0);
 assert.equal(order.join(","), "scene,bloom,display,smaa");
 assert.equal(high.display.uniforms.tDiffuse.value, high.sceneRT.texture);
-assert.equal(high.display.uniforms.tBloom.value, high.noBloom, "no glow texture reads as black");
+assert.equal(high.display.uniforms.tBloom.value === high.bloom.renderTargetsHorizontal[0].texture, true);
 assert.equal(high.display.uniforms.toneMappingExposure.value, 0.84);
 high.setAO(true);
 high.ao.render = () => order.push("ao");
@@ -783,5 +780,3 @@ assert.equal(backdrop.geometry.getAttribute("position").getY(0), -30);
 assert.equal(backdrop.geometry.getAttribute("position").getY(1), 0, "the ridge tapers at the start of its arc");
 assert.equal(dry.sky.sun.equals(atmosphereFor(15.5, "rain").sky.sun), true);
 atmosphereView.environmentTarget.dispose();
-
-console.log("World camera, atmosphere, minimap, overlay and render-pass checks passed.");

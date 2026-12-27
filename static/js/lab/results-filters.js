@@ -1,13 +1,9 @@
 import { matchesCoverage } from "./results.js";
+import { fold } from "./text.js";
 
 export function searchMatches(query, fields) {
-  const normalize = (value) =>
-    String(value ?? "")
-      .normalize("NFD")
-      .replace(/\p{Diacritic}/gu, "")
-      .toLowerCase();
-  const haystack = normalize(fields.join(" "));
-  return normalize(query)
+  const haystack = fold(fields.join(" "));
+  return fold(query)
     .trim()
     .split(/\s+/)
     .every((term) => haystack.includes(term));
@@ -54,27 +50,28 @@ export function compareValues(a, b, direction) {
 }
 
 export function filterResultRows(rows, state, details) {
-  const { describe, kind, failed, metric } = details;
+  const { describe, kind, failed, metric, shownIndexes } = details;
+  const driverIndex = state.driver ? details.drivers.indexOf(state.driver) : null;
   const visible = rows.filter((row) => {
-    const cells = state.driver ? [row.cells[details.drivers.indexOf(state.driver)]] : row.cells;
-    const measured = cells.filter(Boolean);
+    const shown = shownIndexes ? shownIndexes.map((index) => row.cells[index]) : row.cells;
+    const measured = (driverIndex === null ? shown : [row.cells[driverIndex]]).filter(Boolean);
     if (state.map && row.map !== state.map) return false;
     if (state.kind && kind?.(row) !== state.kind) return false;
     if (state.weather && row.weather !== state.weather) return false;
     if (state.practice && details.practice?.(row) !== state.practice) return false;
     if (state.replay && details.replay?.(row, state.driver) !== (state.replay === "available")) return false;
     if (state.driver && !measured.length) return false;
-    if (!matchesCoverage(row.cells, state.coverage)) return false;
+    if (!matchesCoverage(shown, state.coverage)) return false;
     if (state.issues === "fail" && !measured.some(failed)) return false;
     if (state.issues === "pass" && (!measured.length || measured.some(failed))) return false;
     if (
       state.issues === "split" &&
-      !(row.cells.some((cell) => cell && failed(cell)) && row.cells.some((cell) => cell && !failed(cell)))
+      !(shown.some((cell) => cell && failed(cell)) && shown.some((cell) => cell && !failed(cell)))
     )
       return false;
     if (state.issues === "flags" && !measured.some((cell) => cell.flagged_choices > 0)) return false;
     if (state.issues === "any" && !measured.some((cell) => failed(cell) || cell.flagged_choices > 0)) return false;
-    return !state.query || queryMatches(state.query, describe(row));
+    return !state.query || queryMatches(state.query, describe(row, shown));
   });
   if (!state.sort) return visible;
   return visible
@@ -85,11 +82,6 @@ export function filterResultRows(rows, state, details) {
 
 // The leaderboard's search syntax: words that must all appear, "quoted phrases" matched whole, and
 // -word or -"a phrase" for text a row must not have. Case and accents are ignored.
-const fold = (value) =>
-  String(value ?? "")
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
 export function parseQuery(query) {
   const include = [];
   const exclude = [];

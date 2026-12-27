@@ -109,10 +109,17 @@ export function lateralAt(law, s, route = null) {
   const to = (law.offset || 0) - frameMove(route, law.s0, s) + detourAt(law.detour, s);
   if (!Number.isFinite(to)) throw new RangeError("Lateral target exceeds the supported range");
   if (!shift) return to;
-  if (!Number.isFinite(shift.from) || !Number.isFinite(shift.start) || !Number.isFinite(shift.len) || shift.len < 0)
+  if (
+    !Number.isFinite(shift.from) ||
+    !Number.isFinite(shift.start) ||
+    !Number.isFinite(shift.len) ||
+    shift.len < 0 ||
+    (shift.holdRight != null && !Number.isFinite(shift.holdRight))
+  )
     throw new RangeError("Invalid lane-change geometry");
   if (shift.len === 0 && s >= shift.start) return to;
-  const from = shift.from - frameMove(route, shift.start, s);
+  const moved = frameMove(route, shift.start, s);
+  const from = shift.from - moved;
   if (!Number.isFinite(from)) throw new RangeError("Lane-change origin exceeds the supported range");
   const u = clamp((s - shift.start) / shift.len, 0, 1);
   if (!Number.isFinite(to - from)) {
@@ -120,7 +127,10 @@ export function lateralAt(law, s, route = null) {
     return from * (1 - weight) + to * weight;
   }
   // Keep the original grouping for seeded lane changes.
-  return from + (to - from) * u * u * (3 - 2 * u);
+  const target = from + (to - from) * u * u * (3 - 2 * u);
+  // A return interrupted by a stop can only go as far as the edge of its original
+  // lane until the car is free to move on. Both offsets use the frame at shift.start.
+  return shift.holdRight == null ? target : Math.min(target, shift.holdRight - moved);
 }
 
 // How far a detour `{ from, full, back, to, shift }` moves the lateral target at arc length s: easing
@@ -229,12 +239,9 @@ export function applyLaw(vehicle, law, route, s, dt, world = null) {
     }
     case "steer":
       return vehicle.step(dt, { steer: law.steer, accel: speedControl(vehicle.v, law.vTarget) });
-    // biome-ignore lint/suspicious/noFallthroughSwitchClause: falls through to the lane law on purpose
-    case "park":
-      if (world && stepParking(vehicle, law, world, dt, speedControl)) return;
-    // falls through: once out of the space, it follows the lane like any lane law
-    // biome-ignore lint/suspicious/noFallthroughSwitchClause: falls through to the lane law on purpose
-    case "turnaround":
+    default: {
+      // Once out of the space or round the turn, the lane law takes over.
+      if (law.kind === "park" && world && stepParking(vehicle, law, world, dt, speedControl)) return;
       if (
         law.kind === "turnaround" &&
         world &&
@@ -242,8 +249,6 @@ export function applyLaw(vehicle, law, route, s, dt, world = null) {
         stepTurnaround(vehicle, law, route, world, dt, purePursuit, speedControl)
       )
         return;
-    // falls through: once round, it follows the lane like any lane law ("lane" and the rest)
-    default: {
       const stopAt = law.stopAt;
       if (typeof law.vTarget !== "number" || Number.isNaN(law.vTarget))
         throw new RangeError("Invalid law target speed");

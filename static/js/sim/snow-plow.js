@@ -51,6 +51,15 @@ export const stayBack = (limit) => (limit > FAST_LIMIT_MPS + 0.1 ? STAY_BACK_FAS
 // A plow signalling a left turn (sim/npc.js signals within 35 m of the junction) is turning off.
 export const turningLeft = (plow) => plow.signal === "left";
 
+export const plowLane = (side) =>
+  Math.abs(side) < SAME_LANE_M
+    ? "same"
+    : side < 0 && side > -NEXT_LANE_M
+      ? "left"
+      : side > 0 && side < NEXT_LANE_M
+        ? "right"
+        : null;
+
 // Plow `plow` as vehicle `v` sees it, going its way (or null when it is not): { gap_m (v's front to
 // the plow's rear, along v's heading; negative once alongside), ahead_m (centre to centre), right_m
 // (the plow's centre line right of v's), lane ("same", in a lane "left" of v, "right" of v, or null
@@ -61,19 +70,11 @@ export function plowRelation(v, plow) {
     ps = plow.spec;
   const c = v.toLocal(...plow.center),
     ahead = c.ahead - (vs.length / 2 - vs.rearOverhang);
-  const lane =
-    Math.abs(c.right) < SAME_LANE_M
-      ? "same"
-      : c.right < 0 && c.right > -NEXT_LANE_M
-        ? "left"
-        : c.right > 0 && c.right < NEXT_LANE_M
-          ? "right"
-          : null;
   return {
     gap_m: ahead - vs.length / 2 - ps.length / 2,
     ahead_m: ahead,
     right_m: c.right,
-    lane,
+    lane: plowLane(c.right),
     clear_m: -ahead - vs.length / 2 - ps.length / 2,
   };
 }

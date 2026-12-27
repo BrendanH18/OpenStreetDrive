@@ -4,11 +4,10 @@ on the computer that wrote the link but in no clone and not in CI."""
 import json
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-import helpers  # noqa: F401
+from helpers import temp_dir
 from scripts import demo_doc_links as docs
 
 
@@ -19,31 +18,35 @@ def git(root, *args):
 class IgnoredTargetTests(unittest.TestCase):
     def build(self, root: Path):
         (root / "data/runs").mkdir(parents=True)
-        (root / ".gitignore").write_text("data/runs/\n", encoding="utf-8")
+        (root / "docs").mkdir()
+        (root / "docs/README.md").write_text("# Inside\n", encoding="utf-8")
+        (root / ".gitignore").write_text("data/runs/\ndocs/README.md\n", encoding="utf-8")
         (root / "data/runs/local.json").write_text("{}", encoding="utf-8")
         (root / "data/runs/kept.json").write_text("{}", encoding="utf-8")
         (root / "README.md").write_text(
-            "[local](data/runs/local.json)\n[kept](data/runs/kept.json)\n[ignore file](.gitignore)\n",
+            "[local](data/runs/local.json)\n[kept](data/runs/kept.json)\n[ignore file](.gitignore)\n"
+            "[directory](docs/)\n[heading](docs/#inside)\n",
             encoding="utf-8",
         )
 
     def test_gitignored_uncommitted_target_is_reported(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.build(root)
-            git(root, "init", "-q")
-            git(root, "add", "README.md", ".gitignore")
-            git(root, "add", "-f", "data/runs/kept.json")
-            found = docs.check(root)
-            self.assertEqual([(item.line, item.target) for item in found], [(1, "data/runs/local.json")])
-            self.assertIn("gitignored", found[0].reason)
+        root = temp_dir(self)
+        self.build(root)
+        git(root, "init", "-q")
+        git(root, "add", "README.md", ".gitignore")
+        git(root, "add", "-f", "data/runs/kept.json")
+        found = docs.check(root)
+        self.assertEqual(
+            [(item.line, item.target) for item in found], [(1, "data/runs/local.json"), (5, "docs/#inside")]
+        )
+        for item in found:
+            self.assertIn("gitignored", item.reason)
 
     def test_outside_git_only_existence_counts(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.build(root)
-            self.assertEqual(docs.check(root), [])
-            self.assertEqual(docs.ignored_paths(root, ["data/runs/local.json"]), set())
+        root = temp_dir(self)
+        self.build(root)
+        self.assertEqual(docs.check(root), [])
+        self.assertEqual(docs.ignored_paths(root, ["data/runs/local.json"]), set())
 
 
 class StandaloneCliTests(unittest.TestCase):

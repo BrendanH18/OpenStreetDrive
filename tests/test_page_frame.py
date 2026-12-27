@@ -1,5 +1,5 @@
 """The results, arena, benchmark and viewer check pages share one frame (static/css/pages.css): the same
-header with the page you are on marked, a skip link, and the shared sheet before the page's own. Offline;
+header with the page you are on marked and the shared sheet before the page's own. Offline;
 reads files only.
 """
 
@@ -16,14 +16,13 @@ OWN = {"results": "results.css", "arena": "arena.css", "bench": "bench.css", "vi
 class Page(HTMLParser):
     def __init__(self, name):
         super().__init__()
-        self.source = (STATIC / f"{name}.html").read_text(encoding="utf-8")
         self.path = []
         self.body = set()
         self.sheets = []
         self.links = []  # (href, aria-current) of the header's navigation
         self.header = None
         self.headings = 0
-        self.feed(self.source)
+        self.feed((STATIC / f"{name}.html").read_text(encoding="utf-8"))
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -54,7 +53,6 @@ class PageFrameTests(unittest.TestCase):
                 self.assertIn("page", page.body)
                 self.assertEqual(page.header, ("page-head", "main"))
                 self.assertEqual(page.headings, 1)
-                self.assertIn('class="skip-link"', page.source)
                 order = [page.sheets.index(sheet) for sheet in ("app.css", "pages.css", own, "a11y.css")]
                 self.assertEqual(order, sorted(order))
 
@@ -84,7 +82,8 @@ class PageFrameTests(unittest.TestCase):
                     prop, seconds = part.split()[:2]
                     self.assertIn(prop, ("opacity", "transform"))
                     self.assertLessEqual(float(seconds.rstrip("s")), 0.2)
-        self.assertRegex(css, r"prefers-reduced-motion: reduce\)\s*\{[^}]*transition: none")
+        app = (STATIC / "css/app.css").read_text(encoding="utf-8")
+        self.assertRegex(app, r"prefers-reduced-motion: reduce\)\s*\{[^}]*transition:\s*none\s*!important")
 
 
 if __name__ == "__main__":

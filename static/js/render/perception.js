@@ -1,6 +1,7 @@
 import { flagText } from "../brain/tracks.js";
 import * as THREE from "three";
 import { buildSnapshot } from "../brain/sensors.js";
+import { boxCorners } from "../sim/collision.js";
 import { isEmergency } from "../sim/emergency.js";
 import { busSignalling } from "../sim/bus.js";
 import { ZONE_NAMES, ZONE_HOURS, inEffect } from "../sim/speed-zones.js";
@@ -152,10 +153,10 @@ class SegmentBuffer {
     this.colors.push(...color, ...color);
   }
   end() {
-    const vertices = this.positions.length / 3;
+    this.count = this.positions.length / 3;
     const geometry = this.lines.geometry;
-    if (vertices > this.capacity || this.capacity === 0) {
-      this.capacity = Math.max(256, 2 ** Math.ceil(Math.log2(vertices)));
+    if (this.count > this.capacity || this.capacity === 0) {
+      this.capacity = Math.max(256, 2 ** Math.ceil(Math.log2(this.count)));
       geometry.setAttribute(
         "position",
         new THREE.BufferAttribute(new Float32Array(this.capacity * 3), 3).setUsage(THREE.DynamicDrawUsage),
@@ -169,9 +170,8 @@ class SegmentBuffer {
     geometry.attributes.color.array.set(this.colors);
     geometry.attributes.position.needsUpdate = true;
     geometry.attributes.color.needsUpdate = true;
-    geometry.setDrawRange(0, vertices);
+    geometry.setDrawRange(0, this.count);
     geometry.computeBoundingSphere();
-    this.count = vertices;
   }
 }
 
@@ -184,7 +184,8 @@ export class PerceptionView {
     this.last = -Infinity;
     this.footprint = visibilityFootprint();
     this.rim = visibilityRim(this.footprint);
-    this.group.add(this.footprint, this.rim);
+    this.footprint.add(this.rim);
+    this.group.add(this.footprint);
     this.bounds = new THREE.LineSegments(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }),
@@ -202,19 +203,17 @@ export class PerceptionView {
   setEnabled(on) {
     this.group.visible = on;
     this.last = -Infinity;
+    this.lastFrame = null;
     this.ranges = null;
     this.shown = 0; // (fades in from nothing each time it is turned on)
   }
 
-  // Release the footprint's, outlines' and arc's buffers and materials.
   dispose() {
     this.group.removeFromParent();
-    for (const object of [this.footprint, this.bounds, this.arc]) {
+    for (const object of [this.footprint, this.bounds, this.arc, this.rim]) {
       object.geometry.dispose();
       object.material.dispose();
     }
-    this.rim.geometry.dispose();
-    this.rim.material.dispose();
   }
   // Every frame: keep the footprint on the car and glide its edge toward the latest sample.
   follow(ego, now) {
@@ -230,6 +229,7 @@ export class PerceptionView {
     }
     positions.needsUpdate = true;
     this.footprint.geometry.computeBoundingSphere();
+    this.rim.geometry.boundingSphere = this.footprint.geometry.boundingSphere;
     // (fading in over FADE_IN_S once turned on)
     this.shown = Math.min(1, this.shown + (dt > 0 ? dt / FADE_IN_S : 0));
     this.footprint.material.opacity = this.shown;
@@ -301,17 +301,8 @@ export class PerceptionView {
       const visible = world.sees(ego, object);
       visible ? seen++ : hidden++;
       const b = object.obb(),
-        c = Math.cos(b.heading),
-        s = Math.sin(b.heading);
-      const corners = [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ].map(([x, y]) => [
-        b.center[0] + c * x * b.halfLength - s * y * b.halfWidth,
-        b.center[1] + s * x * b.halfLength + c * y * b.halfWidth,
-      ]);
+        [frontLeft, frontRight, rearRight, rearLeft] = boxCorners(b);
+      const corners = [rearRight, frontRight, frontLeft, rearLeft];
       // Sirens are heard even if the vehicle is occluded. Visible hazards are amber.
       const color = isEmergency(object)
         ? [1, 0.3, 0.9]
@@ -383,7 +374,7 @@ export class PerceptionView {
       no_room_past_tracks: "No room past the tracks",
       blocks_junction: "No room past the junction",
       runs_flagger_stop: "Flagger showing STOP",
-      passes_plow_on_right: "Snow plow: never pass on the right",
+      passes_plow_on_right: "Snow plow must stay ahead",
       enters_unseen_junction: "Cannot see yet",
       passes_turn_round_point: "Turns round here",
     };

@@ -1,7 +1,3 @@
-// A road test starts and speaks like one (static/js/ui/road-test.js): the car waits on the start card until you
-// press Start, pull away or resume, and the examiner's directions come up once each as subtitles, spoken with
-// them, staying quiet while the game is paused.
-// node --experimental-default-type=module scripts/test_road_test_start.mjs
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
 import "./k3_you-vs-models_dom.mjs";
@@ -59,17 +55,20 @@ test("Directions are said once each, shown for seven seconds, and never while pa
   const said = [];
   const prompt = new ExaminerPrompt(road, null, { say: (line) => said.push(line) });
   prompt.route = route;
-  prompt.script = [{ from: 0, at: 0, s: 0, text: "Move off when you are ready." }];
+  const text = "Move off when you are ready.";
+  prompt.script = [{ from: 0, at: 0, s: 0, text }];
   const world = { ego: { x: 5, y: 0 } };
   const away = { ego: { x: 5, y: 60 } };
   prompt.update(world, {}, 1000, { quiet: true });
   assert.deepEqual([said.length, prompt.subtitle.hidden], [0, true]);
-  prompt.update(world, {}, 2000);
-  assert.deepEqual([said.length, prompt.subtitle.hidden], [1, false]);
-  assert.equal(prompt.subtitleText.textContent, prompt.text.textContent);
-  prompt.update(world, {}, 3000);
-  assert.equal(said.length, 1);
-  prompt.update(world, {}, 9500);
+  for (const now of [2000, 3000, 8999]) {
+    prompt.update(world, {}, now);
+    assert.deepEqual(said, [text]);
+    assert.equal(prompt.text.textContent, text);
+    assert.equal(prompt.subtitleText.textContent, text);
+    assert.equal(prompt.subtitle.hidden, false);
+  }
+  prompt.update(world, {}, 9250);
   assert.equal(prompt.subtitle.hidden, true);
   prompt.update(away, {}, 10_000);
   assert.deepEqual([said.length, prompt.subtitle.hidden], [2, false]);

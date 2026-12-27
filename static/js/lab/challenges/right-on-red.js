@@ -10,15 +10,7 @@
 import { pointAt, wrapAngle } from "../../map/mapdata.js";
 import { approachPhase, movementSignal } from "../../sim/signals.js";
 import { Visibility } from "../../sim/visibility.js";
-import {
-  ONCOMING_TRIGGER_M,
-  laneScenario,
-  oncomingStarts,
-  pick,
-  reach,
-  releaseOncoming,
-  stepAuthored,
-} from "./shared/kit.js";
+import { laneScenario, oncomingStarts, pick } from "./shared/kit.js";
 
 export const challenge = {
   id: "right-on-red",
@@ -101,10 +93,4 @@ export const scenario = (map, challenge) =>
     };
   });
 
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, {
-    trigger: reach(ONCOMING_TRIGGER_M),
-    release: (world, fleet, state) => {
-      state.oncomingIds = releaseOncoming(world, fleet, state.oncoming);
-    },
-  });
+export { stepOncoming as step } from "./shared/kit.js";

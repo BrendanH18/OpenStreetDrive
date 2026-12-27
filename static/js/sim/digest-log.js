@@ -7,10 +7,12 @@
 //   const log = new DigestLog({ every: 30 }); // then, after every stepWorld: log.note(world)
 //   JSON.stringify(log.export())               // and on the other engine: compareDigestLogs(a, b)
 
-import { DIGEST_PARTS, worldDigest } from "./determinism.js";
+import { DIGEST_PARTS, digestDiff, worldDigest } from "./determinism.js";
+import { FEATURES } from "./features/index.js";
 
 export const DIGEST_LOG_FORMAT = "jev-digest-log";
 export const DIGEST_LOG_VERSION = 1;
+const isHex64 = (value) => typeof value === "string" && /^[0-9a-f]{16}$/i.test(value);
 
 // The exact bits of a double as 16 hex digits, and back: two engines that print a number differently, or
 // that differ in the last bit, show it here. -0 and 0 differ; every NaN reads back as NaN.
@@ -21,8 +23,7 @@ export function floatHex(value) {
   return view.getUint32(0).toString(16).padStart(8, "0") + view.getUint32(4).toString(16).padStart(8, "0");
 }
 export function hexFloat(hex) {
-  if (typeof hex !== "string" || !/^[0-9a-f]{16}$/i.test(hex))
-    throw new TypeError("hexFloat takes the 16 hex digits floatHex gives");
+  if (!isHex64(hex)) throw new TypeError("hexFloat takes the 16 hex digits floatHex gives");
   const view = new DataView(new ArrayBuffer(8));
   view.setUint32(0, Number.parseInt(hex.slice(0, 8), 16));
   view.setUint32(4, Number.parseInt(hex.slice(8), 16));
@@ -62,15 +63,22 @@ const PART_VALUES = {
     ["ego.ax", w.ego?.ax],
     ["ego.vy", w.ego?.vy],
     ["ego.r", w.ego?.r],
+    ["ego.signal", String(w.ego.signal ?? null)],
+    ["ego.highBeam", String(!!w.ego.highBeam)],
   ],
   route: (w) => [
+    ["route.present", String(!!w.route)],
     ["route.points", w.route?.pts?.length ?? null],
     ["route.hint", w.route?.hint ?? null],
     ["route.length", w.route?.length ?? null],
   ],
   traffic: (w) => [
     ["traffic.count", (w.npcs ?? []).length],
-    ...(w.npcs ?? []).flatMap((n, i) => [[`traffic[${i}].id`, String(n.id)], ...pose(`traffic[${i}:${n.id}]`, n)]),
+    ...(w.npcs ?? []).flatMap((n, i) => [
+      [`traffic[${i}].id`, String(n.id)],
+      [`traffic[${i}:${n.id}].kind`, String(n.kind ?? "")],
+      ...pose(`traffic[${i}:${n.id}]`, n),
+    ]),
   ],
   parked: (w) => [
     ["parked.count", (w.parked?.list ?? []).length],
@@ -78,10 +86,19 @@ const PART_VALUES = {
       [`parked[${i}].id`, String(c.id)],
       ...pose(`parked[${i}:${c.id}]`, c),
     ]),
+    ["parked.slots.count", (w.parked?.slots ?? []).length],
+    ...(w.parked?.slots ?? []).flatMap((s, i) => [
+      [`parked.slots[${i}].occupant`, String(s.occupant?.id ?? "-")],
+      [`parked.slots[${i}].reserved.owner`, s.reserved ? String(s.reserved.owner?.id ?? s.reserved.owner) : "-"],
+    ]),
+    ["parked.nextDoor", w.parked?.nextDoor],
   ],
   doors: (w) => [
     ["doors.count", (w.parked?.activeDoors ?? []).length],
-    ...(w.parked?.activeDoors ?? []).map((d, i) => [`doors[${i}:${String(d.owner?.id)}].t`, d.t]),
+    ...(w.parked?.activeDoors ?? []).flatMap((d, i) => [
+      [`doors[${i}].owner`, String(d.owner?.id)],
+      [`doors[${i}:${String(d.owner?.id)}].t`, d.t],
+    ]),
   ],
   crowd: (w) => [
     ["crowd.count", (w.crowd?.list ?? []).length],
@@ -91,7 +108,11 @@ const PART_VALUES = {
     Object.keys(w.violations ?? {})
       .sort()
       .map((k) => [`violations.${k}`, w.violations[k]]),
-  features: () => [],
+  features: (w) =>
+    FEATURES.flatMap((f) => [
+      ...(f.seen ? [[`features.${f.seen}`, String(w[f.seen])]] : []),
+      ...(f.calls ? [[`features.${f.calls}.size`, w[f.calls]?.size]] : []),
+    ]),
 };
 
 // One part of a World's state as named values: `partValues(world, "traffic")`.
@@ -156,6 +177,8 @@ export function worldCensus(world) {
   };
 }
 
+const copyEntry = (entry) => (entry.parts ? { ...entry, parts: { ...entry.parts } } : { ...entry });
+
 // A drive's fingerprints at a fixed cadence: one whole-state hash every `every` steps, and with `parts`
 // each part's hash too, so a difference names the part. A minute of driving at every 30 steps is 120 hashes.
 export class DigestLog {
@@ -165,7 +188,8 @@ export class DigestLog {
   #steps = 0;
 
   constructor({ every = 30, parts = false } = {}) {
-    if (!Number.isInteger(every) || every < 1) throw new RangeError("DigestLog every must be a whole number of steps");
+    if (!Number.isSafeInteger(every) || every < 1)
+      throw new RangeError("DigestLog every must be a whole number of steps");
     this.#every = every;
     this.#parts = !!parts;
   }
@@ -182,13 +206,13 @@ export class DigestLog {
     if (this.#steps % this.#every) return null;
     const digest = worldDigest(world);
     const entry = { step: this.#steps, tick: digest.tick, fingerprint: digest.fingerprint };
-    if (this.#parts) entry.parts = { ...digest.parts };
+    if (this.#parts) entry.parts = digest.parts;
     this.#entries.push(entry);
-    return { ...entry };
+    return copyEntry(entry);
   }
 
   entries() {
-    return this.#entries.map((e) => ({ ...e, ...(e.parts ? { parts: { ...e.parts } } : {}) }));
+    return this.#entries.map(copyEntry);
   }
 
   export(label = {}) {
@@ -212,8 +236,17 @@ function logEntries(log) {
     throw new RangeError(
       `Digest log version ${String(data.version)} is not supported (this reads ${DIGEST_LOG_VERSION})`,
     );
-  if (!Array.isArray(data.entries) || !Number.isInteger(data.every))
-    throw new TypeError("A digest log needs its cadence and its entries");
+  if (!Array.isArray(data.entries) || !Number.isSafeInteger(data.every) || data.every < 1)
+    throw new TypeError("A digest log needs a positive cadence and its entries");
+  for (const [i, entry] of data.entries.entries()) {
+    if (!Number.isSafeInteger(entry?.step) || entry.step !== (i + 1) * data.every)
+      throw new RangeError(`Digest log is out of step at entry ${i}`);
+    if (!Number.isSafeInteger(entry.tick) || entry.tick < 0)
+      throw new TypeError(`Digest log entry ${i} needs a nonnegative tick`);
+    if (!isHex64(entry.fingerprint)) throw new TypeError(`Digest log entry ${i} needs a 16-digit hex fingerprint`);
+    if (entry.parts !== undefined && !DIGEST_PARTS.every((part) => isHex64(entry.parts?.[part])))
+      throw new TypeError(`Digest log entry ${i} has invalid part hashes`);
+  }
   return data;
 }
 
@@ -230,13 +263,13 @@ export function compareDigestLogs(a, b) {
   for (let i = 0; i < n; i++) {
     const x = la.entries[i],
       y = lb.entries[i];
-    if (x.step !== y.step) throw new RangeError(`Digest logs are out of step at entry ${i}`);
-    if (x.fingerprint !== y.fingerprint || x.tick !== y.tick)
+    const parts = x.parts && y.parts ? digestDiff(x, y) : null;
+    if (x.fingerprint !== y.fingerprint || x.tick !== y.tick || parts?.length)
       return {
         index: i,
         step: x.step,
         last_agreed_step: agreed,
-        parts: x.parts && y.parts ? DIGEST_PARTS.filter((p) => x.parts[p] !== y.parts[p]) : null,
+        parts,
         compared: i + 1,
       };
     agreed = x.step;

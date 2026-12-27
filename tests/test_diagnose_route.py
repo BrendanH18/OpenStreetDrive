@@ -1,8 +1,6 @@
-import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 
 import helpers
 
@@ -14,12 +12,7 @@ from scripts import diagnose_route as diag
 
 
 def command(*args):
-    with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors:
-        try:
-            code = diag.main(args)
-        except SystemExit as err:
-            code = err.code
-    return code, json.loads(output.getvalue()) if output.getvalue() else None, errors.getvalue()
+    return helpers.run_json(diag.main, *args)
 
 
 def line_router(start_minute=900, end_minute=960):

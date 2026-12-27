@@ -9,8 +9,7 @@ import {
   LC_LIMIT_MPS,
   LET_IN_DECEL,
   OWED_DECEL as LC_OWED_DECEL,
-  THROUGH_M,
-  THROUGH_M as LC_THROUGH_M,
+  throughMerge,
   canStop as canStopForMerge,
   detourOf as closureDetour,
   LANE_CLOSURE_COUNT,
@@ -58,7 +57,7 @@ function auditClosures(world) {
       took: false,
     };
   const rec = world.mergeCall;
-  if (here.side === "closed" && here.front < z.m + THROUGH_M) {
+  if (here.side === "closed" && !throughMerge(here.front, z.m)) {
     rec.owed =
       z.grant !== me && (rec.owed || (z.head === me && canStopForMerge(ego.v, z.m - 0.5 - here.front, LC_OWED_DECEL)));
   } else if (here.side === "closed" && !rec.crossed) {
@@ -121,6 +120,7 @@ function laneClosure(world, p, frontS, road, lane) {
   const here = lc.egoAt();
   if (!here) {
     world.mergeWait = null;
+    world.mergeLetIn = null;
     return null;
   }
   const z = here.zone,
@@ -135,54 +135,33 @@ function laneClosure(world, p, frontS, road, lane) {
     return route.edgePointArc(i, x, [q[0] + Math.sin(h) * off, q[1] - Math.cos(h) * off], 5);
   };
   const m = toRoute(z.m),
-    side = here.side;
-  let wait = false,
-    waitFor = null,
-    letInFor = null,
-    stop = null;
-  // (it decides at the merge, within HEAD_M of it: further back it drives on up the lane)
-  if (
-    side === "closed" &&
-    here.front < z.m + LC_THROUGH_M &&
-    z.grant !== EGO_ID &&
-    (here.front > z.m - LC_HEAD_M || world.mergeWait === z.id)
-  ) {
-    wait = world.mergeWait === z.id || canStopForMerge(ego.v, z.m - 0.5 - here.front, LC_OWED_DECEL);
-    if (wait && z.head === EGO_ID && z.turn === "open") {
-      const oo = e.lane_offsets[z.open];
-      waitFor =
-        lc
-          .movers(z)
-          .filter(
-            (x) =>
-              x.id !== EGO_ID &&
-              x.side === "open" &&
-              Math.abs(x.body.lateral - oo) < 2.2 &&
-              x.body.front < z.m + LC_THROUGH_M,
-          )
-          .sort((a, b) => b.body.front - a.body.front)[0]?.id ?? null;
-    }
-    if (wait) stop = m;
+    side = here.side,
+    wait = side === "closed" && lc.egoWait(z, here.front),
+    letIn = side === "open" ? lc.egoLetIn(z, here.front) : null;
+  let waitFor = null,
+    stop = wait ? m : null;
+  if (wait && z.head === EGO_ID && z.turn === "open") {
+    const oo = e.lane_offsets[z.open];
+    waitFor =
+      lc
+        .movers(z)
+        .filter(
+          (x) =>
+            x.id !== EGO_ID &&
+            x.side === "open" &&
+            Math.abs(x.body.lateral - oo) < 2.2 &&
+            !throughMerge(x.body.front, z.m),
+        )
+        .sort((a, b) => b.body.front - a.body.front)[0]?.id ?? null;
   }
   world.mergeWait = wait ? z.id : null;
-  if (side === "open") {
-    // (only the first in the open lane lets anyone in: one further back is in the queue)
-    const line = lc.letInLine(z, here.front),
-      who =
-        line === null || !lc.firstInOpen(z, EGO_ID)
-          ? null
-          : z.head && z.head !== EGO_ID && z.turn === "closed"
-            ? z.head
-            : z.merger;
-    if (who && (world.mergeLetIn === `${z.id}:${who}` || canStopForMerge(ego.v, line - here.front, LET_IN_DECEL))) {
-      letInFor = who;
-      stop = toRoute(line);
-      // (and behind the one let in, while it moves across in front of the car)
-      const rear = who === z.merger ? lc.mergerRear(z) : null,
-        q = rear && projectPoint(route.pts, route.cum, [rear.x, rear.y]);
-      if (q && q.s - 2 > stop) stop = q.s - 2;
-    }
-    world.mergeLetIn = letInFor ? `${z.id}:${letInFor}` : null;
+  world.mergeLetIn = letIn ? `${z.id}:${letIn.who}` : null;
+  if (letIn) {
+    stop = toRoute(letIn.line);
+    // (and behind the one let in, while it moves across in front of the car)
+    const rear = letIn.who === z.merger ? lc.mergerRear(z) : null,
+      q = rear && projectPoint(route.pts, route.cum, [rear.x, rear.y]);
+    if (q && q.s - 2 > stop) stop = q.s - 2;
   }
   const onStreet = p.s >= route.edgeArc(i, 0),
     d = side === "closed" && (!onStreet || lane.index === z.closed) ? closureDetour(z) : null;
@@ -198,12 +177,12 @@ function laneClosure(world, p, frontS, road, lane) {
     let_in: z.grant === EGO_ID,
     wait,
     wait_for: waitFor,
-    let_in_for: letInFor,
+    let_in_for: letIn?.who ?? null,
     stop_s_route: stop,
     bumper_to_stop_m: stop === null ? null : stop - frontS,
     closure_id: z.closure.id,
     limit_mps: Math.min(road.limit || 11.2, LC_LIMIT_MPS),
-    merged: here.front >= z.m + LC_THROUGH_M,
+    merged: throughMerge(here.front, z.m),
     detour: d
       ? { from: toRoute(d.from), full: toRoute(d.full), back: toRoute(d.back), to: toRoute(d.to), shift: d.shift }
       : null,
@@ -218,13 +197,12 @@ function closureSpeed(lz) {
 }
 
 function closureLimit(lz, front) {
-  if (front > lz.to + 2) return Infinity;
   return Math.sqrt(LC_LIMIT_MPS * LC_LIMIT_MPS + 2 * ZONE_DECEL * Math.max(0, lz.m - 5 - front));
 }
 
 // The lane closure on the street a driver is on, or the next it will be on (sim/lane-closure.js), from
 // AHEAD_M short of its merge point to its end, with its marks along the driver's path: { zone, side
-// ("closed" when the driver's lane is the one closed, or "open"), m (the merge point), to (its end), at
+// ("closed" when the driver's lane is the one closed, or "open"), m (the merge point), at
 // (from the edge's `s` to the path's), detour (in the closed lane: across into the open lane and back) },
 // or null.
 function closureAhead(world, path, front) {
@@ -251,7 +229,6 @@ function closureOnStreet(world, z, e, front) {
     zone: z,
     side,
     m: at(z.m),
-    to: at(z.to),
     at,
     detour: d ? { from: at(d.from), full: at(d.full), back: at(d.back), to: at(d.to), shift: d.shift } : null,
   };
@@ -267,8 +244,13 @@ function mergeHold(world, n, lz, path, front) {
     lc = world.laneClosures;
   if (lz.side === "closed") {
     const toM = lz.m - front;
-    // (it decides at the merge, within HEAD_M of it: further back it drives on up the lane)
-    if (toM < -THROUGH_M || z.grant === n.id || (toM > LC_HEAD_M && n.mergeWait !== z.id)) {
+    // Rounding a turn onto this street can put the physical bumper through before the path mark.
+    if (
+      z.crossed.has(n.id) ||
+      throughMerge(front, lz.m) ||
+      z.grant === n.id ||
+      (toM > LC_HEAD_M && n.mergeWait !== z.id)
+    ) {
       n.mergeWait = null;
       return null;
     }
@@ -444,9 +426,7 @@ export default {
           passesLetIn = false;
         },
         along(s, FRONT) {
-          // (and here: a metre past the merge point has not gone through it, sim/lane-closure.js THROUGH_M; 1.5 m past
-          // where it lets one in is still behind it)
-          if (mergeStop !== null && s + FRONT > mergeStop + 1) passesMerge = true;
+          if (mergeStop !== null && throughMerge(s + FRONT, mergeStop)) passesMerge = true;
           if (letInStop !== null && s + FRONT > letInStop + 1.5) passesLetIn = true;
         },
         reject(c) {
@@ -501,11 +481,15 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.id === "wait_to_merge" && snap.lane_closure)
-        return `clear, stops ${Math.max(0, r1(snap.lane_closure.bumper_to_stop_m - c.sim.progress_m))} m short of the merge point, to wait for the car's turn`;
+        return stopOutcome(c, snap.lane_closure.bumper_to_stop_m, "the merge point");
       if (c.id === "let_merge_in" && snap.lane_closure)
-        return `clear, stops ${Math.max(0, r1(snap.lane_closure.bumper_to_stop_m - c.sim.progress_m))} m short of where it lets \`${snap.lane_closure.let_in_for}\` in`;
+        return stopOutcome(
+          c,
+          snap.lane_closure.bumper_to_stop_m,
+          `where it lets \`${snap.lane_closure.let_in_for}\` in`,
+        );
       return null;
     },
   },

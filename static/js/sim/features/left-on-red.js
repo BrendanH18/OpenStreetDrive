@@ -1,4 +1,4 @@
-import { leftOnRedAllowed, leftOnRedExit } from "../left-on-red.js";
+import { leftOnRedAllowed, leftOnRedExit, leftOnRedExits } from "../left-on-red.js";
 
 const observe = (world) => {
   world.leftOnRedSeen = true;
@@ -25,16 +25,16 @@ export default {
         : null,
     };
   },
-  trafficRedTurnLane(world, from, to) {
-    return leftOnRedAllowed(world, from, to) ? { lane: 0 } : null;
+  trafficRedTurnLane(world, from, to, links) {
+    return leftOnRedAllowed(world, from, to, links) ? { lane: 0 } : null;
   },
-  redTurnMemory(world, edge, bannedExits) {
+  redTurnMemory(world, edge) {
     if (!world.leftOnRed) return null;
     const { map, ego } = world;
     const lane = map.nearestLane(ego.x, ego.y, ego.psi, 8)?.lane;
     if (lane?.edge !== edge.id || lane.idx !== 0) return null;
-    const exits = (map.out.get(edge.to) || []).filter((id) => leftOnRedAllowed(world, edge.id, id));
-    return exits.length ? { leftAllowed: true, ...(bannedExits ? { leftExits: exits } : {}) } : null;
+    const leftExits = leftOnRedExits(world, edge);
+    return leftExits.length ? { leftAllowed: true, leftExits } : null;
   },
   redTurnExit(world, memory, edge) {
     if (

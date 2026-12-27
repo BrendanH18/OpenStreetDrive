@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import http.client
 import json
-import socket
 import time
 import urllib.error
 from pathlib import Path
@@ -133,7 +132,7 @@ def load_configs(settings: Settings) -> Tuple[List[DecisionConfig], List[str]]:
     for raw, where in entries:
         config = DecisionConfig(raw, where, problems)
         if config.ok:
-            config_notes(raw, DECISION_FIELDS, where, problems)
+            config_notes(raw, DECISION_FIELDS, problems)
             configs.append(config)
     return unique(configs, problems), problems
 
@@ -261,9 +260,6 @@ class DecisionEndpoint(Endpoint):
     def public(self) -> dict:
         return {**super().public(), "path": self.config.path}
 
-    def check_url(self) -> str:
-        return self.config.base_url + self.config.check_path
-
     def decide(self, state: dict, questions: Dict[str, dict]) -> DecisionResult:
         if self.key_state == "missing":
             raise self.no_key()
@@ -292,14 +288,8 @@ class DecisionEndpoint(Endpoint):
             if err.code == 404:
                 raise self.fail("HTTP 404: check the model id and path: %s" % detail, 502, body)
             raise self.fail("HTTP %d: %s" % (err.code, detail), 502, body)
-        except (socket.timeout, TimeoutError):
-            raise self.fail("no reply within %g s (timeout_s)" % self.config.timeout_s, 504)
-        except urllib.error.URLError as err:
-            if isinstance(err.reason, (socket.timeout, TimeoutError)):
-                raise self.fail("no reply within %g s (timeout_s)" % self.config.timeout_s, 504)
-            raise self.fail("could not reach %s: %s" % (public_url(self.config.base_url), err.reason), 502)
         except (ValueError, OSError, http.client.HTTPException) as err:
-            raise self.fail(str(err) or type(err).__name__, 502)
+            raise self.transport_error(err)
         return result
 
 

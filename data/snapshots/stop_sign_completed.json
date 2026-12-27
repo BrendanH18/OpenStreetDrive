@@ -107,7 +107,7 @@
         "vs_target": "below target",
         "progress_m": 5.9,
         "lane": "centered",
-        "outcome": "clear, stops 0 m before the line"
+        "outcome": "clear, ends 0.4 m past the line at 1 m/s"
       },
       {
         "id": "hard_brake",
@@ -140,14 +140,19 @@
         "keep_lane_stop": "hold lane, stop, +0 m, clear",
         "left_0.5_target": "shift 0.5 m left, speed up to 4.1, +8.3 m, clear",
         "right_0.5_target": "shift 0.5 m right, speed up to 4.1, +8.3 m, clear",
-        "stop_at_line": "hold lane, approach and stop at the line, +5.9 m, clear, stops 0 m before the line",
+        "stop_at_line": "hold lane, approach and stop at the line, +5.9 m, clear, ends 0.4 m past the line at 1 m/s",
         "hard_brake": "hold lane, brake hard, +0 m, clear"
       }
     }
   },
   "expect": {
     "motion": "drive",
-    "motion_min_p": 0.5
+    "motion_min_p": 0.5,
+    "vector_in": [
+      "keep_lane_target",
+      "keep_lane_faster",
+      "keep_lane_limit"
+    ]
   },
   "saved_at": "2026-09-18T14:31:43"
 }

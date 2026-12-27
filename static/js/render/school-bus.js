@@ -1,4 +1,11 @@
-import { addBeaconSpill, REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE, syncBeaconSpill } from "./actor-details.js";
+import {
+  addBeaconSpill,
+  printedFaces,
+  REFLECT_AMBER,
+  REFLECT_RED,
+  REFLECT_WHITE,
+  syncBeaconSpill,
+} from "./actor-details.js";
 import {
   rollWheels,
   flashPhase,
@@ -7,6 +14,8 @@ import {
   syncHeadMaterial,
   syncBodySway,
 } from "./actor-motion.js";
+import { headlampTemplate } from "./vehicle-common.js";
+import { addWiper } from "./vehicle-parts.js";
 import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
 import {
   addCoachwork,
@@ -65,13 +74,7 @@ const shared = {
   armLampOn: new THREE.MeshStandardMaterial({ color: 0xff2a1a, emissive: 0xff1a0a, emissiveIntensity: 7 }),
   glass: coachGlass(CABIN),
   inside: coachGlass(CABIN, true),
-  head: new THREE.MeshStandardMaterial({
-    color: 0xdfe6ee,
-    emissive: 0xfff1dc,
-    emissiveIntensity: 0.6,
-    roughness: 0.1,
-    metalness: 0.4,
-  }),
+  head: headlampTemplate,
   blink: new THREE.MeshBasicMaterial({ color: 0xffa21a }),
 };
 shareActorResources(Object.values(shared));
@@ -105,7 +108,6 @@ function stopSign() {
   stopMaterial = new THREE.MeshStandardMaterial({
     map: texture,
     roughness: 0.5,
-    side: THREE.DoubleSide,
     emissive: 0x000000,
   });
   shareActorResources([stopMaterial]);
@@ -295,18 +297,7 @@ function schoolBusShapes() {
   f.add(bus.patch("front", -1.12, 1.12, 1.62, 2.44, { lift: 0.005, round: 0.1 }), BLACK, 0.35);
   for (const side of [-1, 1]) {
     glass.push(bus.patch("front", side * 0.02, side * 1.08, 1.68, 2.4, { lift: 0.01, round: 0.08 }));
-    f.add(
-      bus.line(
-        "front",
-        [
-          [side * 0.6, 1.7],
-          [side * 0.3, 2.12],
-        ],
-        0.02,
-        { lift: 0.028 },
-      ),
-      BLACK,
-    );
+    addWiper(f, bus, [side * 0.6, 1.7], [side * 0.3, 2.12], 0.02, 0.028, BLACK);
   }
   f.add(hood.patch("front", -0.5, 0.5, 0.84, 1.28, { lift: 0.008, round: 0.05, cols: 4 }), BLACK, 0.4);
   for (let y = 0.9; y < 1.26; y += 0.075)
@@ -453,11 +444,11 @@ export function createSchoolBusMesh(id = "school_bus") {
   const arm = new THREE.Group();
   arm.position.set(xh - 1.7, 1.75, -(w / 2 + 0.03));
   const plate = new THREE.Mesh(
-    new THREE.CircleGeometry(0.24, 8).rotateZ(Math.PI / 8).translate(-0.3, 0, 0),
+    printedFaces(new THREE.CircleGeometry(0.24, 8, Math.PI / 8)).translate(-0.3, 0, 0),
     stopSign(),
   );
   plate.name = "stop-arm";
-  const hinge = new THREE.Mesh(block(0.34, 0.055, 0.045, -0.15, 0, 0), shared.black);
+  const hinge = new THREE.Mesh(block(0.12, 0.055, 0.045, -0.04, 0, 0), shared.black);
   hinge.name = "stop-arm-linkage";
   arm.add(hinge, plate);
   // two red lamps on the stop arm's sign, top and bottom, flashing in turn while it is out
@@ -498,7 +489,6 @@ export function createSchoolBusMesh(id = "school_bus") {
     head,
     body,
     wheelbase: spec.wheelbase,
-    schoolBus: true,
     wheels,
     tire: TIRE,
     spin: 0,

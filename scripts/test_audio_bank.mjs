@@ -1,7 +1,3 @@
-// The short sounds of a drive (static/js/ui/audio-bank.js), measured sample by sample: each starts and ends
-// on silence, peaks where it is told to, rings where it should, is the same every time and is made quickly,
-// and every loop runs into its own start without a step.
-//   node --experimental-default-type=module scripts/test_audio_bank.mjs
 import assert from "node:assert/strict";
 import {
   BANK_RATE,
@@ -96,6 +92,10 @@ assert.ok(MOTIFS.finish.length > MOTIFS.arrival.length, "a clean finish is fulle
 
 // The noise is flat and its two sides share nothing; the wander is slow, bounded and seamless.
 const [a, b] = noiseSamples(16000, 1);
+for (const channel of [a, b]) {
+  const meanSquare = channel.reduce((sum, v) => sum + v * v, 0) / channel.length;
+  assert.ok(Math.abs(meanSquare - 1 / 3) < 0.03, `uniform noise power: ${meanSquare}`);
+}
 let together = 0;
 for (let i = 0; i < a.length; i++) together += a[i] * b[i];
 assert.ok(Math.abs(together / a.length) < 0.01);
@@ -121,6 +121,14 @@ assert.equal(slices, 4);
 assert.equal([...bank.buffers.keys()].join(), "tick,tock,rainRoof,bike,gong", "what is waited for goes first");
 const roof = bank.ready("rainRoof");
 assert.equal(roof.numberOfChannels, 2);
+for (const [i, direct] of [left, right].entries()) {
+  const warmed = roof.getChannelData(i);
+  assert.equal(warmed.length, direct.length);
+  assert.ok(
+    warmed.every((v, j) => v === direct[j]),
+    `rainRoof channel ${i} matches the direct render`,
+  );
+}
 assert.equal(bank.get("rainRoof") === roof, true);
 delete globalThis.requestIdleCallback;
 

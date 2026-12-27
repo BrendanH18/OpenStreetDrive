@@ -1,7 +1,5 @@
 """Configuration and key-file changes use disposable project directories."""
 
-from __future__ import annotations
-
 import errno
 import io
 import os
@@ -30,9 +28,17 @@ class EnvFileTests(unittest.TestCase):
     def git(self, *args, env=None):
         return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True, env=env)
 
-    def test_env_signature_does_not_hide_the_first_setting(self):
-        self.path.write_bytes(b"\xef\xbb\xbfMODEL=demo\n")
-        self.assertEqual(envfile.read(self.path), {"MODEL": "demo"})
+    def test_env_read_and_diagnostics_agree_on_assignments_and_ignored_lines(self):
+        text = "\ufeffPORT=9001\r\n  # comment\r\nexport MODEL=one\r\nbroken\r\nexport MODEL=two\r\n\r\n"
+        text += "bad\r\n" * 5
+        self.path.write_bytes(text.encode())
+        self.assertEqual(envfile.read(self.path), {"PORT": "9001", "MODEL": "two"})
+        listing = envfile.list_vars(self.path)
+        self.assertEqual(listing["vars"], [{"name": "MODEL", "lines": [3, 5]}, {"name": "PORT", "lines": [1]}])
+        self.assertEqual(listing["duplicates"], ["MODEL"])
+        self.assertEqual(listing["malformed_lines"], [4, 7, 8, 9, 10, 11])
+        self.assertEqual(envfile.detect_malformed_lines(text), listing["malformed_lines"])
+        self.assertIn(".env has malformed lines, which are ignored: 4, 7, 8, 9, 10.", envfile.line_problems(self.path))
 
     def test_empty_value_with_comment_is_not_a_credential(self):
         self.assertEqual(envfile.parse("KEY= # comment\nexport KEY2=\t# comment"), {"KEY": "", "KEY2": ""})
@@ -65,10 +71,21 @@ class EnvFileTests(unittest.TestCase):
         envfile.write_key(self.root, "sample")
         self.assertEqual(self.path.read_bytes(), b"# heading\r\nTYPESAFE_API_KEY=sample\r\nMODEL=next\n\n")
 
-    def test_append_uses_existing_newline_and_adds_a_missing_separator(self):
-        self.path.write_bytes(b"# title\r\nMODEL=demo")
-        envfile.write_key(self.root, "sample")
-        self.assertEqual(self.path.read_bytes(), b"# title\r\nMODEL=demo\r\nTYPESAFE_API_KEY=sample\r\n")
+    def test_append_counts_utf8_bytes_and_missing_separator_before_replacing(self):
+        original = "# café\r\nPORT=9001".encode()
+        expected = original + b"\r\nTYPESAFE_API_KEY=sample\r\n"
+        self.path.write_bytes(original)
+        settings = Settings({}, self.path)
+        with patch.object(envfile, "MAX_ENV_BYTES", len(expected)):
+            with self.assertRaisesRegex(envfile.EnvFileError, "exceed"):
+                envfile.write_key(self.root, "samplex")
+            self.assertEqual(self.path.read_bytes(), original)
+            settings.reload_file()
+            self.assertEqual(settings.port, 9001)
+            envfile.write_key(self.root, "sample")
+            self.assertEqual(self.path.read_bytes(), expected)
+            settings.reload_file()
+            self.assertEqual((settings.port, settings.api_key), (9001, "sample"))
 
     def test_replacement_keeps_export_prefix_and_comment(self):
         self.path.write_bytes(b'export TYPESAFE_API_KEY="previous # literal" # note\n')
@@ -440,6 +457,7 @@ class StartupTests(unittest.TestCase):
         stderr = io.StringIO()
         with (
             patch.object(server, "LocalServer", side_effect=OSError(errno.EADDRINUSE, "Address in use")),
+            patch.object(server, "_running_version", return_value=None),
             patch.object(server.sys, "stderr", stderr),
         ):
             self.assertEqual(server.main(), 1)

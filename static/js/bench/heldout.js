@@ -21,19 +21,35 @@ export const HELDOUT_SEEDS = Object.freeze(
 );
 
 // Whether a route ID (`s101-2`) is one of a held-out seed's routes.
-export const isHeldoutRoute = (id) => HELDOUT_SEEDS.some((seed) => String(id).startsWith(`s${seed}-`));
+export const isHeldoutRoute = (id) => typeof id === "string" && isHeldoutSeed(/^s(\d+)-/.exec(id)?.[1]);
 
-// Whether a run holds held-out routes, however it was asked for: the held-out option, a held-out
-// suite seed or a held-out route. `run` is a saved report, a saved-run list row or the page's state.
+// Older reports and recording headers can store suite seeds as decimal strings.
+const isHeldoutSeed = (seed) =>
+  HELDOUT_SEEDS.includes(typeof seed === "string" && /^\d+$/.test(seed) ? Number(seed) : seed);
+
+// Saved reports use arrays. A recording can identify a reserved route by its key alone.
 export function isHeldoutRun(run) {
-  const config = run?.config ?? run?.summary ?? {};
-  return Boolean(
-    config.heldout ||
-      [config.seed, ...(Array.isArray(config.seeds) ? config.seeds : [])].some((seed) =>
-        HELDOUT_SEEDS.includes(seed),
-      ) ||
-      (run?.results || []).some((result) => result.heldout === true || isHeldoutRoute(result.id ?? result.challenge)),
-  );
+  const header = run?.header;
+  const suites = [run?.manifest?.suite, header?.manifest?.suite];
+  // Soak legs also carry the task's own seeds alongside the saved benchmark config.
+  for (const config of [run, run?.config, run?.summary, header, header?.bench, ...suites.map((s) => s?.config)]) {
+    if (
+      config?.heldout ||
+      isHeldoutSeed(config?.seed) ||
+      (Array.isArray(config?.seeds) && config.seeds.some(isHeldoutSeed))
+    )
+      return true;
+  }
+  for (const suite of suites)
+    for (const ids of [suite?.ids, suite?.generated_ids])
+      if (Array.isArray(ids) && ids.some(isHeldoutRoute)) return true;
+  const reserved = (row) => row?.heldout === true || isHeldoutRoute(row?.id) || isHeldoutRoute(row?.challenge);
+  for (const table of [run?.results, run?.scenarios]) {
+    if (!table) continue;
+    if (!Array.isArray(table) && Object.keys(table).some(isHeldoutRoute)) return true;
+    if ((Array.isArray(table) ? table : Object.values(table)).some(reserved)) return true;
+  }
+  return Object.keys(run?.drives ?? {}).some(isHeldoutRoute);
 }
 
 // Whether a report holds exactly its map's whole held-out set: the only way held-out results are read.

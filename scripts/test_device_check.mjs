@@ -1,11 +1,9 @@
-// The device check (`?check=1`): how its result reads, and its drive. The car must circle the fixed loop
-// without arriving, parking or leaving it, and must repeat itself after a rewind. Here its first route is cut
-// short, so the next one is swapped in within a minute. DEVICE_CHECK_FULL=1 drives the whole ten minutes
-// (about 3 minutes on Boat): run it after changing the loop, the routers or the Rules driver.
-import assert from "./safe_assert.mjs";
+// The short check forces an early route swap. DEVICE_CHECK_FULL=1 drives the whole ten-minute loop.
+import assert, { assertFields } from "./safe_assert.mjs";
 import { Autopilot } from "../static/js/brain/brain.js";
 import { DriveRecorder } from "../static/js/lab/recorder.js";
 import { routeFromLanes } from "../static/js/demo/routing.js";
+import { MapData } from "../static/js/map/mapdata.js";
 import { Route } from "../static/js/map/route.js";
 import { worldFingerprint } from "../static/js/sim/determinism.js";
 import { freeDriveOptions } from "../static/js/sim/free-drive.js";
@@ -27,6 +25,7 @@ import {
 } from "../static/js/ui/device-check-result.js";
 import { CheckLoop, LOOP } from "../static/js/ui/device-check-route.js";
 import { load } from "./drive_lab_maps.mjs";
+import { junctionPack } from "./junction_fixtures.mjs";
 
 // ---- which device, which drives ----
 assert.equal(deviceKind({ coarse: true, platform: "iPhone", touchPoints: 5 }), "mobile");
@@ -100,10 +99,12 @@ const good = {
   high: run(24, 60, { quality: "high" }),
   long: run(60, 19, { elapsed_s: 600, distance_m: 4000 }),
 };
-const read = (records, more = {}) => readResult({ kind: "mobile", legs: mobile, records, ...more });
+const device = { kind: "mobile", legs: mobile };
+const read = (records, more = {}) => readResult({ ...device, records, ...more });
 const states = (result) => result.legs.map((leg) => leg.state);
 const met = read(good);
-assert.deepEqual([met.verdict, met.headline, states(met)], ["met", "Met the goal on Low", ["met", "compared", "met"]]);
+const valid = ["met", "compared", "met"];
+assert.deepEqual([met.verdict, met.headline, states(met)], ["met", "Met the goal on Low", valid]);
 assert.match(met.legs[1].why[0], /missed that goal/);
 assert.match(met.goal, /30 frames a second on Low.*35 ms/);
 // High misses the goal on a phone: that is a comparison, and the phone still met its own.
@@ -124,24 +125,38 @@ const cut = read(short, { reasons: { long: "You left this page, or the screen lo
 assert.deepEqual([cut.verdict, cut.headline, cut.legs[2].state], ["open", "Not finished", "open"]);
 assert.deepEqual(cut.legs[2].why, ["You left this page, or the screen locked."]);
 assert.equal(read({}).verdict, "open");
-for (const [records, more, why] of [
-  [good, { software: true }, /processor instead of a graphics chip/],
-  [{ ...good, long: { ...good.long, shortened: true } }, {}, /shortened/],
-  [{ ...good, low: run(60, 18, { distance_m: 12 }) }, {}, /hardly moved/],
+// After a reload only older records without a renderer inherit the current browser's setting.
+const recorded = (graphics) => Object.fromEntries(mobile.map(({ id }) => [id, { ...good[id], graphics }]));
+const hardware = recorded("Apple GPU");
+const softwareRuns = recorded("SwiftShader");
+const processor = /processor instead of a graphics chip/;
+const invalid = ["invalid", "invalid", "invalid"];
+for (const [records, software, expected, why] of [
+  [hardware, true, valid],
+  [softwareRuns, false, invalid, processor],
+  [{ ...hardware, high: softwareRuns.high }, false, ["met", "invalid", "met"], processor],
+  [good, false, valid],
+  [good, true, invalid, processor],
+  [{ ...good, long: { ...good.long, shortened: true } }, false, ["met", "compared", "invalid"], /shortened/],
+  [{ ...good, low: run(60, 18, { distance_m: 12 }) }, false, ["invalid", "compared", "met"], /hardly moved/],
 ]) {
-  const result = read(records, more);
-  assert.deepEqual([result.verdict, result.headline], ["invalid", "Not valid evidence"]);
-  const doubted = result.legs.filter((leg) => leg.state === "invalid");
-  assert.ok(doubted.length && doubted.every((leg) => leg.why.some((line) => why.test(line))));
-  assert.ok(!doubted.some((leg) => /met/.test(leg.title)));
+  const result = read(records, { software });
+  const saved = checkExport({ ...device, records, software });
+  for (const check of [result, saved.check]) {
+    assert.equal(check.verdict, why ? "invalid" : "met");
+    assert.deepEqual(states(check), expected);
+    for (const leg of check.legs) if (leg.state === "invalid") assert.match(leg.why.join(" "), why);
+  }
+  if (why) assert.equal(result.headline, "Not valid evidence");
+  assert.equal(saved.summary[0], result.headline);
+  assert.ok(!result.legs.some((leg) => leg.state === "invalid" && /met/.test(leg.title)));
 }
 const slow = read({ ...good, high: { ...good.high, timing: { ...good.high.timing, sim_per_wall: 0.6, width: 390 } } });
 assert.equal(slow.notes.length, 2);
 
 // ---- the exported file ----
 const exported = checkExport({
-  kind: "mobile",
-  legs: mobile,
+  ...device,
   records: short,
   reasons: { long: "You stopped it." },
   software: false,
@@ -165,10 +180,17 @@ assert.deepEqual(
 );
 assert.equal(legNumbers(good.low)[2], "2 stalls over 50 ms");
 
+// An isolated block, out and back. With no lane in range the first edge must not be a fallback.
+const block = new CheckLoop(new MapData(junctionPack(100, () => ({ lane_offsets: [0] }), { e: 0 })), ["e_out", "e_in"]);
+assert.ok(block.lap({ x: 50, y: 80, psi: 0 }) === null);
+const midpoint = block.lap({ x: 50, y: 0, psi: 0 });
+assert.deepEqual([midpoint?.edges[0], midpoint?.start_s], ["e_out", 50]);
+
 // ---- the loop, on the bundled map ----
 const map = load("kitsilano");
 const length = LOOP.reduce((sum, id) => sum + map.edges.get(id).length, 0);
-assert.equal(new Set(LOOP).size, LOOP.length);
+const loopEdges = new Set(LOOP);
+assert.equal(loopEdges.size, LOOP.length);
 assert.ok(length > 1000 && length < 3000, `${length} m`);
 assert.throws(() => new CheckLoop(map, [...LOOP, "e999999"]), /missing from this map/);
 assert.throws(() => new CheckLoop(map, LOOP.toReversed()), /missing from this map/);
@@ -202,7 +224,7 @@ const start = new DriveRecorder();
 start.record(app, true);
 
 async function drive(seconds, marks) {
-  const on = new Set(LOOP);
+  let lastOn = 0;
   const seen = { distance: 0, still: 0, longest: 0, off: 0, shortest: Infinity, swaps: [], marks: [] };
   for (let i = 1; i <= seconds * 60; i++) {
     const lap = loop.next(app);
@@ -216,7 +238,17 @@ async function drive(seconds, marks) {
     seen.still = Math.abs(world.ego.v) < 0.1 ? seen.still + 1 / 60 : 0;
     seen.longest = Math.max(seen.longest, seen.still);
     seen.shortest = Math.min(seen.shortest, autopilot.snap?.nav?.remaining_m ?? Infinity);
-    if (i % 60 === 0 && !on.has(map.nearestLane(world.ego.x, world.ego.y, world.ego.psi)?.lane.edge)) seen.off++;
+    if (i % 6 === 0) {
+      const { x, y, psi } = world.ego;
+      const edge = map.nearestLane(x, y, psi)?.lane.edge;
+      if (loopEdges.has(edge)) lastOn = seen.distance;
+      else {
+        // A crossing street can be nearest while turning or waiting there. Allow one junction's travel.
+        if (i % 60 === 0) seen.off++;
+        const away = seen.distance - lastOn;
+        assert.ok(edge && away < 12, `${away.toFixed(1)} m off the loop on ${edge} at ${world.t.toFixed(1)} s`);
+      }
+    }
     if (marks.includes(i / 60)) seen.marks.push(worldFingerprint(world));
   }
   return seen;
@@ -235,8 +267,8 @@ assert.ok(whole.shortest > 150, `the route ran down to ${whole.shortest} m, wher
 assert.ok(whole.swaps.length >= (full ? 2 : 1), "the route was never extended");
 assert.ok(whole.distance > (full ? 2500 : 200), `only ${whole.distance} m`);
 assert.ok(whole.longest < 75, `the car stood still for ${whole.longest} s`);
-assert.ok(!events.some((type) => /arriv|reroute|deadlock|park/.test(type)), events.join());
-assert.equal(world.violations.collisions, 0);
+assert.ok(!events.some((type) => /arriv|reroute|deadlock|park|error/.test(type)), events.join());
+assertFields(world.violations, { collisions: 0, failed_to_yield: 0 });
 
 // Every timed drive starts again from the first frame and must see the same streets and traffic.
 start.restore(0, { ...app, setDrive() {}, clock: {} });
@@ -248,5 +280,5 @@ assert.deepEqual(
   again.swaps,
   whole.swaps.filter((t) => t <= MARKS.at(-1)),
 );
-console.log("Device check passed.");
+
 process.exit(0); // (an Autopilot keeps Node alive)

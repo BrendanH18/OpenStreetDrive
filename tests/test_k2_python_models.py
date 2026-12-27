@@ -1,8 +1,6 @@
 """Second-thousand batch (08, python): endpoint call statistics, the shared rate window and decision
 request errors that name what is wrong."""
 
-from __future__ import annotations
-
 import json
 import unittest
 from types import SimpleNamespace
@@ -10,13 +8,13 @@ from unittest.mock import patch
 
 import helpers  # noqa: F401
 
-from jev import decide, decision, endpoints, llm
+from jev import decide, decision, endpoints, llm, server_diag
 from jev.client import SpendGuard
 from test_5k_models_protocol import endpoint
 
 
-def result(latency_ms=100.0, tokens=10):
-    return SimpleNamespace(input_tokens=tokens, output_tokens=2, cost_usd=0.0, latency_ms=latency_ms)
+def result(latency_ms=100.0, cost_usd=0.0):
+    return SimpleNamespace(input_tokens=10, output_tokens=2, cost_usd=cost_usd, latency_ms=latency_ms)
 
 
 def question(**fields):
@@ -27,9 +25,9 @@ class EndpointStatsTests(unittest.TestCase):
     def test_answered_calls_report_their_last_mean_and_slowest_latency(self):
         ep = endpoint(llm.EndpointConfig, llm.LlmEndpoint)
         self.assertEqual(ep.stats()["latency_ms"], {"last": None, "mean": None, "max": None})
-        for latency in (100.0, 300.0, 200.0):
+        for latency in (100.0, 300.0, 50.0):
             ep.record(result(latency))
-        self.assertEqual(ep.stats()["latency_ms"], {"last": 200.0, "mean": 200.0, "max": 300.0})
+        self.assertEqual(ep.stats()["latency_ms"], {"last": 50.0, "mean": 150.0, "max": 300.0})
         self.assertEqual(ep.stats()["calls"], 3)
 
     def test_a_result_without_a_usable_latency_is_counted_but_not_timed(self):
@@ -47,6 +45,23 @@ class EndpointStatsTests(unittest.TestCase):
         self.assertEqual(stats["errors"], 4)
         self.assertEqual(stats["errors_by_status"], {"429": 2, "502": 1, "504": 1})
 
+    def test_invalid_answer_is_a_billed_error_but_one_attempt(self):
+        for config, kind in (
+            (llm.EndpointConfig, llm.LlmEndpoint),
+            (decision.DecisionConfig, decision.DecisionEndpoint),
+        ):
+            with self.subTest(kind=kind):
+                ep = endpoint(config, kind)
+                for _ in range(4):
+                    ep.record(result(cost_usd=0.125))
+                ep.invalid("unknown choice")
+                stats = ep.stats()
+                self.assertEqual((stats["calls"], stats["errors"], stats["spent_usd"]), (4, 1, 0.5))
+                health = server_diag.endpoint_health(ep)
+                self.assertEqual((health["error_rate"], health["state"]), (0.25, "failing"))
+                ep.fail("connection failed", 502)
+                self.assertEqual(server_diag.endpoint_health(ep)["error_rate"], 0.4)
+
     def test_the_last_call_and_error_ages_are_reported(self):
         ep = endpoint(llm.EndpointConfig, llm.LlmEndpoint)
         self.assertEqual((ep.stats()["last_call_s_ago"], ep.stats()["last_error_s_ago"]), (None, None))
@@ -56,12 +71,13 @@ class EndpointStatsTests(unittest.TestCase):
             stats = ep.stats()
         self.assertEqual((stats["last_call_s_ago"], stats["last_error_s_ago"]), (5.5, 3.5))
 
-    def test_the_public_view_carries_the_new_statistics_without_the_key(self):
+    def test_public_view_reports_latency_and_errors_as_finite_json(self):
         ep = endpoint(llm.EndpointConfig, llm.LlmEndpoint)
         ep.record(result(80.0))
+        ep.fail("busy", 429)
         public = ep.public()
         self.assertEqual(public["latency_ms"]["last"], 80.0)
-        self.assertEqual(public["errors_by_status"], {})
+        self.assertEqual(public["errors_by_status"], {"429": 1})
         json.dumps(public, allow_nan=False)
 
 

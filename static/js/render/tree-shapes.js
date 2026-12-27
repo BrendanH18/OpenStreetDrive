@@ -9,6 +9,7 @@
 //
 // A worker makes these while the page fetches the map (shape-makers.js), so nothing here may reach Three.js:
 // tree-geometry.js makes geometries of them.
+import { smoothstep as smooth } from "../paint/noise.js";
 import { TREE_COLUMNS, TREE_PICTURES, TREE_ROWS } from "../paint/tree-atlas.js";
 import { Solid } from "./solid.js";
 
@@ -137,10 +138,6 @@ const unit = (v) => {
   const l = Math.hypot(...v) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
 };
-const smooth = (a, b, x) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -209,7 +206,7 @@ class Mesh {
     for (let i = 1; i < rows.length; i++)
       for (let k = 0; k < sides; k++) {
         const [a, b, c, d] = [rows[i - 1][k], rows[i - 1][k + 1], rows[i][k + 1], rows[i][k]];
-        this.index.push(a, b, c, a, c, d);
+        this.index.push(a, c, b, a, d, c);
       }
     return this;
   }
@@ -295,6 +292,12 @@ function skeleton(name, variant) {
 // The share of the cards each level keeps, and how much larger they are drawn there.
 const KEEP = [1, 0.42, 0.16, 0.03];
 const GROW = [1, 1.34, 1.95, 3];
+const CARD_CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+];
 
 // How light a leaf is by where it hangs: shaded low and deep in the crown and under its own clump.
 function shadeOf(p, c, tall) {
@@ -332,12 +335,7 @@ function crown(name, variant, level) {
     const grows = level >= 2 ? 1 : i < next ? GROW[level + 1] / GROW[level] : 0;
     const code = level >= 2 ? 1 : level * BAND + grows;
     const first = m.position.length / 3;
-    [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ].forEach(([a, b]) => {
+    CARD_CORNERS.forEach(([a, b]) => {
       // (folded along a diagonal, so a card has some depth from every side)
       let offset = add([0, 0, 0], card.right, a * half);
       offset = add(offset, card.up, b * half);
@@ -367,12 +365,7 @@ function crown(name, variant, level) {
       const across = k < 3 ? [Math.cos(turn), 0, Math.sin(turn)] : [1, 0, 0],
         up = k < 3 ? [0, 1, 0] : [0, 0, 1];
       const first = m.position.length / 3;
-      for (const [a, b] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ]) {
+      for (const [a, b] of CARD_CORNERS) {
         const p = c.at.map((v, i) => v + a * across[i] * c.r + b * up[i] * (i === 1 ? c.h : c.r));
         const shade = shadeOf(p, c, tall) * (level < 2 ? 0.74 : 0.82);
         m.vertex(p, leafNormal(p, c, tall), ...at(picture, (a + 1) / 2, (b + 1) / 2), shade);
@@ -417,22 +410,17 @@ function twigs(name, variant, level) {
       fans.push({ foot: [0, FORK_Y, 0], up: [Math.cos(a * 2) * 0.12, 1, Math.sin(a * 2) * 0.12], turn: a, long: 1.62 });
     }
   }
-  const next = level === 0 ? GROW[1] * 0.94 : 1;
+  const middleScale = GROW[1] * 0.94;
+  const scale = level === 1 ? middleScale : 1;
   for (const { foot, up, turn, long, late } of fans) {
     if (level === 1 && late) continue;
-    const scale = level === 1 ? next : 1;
     const across = unit(cross(up, [Math.cos(turn), 0.1, Math.sin(turn)]));
     const wide = long * (level < 2 ? 0.96 : 1.12) * scale,
       tall = long * scale;
     const middle = add(foot, up, long / 2);
-    const code = level === 0 ? (late ? 0 : next) : 1;
+    const code = level === 0 ? (late ? 0 : middleScale) : 1;
     const first = m.position.length / 3;
-    [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ].forEach(([a, b]) => {
+    CARD_CORNERS.forEach(([a, b]) => {
       const offset = add(
         [across[0] * a * wide * 0.5, across[1] * a * wide * 0.5, across[2] * a * wide * 0.5],
         up,

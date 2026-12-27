@@ -1,5 +1,22 @@
 import { CATEGORIES } from "../lab/examiner-categories.js";
 
+// The options consumed before the World and fleet pass the rest to feature builders.
+export const WORLD_CORE_OPTIONS = Object.freeze(["seed", "parked", "pedestrians", "weather", "vehicleSpec"]);
+export const FLEET_CORE_OPTIONS = Object.freeze(["count", "bikes", "seed"]);
+
+// World state and methods that a feature's property, seen flag or calls map would overwrite.
+const WORLD_MEMBERS = `map seed visibility staticObstacles staticContacts dynamicContacts weather parked t tick ego
+  npcs route destination paused egoStop allWay allWayCounted giveWay egoPeek egoPeekAt sightCrawl turnaround
+  besideRight hookCounted crosswalkCalls crosswalkStop inBox clock violations events lastRoad lastSignal arrowCheck
+  crowd stuckFor crosswalkYields challenge inspect inspectParking obstaclesNear visibleObstaclesNear hiddenByVehicle
+  sees spawnEgo placeOnLane resetToLane phase light resetContactHistory auditStatic setClock roadInfo stepManual
+  audit auditSignalEntry auditStopOrYieldEntry noteUnsignedTurn noteGiveWay auditArrow auditBox auditCrosswalkPass
+  auditCyclists auditGiveWay auditOncoming`.split(/\s+/);
+
+// Additional state built beside the records' declared fields, including the stepOuts free-drive option.
+const COMPANION_FIELDS = `cyclistPass evJunction kerbContact mergeCall mergeLetIn mergeWait park parking parkHold
+  parkTried parkedIn puddlesRained puddleWarn restrictionEdge runnerCall stepOuts sunGlareCall`.split(/\s+/);
+
 // The coach dispatch and its validation use the same stages.
 export const COACH_SLOTS = {
   tips: [
@@ -136,6 +153,17 @@ function declarationProblem(name, record, allowed, lazyLabel = false) {
   return null;
 }
 
+// Check indices before iteration. The only other own property of a plain array is its length.
+function plainList(list) {
+  if (!Array.isArray(list) || Object.getPrototypeOf(list) !== Array.prototype) return false;
+  if (Reflect.ownKeys(list).length !== list.length + 1) return false;
+  for (let i = 0; i < list.length; i++) {
+    const item = Object.getOwnPropertyDescriptor(list, i);
+    if (!item?.enumerable || !Object.hasOwn(item, "value")) return false;
+  }
+  return true;
+}
+
 function mapProblem(name, map, test) {
   if (!object(map)) return `${name} must be an object`;
   const shape = declarationProblem(name, map);
@@ -256,7 +284,7 @@ function coachProblem(coach, seen) {
   if (shape) return shape;
   for (const [field, value] of Object.entries(coach)) {
     if (Object.hasOwn(COACH_SLOTS, field)) {
-      if (!Array.isArray(value)) return `coach.${field} must be an array`;
+      if (!plainList(value)) return `coach.${field} must be an array of values`;
       const orders = new Set();
       for (const entry of value) {
         const problem = coachEntryProblem(field, entry);
@@ -293,36 +321,37 @@ const dataChecks = {
 // A hook at several slots of one pipeline is a list of { at, run }, one a slot.
 export const hookEntries = (hook) => (hook === undefined ? [] : Array.isArray(hook) ? hook : [hook]);
 
-function hookProblem(name, hook, slots) {
+function hookProblem(name, hook, slots, listed = false) {
   if (!Object.hasOwn(slots, name)) return `has an unknown hook or field ${name}`;
   const data = Object.hasOwn(dataFields, name);
+  if (listed && !object(hook)) return `${name} lists a hook without its slot`;
   if (Array.isArray(hook)) {
     // (a feature can show several HUD notices, each with its own place in the order)
     const several = name === "notice";
     if (data && !several) return `${name} must be an object`;
     if (hook.length < 2)
       return `${name} lists fewer than two ${several ? "notices: use one notice" : "slots: use one hook"}`;
-    if (Object.keys(hook).length !== hook.length) return `${name} must be a plain list`;
+    if (!plainList(hook)) return `${name} must be a plain list`;
     const at = new Set();
     for (const entry of hook) {
-      if (!object(entry) || entry.at === undefined) return `${name} lists a hook without its slot`;
+      const problem = hookProblem(name, entry, slots, true);
+      if (problem) return problem;
       if (!several && at.has(entry.at)) return `${name} lists the slot "${String(entry.at)}" twice`;
       at.add(entry.at);
-      const problem = hookProblem(name, entry, slots);
-      if (problem) return problem;
     }
     return null;
   }
-  if (data && !object(hook)) return `${name} must be an object`;
   if (object(hook)) {
     const shape = declarationProblem(name, hook, data ? dataFields[name] : HOOK_FIELDS);
     if (shape) return shape;
-  }
+    if (listed && hook.at === undefined) return `${name} lists a hook without its slot`;
+  } else if (data) return `${name} must be an object`;
+  else if (!callback(hook)) return `${name} needs a run function`;
   const at = slotOf(hook);
   if (!slots[name].includes(at))
     return `${name} is at "${String(at)}", which the core never runs: use ${slots[name].join(", ")}`;
   if (data) return dataChecks[name](hook);
-  if (!callback(hook) && !(object(hook) && callback(hook.run))) return `${name} needs a run function`;
+  if (!callback(hook) && !callback(hook.run)) return `${name} needs a run function`;
   return null;
 }
 
@@ -342,6 +371,11 @@ function snapshotDefault(value) {
 }
 
 function recordFieldsProblem(record, slots) {
+  for (const [name, value] of Object.entries(record)) {
+    if (FIELDS.has(name)) continue;
+    const problem = hookProblem(name, value, slots);
+    if (problem) return problem;
+  }
   if (
     (record.seen !== undefined || (record.metric !== undefined && !record.metric?.reportWhenEnabled)) &&
     !fieldName(record.seen)
@@ -362,7 +396,7 @@ function recordFieldsProblem(record, slots) {
   for (const field of PREDICATES) if (!optional(record[field], callback)) return `${field} must be a function`;
   for (const field of CLOCK_FIELDS) if (!optional(record[field], boolean)) return `${field} must be a boolean`;
   if (record.priority !== undefined) {
-    if (!Array.isArray(record.priority) || !Array.from(record.priority).every(fieldName))
+    if (!plainList(record.priority) || !record.priority.every(fieldName))
       return "priority must contain candidate names";
     if (new Set(record.priority).size !== record.priority.length) return "priority repeats a candidate name";
   }
@@ -409,17 +443,19 @@ function recordFieldsProblem(record, slots) {
     if (!fieldName(sound.name)) return "sound needs the name of a drive sound";
     if (!callback(sound.distance)) return "sound needs a distance function";
   }
-  for (const [name, value] of Object.entries(record)) {
-    if (FIELDS.has(name)) continue;
-    const problem = hookProblem(name, value, slots);
-    if (problem) return problem;
-  }
   return null;
 }
 
-export function featureRegistryProblem(records, slots) {
-  if (!Array.isArray(records)) return "records must be an array";
+export function featureRegistryProblem(records, slots, notes = []) {
+  if (!plainList(records)) return "records must be an array of values";
   const owners = new Map();
+  for (const name of WORLD_CORE_OPTIONS) owners.set(`option/${name}`, "the World");
+  for (const name of FLEET_CORE_OPTIONS) owners.set(`option/${name}`, "the fleet");
+  owners.set("option/stepOuts", "hazards");
+  for (const name of WORLD_MEMBERS) owners.set(`World field/${name}`, "the World");
+  for (const name of [...COMPANION_FIELDS, ...notes]) owners.set(`World field/${name}`, "feature state");
+  for (const name of ["collisions", "red_lights_run", "stop_signs_run", "failed_to_yield"])
+    owners.set(`trace marker/${name}`, "the core audit");
   for (const record of records) {
     const problem = featureRecordProblem(record, slots);
     if (problem) return problem;
@@ -432,7 +468,7 @@ export function featureRegistryProblem(records, slots) {
     for (const field of ["seen", "calls"]) if (record[field]) reserved.push(["World field", record[field]]);
     if (metric) {
       reserved.push(["metric", metric.name], ["failure reason", metric.failure]);
-      if (metric.traceType) reserved.push(["trace marker", metric.traceType]);
+      if (metric.trace !== false) reserved.push(["trace marker", metric.traceType ?? metric.name]);
       if (metric.eventType || metric.traceType) reserved.push(["replay marker", metric.eventType ?? metric.traceType]);
     }
     for (const notice of hookEntries(record.notice))

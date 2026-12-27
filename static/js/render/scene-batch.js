@@ -13,7 +13,7 @@
 // In a frame, the lists of every batch are made and sent together before each pass (batch-lists.js), and
 // a batch reads its own from `batchingIdStart` on. Drawn any other way it writes them to its own texture.
 import * as THREE from "three";
-import { openLists } from "./batch-lists.js";
+import { markListRows, openLists } from "./batch-lists.js";
 import { usesSceneFog } from "./pass-culling.js";
 import { letGoOnceSent } from "./sent-arrays.js";
 
@@ -620,14 +620,7 @@ export class SceneBatch extends THREE.BatchedMesh {
     this._multiDrawCount = entries;
     this.drawnInstances = drawn;
     if (!entries) return; // (nothing is drawn, so nothing is read)
-    // Send only the texels in use. Three counts a range four to a texel whatever the format, and
-    // a range must stay within a row.
-    const texture = this._indirectTexture;
-    const { width } = texture.image;
-    texture.clearUpdateRanges();
-    for (let at = 0; at < entries + drawn; at += width)
-      texture.addUpdateRange(at * 4, Math.min(width, entries + drawn - at) * 4);
-    texture.needsUpdate = true;
+    markListRows(this._indirectTexture, entries + drawn);
   }
 
   // Instance `i`'s sphere in the batch's space while it draws `shape` (reused: copy it to keep it).

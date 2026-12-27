@@ -11,7 +11,7 @@ import { CAR, STREETCAR } from "../../sim/vehicle.js";
 import { busStopFront } from "../../sim/bus.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { doorPoints } from "../../sim/streetcar.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { frontWithin, laneScenario, pick, preferStreet, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "streetcar",
@@ -27,7 +27,7 @@ export const challenge = {
   description:
     "A Bathurst Street streetcar has opened its doors in the lane to your left. Passengers have to cross your lane to board or get off.",
   lesson:
-    "Stop at least 2 m behind the rear doors in this Ontario drive. Hold until people have boarded or reached the kerb, then check the path in front of you.",
+    "Stop at least 2 m behind the rear doors in this Ontario drive. Wait for everyone to board or reach the kerb and for the doors to close. Check that your path is clear before moving.",
 };
 
 const TRAM_START_M = 75,
@@ -73,9 +73,7 @@ function tramSites(map, street) {
     );
     tramSiteCache.set(map, sites);
   }
-  const sites = tramSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(tramSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>

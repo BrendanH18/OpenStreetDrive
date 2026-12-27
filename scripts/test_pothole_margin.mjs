@@ -1,95 +1,51 @@
-// Easing round a pothole inside the lane, the forward simulations keep a 10 cm margin round it
-// (SIM_PAD_M): their prediction runs a few centimetres from what the car does (coming out of a turn its
-// nose still points across the lane), and Victoria's city smoke s1-2 clipped the edge of one at 26 km/h
-// on a wheel predicted to pass just clear. And a hard brake while easing round one carries on round it,
-// rather than steering back across it to the lane's centre.
-// node --experimental-default-type=module scripts/test_pothole_margin.mjs
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Route } = await import("../static/js/map/route.js");
-const PH = await import("../static/js/sim/potholes.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates } = await import("../static/js/brain/candidates.js");
+// Victoria s1-2 clipped a pothole at 26 km/h. Forward simulations need the 10 cm SIM_PAD_M clearance.
+import assert from "./safe_assert.mjs";
+import { planningRoad } from "./straight_roads.mjs";
+import { World } from "../static/js/sim/world.js";
+import { Route } from "../static/js/map/route.js";
+import * as PH from "../static/js/sim/potholes.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { sampleCandidates, simulateAll } from "../static/js/brain/candidates.js";
 
-// A tyre passing 5 cm outside a pothole's edge: clear exactly, not clear with the margin.
-const h = { x: 0, y: 0, heading: 0, a: 0.4, b: 0.35 };
-const edge = h.b + PH.TYRE_HALF_M + 0.05;
-assert.equal(PH.crossesPothole(h, -3, edge, 3, edge), false, "exactly: clear");
-assert.equal(PH.crossesPothole(h, -3, edge, 3, edge, PH.SIM_PAD_M), true, "with the simulations' margin: too close");
-assert.equal(PH.crossesPothole(h, -3, edge + PH.SIM_PAD_M + 0.01, 3, edge + PH.SIM_PAD_M + 0.01, PH.SIM_PAD_M), false);
+const { map, edge, points } = planningRoad(150, 300, 20);
+const world = new World(map, { parked: 0, pedestrians: 0, potholes: true });
+world.route = new Route({ id: "straight", polyline: points, edges: [edge.id], turns: [] }, map);
+
+// Both paths clear the actual hole. Only the 5 cm miss is inside the prediction margin.
+Object.assign(world.ego, { x: 105, y: 0, psi: 0, v: 10 });
+const wheel = world.ego.spec.track / 2;
+for (const [gap, rejection] of [
+  [0.05, "hits_pothole_too_fast"],
+  [0.11, null],
+]) {
+  const b = 0.35;
+  const hole = PH.potholeOnLane(map, edge.id, 0, 120, { id: "near", b, offset: wheel - b - PH.TYRE_HALF_M - gap });
+  assert.equal(PH.crossesPothole(hole, 117, -wheel, 123, -wheel), false);
+  world.potholes.setList([hole]);
+  const fast = { id: "straight", law: { kind: "lane", offset: 0, center: 0, vTarget: 10 } };
+  simulateAll([fast], buildSnapshot(world), world);
+  assert.equal(fast.reject, rejection, `${gap} m tyre clearance`);
+}
 
 // A hard brake while easing round one keeps the ease.
-const street = {
-  id: "street",
-  from: "a",
-  to: "b",
-  pts: [
-    [0, 0],
-    [300, 0],
-  ],
-  length: 300,
-  cls: "residential",
-  lanes: 1,
-  lane_offsets: [1.75],
-  lane_width: 3.5,
-  asphalt: [-5.6, 5.6],
-  parking: [0, 0],
-  limit: 13.9,
-};
-const map = new MapData({
-  extent: [-10, -20, 310, 20],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 300, y: 0 },
-  ],
-  edges: [street],
-  lanes: [
-    {
-      edge: "street",
-      idx: 0,
-      pts: [
-        [0, -1.75],
-        [300, -1.75],
-      ],
-    },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
-const world = new World(map, { parked: 0, pedestrians: 0, potholes: true });
 world.potholes.setList([
-  PH.potholeOnLane(map, "street", 0, 120, { id: "p1", offset: -0.83, a: 0.43, b: 0.47, depth: 0.066 }),
+  PH.potholeOnLane(map, edge.id, 0, 120, { id: "p1", offset: -0.83, a: 0.43, b: 0.47, depth: 0.066 }),
 ]);
-world.route = new Route(
-  {
-    id: "straight",
-    polyline: [
-      [0, -1.75],
-      [300, -1.75],
-    ],
-    edges: ["street"],
-    turns: [],
-  },
-  map,
-);
 const brakeAt = (x, lateral) => {
-  Object.assign(world.ego, { x, y: -1.75 - lateral, psi: 0, v: 7 });
+  Object.assign(world.ego, { x, y: -lateral, psi: 0, v: 7 });
   world.route.hint = 0;
   const snap = buildSnapshot(world),
     list = sampleCandidates(snap, world);
   return {
-    snap,
-    ease: list.find((c) => c.id === "ease_round_pothole"),
-    brake: list.find((c) => c.id === "hard_brake"),
+    ease: list.find((c) => c.id === "ease_round_pothole")?.law.detour,
+    brake: list.find((c) => c.id === "hard_brake").law.detour,
   };
 };
 const far = brakeAt(60, 0);
-assert.ok(far.ease, "the car can ease round it");
-assert.equal(far.brake.law.detour ?? null, null, "short of the ease, a hard brake keeps to the lane");
-const close = brakeAt(far.ease.law.detour.full - 2, 0.6);
-assert.equal(close.brake.law.detour?.pothole, "p1", "easing round it, a hard brake carries on round it");
+assert.equal(far.ease?.pothole, "p1");
+assert.ok(far.ease.shift > 0, "the car eases right of the hole");
+assert.equal(far.brake ?? null, null, "short of the ease, a hard brake keeps to the lane");
+const close = brakeAt(far.ease.full - 2, 0.6);
+assert.deepEqual(close.brake, far.ease, "easing round it, a hard brake carries on round it");
 console.log("Pothole margin in the forward simulations; a hard brake keeps easing round");
 process.exit(0);

@@ -22,6 +22,24 @@ const addCount = (table, key) => {
   if (key != null) count(table, key);
 };
 
+export function requireEntries(entries, what) {
+  if (!Array.isArray(entries))
+    throw new TypeError(`${what} takes a decision trace's entries (trace.entries(), or a saved export's entries)`);
+  for (const [i, entry] of entries.entries())
+    if (!entry || typeof entry !== "object" || !Array.isArray(entry.predictions) || !Array.isArray(entry.offered))
+      throw new TypeError(`${what}: entry ${i} is not a decision trace entry (it has no predictions or offer)`);
+}
+export const executedPrediction = (entry) => entry.predictions.find((p) => p.id === entry.executedId) ?? null;
+
+// An asynchronous answer can arrive after the request's simMs. Older traces kept only the request time.
+export const appliedAt = (entry) => entry.appliedMs ?? entry.simMs;
+export const decisionAt = (entries, simMs) =>
+  entries.findLast((entry) => Number.isFinite(appliedAt(entry)) && appliedAt(entry) <= simMs) ?? null;
+
+// Only older exports need to infer a call from its usage.
+export const countsAsCall = (spend) =>
+  spend.callCounted ?? (spend.inputTokens > 0 || spend.outputTokens > 0 || spend.costUsd > 0);
+
 function predictionSummary(c) {
   const { law, sim } = c;
   return {
@@ -120,7 +138,7 @@ function checkFilters(filters) {
   return filters;
 }
 
-const csvCell = (value) => {
+export const csvCell = (value) => {
   const text = value === null || value === undefined ? "" : String(value);
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
@@ -158,7 +176,7 @@ function explainEntry(entry) {
       : `Executed ${entry.executedId} (${entry.motion}).`,
   );
   // (how the executed manoeuvre was predicted to go, when the trace kept its prediction)
-  const ran = entry.predictions.find((prediction) => prediction.id === entry.executedId);
+  const ran = executedPrediction(entry);
   if (ran) lines.push(`Predicted: ${predictionWords(ran)}.`);
   const standing = entry.policy?.standing;
   if (standing)
@@ -174,11 +192,13 @@ function explainEntry(entry) {
     .map((key) => [key, entry.policy?.[key]])
     .filter(([, value]) => typeof value === "string" && value);
   if (said.length) lines.push(`Policy: ${said.map(([key, value]) => `${key} ${value}`).join(", ")}.`);
-  const rejected = new Map();
+  const rejected = new Map(),
+    flagged = new Map();
   for (const prediction of entry.predictions)
-    if (prediction.rejectedBy) count(rejected, `${prediction.rejectedBy}${prediction.flagged ? " (flagged)" : ""}`);
-  if (rejected.size)
-    lines.push(`Ruled out: ${[...rejected].map(([why, n]) => (n > 1 ? `${why} x${n}` : why)).join(", ")}.`);
+    if (prediction.rejectedBy) count(prediction.flagged ? flagged : rejected, prediction.rejectedBy);
+  const checks = (table) => [...table].map(([why, n]) => (n > 1 ? `${why} x${n}` : why)).join(", ");
+  if (rejected.size) lines.push(`Ruled out: ${checks(rejected)}.`);
+  if (flagged.size) lines.push(`The open track offered manoeuvres flagged by ${checks(flagged)}.`);
   if (entry.hazards.length) lines.push(`Hazards: ${entry.hazards.join(", ")}.`);
   if (entry.pathHazard)
     lines.push(
@@ -217,6 +237,7 @@ export class DecisionTrace {
       sequence: ++this.#sequence,
       epoch: request.epoch ?? null,
       simMs: measured(context.simMs),
+      appliedMs: measured(decision.at),
       driver: context.driver,
       track: request.track ?? "guarded",
       decidedBy: decision.decidedBy,
@@ -267,25 +288,22 @@ export class DecisionTrace {
   }
 
   #matching(filters) {
-    return this.#filter(checkFilters(filters));
-  }
-
-  #filter({
-    driver,
-    decidedBy,
-    reason,
-    candidate,
-    hazard,
-    rejectedBy,
-    question,
-    motion,
-    sinceMs,
-    untilMs,
-    executed,
-    partial,
-    track,
-    epoch,
-  } = {}) {
+    const {
+      driver,
+      decidedBy,
+      reason,
+      candidate,
+      hazard,
+      rejectedBy,
+      question,
+      motion,
+      sinceMs,
+      untilMs,
+      executed,
+      partial,
+      track,
+      epoch,
+    } = checkFilters(filters);
     if (partial !== undefined && typeof partial !== "boolean")
       throw new TypeError("Decision trace filter partial must be true or false");
     return this.#entries.filter(
@@ -370,6 +388,16 @@ export class DecisionTrace {
       for (const field of ["predictions", "offered", "asked", "hazards"])
         if (!Array.isArray(entry[field]))
           throw new TypeError(`Decision trace export entry ${i} (decision ${entry.sequence}) has no ${field} list`);
+      const { spend } = entry;
+      if (
+        !spend ||
+        typeof spend !== "object" ||
+        Array.isArray(spend) ||
+        [spend.inputTokens, spend.outputTokens, spend.costUsd].some((n) => n !== null && !Number.isFinite(n)) ||
+        typeof spend.costKnown !== "boolean" ||
+        (spend.callCounted !== undefined && typeof spend.callCounted !== "boolean")
+      )
+        throw new TypeError(`Decision trace export entry ${i} (decision ${entry.sequence}) has invalid spend data`);
       last = entry.sequence;
     }
     trace.#entries = structuredClone(data.entries);
@@ -431,13 +459,13 @@ export class DecisionTrace {
     const rejectedBy = (entry) => new Map(entry.predictions.map((p) => [p.id, p.rejectedBy]));
     const before = rejectedBy(from),
       after = rejectedBy(to);
-    const rejections = {};
+    const rejections = new Map();
     for (const id of new Set([...before.keys(), ...after.keys()]))
       if ((before.get(id) ?? null) !== (after.get(id) ?? null))
-        rejections[id] = {
+        rejections.set(id, {
           from: before.has(id) ? before.get(id) : "not offered",
           to: after.has(id) ? after.get(id) : "not offered",
-        };
+        });
     return {
       from: a,
       to: b,
@@ -448,7 +476,7 @@ export class DecisionTrace {
       offered: delta(from.offered, to.offered),
       asked: delta(from.asked, to.asked),
       hazards: delta(from.hazards, to.hazards),
-      rejections,
+      rejections: Object.fromEntries(rejections),
     };
   }
 
@@ -479,9 +507,7 @@ export class DecisionTrace {
   // The decision in effect at sim time `simMs`: the last one made at or before it, or null.
   at(simMs) {
     if (!Number.isFinite(simMs)) throw new TypeError("Decision trace time must be a finite number of milliseconds");
-    let found = null;
-    for (const entry of this.#entries) if (entry.simMs !== null && entry.simMs <= simMs) found = entry;
-    return found ? structuredClone(found) : null;
+    return structuredClone(decisionAt(this.#entries, simMs));
   }
 
   // Why a manoeuvre was not taken: in how many matching decisions it was predicted, eligible and executed,
@@ -493,25 +519,25 @@ export class DecisionTrace {
       predicted: 0,
       eligible: 0,
       executed: 0,
-      rejectedBy: {},
+      rejectedBy: new Map(),
       lastEligible: null,
       lastRejected: null,
     };
     for (const entry of this.#matching(filters)) {
+      if (entry.executedId === candidateId) out.executed++;
       const prediction = entry.predictions.find((p) => p.id === candidateId);
       if (!prediction) continue;
       out.predicted++;
-      if (entry.executedId === candidateId) out.executed++;
       if (prediction.eligible) {
         out.eligible++;
         out.lastEligible = entry.sequence;
       }
       if (prediction.rejectedBy) {
-        out.rejectedBy[prediction.rejectedBy] = (out.rejectedBy[prediction.rejectedBy] ?? 0) + 1;
+        count(out.rejectedBy, prediction.rejectedBy);
         out.lastRejected = { sequence: entry.sequence, by: prediction.rejectedBy, flagged: prediction.flagged };
       }
     }
-    return out;
+    return { ...out, rejectedBy: Object.fromEntries(out.rejectedBy) };
   }
 
   // When each hazard flag was raised: the runs of matching decisions that carried it.
@@ -552,7 +578,7 @@ export class DecisionTrace {
       throw new TypeError("closeCalls gapM and clearanceM must be finite distances");
     const out = [];
     for (const entry of this.#matching(filters)) {
-      const ran = entry.predictions.find((p) => p.id === entry.executedId);
+      const ran = executedPrediction(entry);
       if (!ran) continue;
       const gap = ran.minGapM !== null && ran.minGapM < gapM;
       const side = ran.clearanceM !== null && ran.clearanceM < clearanceM;
@@ -652,7 +678,7 @@ export class DecisionTrace {
       // (the harness ran something other than the policy's pick, or replaced the manoeuvre a driver asked for)
       if (entry.selectedId !== null && entry.executedId !== entry.selectedId) overridden++;
       if (entry.requestedId !== null && entry.requestedId !== entry.selectedId) substituted++;
-      if (entry.spend.callCounted) {
+      if (countsAsCall(entry.spend)) {
         calls++;
         if (!entry.spend.costKnown) unknownCosts++;
       }

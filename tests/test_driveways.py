@@ -1,51 +1,20 @@
 import json
 import math
-import tempfile
 import unittest
-from pathlib import Path
 
-import helpers  # noqa: F401
+import helpers
 from jev.config import MAPS_DIR, PRESET_BBOXES
-from jev.osm.driveways import build_driveways, driveways_from_osm, driveways_path, is_driveway, load_driveways
+from jev.osm.driveways import build_driveways, driveways_from_osm, is_driveway, load_driveways
 from jev.osm.pack import pack_path
-from jev.osm.parse import OsmData
 from jev.osm.project import Projection
+from test_streets import cached_street_layer
 
 ORIGIN = {"lat": 51.04, "lon": -114.07}
 PROJ = Projection(ORIGIN["lat"], ORIGIN["lon"])
 
 
 def street(eid="e0", frm="n1", to="n2", pts=((0, 0), (100, 0)), oneway=False, **extra):
-    length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
-    return {
-        "id": eid,
-        "from": frm,
-        "to": to,
-        "pts": [list(p) for p in pts],
-        "length": length,
-        "lanes": 1,
-        "lane_width": 3.3,
-        "oneway": oneway,
-        "name": "Test Street",
-        "asphalt": [-5.5, 5.5],
-        "parking": [2.2, 2.2],
-        "lane_offsets": [1.65],
-        **extra,
-    }
-
-
-def osm_with(*ways):
-    """OSM data whose driveways are given as metre polylines ([(x, y), ...], tags)."""
-    osm, nid = OsmData(), 100
-    for wid, (pts, tags) in enumerate(ways, start=1):
-        ids = []
-        for x, y in pts:
-            lat, lon = PROJ.to_latlon(x, y)
-            osm.add_node(nid, lat, lon)
-            ids.append(nid)
-            nid += 1
-        osm.add_way(wid, ids, tags)
-    return osm
+    return helpers.street(eid, frm, to, pts, oneway=oneway, parking=[2.2, 2.2], lane_offsets=[1.65]) | extra
 
 
 DRIVEWAY = {"highway": "service", "service": "driveway"}
@@ -62,7 +31,8 @@ class TagTests(unittest.TestCase):
 
 class MappingTests(unittest.TestCase):
     def build(self, edges, *ways):
-        return driveways_from_osm(osm_with(*ways), {"origin": ORIGIN, "edges": edges, "name": "test"})["driveways"]
+        osm = helpers.osm_from_ways(PROJ, ways)
+        return driveways_from_osm(osm, {"origin": ORIGIN, "edges": edges, "name": "test"})["driveways"]
 
     def test_driveway_on_the_right_of_travel(self):
         # (y < 0 is right of an edge running east)
@@ -97,6 +67,8 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(len(self.build([street()], ([(60, -18), (60, -7)], DRIVEWAY))), 1)
 
     def test_far_from_the_street_near_junctions_and_shallow_are_left_out(self):
+        elbow = street(pts=((0, 0), (20, 0), (20, 100)))
+        self.assertEqual(self.build([elbow], ([(30, -6), (30, -20)], DRIVEWAY)), [])
         self.assertEqual(self.build([street()], ([(60, -9), (60, -20)], DRIVEWAY)), [])
         self.assertEqual(self.build([street()], ([(4, 0), (4, -12)], DRIVEWAY)), [])
         self.assertEqual(self.build([street()], ([(30, 0), (50, -4)], DRIVEWAY)), [])
@@ -110,15 +82,10 @@ class MappingTests(unittest.TestCase):
 
 class LayerTests(unittest.TestCase):
     def test_build_uses_the_raw_download_and_caches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            maps = Path(tmp)
-            bbox = (-114.087, 51.034, -114.063, 51.045)
-            self.assertIsNone(build_driveways(bbox, maps, {"edges": []}))
-            path = driveways_path(maps, bbox)
-            self.assertTrue(path.name.endswith(".driveways.v1.json"))
-            path.write_text(json.dumps({"driveways_version": "1", "driveways": [{"id": "d1"}]}))
-            self.assertEqual(build_driveways(bbox, maps, {"edges": []})["driveways"], [{"id": "d1"}])
-            self.assertEqual(load_driveways(bbox, maps)["driveways"], [{"id": "d1"}])
+        road = ([(0, 0), (100, 0)], {"highway": "residential"})
+        driveway = ([(40, -6), (40, -20)], DRIVEWAY)
+        layer = cached_street_layer(self, "driveways", build_driveways, load_driveways, road, driveway)
+        self.assertEqual([(d["id"], d["edge"], d["s"]) for d in layer["driveways"]], [("d2", "e0", 40)])
 
     def test_bundled_layers_match_their_packs(self):
         for name, bbox in PRESET_BBOXES.items():

@@ -2,8 +2,9 @@
 // to Vancouver (~49.27 N). Weather overlays cloud/fog; `lighting` holds shared shader uniforms.
 
 import * as THREE from "three";
+import { smoothstep as smooth } from "../paint/noise.js";
 import { sunAngles, nightLevel } from "../sim/speed-zones.js";
-import { solarAngles } from "../sim/solar.js";
+import { azimuthOf, solarAngles } from "../sim/solar.js";
 
 export const lighting = {
   night: { value: 0 }, // 0 in daylight, 1 once it is dark enough that street lights are on
@@ -63,23 +64,15 @@ export function updateNightMaterials() {
 export function showsAtNight(object) {
   nightObjects.add(new WeakRef(object));
   object.visible = lighting.night.value > 0;
-  return object;
 }
 
 // Sun direction in Three.js coordinates (x east, y up, z south) and its elevation (rad). (A location
 // with a `day` of the year, from a sun glare challenge's clock, has the sun of that date: sim/sun-glare.js)
 export function sunPosition(hour, location = null) {
   if (!Number.isFinite(hour)) hour = 15.5;
-  const {
-    elevation: el,
-    H,
-    latitude,
-    declination: DECLINATION,
-  } = Number.isFinite(location?.day) ? solarAngles(hour, location) : sunAngles(hour, location);
-  // azimuth from north, clockwise
-  const cosAz = (Math.sin(DECLINATION) - Math.sin(el) * Math.sin(latitude)) / (Math.cos(el) * Math.cos(latitude));
-  let az = Math.acos(Math.max(-1, Math.min(1, cosAz)));
-  if (H > 0) az = 2 * Math.PI - az;
+  const angles = Number.isFinite(location?.day) ? solarAngles(hour, location) : sunAngles(hour, location);
+  const el = angles.elevation,
+    az = azimuthOf(angles);
   const east = Math.sin(az) * Math.cos(el),
     north = Math.cos(az) * Math.cos(el);
   return { dir: new THREE.Vector3(east, Math.sin(el), -north).normalize(), elevation: el, azimuth: az };
@@ -166,10 +159,6 @@ const WEATHER = {
 const CITY_CLOUD = { zenith: 0x232c3e, horizon: 0x3d3d47, ground: 0x181b22 };
 const DECK_GLOW = 0.5;
 
-const smooth = (a, b, x) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 const col = (hex) => new THREE.Color(hex);
 
 // Clear-sky single scattering, mirrored from the sky shader (scene.js) so that the fog the ground
@@ -227,8 +216,7 @@ function keyed(elDeg) {
 export const MOON_DIR = new THREE.Vector3(0.35, 0.72, 0.6).normalize();
 
 // The hemisphere light for a sun elevation and weather (FILL): colours on one intensity.
-function skylight(elDeg, day, cloud, weather) {
-  const { sky, ground } = fillAt(elDeg);
+function skylight({ sky, ground }, day, cloud, weather) {
   // a closed deck scatters by day what the sun would have thrown, and evens the colour out; at night it
   // sends the city's light back down, a little warmer
   const grey = (c, warm) => {
@@ -349,6 +337,7 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
     venus.dir.set(across.x * Math.cos(el), Math.sin(el), across.z * Math.cos(el)).normalize();
     venus.level = smooth(-3, -6, elDeg) * (1 - smooth(-12, -16, elDeg)) * (1 - cloud) * smooth(0, 3, el * 57.3);
   }
+  const fill = fillAt(elDeg);
   return {
     hour,
     weather,
@@ -375,13 +364,13 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
     key,
     sunGlow: sunUp * (1 - cloud),
     stars: (1 - smooth(-10, -3, elDeg)) * (1 - cloud),
-    hemi: skylight(elDeg, day, cloud, weather),
+    hemi: skylight(fill, day, cloud, weather),
     // (at dusk the lamps are lit but the sky still lights the street, so they stand out less)
     lamps: 0.5 + 0.38 * (1 - smooth(-12, -3, elDeg)),
     // The sky's own light and its reflections (the environment map): as bright as the sky after sunset,
     // and held back by day, when the sun is what shapes the street.
     env: 0.42 + 0.58 * (1 - day) + 0.3 * cloud * day,
-    exposure: fillAt(elDeg).exposure - 0.08 * cloud * day,
+    exposure: fill.exposure - 0.08 * cloud * day,
     wet: W.wet,
     occlusion: 1 - 0.5 * night, // how much Ultra's ambient occlusion darkens (post.js)
     // Keep the bloom around a lamp, clear of the adjoining signal and the road markings.

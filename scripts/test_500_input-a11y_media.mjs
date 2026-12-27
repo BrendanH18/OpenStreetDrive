@@ -1,8 +1,4 @@
-// Audio mixing and cues (static/js/ui/drive-audio.js), photo-mode looks and guides (photo-mode.js),
-// explorer grid keys (explorer.js), screen-reader readouts (announcer.js) and incident feedback
-// (drive-assists.js), against a fake Web Audio graph.
-//   node --experimental-default-type=module scripts/test_500_input-a11y_media.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields, near } from "./safe_assert.mjs";
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -21,8 +17,6 @@ const { FOV_RANGE, GUIDES, LOOK_PRESETS, LOOK_RANGES, clampFov, matchPreset } = 
 const { gridMove } = await import("../static/js/ui/explorer.js");
 const { statusReadout } = await import("../static/js/ui/announcer.js");
 const { incidentFeedback } = await import("../static/js/ui/drive-assists.js");
-
-const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
 // Perceptual volume, ducking, surfaces and the reversing test.
 near(perceivedGain(0.5), 0.25);
@@ -49,7 +43,8 @@ const limit = 50 / 3.6;
 assert.equal(cue.check(limit * 1.05, limit), false, "5% over is tolerated");
 assert.equal(cue.check(limit * 1.2, limit), true);
 assert.equal(cue.check(limit * 1.3, limit), false, "once per excursion");
-assert.equal(cue.check(limit * 1.02, limit), false, "still above the limit: not re-armed");
+assert.equal(cue.check(limit * 1.02, limit), false);
+assert.equal(cue.check(limit * 1.2, limit), false, "2% over the limit did not re-arm the chime");
 assert.equal(cue.check(limit * 0.9, limit), false);
 assert.equal(cue.check(limit * 1.2, limit), true, "re-armed after dropping under");
 assert.equal(new SpeedingCue().check(limit * 2, limit, false), false, "never under autopilot");
@@ -124,8 +119,7 @@ assert.ok(loudest() > 0 && loudest() < crash / 2, "a kerb strike is a smaller kn
 await audio.toggle();
 assert.equal(audio.enabled, false);
 await new Promise((resolve) => setTimeout(resolve, 700));
-assert.equal(c.suspends, 1);
-assert.equal(c.state, "suspended");
+assertFields(c, { suspends: 1, state: "suspended" });
 audio.update({ v: 0 }, "dry", false, false);
 await new Promise((resolve) => setTimeout(resolve, 700));
 assert.equal(c.suspends, 1, "per-frame updates do not suspend again");
@@ -214,7 +208,4 @@ assert.ok(crashed.rumble[0] > kerb.rumble[0] && crashed.buzz > kerb.buzz && cras
 assert.equal(incidentFeedback({ type: "red_light" }), null);
 assert.equal(incidentFeedback(null), null);
 
-console.log(
-  "Audio mixing and cues, photo looks and guides, explorer grid keys, status readout and incident feedback passed.",
-);
 process.exit(0);

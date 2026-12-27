@@ -1,31 +1,20 @@
-// Coming up to a traffic circle in fog, the car slows as for a stop until it can see round the ring.
-// Sensing used to take a ring with no traffic in sight as an empty one, however little of it the
-// car could see. On Kitsilano's Trafalgar Street and West 6th Avenue circle with 28 m of sight
-// (city suite in fog, s1-3, once traffic's lane joins matched the router's:
-// docs/validation/lane-join-parity-2026-11-26.md) Rules came up to the yield line at the street's
-// limit, a car coming in at the opposite entry came into view with the line 6 m away, and the audit,
-// which counts every vehicle in the ring, seen or not, found the car had entered in front of it.
-// node --experimental-default-type=module scripts/test_fog_approach_speed.mjs
+// In fog, a seemingly empty roundabout may contain a car the audit can see before the driver can.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { Vehicle, comfort } = await import("../static/js/sim/vehicle.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { Visibility } = await import("../static/js/sim/visibility.js");
-const { ringBusy, ringLookPoint } = await import("../static/js/sim/roundabout.js");
-const { Route } = await import("../static/js/map/route.js");
-const { routeFromLanes } = await import("../static/js/demo/routing.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
+import { bareMap } from "./drive_lab_maps.mjs";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet } from "../static/js/sim/npc.js";
+import { Vehicle, comfort } from "../static/js/sim/vehicle.js";
+import { stepWorld } from "../static/js/sim/step.js";
+import { Visibility } from "../static/js/sim/visibility.js";
+import { ringBusy, ringLookPoint } from "../static/js/sim/roundabout.js";
+import { Route } from "../static/js/map/route.js";
+import { routeFromLanes } from "../static/js/demo/routing.js";
+import { DriveRecorder } from "../static/js/lab/recorder.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { decide, startDelayedCruise } from "./drive_checks.mjs";
+import { Autopilot } from "../static/js/brain/brain.js";
 
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url)));
-const map = new MapData(pack);
+const map = bareMap("623b012bc8b5.v7.pack.json");
 // North up Trafalgar Street, right round the circle, east along West 6th Avenue.
 const lanes = ["e271", "e535", "e219"].map((id) => map.lane(id, 0));
 const approachEdge = map.edges.get("e271"),
@@ -49,12 +38,10 @@ const round = (x) => Math.round(x * 100) / 100;
   const [bx, by] = ringLookPoint(big, far, 8);
   const chord = Math.hypot(bx - far.x, by - far.y);
   assert.equal(chord > 20 && chord < 28, true, `${round(chord)} m back round the ring`);
-  console.log("✓ the look point is as far round the ring as a vehicle that would hold the entry");
 }
 
 // The car `toLine` metres (front bumper) short of the yield line at `v` m/s.
 function approach(weather, toLine, v, brain = null) {
-  setWeather(weather);
   const world = new World(map, { seed: 3, parked: 0, pedestrians: 0, weather });
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
   const front = world.ego.spec.length - world.ego.spec.rearOverhang;
@@ -69,12 +56,6 @@ function approach(weather, toLine, v, brain = null) {
     autopilot.setEnabled(true);
   }
   return { world, fleet, autopilot };
-}
-function decide(world) {
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  const result = simulateAll(candidates, snap, world);
-  return { snap, candidates, ...result };
 }
 const FOG_MPS = 6.64; // this street's limit, slowed for fog
 
@@ -96,7 +77,6 @@ const FOG_MPS = 6.64; // this street's limit, slowed for fog
     true,
     "driving on over the line at speed is not offered",
   );
-  console.log("✓ within stopping distance of the line in fog, a ring out of sight is taken as occupied");
 }
 
 {
@@ -117,7 +97,6 @@ const FOG_MPS = 6.64; // this street's limit, slowed for fog
     assert.equal(intersection.cross_traffic_moving, false, `dry, ${toLine} m`);
     assert.equal(intersection.blind_approach?.speed_mps, undefined, `clear approach, ${toLine} m`);
   }
-  console.log("✓ not before the car must slow, not once the ring is in view, and not in clear weather");
 }
 
 // A car coming south down Trafalgar Street into the ring at the opposite entry and round it to the
@@ -210,7 +189,6 @@ for (const lead of [10, 70]) {
   assert.equal(failed, 0);
   assert.equal(t < alone + 1.5, true, `lead ${lead}`);
 }
-console.log("✓ a car coming into the ring out of the fog as the driven car arrives is given way to");
 
 {
   // Shorten the sight line enough that the far side is still hidden at the stop zone.
@@ -254,31 +232,12 @@ console.log("✓ a car coming into the ring out of the fog as the driven car arr
   assert.ok(atLine < 2, `entering at walking pace after the view clears: ${round(atLine)} m/s`);
   assert.equal(failed, 0);
   assert.equal(collisions, 0);
-  console.log("✓ an obscured ring calls for a walking-pace approach through the yield line");
 }
 
 {
   const ctx = approach("fog", 30, FOG_MPS);
   const { world, autopilot } = ctx;
-  let calls = 0,
-    release;
-  autopilot.brains.delayed = {
-    decide(_snap, eligible) {
-      if (++calls === 1) {
-        const cruise = eligible.find(({ law }) => law.kind === "lane" && law.vTarget > 6 && law.offset === law.center);
-        assert.ok(cruise, "the first request offers a cruising law before the yield approach");
-        return { motion: "drive", candidateId: cruise.id };
-      }
-      return new Promise((resolve) => {
-        release = () => resolve({ motion: "drive", candidateId: eligible[0].id });
-      });
-    },
-  };
-  autopilot.setBrain("delayed");
-  autopilot.setEnabled(true);
-  stepWorld(ctx, 1 / 60, 0);
-  await autopilot.firing;
-  assert.ok(autopilot.executing.law.vTarget > 6, "the prior law is a cruise choice");
+  const release = await startDelayedCruise(ctx, (law) => law.offset === law.center);
   world.visibility.glare = () => 20;
   let entered = false;
   for (let k = 0; k < 20 * 60; k++) {
@@ -288,13 +247,9 @@ console.log("✓ a car coming into the ring out of the fog as the driven car arr
       break;
     }
   }
-  assert.equal(calls, 2);
-  assert.ok(autopilot.inFlight, "the second reply is still pending");
-  release();
-  await autopilot.firing;
+  await release();
   assert.ok(entered, "it enters the empty ring");
   assert.ok(world.ego.v < 2, `the active law keeps walking pace at entry: ${round(world.ego.v)} m/s`);
-  console.log("✓ a pending decision cannot carry cruising speed through the yield line");
 }
 
 function blockSight(world, x, y, width) {
@@ -319,7 +274,6 @@ function blockSight(world, x, y, width) {
   const { snap, mustStop } = decide(world);
   assert.equal(snap.intersection.cross_traffic_moving, true, "a building blocks the view within daylight range");
   assert.equal(mustStop, true);
-  console.log("✓ a building between the car and the far side of the ring calls for slowing");
 }
 
 {
@@ -339,6 +293,5 @@ function blockSight(world, x, y, width) {
   assert.equal(world.visibility.canSee(ego, x, y), false, "the actual driving line is obscured");
   const speed = buildSnapshot(world).intersection.blind_approach?.speed_mps;
   assert.ok(speed <= 1.51, "the driving line calls for a walking-pace approach");
-  console.log("✓ a clear centreline cannot hide a blind approach in the car's lane");
 }
 process.exit(0);

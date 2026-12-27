@@ -1,8 +1,5 @@
-// node --experimental-default-type=module scripts/test_k3_render_stats.mjs
-// Third-thousand render checks: the frame readout's history, summary, CSV, 1% low, jitter, hitch
-// log and pause handling; the GPU memory estimate's per-root table and
-// difference; and the scene census. No renderer and no World.
-import assert from "./safe_assert.mjs";
+// Check frame statistics, hitch records and CSV export.
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
@@ -10,7 +7,6 @@ const THREE = await import("three");
 const stats = await import("../static/js/render/frame-stats.js");
 const memory = await import("../static/js/render/gpu-memory.js");
 const census = await import("../static/js/render/scene-census.js");
-
 const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
 test("startup totals include deferred programs and only the bytes actually sent from each buffer range", () => {
@@ -44,9 +40,7 @@ test("startup totals include deferred programs and only the bytes actually sent 
     sample.first_frame_ms,
     Object.values(sample.phases_ms).reduce((sum, ms) => sum + ms, 0),
   );
-  assert.equal(sample.frame_source, "manual");
-  assert.equal(sample.backgrounded, true);
-  assert.equal(sample.precompile_completed, false);
+  assertFields(sample, { frame_source: "manual", backgrounded: true, precompile_completed: false });
   assert.deepEqual([sample.programs_before_draw, sample.programs_after_draw], [1, 2]);
   assert.equal(sample.buffers.calls, 5);
   assert.equal(sample.buffers.upload_bytes, 48 + 8 + 36 + 5);
@@ -180,8 +174,7 @@ test("timed driving keeps visible stalls outside the rolling history", async () 
   step(2000);
   for (let i = 0; i < 29500; i++) step(20);
   const result = await run;
-  assert.equal(result.intervals, 29601);
-  assert.equal(result.elapsed_s, 600);
+  assertFields(result, { intervals: 29601, elapsed_s: 600 });
   assert.ok(close(result.fps, 29601 / 600));
   assert.ok(close(result.simulated_s, 598.08));
   assert.ok(close(result.sim_per_wall, 598.08 / 600));
@@ -218,9 +211,7 @@ test("a timed drive reports the measured buffer, percentiles and memory at its e
   assert.equal(result.elapsed_s, 5.05);
   assert.equal(result.quality.quality, "high");
   assert.deepEqual([result.width, result.height], [800, 500]);
-  assert.equal(result.camera, "chase");
-  assert.equal(result.weather, "dry");
-  assert.equal(result.end_hour, 15.5);
+  assertFields(result, { camera: "chase", weather: "dry", end_hour: 15.5 });
   assert.ok(result.render_cpu_ms >= 0 && result.render_cpu_p95_ms >= 0);
   assert.ok(result.start_gpu_memory_bytes > result.end_gpu_memory_bytes);
   assert.equal(result.end_gpu_memory_bytes, frame.memory.total_bytes);
@@ -245,6 +236,8 @@ test("a timed drive reports the measured buffer, percentiles and memory at its e
 test("a drive reports the available GPU timings for exactly the corresponding intervals", async () => {
   const { frame, step } = timedReadout();
   let id = 0,
+    ended = 0,
+    deleted = 0,
     available = false;
   frame.gpu = new stats.GPUTimer({
     getExtension: () => ({ TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 }),
@@ -252,10 +245,10 @@ test("a drive reports the available GPU timings for exactly the corresponding in
     QUERY_RESULT: 2,
     createQuery: () => ({ id: ++id }),
     beginQuery() {},
-    endQuery() {},
-    deleteQuery() {},
+    endQuery: () => ended++,
+    deleteQuery: () => deleted++,
     getParameter: () => false,
-    getQueryParameter: (query, key) => (key === 1 ? available : query.id * 1e6),
+    getQueryParameter: (query, key) => (key === 1 ? available : (query.id === 12 ? 54 : query.id) * 1e6),
   });
   const run = frame.measureDrive(0.1);
   step(0);
@@ -276,19 +269,27 @@ test("a drive reports the available GPU timings for exactly the corresponding in
   step(10);
   step(10);
   assert.equal((await delayed).gpu_samples, 0);
-  const next = frame.measureDrive(0.02);
+  // Queries 9–11 arrive late. This drive gets 54 ms, then 13 through 32 ms. Query 33 closes it.
+  const next = frame.measureDrive(0.21);
   available = true;
-  step(10);
-  step(10);
-  step(10);
+  for (let i = 0; i <= 21; i++) step(10);
   const complete = await next;
   assert.equal(complete.gpu_coverage, 1);
-  assert.equal(complete.gpu_ms, 12.5, "exclude late results from the previous drive and the final frame");
-  const failed = frame.measureDrive();
-  frame.begin();
-  frame.discardFrame();
-  await assert.rejects(failed, /render failed/);
-  assert.equal(frame.gpu.active, null);
+  assert.equal(complete.gpu_ms, 24, "exclude late results from the previous drive and the final frame");
+  assertFields(complete, { gpu_median_ms: 23, gpu_p95_ms: 32 });
+  available = false;
+  for (const [stop, reason] of [
+    [() => frame.discardFrame(), /render failed/],
+    [() => frame.end(Infinity, 21), /clock/],
+  ]) {
+    const failed = frame.measureDrive();
+    frame.begin();
+    assert.ok(frame.gpu.active);
+    stop();
+    await assert.rejects(failed, reason);
+    assert.equal(frame.gpu.active, null);
+    assert.deepEqual([ended, deleted], [id, id], "discard the open query without waiting for a result");
+  }
 });
 
 test("a stalled animation loop releases the timed readout", async (t) => {
@@ -349,14 +350,29 @@ test("a tab switch, context loss, backwards clock or paused simulation interrupt
 });
 
 test("3: the history exports as CSV", () => {
-  const { frame } = readout();
-  feed(frame, 0, 1100, 16);
+  const view = { scene: new THREE.Scene() };
+  const { frame } = readout({ view });
+  const reflection = { draws: 5, triangles: 60 };
+  const mirrors = { draws: 7, triangles: 90 };
+  for (const [now, passes] of [
+    [0, {}],
+    [500, { reflection, mirrors }],
+    [1000, { reflection }],
+  ]) {
+    frame.begin();
+    view.lastFrame = { passes };
+    frame.end(now);
+  }
   const rows = frame.toCSV().split("\n");
   assert.equal(rows.length, 1 + frame.history().length);
-  const header = rows[0].split(",");
+  const [header, first, skipped] = rows.map((row) => row.split(","));
   for (const field of ["at_ms", "fps", "low_fps", "p95_ms", "jitter_ms", "draw_calls", "gpu_ms"])
     assert.ok(header.includes(field), field);
-  const first = rows[1].split(",");
+  assert.deepEqual(header.slice(-4), ["gpu_memory_bytes", "heap_bytes", "mirrors_draws", "mirrors_triangles"]);
+  const fields = ["mirror_draws", "mirror_triangles", "mirrors_draws", "mirrors_triangles"];
+  const passCells = (row) => fields.map((field) => row[header.indexOf(field)]);
+  assert.deepEqual(passCells(first), ["5", "60", "7", "90"]);
+  assert.deepEqual(passCells(skipped), ["5", "60", "", ""]);
   assert.equal(first.length, header.length);
   assert.equal(Number(first[header.indexOf("draw_calls")]), 120);
   assert.equal(first[header.indexOf("gpu_ms")], "", "no GPU timer: an empty cell, not null or NaN");
@@ -371,10 +387,11 @@ test("3: the history exports as CSV", () => {
 });
 
 test("4: the 1% low frame rate tells of the slowest frames", () => {
-  const steady = Array.from({ length: 200 }, () => 16);
+  const steady = Array(200).fill(16);
   assert.ok(close(stats.lowFps(steady), 62.5));
-  const spiky = [...steady.slice(2), 100, 100];
-  assert.ok(close(stats.lowFps(spiky), 10), "the slowest two of 200");
+  const spiky = [60, ...steady.slice(2), 100];
+  assert.equal(stats.lowFps(spiky), 12.5, "the slowest two of 200");
+  assert.ok(close(stats.lowFps([...spiky, 16]), 3000 / (100 + 60 + 16)), "the slowest three of 201");
   assert.equal(stats.lowFps([]), 0);
   assert.ok(close(stats.lowFps([20]), 50));
   const { frame } = readout();
@@ -391,25 +408,24 @@ test("5: jitter measures how unevenly frames ran", () => {
   const smooth = readout().frame,
     rough = readout().frame;
   feed(smooth, 0, 600, 20);
-  const { shown } = feed(rough, 0, 600, [8, 32]);
+  const { shown } = feed(rough, 0, 600, [14, 14, 14, 14, 44]);
   assert.equal(smooth.snapshot().jitter_ms, 0);
-  assert.ok(close(rough.snapshot().jitter_ms, 12, 0.5), "the same mean frame time, far less even");
-  assert.match(shown[0], /jitter 1[12]\.\d ms/);
+  assert.ok(close(rough.snapshot().jitter_ms, 12), "the same mean frame time, far less even");
+  assert.match(shown[0], /jitter 12\.0 ms/);
 });
 
 test("6: the latest hitches are logged with their times", () => {
   const { frame } = readout();
   assert.deepEqual(frame.hitchesLog(), []);
-  feed(frame, 0, 400, [16, 16, 16, 90]);
+  feed(frame, 0, 138 * (stats.HITCH_LOG + 10), [16, 16, 16, 90]);
   const log = frame.hitchesLog();
-  assert.ok(log.length >= 2);
-  assert.ok(log.every((h) => h.frame_ms === 90 && h.at_ms > 0));
-  assert.ok(log[1].at_ms - log[0].at_ms === 138);
+  assert.deepEqual(
+    log,
+    Array.from({ length: stats.HITCH_LOG }, (_, i) => ({ at_ms: (i + 11) * 138, frame_ms: 90 })),
+  );
+  log[0].frame_ms = 0;
   log.length = 0;
-  assert.ok(frame.hitchesLog().length >= 2);
-  const many = readout().frame;
-  feed(many, 0, 60 * (stats.HITCH_LOG + 10), 60);
-  assert.equal(many.hitchesLog().length, stats.HITCH_LOG, "only the latest are kept");
+  assert.equal(frame.hitchesLog()[0].frame_ms, 90);
 });
 
 test("7: a pause is not a hitch, and a bad timestamp is not a frame", () => {
@@ -427,14 +443,19 @@ test("7: a pause is not a hitch, and a bad timestamp is not a frame", () => {
   assert.equal(window.paused, 1);
   // a timestamp that is not a number, or one that runs backwards
   const odd = readout().frame;
-  ({ now } = feed(odd, 0, 100, 16));
   odd.begin();
   assert.equal(odd.end(NaN), null);
-  odd.begin();
-  assert.equal(odd.end(now - 500), null);
+  assert.equal(odd.renderTimes.length, 0);
+  ({ now } = feed(odd, 0, 100, 16));
+  const samples = odd.renderTimes.length;
+  for (const bad of [Infinity, now - 500]) {
+    odd.begin();
+    assert.equal(odd.end(bad), null);
+    assert.equal(odd.renderTimes.length, samples);
+  }
   feed(odd, now, now + 600, 16);
   assert.equal(odd.snapshot().hitches, 0);
-  assert.equal(Number.isFinite(odd.snapshot().fps), true);
+  assert.equal(odd.snapshot().fps, 62.5);
   assert.equal(stats.PAUSE_MS, 1000);
 });
 
@@ -462,13 +483,6 @@ test("9: sizes read as people write them", () => {
   assert.equal(memory.formatBytes(1.25 * 1024 ** 3), "1.25 GB");
   assert.equal(memory.formatBytes(-2048), "-2.0 KB");
   assert.equal(memory.formatBytes(NaN), "?");
-  // the readout switches to gigabytes instead of a four-digit megabyte count
-  const scene = new THREE.Scene();
-  const big = new THREE.DataTexture(new Uint8Array(4), 20000, 20000);
-  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ map: big })));
-  const { frame } = readout({ view: { scene }, memoryEvery: 0 });
-  const { shown } = feed(frame, 0, 600, 16);
-  assert.match(shown[0], /GPU 1\.49 GB/);
 });
 
 function sampleScene() {
@@ -494,7 +508,7 @@ function sampleScene() {
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
   scene.add(roads, trees, glass, hidden, sun, new THREE.Group());
-  return { scene, roads, trees, crowns, shared };
+  return { scene, roads, trees, crowns };
 }
 
 test("10: memoryByRoot says which part of the scene holds the memory", () => {
@@ -520,7 +534,7 @@ test("10: memoryByRoot says which part of the scene holds the memory", () => {
 });
 
 test("11: memoryDiff shows what grew between two estimates", () => {
-  const { scene, trees, shared } = sampleScene();
+  const { scene, trees } = sampleScene();
   const before = memory.estimateGPUMemory(scene);
   assert.deepEqual(
     Object.values(memory.memoryDiff(before, before)).filter((v) => typeof v === "number" && v !== 0),
@@ -539,12 +553,10 @@ test("11: memoryDiff shows what grew between two estimates", () => {
   assert.equal(diff.textures, 3);
   assert.equal(diff.geometry_bytes, 0, "the shared geometry is not counted again");
   assert.equal(diff.total_bytes, diff.texture_bytes);
-  assert.equal(diff.grew, true);
-  assert.equal(diff.largest, "texture");
+  assertFields(diff, { grew: true, largest: "texture" });
   assert.equal(memory.memoryDiff(before, after, { tolerance: 1e9 }).grew, false);
   assert.equal(memory.memoryDiff(after, before).grew, false, "shrinking is not growth");
   assert.equal(memory.memoryDiff(null, after).total_bytes, after.total_bytes);
-  assert.equal(shared.isTexture, true);
 });
 
 test("12: sceneCensus counts what a scene holds and would draw", () => {
@@ -649,7 +661,7 @@ test("16: the readout flags GPU memory over a budget", () => {
   assert.doesNotMatch(feed(within.frame, 0, 600, 16).shown[0], /over \d+ MB/);
   assert.equal(within.frame.snapshot().over_memory_budget, false);
   const unset = readout({ view: { scene }, memoryEvery: 0 });
-  feed(unset.frame, 0, 600, 16);
+  assert.match(feed(unset.frame, 0, 600, 16).shown[0], /GPU 1\.49 GB/);
   assert.equal(unset.frame.snapshot().over_memory_budget, false, "no budget, no flag");
   assert.equal(readout({ memoryBudgetMB: -5 }).frame.memoryBudgetMB, null);
 });

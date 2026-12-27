@@ -1,14 +1,10 @@
-// node --experimental-default-type=module scripts/test_camera_feel.mjs
-// How the cameras move, judged over time rather than on one frame: where the car sits in the picture
-// through a corner, a stop and a lane change, and the glide from one view to the next. Pure geometry.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
 const THREE = await import("three");
-const { SceneView } = await import("../static/js/render/scene.js");
-const { ChaseCamera, CHASE } = await import("../static/js/render/chase-camera.js");
-const { OrbitCamera } = await import("../static/js/render/orbit-camera.js");
+const { cameraView } = await import("./camera_test_support.mjs");
+const { CHASE } = await import("../static/js/render/chase-camera.js");
 const { CinematicCamera } = await import("../static/js/render/cinematic-camera.js");
 const { BLEND } = await import("../static/js/render/view-blend.js");
 
@@ -17,16 +13,7 @@ const HZ = 60;
 
 function makeView(aspect = 1.6) {
   const camera = new THREE.PerspectiveCamera(58, aspect, 0.3, 6000);
-  const view = Object.assign(Object.create(SceneView.prototype), {
-    camera,
-    camPos: new THREE.Vector3(),
-    camLook: new THREE.Vector3(),
-    orbit: new OrbitCamera(),
-    cinematic: new CinematicCamera(),
-    chase: new ChaseCamera(),
-    sky: new THREE.Object3D(),
-    followShadow() {},
-  });
+  const view = cameraView(camera);
   view.setCamera("chase");
   return { view, camera };
 }
@@ -161,8 +148,8 @@ test("reduced motion holds the camera still behind the car", () => {
   assert.equal(made.camera.fov, CHASE.fov);
 });
 
-test("a change of view glides from the picture on screen to the new one", () => {
-  for (const [from, to, psi] of [
+test("a change of view glides from the picture on screen, even when interrupted", () => {
+  for (const [path, psi] of [
     ["chase", "hood"],
     ["hood", "orbit"],
     ["chase", "orbit"],
@@ -170,42 +157,56 @@ test("a change of view glides from the picture on screen to the new one", () => 
     ["chase", "top"],
     ["top", "far"],
     ["far", "chase"],
-  ].flatMap((pair) => [2, -Math.PI / 2, 1e-9 - Math.PI / 2].map((psi) => [...pair, psi]))) {
+    ["hood", "orbit", "chase"],
+    ["top", "far", "chase"],
+  ].flatMap((path) => [2, -Math.PI / 2, 1e-9 - Math.PI / 2].map((psi) => [path, psi]))) {
     // (southbound, a view with north at the top is exactly half a turn away)
     const { view, camera } = makeView();
     const ego = { x: 40, y: 9, psi, v: 0, r: 0, ax: 0, spec: SPEC };
-    view.setCamera(from);
-    for (let i = 0; i < 90; i++) view.updateCamera(ego, 1 / HZ);
-    const name = `${from} to ${to}, heading ${psi.toFixed(2)}`;
-    let eye = camera.position.clone(),
-      facing = camera.quaternion.clone(),
-      step = 0,
-      turn = 0;
-    const [start, looked] = [eye.clone(), facing.clone()];
+    const name = `${path.join(" to ")}, heading ${psi.toFixed(2)}`;
+    const to = path.at(-1);
+    view.setCamera(path[0]);
+    view.updateCamera(ego, 0);
+    if (path.length === 3) {
+      view.setCamera(path[1]);
+      for (let i = 0; i < 2; i++) view.updateCamera(ego, 1 / HZ);
+      assert.equal(view.arrived, false, name);
+    }
+    const start = camera.position.clone();
+    const eye = start.clone();
+    const facing = camera.quaternion.clone();
     view.setCamera(to);
     assert.equal(view.arrived, false);
-    let frames = 0;
+    let frames = 0,
+      step = 0,
+      turn = 0;
     while (!view.arrived) {
       view.updateCamera(ego, 1 / HZ);
-      if (!frames) assert.ok(camera.position.distanceTo(start) < 1.5, `${name} starts where the picture was`);
-      if (!frames) assert.ok(camera.quaternion.angleTo(looked) < 0.05, name);
       step = Math.max(step, camera.position.distanceTo(eye));
       turn = Math.max(turn, camera.quaternion.angleTo(facing));
-      eye = camera.position.clone();
-      facing = camera.quaternion.clone();
-      assert.equal(Number.isFinite(eye.x + eye.y + eye.z + facing.x + facing.w), true, name);
+      if (!frames) {
+        assert.ok(step < 1.5, `${name} starts where the picture was`);
+        assert.ok(turn < 0.05, `${name} starts facing the same way`);
+      }
+      eye.copy(camera.position);
+      facing.copy(camera.quaternion);
+      assert.ok(Number.isFinite(eye.lengthSq() + facing.lengthSq()), name);
       if (++frames > 60) assert.fail(`${name} never arrives`);
     }
     assert.ok(frames >= BLEND.seconds * HZ - 1 && frames <= BLEND.high * HZ + 1, `${name}: ${frames} frames`);
     assert.ok(turn < 0.35, `${name} turns ${turn.toFixed(2)} rad in a frame`);
-    // it ends on the view a cut would have given
+    // Allow easing and a curved path, scaling the step with the distance to the new view.
     const cut = makeView();
     cut.view.setCamera(to);
-    for (let i = 0; i < 120; i++) cut.view.updateCamera(ego, 1 / HZ);
-    for (let i = 0; i < 90; i++) view.updateCamera(ego, 1 / HZ);
-    assert.ok(cut.camera.position.distanceTo(camera.position) < 0.02, name);
-    assert.ok(cut.camera.quaternion.angleTo(camera.quaternion) < 0.002, name);
-    assert.equal(cut.camera.near, camera.near, name);
+    cut.view.updateCamera(ego, 0);
+    const average = start.distanceTo(cut.camera.position) / frames;
+    assert.ok(step < 2.5 * average, `${name} moves ${step.toFixed(2)} m in a frame`);
+    for (const settle of [0, 90]) {
+      for (let i = 0; i < settle; i++) view.updateCamera(ego, 1 / HZ);
+      assert.ok(cut.camera.position.distanceTo(camera.position) < 0.02, name);
+      assert.ok(cut.camera.quaternion.angleTo(camera.quaternion) < 0.002, name);
+      assert.equal(cut.camera.near, camera.near, name);
+    }
   }
 });
 
@@ -284,6 +285,10 @@ test("a sight line stops at walls, and at posts when they count", () => {
   assert.equal(openShare(street(post), [0, 0], [10, 0]), 1);
   const share = openShare(street(post), [0, 0], [10, 0], { slim: true });
   assert.ok(share > 0.47 && share < 0.5);
+  const padded = (x) =>
+    openShare(street({ ...post, x, y: 0.3, radius: 0.22 }), [0, 0], [10, 0], { slim: true, pad: 0.15 });
+  assert.equal(padded(-0.3), 1, "the post is wholly behind the camera");
+  assert.equal(padded(-0.1), 0, "the camera is inside the padded post");
   assert.equal(openShare(null, [0, 0], [10, 0]), 1);
 });
 

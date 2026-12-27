@@ -37,7 +37,10 @@ Run `node --experimental-default-type=module scripts/test_left_on_red.mjs`
 on Node 22. CI's `scripts/test_*.mjs` loop includes it automatically.
 The saved Jev requests `data/snapshots/left_on_red_clear.json` and
 `left_on_red_traffic.json` cover driving after a full stop and waiting for traffic
-from the right; run them with `uv run scripts/verify_jev.py data/snapshots/left_on_red_*.json`.
+from the right. The clear case asks the driver to take the permitted turn now and
+checks that its chosen maneuver moves the car forward. A driver in free play may
+also wait for green. Run the saved cases with
+`uv run scripts/verify_jev.py data/snapshots/left_on_red_*.json`.
 Saved arena evaluations now live in IndexedDB (`static/js/lab/history.js`, `openEvaluationHistory`,
 database `jev-fsd-arena`: up to 20 runs within a 200 MB JSON budget, where one complete
 60-challenge run with Rules and the cautious agent takes about 3.7 MB, migrating any prior

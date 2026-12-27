@@ -1,100 +1,31 @@
-// A stop sign mapped well short of the junction its street leads to (Kitsilano's West 8th Avenue has
-// one 48 m before Arbutus Street, at a crossing the street graph does not have): the car stops at the
-// sign, then still gives way at the junction to the street without one (MapData.junctionPastStop).
-// Before, the sign was the street's only control: 12 m past it the car forgot it and crossed the
-// junction into traffic (city suite at 06:30, s1-7), and a route planned from between the sign and
-// the junction (a detour round a road closure) had no control there at all.
-// node --experimental-default-type=module scripts/test_midblock_stop.mjs
+// West 8th Avenue has a stop sign 48 m before Arbutus. A detour can start between the sign and the
+// junction.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import { resample, stopPack } from "./junction_fixtures.mjs";
+import { approachingCar } from "./junction_drives.mjs";
+const { MapData, joinLanes } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
+const { CAR } = await import("../static/js/sim/vehicle.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { NpcPath } = await import("../static/js/sim/npc.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { rng } = await import("../static/js/common.js");
 
 // Two-way residential streets crossing at the origin, one 3.2 m lane each way. West Street's arms
 // (w, e) have stop signs `before` metres short of the centre; North Street (n, s) has none. The car
 // comes from the west (travel +x, its lane at y = -1.6) and goes straight on.
 const ARM = 150,
   HALF = 1.6;
-const ARMS = { w: 180, e: 0, n: 90, s: -90 };
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
 function junction(before) {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [],
-    stops = [];
-  for (const [arm, deg] of Object.entries(ARMS))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const arm of Object.keys(ARMS))
-    for (const [id, from, to, inbound] of [
-      [`${arm}_in`, arm, "c", true],
-      [`${arm}_out`, "c", arm, false],
-    ]) {
-      const pts = [ends[from], ends[to]],
-        [rx, ry] = right(...pts);
-      const signed = inbound && (arm === "w" || arm === "e");
-      if (signed) stops.push({ id: `stop_${arm}`, edge: id, s_line: ARM - before, all_way: false, junction: "c" });
-      edges.push({
-        id,
-        from,
-        to,
-        pts,
-        length: ARM,
-        lanes: 1,
-        lane_width: 3.2,
-        lane_offsets: [HALF],
-        asphalt: [-3.2, 3.2],
-        parking: [0, 0],
-        cls: "residential",
-        limit: 11.1,
-        oneway: false,
-        name: arm === "w" || arm === "e" ? "West Street" : "North Street",
-        ...(signed ? { control: { type: "stop", id: `stop_${arm}`, s_line: ARM - before, all_way: false } } : {}),
-      });
-      lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
-    }
-  return new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [],
-    stops,
-    buildings: [],
-  });
-}
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
+  return new MapData(stopPack(ARM, ARM - before, { stops: ["w", "e"] }));
 }
 // straight on from the west arm, from `start` metres along it
 function straight(map, start = 0) {
   const pts = resample(joinLanes(map.lane("w_in", 0).pts, map.lane("e_out", 0).pts)).filter(([x]) => x >= -ARM + start);
   return { id: "straight", polyline: pts, edges: ["w_in", "e_out"], turns: [], start_s: start, goal_s: 120 };
 }
-const FRONT = (() => {
-  const c = new Vehicle(0, 0, 0, 0);
-  return c.spec.length - c.spec.rearOverhang;
-})();
+const FRONT = CAR.length - CAR.rearOverhang;
 
 const FAR = junction(50),
   NEAR = junction(8);
@@ -111,7 +42,10 @@ const FAR = junction(50),
   assert.equal(FAR.junctionPastStop("n_in"), null, "nor is there one on a street without a sign");
   assert.equal(FAR.priorityOf("w_in"), null, "the street's own control is still its stop sign");
   // a route through it stops at the sign, then gives way at the junction
-  const route = new Route(straight(FAR), FAR);
+  const data = straight(FAR);
+  assert.equal(data.polyline.length, 2 * ARM + 1, "one point per metre, including both ends");
+  assert.equal(data.polyline.at(-1)[0], ARM, "the sampled route reaches the end of the east arm");
+  const route = new Route(data, FAR);
   assert.deepEqual(
     route.controls.map((c) => c.control.type),
     ["stop", "uncontrolled"],
@@ -127,7 +61,6 @@ const FAR = junction(50),
     new Route(straight(FAR, ARM - 30), FAR).controls.map((c) => c.control.type),
     ["uncontrolled"],
   );
-  console.log("✓ a stop sign well short of its junction leaves the junction to give way at");
 }
 
 {
@@ -149,21 +82,9 @@ const FAR = junction(50),
   // 20 m on, front 30 m short of the centre, at 6 m/s
   Object.assign(world.ego, { x: -30 - FRONT, v: 6 });
   world.resetContactHistory();
-  const lane = FAR.lane("n_in", 0),
-    s = ARM - 33 - FRONT,
-    p = pointAt(lane.pts, lane.cum, s);
-  const n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 11);
-  Object.assign(n, {
-    id: "crossing",
-    v0: 11,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-  });
-  n.path = new NpcPath(FAR, rng(1));
-  n.path.start("n_in", 0, s, [["s_out", 0]]);
-  world.npcs.push(n);
+  const crossing = approachingCar(world, "crossing", "n", ARM - 33 - FRONT, { v: 11 });
+  assert.ok(Math.abs(crossing.y - FRONT - 33) < 1e-9, "the crossing car's bumper is 33 m north of the centre");
+  assert.equal(crossing.path.edges[1].id, "s_out", "it continues straight through");
   world._road = world.roadInfo();
   const snap = buildSnapshot(world);
   const i = snap.intersection;
@@ -177,9 +98,10 @@ const FAR = junction(50),
   const law = candidates.find((c) => c.id === choice.candidateId)?.law;
   assert.ok(
     choice.motion === "stop" ||
-      (law && law.stopAtRoute !== undefined && law.stopAtRoute <= world.route.controls[1].sJunction),
+      (choice.motion === "drive" &&
+        Number.isFinite(law?.stopAtRoute) &&
+        law.stopAtRoute + FRONT <= i.give_way.hold_s_route + 0.2),
     `Rules stops short of the junction (${choice.candidateId})`,
   );
-  console.log("✓ past the sign, the car gives way at the junction to traffic on the street without one");
 }
 process.exit(0);

@@ -49,8 +49,8 @@ export function driverCard(data, id) {
   }));
   const decided = rows.filter((row) => finite(row.decisions));
   const decisions = add(decided, "decisions");
-  const km = add(rows, "km");
-  const hardBrakes = add(rows, "hard_brakes");
+  const measured = rows.filter((row) => finite(row.km) && row.km > 0 && finite(row.hard_brakes));
+  const measuredKm = add(measured, "km");
   const failures = rows.flatMap((row) =>
     (row.failed ?? []).map((failure) => ({
       id: failure.id,
@@ -77,10 +77,10 @@ export function driverCard(data, id) {
       passed: add(rows, "passed"),
       cost_usd: add(rows, "cost_usd"),
       driving_s: add(rows, "driving_s"),
-      km,
-      hard_brakes: hardBrakes,
+      km: add(rows, "km"),
+      hard_brakes: add(rows, "hard_brakes"),
       safety_brakes: add(rows, "safety_brakes"),
-      hard_brakes_per_km: km > 0 ? hardBrakes / km : null,
+      hard_brakes_per_km: measuredKm > 0 ? add(measured, "hard_brakes") / measuredKm : null,
       first: dates[0] ?? null,
       last: dates.at(-1) ?? null,
     },

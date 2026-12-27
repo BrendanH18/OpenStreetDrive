@@ -1,11 +1,14 @@
 // A blocked lateral-gap search must not turn off-path traffic into leaders.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { kitsilano } = await import("./progress_helpers.mjs");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, FIRE_TRUCK, BIKE } = await import("../static/js/sim/vehicle.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
+import { parkingPack } from "./junction_fixtures.mjs";
+import { kitsilano } from "./progress_helpers.mjs";
+import { fixtureWorld } from "../static/tests/jev-fixtures.js";
+import { MapData } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, FIRE_TRUCK, BIKE } from "../static/js/sim/vehicle.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+
 const map = kitsilano(),
   world = new World(map, { parked: 0, pedestrians: 0, weather: "fog" });
 const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
@@ -42,34 +45,63 @@ assert.equal(hit, false, "the actual body still keeps clear of the queue and par
 assert.ok(truck.x < 343, `the fire truck carries on past the false leader: x=${truck.x}`);
 // Cars beside the tail can close the lateral gap search while the forward line
 // is empty. Until there is a verified opening, approach only at squeeze speed.
-const { fixtureWorld } = await import("../static/tests/jev-fixtures.js");
-const openWorld = fixtureWorld(),
-  openFleet = new NpcFleet(openWorld, { count: 0, bikes: 0 });
-Object.assign(openWorld.ego, { x: -1000, y: -1000 });
-for (const y of [0, 4.6]) openWorld.parked.add(new Vehicle(90, y, 0, 0));
-const cautious = Object.assign(new Vehicle(100, 2.35, 0, 6, FIRE_TRUCK), {
-  id: "squeezing",
-  kind: "fire_truck",
-  side: -2.35,
-  siren: true,
-  age: 0,
-  v0: 16.7,
-  blockedFor: 0,
-  driver: { aMax: 1.5, b: 3, s0: 3, T: 0.9, react: 0.3, lcRate: 0 },
-});
-cautious.path = new NpcPath(openWorld.map, () => 0.5);
-cautious.path.start("street", 0, 100);
-let command = null;
-cautious.step = function (dt, input) {
-  command = input.accel;
-  return Vehicle.prototype.step.call(this, dt, input);
-};
-openFleet.emergency.step(cautious, 1 / 60, [openWorld.ego, cautious]);
-assert.ok(command > 0, "bodies wholly behind the tail do not close the opening ahead");
-for (const parked of [...openWorld.parked.list]) openWorld.parked.remove(parked);
-for (const y of [0, 4.6]) openWorld.parked.add(new Vehicle(94, y, 0, 0));
-Object.assign(cautious, { x: 100, y: 2.35, psi: 0, v: 6, a: 0, side: -2.35 });
-openFleet.emergency.step(cautious, 1 / 60, [openWorld.ego, cautious]);
-assert.ok(command < 0, "slow down while holding a line with no lateral opening");
-console.log("✓ a failed lateral gap search keeps real body clearance without a phantom leader");
+for (const x of [90, 94]) {
+  const world = fixtureWorld();
+  world.ego.x = 180;
+  const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
+  const ev = fleet.emergency.dispatch({ relation: "behind", kind: "fire_truck", distance: 80 });
+  Object.assign(ev, { y: 2.35, side: -2.35, v: 6 });
+  for (const y of [0, 4.6]) world.parked.add(new Vehicle(x, y, 0, 0));
+  for (let k = 0; k < 150; k++) {
+    ev.x = 100; // Keep the row beside the tail while speed and steering evolve.
+    const before = ev.v;
+    fleet.emergency.step(ev, 1 / 60, [world.ego, ev]);
+    world.t += 1 / 60;
+    if (x === 90) {
+      assert.ok(ev.a > 0, "bodies wholly behind the tail do not close the opening ahead");
+      break;
+    }
+    if (k === 0) assert.ok(ev.a < 0, "slow down with no lateral opening");
+    assert.equal(ev.side, -2.35, "hold the current line while blocked");
+    assert.ok(Math.abs(ev.y - 2.35) < 1e-6, "stay between the parked cars");
+    if (before <= 4 || k >= 90) assert.ok(ev.v <= 4, `keep to squeeze speed after braking: ${ev.v}`);
+  }
+}
+
+// Both directions share just 6.4 m of road. A school bus clearing the junction and an
+// oncoming car cannot stop abreast and leave a lane for the ambulance. The street ends
+// in a U-turn, so the ambulance must also keep its place when it crosses the centre line.
+function passQueue(opposite) {
+  const map = new MapData(parkingPack(150, { parking: 0 }));
+  const world = new World(map, { parked: 0, pedestrians: 0 });
+  Object.assign(world.ego, { x: opposite, y: 1.6, psi: Math.PI, v: 0 });
+  const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
+  fleet.nextPull = fleet.nextPark = Infinity;
+  const bus = fleet.schoolBuses.add(map.lane("w_in", 0), 150, 0.3, [["e_out", 0]]);
+  bus.school.every = Infinity;
+  bus.x = 6;
+  const ev = fleet.emergency.dispatch({ relation: "ahead", kind: "ambulance", distance: 90 });
+  assert.ok(!!ev);
+  let rear = null;
+  for (let k = 0; k < 30 * 60; k++) {
+    fleet.step(1 / 60);
+    world.t += 1 / 60;
+    if (bus.yieldEv && bus.v < 0.1) rear ??= bus.x - bus.spec.rearOverhang;
+    assert.equal(ev.siren, true, "the ambulance passes without standing down");
+    assert.ok(ev.path.s >= 0 && ev.path.currentEdge().id !== "e_in", "stay on the outbound leg");
+    assert.ok(
+      ev.corners().every(([, y]) => Math.abs(y) <= 3.2),
+      "the ambulance stays on the road",
+    );
+    for (const other of [bus, world.ego])
+      assert.equal(obbOverlap(ev.obb(), other.obb(), 0.1), false, "the real body clears both vehicles");
+    if (ev.x - ev.spec.rearOverhang > Math.max(bus.front[0], opposite + world.ego.spec.rearOverhang)) {
+      assert.equal(typeof rear, "number", "the bus pulled up for the siren");
+      return rear;
+    }
+  }
+  assert.fail("the ambulance never passed the queue");
+}
+assert.ok(passQueue(18) > 18, "the whole bus clears the opposing car before stopping");
+assert.ok(passQueue(45) < 10, "with room to pass, the bus stops just beyond the junction");
 process.exit(0);

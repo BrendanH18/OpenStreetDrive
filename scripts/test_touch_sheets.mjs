@@ -36,39 +36,49 @@ assert.ok(flat(css("touch")).includes(`@media ${NARROW_SHEET} {`));
 
 // A sheet with a header to drag and a list that scrolls.
 class Part extends EventTarget {
-  constructor(kind) {
+  constructor(kind, parent) {
     super();
     this.kind = kind;
+    this.parent = parent;
     this.dataset = {};
     this.style = { removeProperty: (name) => delete this.style[name] };
     this.offsetHeight = 400;
   }
   closest(selector) {
-    return selector.split(", ").includes(this.kind) ? this : null;
+    return selector.split(", ").includes(this.kind) ? this : (this.parent?.closest(selector) ?? null);
   }
   getBoundingClientRect() {
     return { top: 100 };
   }
-  setPointerCapture() {}
+  setPointerCapture(id) {
+    this.captured = id;
+  }
+  hasPointerCapture(id) {
+    return this.captured === id;
+  }
 }
 const sheet = new Part("sheet");
+const header = new Part(".head", sheet);
+const title = new Part("span", header);
 let closed = 0;
 let small = true;
 const letGo = dragToClose(sheet, { handle: ".head", close: () => closed++, enabled: () => small });
 let clock = 0;
-function send(type, x, y, target = new Part(".head"), id = 1) {
-  clock += 100;
+function send(type, x, y, { target = title, id = 1, after = 100, buttons = 1 } = {}) {
+  clock += after;
   const event = new Event(type);
-  const now = clock;
-  Object.defineProperties(event, { target: { value: target }, timeStamp: { value: now } });
-  Object.assign(event, { button: 0, pointerId: id, clientX: x, clientY: y });
+  Object.defineProperties(event, { target: { value: target }, timeStamp: { value: clock } });
+  Object.assign(event, { button: 0, buttons, pointerId: id, clientX: x, clientY: y });
+  if (type === "lostpointercapture") sheet.captured = undefined;
   sheet.dispatchEvent(event);
+  if (type === "pointerup" || type === "pointercancel") sheet.captured = undefined;
 }
-const drag = (dy, { dx = 0, target, end = "pointerup" } = {}) => {
-  send("pointerdown", 50, 110, target);
-  for (const share of [0.25, 0.5, 0.75, 1]) send("pointermove", 50 + dx * share, 110 + dy * share, target);
+const drag = (dy, { dx = 0, target, end = "pointerup", moveMs = 100, releaseMs = 5 } = {}) => {
+  send("pointerdown", 50, 110, { target });
+  for (const share of [0.25, 0.5, 0.75, 1])
+    send("pointermove", 50 + dx * share, 110 + dy * share, { target, after: moveMs });
   const held = sheet.style.translate;
-  send(end, 50 + dx, 110 + dy, target);
+  send(end, 50 + dx, 110 + dy, { target, after: releaseMs, buttons: 0 });
   return held;
 };
 assert.equal(drag(200), "0 200.0px");
@@ -83,27 +93,35 @@ drag(200, { dx: 400 });
 assert.equal(closed, 1, "a slide sideways belongs to the tabs");
 drag(200, { target: new Part("list") });
 assert.equal(closed, 1, "a drag in the list scrolls it");
-drag(200, { target: new Part("input") });
-assert.equal(closed, 1);
+assert.equal(drag(200, { target: new Part("input", header) }), undefined, "a control in the header cannot drag");
 // (a second finger does not take the drag over)
 send("pointerdown", 50, 110);
-send("pointermove", 50, 400, undefined, 2);
+send("pointermove", 50, 400, { id: 2 });
 assert.equal(sheet.style.translate, undefined);
 send("pointerup", 50, 110);
 small = false;
 drag(200);
 assert.equal(closed, 1, "beside the road it is not a sheet");
 small = true;
+drag(60, { moveMs: 15, releaseMs: 100 });
+assert.equal(closed, 1, "a pause cancels a short flick");
+drag(60, { moveMs: 15 });
+assert.equal(closed, 2, "the same flick released immediately closes the sheet");
 letGo();
 drag(200);
-assert.equal(closed, 1);
+assert.equal(closed, 2);
 
 // A drive by hand waits under a sheet and goes on after it. The autopilot, and a drive already paused, are left alone.
-const compact = { matches: true };
+const compact = new EventTarget();
+compact.matches = true;
+const resize = (matches) => {
+  compact.matches = matches;
+  compact.dispatchEvent(new Event("change"));
+};
 const store = createStore({ ...HUD_DEFAULTS, touch: true });
 let driving = true;
 const holds = [];
-holdUnderSheets(store, { compact, byHand: () => driving, hold: (on) => holds.push(on) });
+const unsubscribe = holdUnderSheets(store, { compact, byHand: () => driving, hold: (on) => holds.push(on) });
 for (const sheetName of ["tools", "insights", "mapOverview", "settings", "keys"]) {
   store.set({ [sheetName]: true });
   store.set({ [sheetName]: false });
@@ -120,12 +138,19 @@ store.set({ tools: true });
 store.set({ tools: false });
 assert.deepEqual(holds, []);
 driving = true;
-compact.matches = false;
+resize(false);
 store.set({ insights: true });
 store.set({ insights: false });
 store.set({ touch: false });
-compact.matches = true;
+resize(true);
 store.set({ tools: true });
 assert.deepEqual(holds, [], "only by touch, and only where the sheet covers the pedals");
-
-console.log("touch sheets ok");
+resize(false);
+store.set({ touch: true, tools: false, settings: true });
+resize(true);
+resize(false);
+assert.deepEqual(holds.splice(0), [true, false], "resizing alone covers and uncovers the pedals");
+unsubscribe();
+resize(true);
+store.set({ tools: true });
+assert.deepEqual(holds, [], "teardown removes both listeners");

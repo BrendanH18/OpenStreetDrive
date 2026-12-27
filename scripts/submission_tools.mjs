@@ -7,8 +7,9 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { explainSuite, suiteDefinition } from "./canonical_suite.mjs";
-import { isCommit, isSha256, parseArtifactJson, readArtifactBytes } from "./recording_artifacts.mjs";
+import { editDistance as distance } from "../static/js/spelling.js";
+import { explainSuite, submissionSuiteMatches, suiteDefinition } from "./canonical_suite.mjs";
+import { isCommit, isRecord, isSha256, parseArtifactJson, readArtifactBytes } from "./recording_artifacts.mjs";
 
 export const PUBLISHED_FORMAT = "jev-published-submission/1";
 // The verified 62-drive local submission of November 2026 added about 220 KiB (ROADMAP 10.3).
@@ -43,16 +44,6 @@ export function handleProblem(value) {
 
 // The closest known word to a mistyped one, or null.
 export function nearestWord(word, words) {
-  const distance = (a, b) => {
-    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-    for (let i = 1; i <= a.length; i++) {
-      const next = [i];
-      for (let j = 1; j <= b.length; j++)
-        next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      row = next;
-    }
-    return row[b.length];
-  };
   const [best] = words.map((other) => [distance(String(word), other), other]).sort((a, b) => a[0] - b[0]);
   return best && best[0] <= Math.max(2, Math.floor(String(word).length / 3)) ? best[1] : null;
 }
@@ -62,11 +53,16 @@ export function nearestWord(word, words) {
 
 // The two files `publish` writes, measured as it writes them: the tape gzipped and the report as
 // indented JSON. Per drive, the recorded answers and their share of the tape before compression.
-export function bundleSizes(bundle, { submitter = "submitter" } = {}) {
+export function bundleSizes(bundle, { submitter } = {}) {
   const { recording, report } = bundle;
   const tapeText = `${JSON.stringify(recording)}\n`;
   const tape = gzipSync(tapeText, { level: 9 });
-  const published = { format: PUBLISHED_FORMAT, submitter, recording_sha256: sha256(tape), report };
+  const published = {
+    format: PUBLISHED_FORMAT,
+    submitter: submitter ?? "submitter",
+    recording_sha256: sha256(tape),
+    report,
+  };
   const reportBytes = Buffer.byteLength(`${JSON.stringify(published, null, 1)}\n`);
   const drives = Object.entries(recording.drives ?? {}).map(([id, answers]) => ({
     id,
@@ -77,6 +73,7 @@ export function bundleSizes(bundle, { submitter = "submitter" } = {}) {
   drives.sort((a, b) => b.json_bytes - a.json_bytes || a.id.localeCompare(b.id));
   const total = tape.length + reportBytes;
   return {
+    estimated: submitter == null,
     tape_gz_bytes: tape.length,
     tape_json_bytes: Buffer.byteLength(tapeText),
     report_bytes: reportBytes,
@@ -97,7 +94,7 @@ export function sizeText(sizes, { top = 5, maxKib = DEFAULT_SIZE_BUDGET_KIB } = 
   const lines = [
     `Publishing adds ${sizes.total_kib} KiB to the repository (budget ${maxKib} KiB):`,
     `  tape   ${kib(sizes.tape_gz_bytes)} KiB gzipped (${kib(sizes.tape_json_bytes)} KiB as JSON)`,
-    `  report ${kib(sizes.report_bytes)} KiB`,
+    `  report ${kib(sizes.report_bytes)} KiB${sizes.estimated ? " (estimate using a placeholder handle)" : ""}`,
     ...(sizes.drives.length ? [`Largest drives of ${sizes.drives.length}, before compression:`] : []),
     ...sizes.drives
       .slice(0, top)
@@ -117,10 +114,12 @@ export const failedDrives = (results) =>
 // Each failure reason with the number of drives it failed, most common first.
 export function failureTally(results) {
   const counts = new Map();
-  for (const drive of results)
-    for (const reason of drive.pass ? [] : (drive.failures ?? [])) {
+  for (const drive of results) {
+    if (drive.pass) continue;
+    for (const reason of new Set(drive.failures ?? [])) {
       counts.set(reason, (counts.get(reason) ?? 0) + 1);
     }
+  }
   return [...counts]
     .map(([reason, drives]) => ({ reason, drives }))
     .sort((a, b) => b.drives - a.drives || a.reason.localeCompare(b.reason));
@@ -257,7 +256,7 @@ export function submissionCard(bundle, { fileSha256, submitter, maxKib = DEFAULT
   const { manifest, results } = report;
   const passed = results.filter((drive) => drive.pass).length;
   const place = placement(report);
-  const sizes = bundleSizes(bundle, submitter ? { submitter } : {});
+  const sizes = bundleSizes(bundle, { submitter });
   const shares = decisionShares(results);
   const failed = failedDrives(results);
   const cell = (value) => String(value).replaceAll("|", "\\|");
@@ -274,7 +273,7 @@ export function submissionCard(bundle, { fileSha256, submitter, maxKib = DEFAULT
     `| Cost | $${Number(manifest.cost_usd ?? 0).toFixed(6)} |`,
     `| Source | \`${manifest.source_commit}\`${manifest.source_dirty ? " (dirty)" : ""} |`,
     `| Runtime | ${cell(manifest.engine)} (V8 ${cell(manifest.engine_version ?? "unknown")}) |`,
-    `| Repository growth | ${sizes.total_kib} KiB (budget ${maxKib} KiB) |`,
+    `| Repository growth | ${sizes.total_kib} KiB${sizes.estimated ? " estimated" : ""} (budget ${maxKib} KiB) |`,
     ...(fileSha256 ? [`| Bundle SHA-256 | \`${fileSha256}\` |`] : []),
     "",
     ...(failed.length
@@ -331,7 +330,7 @@ export function privacyFindings(value, { limit = 20 } = {}) {
 // Every item a maintainer will look at, each "pass", "fail" or "note", from the bundle alone.
 // `current` (optional) is the checkout and runtime that would replay it: { source_commit,
 // source_dirty, engine, engine_version }.
-export function checklist(bundle, { current, maxKib = DEFAULT_SIZE_BUDGET_KIB } = {}) {
+export function checklist(bundle, { current, submitter, maxKib = DEFAULT_SIZE_BUDGET_KIB } = {}) {
   const { report, recording } = bundle;
   const { manifest, results } = report;
   const items = [];
@@ -351,26 +350,35 @@ export function checklist(bundle, { current, maxKib = DEFAULT_SIZE_BUDGET_KIB } 
       ? `the run stopped early${stopped.length ? ` (${stopped.join(", ")})` : ""}`
       : `all ${results.length} drives finished`,
   );
-  const realtime = Object.entries(recording.results ?? {})
-    .filter(([, drive]) => drive.mode !== "lockstep")
-    .map(([id]) => id);
-  item(
-    "lockstep",
-    realtime.length ? "fail" : "pass",
-    realtime.length ? `not recorded in lockstep: ${realtime.join(", ")}` : "every drive was recorded in lockstep",
-  );
+  const recorded = recording.results;
+  const ids = results.map((drive) => drive.challenge);
+  if (
+    !isRecord(recorded) ||
+    Object.keys(recorded).length !== ids.length ||
+    ids.some((id) => !Object.hasOwn(recorded, id))
+  ) {
+    item("lockstep", "fail", "the recording and report must include results for the same drives");
+  } else {
+    const realtime = ids.filter((id) => recorded[id]?.mode !== "lockstep");
+    item(
+      "lockstep",
+      realtime.length ? "fail" : "pass",
+      realtime.length ? `not recorded in lockstep: ${realtime.join(", ")}` : "every drive was recorded in lockstep",
+    );
+  }
   let place = null;
   try {
     place = placement(report);
-    item(
-      "suite",
-      place.declared === "legacy" ? "fail" : place.ranked ? "pass" : "note",
-      place.ranked
-        ? `a complete ${place.declared} run: ranked with that suite`
-        : place.declared === "legacy"
+    if (!submissionSuiteMatches(place.declared, place.eligible)) {
+      item(
+        "suite",
+        "fail",
+        place.declared === "legacy"
           ? "the report declares no suite: record it again with the current arena runner"
-          : `listed under Custom runs${place.why.length ? ` (${place.why.join(", ")})` : ""}`,
-    );
+          : `the report does not qualify for suite ${place.declared} (eligible: ${place.eligible})`,
+      );
+    } else if (place.ranked) item("suite", "pass", `a complete ${place.declared} run: ranked with that suite`);
+    else item("suite", "note", `listed under Custom runs${place.why.length ? ` (${place.why.join(", ")})` : ""}`);
   } catch (error) {
     item("suite", "fail", error.message);
   }
@@ -384,9 +392,10 @@ export function checklist(bundle, { current, maxKib = DEFAULT_SIZE_BUDGET_KIB } 
         ? `Rules made ${percent(shares.fallback_share)} of the decisions after fallbacks: the result is mostly Rules'`
         : `the driver made ${percent(shares.model_share)} of the decisions itself`,
   );
-  const sizes = bundleSizes(bundle);
+  const sizes = bundleSizes(bundle, { submitter });
   const tooBig = sizeProblem(sizes, maxKib);
-  item("size", tooBig ? "fail" : "pass", tooBig ?? `adds ${sizes.total_kib} KiB of ${maxKib} KiB allowed`);
+  const growth = tooBig ?? `adds ${sizes.total_kib} KiB of ${maxKib} KiB allowed`;
+  item("size", tooBig ? "fail" : "pass", sizes.estimated ? `${growth} (estimate)` : growth);
   const privateFinds = privacyFindings(bundle, { limit: 5 });
   item(
     "privacy",
@@ -423,7 +432,11 @@ export function checklistText({ items, ready }) {
 // The published submissions
 
 const DAY = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
-const validDay = (day) => DAY.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+export function validDay(day) {
+  if (!DAY.test(day)) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
 
 // Check every published submission under `directory` (data/submissions) without replaying it: the
 // folder and file names, the report's format and handle, the tape beside it and its checksum, tapes

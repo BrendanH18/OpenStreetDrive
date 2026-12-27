@@ -1,28 +1,19 @@
-// Left turns at a signal: oncoming traffic has the right of way. On a four-way signalled junction
-// of two-way streets, the car turning left waits for an oncoming car that would arrive before it
-// could clear, at the line or inside the junction, and goes once the gap is long enough. Also what
-// models are told, the commit point, what does not count (an oncoming car signalling its own left
-// turn, braking to stop, hidden by fog), one pulling away from its line, the audit, and a car caught
-// in the junction by a red light.
-// node --experimental-default-type=module scripts/test_left_turn.mjs
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt, headingAt, wrapAngle } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { bareMap } from "./drive_lab_maps.mjs";
+import { groups, names, resample, right, signalRoutes } from "./junction_fixtures.mjs";
+import { driveThrough as auditThrough } from "./junction_drives.mjs";
+const { MapData, joinLanes, pointAt, headingAt, wrapAngle } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
+const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { phaseOf } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { decide, driveConstantTraffic: drive } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
 const { NpcPath } = await import("../static/js/sim/npc.js");
 const { rng } = await import("../static/js/common.js");
-const fs = await import("node:fs");
 
 // Two-way streets crossing at the origin, one lane each way 3.2 m wide; stop lines 8 m before the
 // centre. The car comes from the west (travel +x, its lane at y = -1.6) and turns left to go north
@@ -32,14 +23,7 @@ const fs = await import("node:fs");
 const ARM = 150,
   LINE = ARM - 8,
   HALF = 1.6;
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
-const names = { w: "West Street", e: "West Street", n: "North Street", s: "North Street" };
-const groups = { w: "A", e: "A", n: "B", s: "B" };
+const FRONT = CAR.length - CAR.rearOverhang;
 function junction({ count = 1, arms = { w: 180, e: 0, n: 90, s: -90 }, nodes = {}, streets = [] } = {}) {
   const ends = { c: [0, 0], ...nodes },
     edges = [],
@@ -113,26 +97,7 @@ function junction({ count = 1, arms = { w: 180, e: 0, n: 90, s: -90 }, nodes = {
     stops: [],
     buildings: [],
   });
-  // the route turns from the west arm's inner lane into `exit`'s inner lane
-  const routeData = (exit, dir) => {
-    const polyline = resample(joinLanes(map.lane("w_in", 0).pts, map.lane(exit, 0).pts));
-    return {
-      id: `to_${exit}`,
-      polyline,
-      edges: ["w_in", exit],
-      turns: dir ? [{ at_m: ARM, dir, street: names[exit[0]] }] : [],
-      start_s: 0,
-      goal_s: 120,
-    };
-  };
-  return { map, routeData };
-}
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
+  return { map, routeData: signalRoutes(map, ARM) };
 }
 const { map, routeData } = junction();
 const LEFT = routeData("n_out", "left"),
@@ -157,41 +122,9 @@ function setup({ x = -40, v = 8, npcs = [], route = LEFT, weather = "dry", t = 0
   world._road = world.roadInfo();
   return world;
 }
-function decide(world, executing = null) {
-  const snap = buildSnapshot(world, executing);
-  const candidates = sampleCandidates(snap, world);
-  return { snap, candidates, ...simulateAll(candidates, snap, world) };
-}
-// Move the car along `path` at a steady speed, as a driver who ignores everyone else would, with
-// traffic going straight on at its own speed, and audit every tick. Returns the failures to yield,
-// with `armed` set when the car crossed a signal's line (so the audit actually ran).
+// `armed` records whether the car crossed a signal line and the audit actually ran.
 function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
-  const dt = 1 / 30;
-  let s = path.project(world.ego.x, world.ego.y).s,
-    events = [],
-    armed = false;
-  for (let i = 0; i < seconds / dt; i++) {
-    s += speed * dt;
-    const [x, y] = path.pointAt(s);
-    Object.assign(world.ego, { x, y, psi: path.headingAt(s), v: speed });
-    for (const n of world.npcs) {
-      // along its planned lanes when it has them, else straight on
-      if (n.path) {
-        n.path.s += n.v * dt;
-        n.path.extend();
-        const [px, py] = n.path.pointAt(n.path.s);
-        Object.assign(n, { x: px, y: py, psi: n.path.headingAt(n.path.s) });
-      } else {
-        n.x += Math.cos(n.psi) * n.v * dt;
-        n.y += Math.sin(n.psi) * n.v * dt;
-      }
-    }
-    world.t += dt;
-    world.audit(dt, world.roadInfo());
-    armed ||= !!world.lastSignal;
-    events = events.concat(world.events.filter((e) => e.type === "failed_to_yield"));
-  }
-  return Object.assign(events, { armed });
+  return auditThrough(world, path, { speed, seconds, yieldsOnly: true });
 }
 
 {
@@ -203,16 +136,12 @@ function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
     `junction centre ${route.controls[0].sJunction} vs line ${route.controls[0].sRoute}`,
   );
   assert.equal(new Route(STRAIGHT, map).controls[0].turn, "straight");
-  console.log("✓ a route's signal knows the route turns left there and where the junction's centre is");
 }
 
 {
   // nothing coming: no wait
   const { snap } = decide(setup());
-  assert.equal(snap.intersection.signal, "green");
-  assert.equal(snap.intersection.turn, "left");
-  assert.equal(snap.intersection.oncoming, null);
-  console.log("✓ a left turn on a green with no oncoming traffic does not wait");
+  assertFields(snap.intersection, { signal: "green", turn: "left", oncoming: null });
 }
 
 {
@@ -250,8 +179,7 @@ function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
   const { snap, candidates, eligible } = decide(world);
   const state = toJevState(snap, candidates, {}, "test");
   assert.equal(state.intersection.turn, "left");
-  assert.equal(state.intersection.oncoming.id, "oncoming");
-  assert.equal(state.intersection.oncoming.yield, true);
+  assertFields(state.intersection.oncoming, { id: "oncoming", yield: true });
   assert.ok(state.intersection.oncoming.wait_in_m > 0);
   const clause = situationClauses(snap).find((c) => c.includes("oncoming traffic has the right of way"));
   assert.ok(clause?.includes("stop_for_oncoming"), clause);
@@ -264,7 +192,6 @@ function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
   const plain = decide(setup({ x: -20 }));
   assert.ok(!buildQuestions(plain.snap, plain.eligible).questions.motion.criteria.stop.includes("oncoming"));
   assert.equal(toJevState(plain.snap, plain.candidates, {}, "test").intersection.oncoming, undefined);
-  console.log("✓ models get the turn, the oncoming car, a situation line and a stop_for_oncoming candidate");
 }
 
 {
@@ -306,9 +233,6 @@ function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
   const foggy = decide(setup({ x: -10, v: 4, npcs: [oncoming(20, 8.8)], weather: "fog" })).snap.intersection.oncoming;
   assert.ok(foggy, "it is once it comes into view");
   setWeather("dry");
-  console.log(
-    "✓ no wait for a long gap, an oncoming left turn (but a car pulling out from the curb is waited for), a braking car, a car already through, a straight route, a red, or a car hidden by fog",
-  );
 }
 
 {
@@ -326,7 +250,6 @@ function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
   const steady = decide(setup({ x: -30, npcs: [oncoming(45, 6)] })).snap.intersection.oncoming;
   const faster = decide(setup({ x: -30, npcs: [oncoming(45, 6, { a: 2 })] })).snap.intersection.oncoming;
   assert.ok(steady && faster && faster.eta_s < steady.eta_s - 1, "and speeding up makes a car due sooner");
-  console.log("✓ an oncoming car pulling away from its line on the green is waited for, allowing for it speeding up");
 }
 
 {
@@ -338,9 +261,6 @@ function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
   const held = decide(setup({ x: -6.3, v: 0, npcs: [oncoming(30)] }));
   assert.ok(held.snap.intersection.oncoming, "still waiting");
   assert.equal(new RulesBrain().decideSync(held.snap, held.eligible).motion, "stop");
-  console.log(
-    "✓ a car that can no longer stop short of the oncoming lane carries on; one stopped at the wait point holds",
-  );
 }
 
 {
@@ -354,18 +274,15 @@ function driveThrough(world, path, { speed = 6, seconds = 3 } = {}) {
     eligible.some((c) => c.sim.progress_m > 3),
     "drives on through",
   );
-  console.log("✓ a car caught in the junction by a red light clears it");
 }
 
 // the turn comes from the streets either side of the junction, wherever the router measured its
 // turn instruction (its distances add up edge lengths, not the rounded polyline)
 for (const turns of [[], [{ at_m: ARM + 45, dir: "left" }]])
   assert.equal(new Route({ ...LEFT, turns }, map).controls[0].turn, "left");
-console.log("✓ the turn at a junction comes from the route's streets, not from the turn instruction's distance");
 
 {
   // stopped just past the line at a red (an overshoot) it still holds; well inside, it clears
-  const FRONT = new Vehicle(0, 0, 0, 0).spec.length - new Vehicle(0, 0, 0, 0).spec.rearOverhang;
   const over = decide(setup({ x: -8 + 0.3 - FRONT, v: 0, t: 40 }));
   assert.ok(over.snap.intersection.entered && over.snap.intersection.bumper_to_line_m > -1);
   assert.ok(
@@ -382,9 +299,6 @@ console.log("✓ the turn at a junction comes from the route's streets, not from
   assert.ok(held.ego.x < -8 + 3 - FRONT, `still at the line (x=${held.ego.x.toFixed(2)})`);
   assert.notEqual(phaseOf(map.intersections.get("sig"), held.t).A, "green");
   assert.equal(autopilot.snap.target.v, 0);
-  console.log(
-    "✓ a car that overshot the line at a red still holds, without a deadlock creep; one well inside the junction is told to clear it",
-  );
 }
 
 {
@@ -400,7 +314,6 @@ console.log("✓ the turn at a junction comes from the route's streets, not from
   assert.ok(
     Math.abs(far.snap.intersection.oncoming.yield_s_route - near.snap.intersection.oncoming.yield_s_route) < 0.6,
   );
-  console.log("✓ with two oncoming lanes, a car in the far lane is waited for short of the near lane");
 }
 
 {
@@ -430,28 +343,6 @@ console.log("✓ the turn at a junction comes from the route's streets, not from
         `${free ? "free drive" : "route"}, other car ${from} m out`,
       );
     }
-  console.log("✓ on a street that bends at the junction, its own oncoming lane is not waited for or counted");
-}
-
-// closed loop: traffic moves at constant speed in its lane; the light stays green
-function drive(world, { seconds = 40, watch = () => {} } = {}) {
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const fleet = {
-    step(dt) {
-      for (const n of world.npcs) {
-        n.x += Math.cos(n.psi) * n.v * dt;
-        n.y += Math.sin(n.psi) * n.v * dt;
-      }
-    },
-  };
-  const dt = 1 / 30;
-  for (let i = 0; i < seconds / dt && world.route; i++) {
-    stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-    watch(world, autopilot);
-  }
-  return autopilot;
 }
 
 {
@@ -463,7 +354,6 @@ function drive(world, { seconds = 40, watch = () => {} } = {}) {
   ];
   const world = setup({ x: -60, v: 10, npcs });
   let waited = 0,
-    minX = Infinity,
     waitX = null,
     turnedAt = null;
   drive(world, {
@@ -473,7 +363,6 @@ function drive(world, { seconds = 40, watch = () => {} } = {}) {
         waitX = w.ego.x;
       }
       if (turnedAt === null && w.ego.y > HALF + 2) turnedAt = Math.max(...w.npcs.map((n) => n.x));
-      minX = Math.min(minX, w.ego.x);
     },
   });
   assert.equal(world.violations.collisions, 0, "no collision");
@@ -501,7 +390,6 @@ function drive(world, { seconds = 40, watch = () => {} } = {}) {
   assert.equal(world.violations.collisions, 0, "no collision");
   assert.equal(world.violations.failed_to_yield, 0, "no failure to yield");
   assert.ok(world.route === null, "arrived");
-  console.log("✓ Rules waits short of both oncoming lanes for a far-lane stream and a near-lane car, then turns");
 }
 
 {
@@ -513,8 +401,7 @@ function drive(world, { seconds = 40, watch = () => {} } = {}) {
       if (w.ego.x > -12 && w.ego.y < HALF + 2) minV = Math.min(minV, w.ego.v);
     },
   });
-  assert.equal(world.violations.collisions, 0);
-  assert.equal(world.violations.failed_to_yield, 0);
+  assertFields(world.violations, { collisions: 0, failed_to_yield: 0 });
   assert.ok(minV > 2, `kept moving through the turn (min ${minV.toFixed(1)} m/s)`);
   assert.ok(world.route === null, "arrived");
   console.log(`✓ with a long gap Rules turns without stopping (min ${minV.toFixed(1)} m/s)`);
@@ -536,9 +423,6 @@ function drive(world, { seconds = 40, watch = () => {} } = {}) {
   assert.equal(driveThrough(free, path).length, 1, "a free drive is audited too");
   const ahead = setup({ x: -14, route: STRAIGHT, npcs: [oncoming(29)] });
   assert.deepEqual([...driveThrough(ahead, ahead.route)], []);
-  console.log(
-    "✓ turning left in front of an oncoming car counts as a failure to yield, with or without a route; going straight does not",
-  );
 }
 
 {
@@ -555,7 +439,6 @@ function drive(world, { seconds = 40, watch = () => {} } = {}) {
   world.audit(1 / 30, world.roadInfo());
   assert.equal(world.violations.collisions, 0);
   assert.equal(world.violations.failed_to_yield, 1, JSON.stringify(world.violations));
-  console.log("✓ entering the path of an oncoming car already turning inside the junction counts too");
 }
 
 // an oncoming car that goes straight through the signal and turns left at the next junction,
@@ -580,7 +463,6 @@ for (const back of [false, true]) {
     back ? "with a short approach back from it" : "",
   );
 }
-console.log("✓ an oncoming car turning left at the next junction, not this one, still counts");
 
 {
   // nor does a left turn it made onto a short approach just before this junction: it now comes
@@ -606,7 +488,6 @@ console.log("✓ an oncoming car turning left at the next junction, not this one
     driveThrough(world, world.route).map((e) => e.with),
     ["turned_onto"],
   );
-  console.log("✓ a left turn an oncoming car made before this junction does not excuse cutting in front of it");
 }
 
 {
@@ -621,15 +502,12 @@ console.log("✓ an oncoming car turning left at the next junction, not this one
   world.npcs = [Object.assign(turning, { signal: "right" })];
   world.audit(1 / 30, world.roadInfo());
   assert.equal(world.violations.failed_to_yield, 0);
-  console.log("✓ a car turning in behind the car, down the street it turned into, is not a failure to yield");
 }
 
 {
   // a large junction (Kitsilano sig15): turning left across the far oncoming lane about 21 m from the
   // centre, in front of a car going straight through on it, still counts
-  const real = new MapData(
-    JSON.parse(fs.readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url))),
-  );
+  const real = bareMap("623b012bc8b5.v7.pack.json");
   const chain = ["e495", "e368", "e361"].map((id) => real.lane(id, 0));
   const route = new Route(
     {
@@ -678,14 +556,23 @@ console.log("✓ an oncoming car turning left at the next junction, not this one
   const stops = junction();
   for (const e of stops.map.edges.values())
     if (e.control) e.control = { type: "stop", id: `stop_${e.id}`, s_line: LINE, all_way: true };
-  const FRONT = new Vehicle(0, 0, 0, 0).spec.length - new Vehicle(0, 0, 0, 0).spec.rearOverhang;
   for (const over of [0.3, 2.8]) {
     const world = setup({ x: -8 + over - FRONT, v: 0, route: stops.routeData("e_out", null), on: stops.map });
-    drive(world, { seconds: 20 });
+    let held = 0,
+      completed = false;
+    drive(world, {
+      seconds: 20,
+      watch(w, _ap, _road, dt) {
+        if (completed) return;
+        assert.ok(Math.abs(w.ego.v) < 0.2, `left before completing the stop ${over} m past the line`);
+        held += dt;
+        completed = w.egoStop.controlId === "stop_w_in" && w.egoStop.completed;
+      },
+    });
+    assert.ok(completed && held >= 0.7, `held for ${held} s after overshooting by ${over} m`);
     assert.ok(world.route === null, `arrived after overshooting by ${over} m`);
     assert.equal(world.violations.deadlock_overrides, 0);
   }
-  console.log("✓ a car that overshot a stop sign's line completes its stop there and goes on");
 }
 
 {
@@ -779,9 +666,6 @@ console.log("✓ an oncoming car turning left at the next junction, not this one
     two,
   );
   assert.equal(twoRoute.controls.find((c) => c.edge === "ab").turn, "left");
-  console.log(
-    "✓ across short links inside a junction, a left turn is still a left turn; a turn at the next junction is not",
-  );
 }
 
 {
@@ -792,9 +676,7 @@ console.log("✓ an oncoming car turning left at the next junction, not this one
   let drives = 0,
     skipped = 0;
   for (const [name, hash] of Object.entries(packs)) {
-    const real = new MapData(
-      JSON.parse(fs.readFileSync(new URL(`../data/maps/${hash}.v6.pack.json`, import.meta.url))),
-    );
+    const real = bareMap(hash);
     for (const inter of real.intersections.values())
       for (const { edge: a } of inter.approaches) {
         const approach = real.edges.get(a),
@@ -890,6 +772,4 @@ for (const hazards of [true, false]) {
     "an outage overrides the otherwise green signal",
   );
 }
-console.log("✓ a visible oncoming queue may start on green; red queues and hazards-off behavior are preserved");
-console.log("All left-turn checks passed.");
 process.exit(0);

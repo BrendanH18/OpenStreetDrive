@@ -27,21 +27,21 @@
 // which, after COVER_REACT_S and braking at comfort().decel (so it follows the weather), they stop
 // COVER_MARGIN_M short of the gap's line across the street, never below CREEP_MPS, until their front is
 // past that line. The warning stands (`warningStands`) until the child has appeared to that driver and
-// is clear (back at the kerb, or gone), or COVER_S has passed with no child seen. `ballCover` is the one
-// test, shared by the driven car's sensing (`ballInRoad`, `ball_in_road` in brain/sensors.js, which
-// caps `snap.limit`), its candidates (brain/candidates.js `slow_for_ball` and the
-// `passes_ball_gap_too_fast` rejection), traffic (`ballYield`, sim/npc.js) and the audit
-// (`auditBalls`): `ball_warnings_ignored`, once per ball, when the car's front passes the gap's line
-// while the warning stands, having gone faster on the way there, from AUDIT_REACT_S after it saw the
-// ball, than both the cover speed and the speed it would have slowed to braking at comfort().decel from
-// then on, by more than AUDIT_SLACK_MPS. The metric is reported, and fails a drive, only once a ball has
-// rolled out near the car (`World.ballsSeen`).
+// is clear (back at the kerb, or gone), or COVER_S has passed with no child seen.
+//
+// Sensing, traffic and the audit share `warningStands` and `coverSpeed`. The driven car's `ballInRoad`
+// projects the gap onto its route for the speed limit and candidate checks. Traffic uses `ballCover`
+// along each driver's path. The audit measures from the actual front bumper (`frontToGap`).
+// From AUDIT_REACT_S after first sight, it allows AUDIT_SLACK_MPS above the higher of the cover speed
+// and the speed achievable by braking at comfort().decel from then on. Exceeding that allowance and
+// passing the gap while the warning stands counts once per ball as `ball_warnings_ignored`.
+// The metric applies only once a ball has rolled out near the car (`World.ballsSeen`).
 //
 // With the option off nothing here is built, stepped or drawn from a random stream: no ball rolls, and
 // `world.obstaclesNear`, sensing, traffic and the audit see nothing new.
 
 import { comfort, CAR } from "./vehicle.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { offsetPoint as offset, headingAt, projectPoint, twinOf } from "../map/mapdata.js";
 import { sidewalkOffset } from "../map/streets.js";
 import { segmentHitsBox } from "./crosswalk.js";
 import { rng } from "../common.js";
@@ -93,11 +93,6 @@ const RETIRE_M = 220;
 const COLORS = [0xe8322b, 0xffd21f, 0x2f7de1, 0xff7a1a, 0x2bb673, 0xd63cc7];
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const offset = (e, s, lat) => {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
-};
 
 // The cover speed `d` metres short of the gap's line (m/s), on the road as it is now.
 export function coverSpeed(d) {
@@ -323,9 +318,7 @@ export class BallChase {
     const near = map.nearestLane(ego.x, ego.y, ego.psi, 6);
     const e = near?.lane.edgeRef;
     if (!e || e.ring || !RESIDENTIAL.has(e.cls)) return false;
-    const twin = (map.out.get(e.to) || [])
-      .map((id) => map.edges.get(id))
-      .find((x) => x.to === e.from && Math.abs(x.length - e.length) < 1)?.id;
+    const twin = twinOf(map, e)?.id;
     const rows = { 1: [], [-1]: [] };
     for (const c of world.parked.near(ego.x, ego.y, AHEAD_M[1] + FRONT + 12)) {
       if (c.roadside || c.workzone || c.closure || c.doubleParked || (c.edge !== e.id && c.edge !== twin)) continue;
@@ -427,9 +420,7 @@ export class BallChase {
           dy = b.y - box.center[1];
         if (Math.abs(dx * c + dy * s) < box.halfLength && Math.abs(-dx * s + dy * c) < box.halfWidth - 0.2) {
           b.burst = true;
-          b.vx = 0;
-          b.vy = 0;
-          b.phase = "stopped";
+          break;
         }
       }
     if (b.burst || v < REST_MPS) {

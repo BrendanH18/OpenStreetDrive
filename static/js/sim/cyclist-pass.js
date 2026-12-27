@@ -80,6 +80,7 @@ const PREFIX = "cyclist:";
 
 export const passId = (bike) => `${PREFIX}${bike.id}`;
 export const isCyclistPass = (detour) => typeof detour?.id === "string" && detour.id.startsWith(PREFIX);
+export const tooCloseToPass = (plan) => plan.possible && plan.full - plan.front < MIN_EASE_M;
 const laneCentre = (e) => e.lane_offsets?.[0] ?? e.lane_width / 2;
 
 // The street of edge `edgeId`, where a cyclist can only be passed through the oncoming lane: two-way,
@@ -398,6 +399,7 @@ export function cyclistNotice(world) {
   if (!plan.possible)
     return { key: `${bike.id}:${plan.why}`, wait: true, text: `CYCLIST AHEAD · ${NOT_ON[plan.why]} · STAY BEHIND` };
   if (queued) return { key: `${bike.id}:queued`, wait: true, text: "CYCLIST AHEAD · WAIT YOUR TURN BEHIND" };
+  if (tooCloseToPass(plan)) return { key: `${bike.id}:close`, wait: true, text: "CYCLIST AHEAD · DROP BACK FIRST" };
   if (!way.clear)
     return {
       key: `${bike.id}:wait:${way.sees_far_enough ? "traffic" : "sight"}`,

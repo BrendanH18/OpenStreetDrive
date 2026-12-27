@@ -1,6 +1,4 @@
-// The moments a recorded drive's timeline marks, and where scrubbing lands (ui/replay-moments.js,
-// DriveLab in ui/lab.js), without a browser.
-// node --experimental-default-type=module scripts/test_replay_moments.mjs
+import "./k3_you-vs-models_dom.mjs";
 import { DriveLab } from "../static/js/ui/lab.js";
 import {
   checkpointAt,
@@ -13,18 +11,13 @@ import {
   previousMoment,
   replayTrace,
 } from "../static/js/ui/replay-moments.js";
+import { test } from "./named_checks.mjs";
 import assert from "./safe_assert.mjs";
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
-// A recording of a speed every half second from t = 100; `auto(i)` says when the autopilot drives.
-const recording = (speeds, auto = () => false) =>
+// A speed every half second. `auto(i)` says when the autopilot drives.
+const recording = (speeds, auto = () => false, start = 100) =>
   speeds.map((v, i) => ({
-    t: 100 + i / 2,
+    t: start + i / 2,
     state: { world: { ego: { v } }, pilot: { enabled: auto(i) }, drive: { elapsed: 40 + i / 2 } },
   }));
 const traceOf = (speeds, auto) => replayTrace(recording(speeds, auto));
@@ -103,9 +96,9 @@ test("a time lands between the checkpoints either side of it", () => {
 });
 
 // The deck's own scrubbing, with stand-ins for what it draws on.
-const deck = (speeds, playing = false) => {
-  const frames = recording(speeds);
-  const lab = Object.assign(Object.create(DriveLab.prototype), {
+function deck(playing = false) {
+  const frames = recording(Array(20).fill(5));
+  return Object.assign(Object.create(DriveLab.prototype), {
     recorder: { frames, markers: [] },
     reviewing: true,
     playing,
@@ -114,23 +107,23 @@ const deck = (speeds, playing = false) => {
     replayAlpha: 0,
     scrubTo: null,
     replay: {},
-    slider: { value: 0, max: frames.length - 1 },
+    slider: { value: 0, max: frames.length - 1, setAttribute() {} },
+    branchCandidate: { replaceChildren() {} },
+    tryCandidate: {},
+    replayStatus: {},
     play: {},
     replayClock: {},
     replayMoment: {},
     timeline: { trace: replayTrace(frames), moments: [], zero: 60, held: false, show() {} },
     seeks: [],
-    seek(index, continuous) {
-      this.slider.value = index;
+    onSeek(index, continuous) {
       this.seeks.push([index, continuous]);
-      this.replayElapsed = this.replayAlpha = 0;
     },
   });
-  return lab;
-};
+}
 
 test("a drag restores at most one checkpoint a frame, and none while it stays between two", () => {
-  const lab = deck(Array(20).fill(5));
+  const lab = deck();
   lab.timeline.held = true;
   lab.holdScrub(true);
   for (const t of [101, 103, 104.75]) lab.scrub(t);
@@ -148,15 +141,18 @@ test("a drag restores at most one checkpoint a frame, and none while it stays be
 });
 
 test("letting go lands on the last place dragged to, and playback goes on if it was playing", () => {
-  const lab = deck(Array(20).fill(5), true);
+  const lab = deck(true);
   lab.timeline.held = true;
   lab.holdScrub(true);
   assert.equal(lab.playing, false);
   lab.scrub(102.25);
   lab.timeline.held = false;
   lab.holdScrub(false);
-  assert.deepEqual([lab.slider.value, lab.replayAlpha, lab.playing], [4, 0.5, true]);
+  const cursor = () => [lab.slider.value, lab.replayElapsed, lab.replayAlpha, lab.playing];
+  assert.deepEqual(cursor(), [4, 0.25, 0.5, true]);
+  lab.stepFrame(1);
+  assert.deepEqual(lab.seeks.at(-1), [5, false]);
+  assert.deepEqual(cursor(), [5, 0, 0, false]);
 });
 
-console.log(`${passed} replay timeline tests passed`);
 process.exit(0);

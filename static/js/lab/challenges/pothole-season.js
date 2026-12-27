@@ -76,7 +76,7 @@ export function installPotholes(world, scenario) {
   Object.assign(world.challenge, { at: [wide.x, wide.y], potholeIds: placed.map((h) => h.id), widePothole: wide.id });
 }
 
-export const scenario = potholeScenario;
+export { potholeScenario as scenario };
 
 export function install(world, _fleet, _challenge, scenario) {
   installPotholes(world, scenario);

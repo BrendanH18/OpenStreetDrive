@@ -1,7 +1,3 @@
-// node --experimental-default-type=module scripts/test_driver_seat.mjs
-// The driver's seat: an eye inside every car of the garage with the road above the dashboard, instruments
-// and mirrors in clear view, a wheel that turns the way the car does, a cabin drawn only from inside, and
-// mirrors that look back and are drawn a little at a time. No renderer and no World.
 import assert from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
@@ -72,8 +68,7 @@ for (const model of VEHICLE_MODELS)
     // (and of the interface's corners at 1440 x 900)
     assert.ok(centre.right < 0.83 && left.top > 0.4, "the mirrors are clear of the panels in the corners");
     const p = cabin.shape.getAttribute("position");
-    for (let i = 0; i < p.count; i += 7)
-      assert.ok(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i)), "every corner of the cabin is a number");
+    assert.ok(p.count > 0 && p.array.every(Number.isFinite), "the cabin has vertices and every coordinate is finite");
   });
 
 test("the head rides with the body and turns half as far, and keeps level with camera motion off", () => {
@@ -218,17 +213,22 @@ test("the camera is in the cabin only once a glide has passed the roof", () => {
 
 test("the instruments say the speed, the limit, the gear and the signal", () => {
   const said = [],
-    fills = [];
-  const at = new Proxy(
-    {},
-    {
-      get: (_, name) => (name === "fillText" ? (text) => said.push(text) : () => {}),
-      set: (_, name, value) => {
-        if (name === "fillStyle") fills.push(value);
-        return true;
-      },
+    lit = [];
+  const at = {
+    fillRect() {},
+    roundRect() {},
+    lineTo() {},
+    beginPath() {
+      this.tip = null;
     },
-  );
+    moveTo(x) {
+      this.tip = x;
+    },
+    fill() {
+      if (this.fillStyle === "#57d27f") lit.push(this.tip);
+    },
+    fillText: (text) => said.push(text),
+  };
   const shown = {
     speed: 42,
     unit: "km/h",
@@ -240,10 +240,13 @@ test("the instruments say the speed, the limit, the gear and the signal", () => 
     clock: "15:30",
   };
   drawInstruments(at, shown);
-  for (const text of ["42", "km/h", "50", "D", "15:30"]) assert.ok(said.includes(text), `shows ${text}`);
-  assert.equal(fills.filter((color) => color === "#57d27f").length, 1, "one arrow is lit");
+  for (const text of ["42", "km/h", "MAX", "50", "D", "15:30"]) assert.ok(said.includes(text), `shows ${text}`);
+  assert.deepEqual(lit.splice(0), [34], "only the left arrow is lit");
+  drawInstruments(at, { ...shown, left: false, right: true });
+  assert.deepEqual(lit.splice(0), [990], "only the right arrow is lit");
   said.length = 0;
-  drawInstruments(at, { ...shown, limit: null });
+  drawInstruments(at, { ...shown, left: false, limit: null });
+  assert.equal(lit.length, 0, "neither arrow is lit");
   assert.equal(said.includes("MAX"), false, "no limit, no sign");
 });
 
@@ -287,9 +290,8 @@ test("one small mirror is drawn every other frame, in turn, and none from anothe
   drawn();
   assert.deepEqual([due(), due(), due(), due()], [["centre"], [], ["left"], []]);
   mirrors.view.post = null; // (Low)
-  const low = Array.from({ length: MIRROR.everyLow * 2 }, due).flat();
-  assert.equal(low.length, 4, "less often on Low");
-  assert.equal(low.filter((name) => name === "left").length, 2);
+  const low = Array.from({ length: 12 }, due);
+  assert.deepEqual(low, [[], [], ["centre"], [], [], ["left"], [], [], ["centre"], [], [], ["left"]]);
   mirrors.active = false;
   assert.equal(due().length, 0);
   mirrors.active = true;

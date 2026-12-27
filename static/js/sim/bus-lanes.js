@@ -69,6 +69,7 @@ export function routeBusLane(route, s, clock, curb = false, i) {
   if (!edge) return null;
   const lanes = busLaneLayer(route.map).filter((l) => l?.edge === edge.id);
   if (!lanes.length) return null;
+  const active = lanes.filter((l) => busLaneActive(l, clock));
   const starts = route.laneEdgeStarts(),
     remaining = starts[i + 1] - s;
   const turnAt = (j) =>
@@ -93,22 +94,17 @@ export function routeBusLane(route, s, clock, curb = false, i) {
   }
   // (how far along this street the car is, having turned right into it: null if it did not)
   const before = i > 0 ? route.map.edges.get(route.edges[i - 1]) : null;
-  const turnedIn =
-    before &&
-    route.map.turnThrough(route.edges, i - 1, route.map.junctionNodes(route.map.intersections.get(before.control?.id)))
-      .turn === "right"
-      ? s - starts[i]
-      : null;
+  const turnedIn = before && turnAt(i - 1) === "right" ? s - starts[i] : null;
   return {
     edge: edge.id,
-    lanes,
+    lanes: active.length ? active : lanes,
     turn,
     remaining,
     // (the turn and the distance to it that entering the reserved lane depends on: legalBusLane)
     turn_ahead: turnAhead,
     to_turn_m: toTurn,
     entering_allowed: curb || (turnAhead === "right" && toTurn <= BUS_TURN_M),
-    active: lanes.some((l) => busLaneActive(l, clock)),
+    active: active.length > 0,
     approach_m: BUS_TURN_M,
     turned_in_m: turnedIn,
   };

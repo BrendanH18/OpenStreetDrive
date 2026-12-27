@@ -2,14 +2,10 @@
 // values that never print as NaN, your record on one drive, this attempt against your best, category
 // changes, an event tally and CSV, verdict counts, an eligibility filter, importing exported reports
 // and the list's keys. Pure functions of the saved reports, checked in Node.
+import { plural } from "../spelling.js";
+import { cleanArrival, driveOf, startedAt } from "./drive-history.js";
+
 const finite = (value) => Number.isFinite(value) && value >= 0;
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const startedAt = (r) => {
-  const t = Date.parse(r?.started_at);
-  return Number.isFinite(t) ? t : null;
-};
-// Which drive a report repeats: the same challenge, or for a free drive the same map and title.
-const driveOf = (r) => (r?.config?.challenge ? `challenge:${r.config.challenge}` : `free:${r?.map}|${r?.title}`);
 // A report that stands for the drive as authored: not a replay takeover, not a modified setup.
 const plain = (r) => !r?.branched && !r?.modified;
 
@@ -32,10 +28,12 @@ export function parkingText(parking) {
 const sameReport = (a, b) =>
   a === b || (startedAt(a) !== null && startedAt(a) === startedAt(b) && a.title === b.title && a.driver === b.driver);
 // The other saved attempts at the same drive by the same driver, as authored.
-const sameDrive = (history, report) =>
-  history.filter(
+function sameDrive(history, report) {
+  if (!plain(report)) return [];
+  return history.filter(
     (r) => !sameReport(r, report) && driveOf(r) === driveOf(report) && r.driver === report.driver && plain(r),
   );
+}
 
 // Your saved record on the drive of `report`: tries, passes (`verdictOf` is the challenge audit) and
 // the best qualified score, counting this report. Null when it is the only saved try.
@@ -81,7 +79,7 @@ export function bestAttemptText(change) {
 // Your quickest passing attempt at the drive among the saved reports, this one included.
 export function quickestClean(history, report, verdictOf = () => null) {
   const clean = [report, ...sameDrive(history, report)].filter(
-    (r) => verdictOf(r)?.pass === true && finite(r.elapsed_s),
+    (r) => cleanArrival(r, verdictOf(r)?.pass) && finite(r.elapsed_s),
   );
   if (clean.length < 2) return null;
   const quickest = clean.reduce((a, b) => (b.elapsed_s < a.elapsed_s ? b : a));
@@ -211,10 +209,13 @@ export function capacityText(count, limit) {
   return `All ${limit} places are in use: your next drive replaces the oldest. Export what you want to keep.`;
 }
 
-// Exported reports merged into the saved ones: those not already saved (by start time and title),
+// Exported reports merged into the saved ones: those not already saved (by recording, or start and title),
 // newest first, cut to `limit`. `valid` keeps the reports this version can read.
 export function mergeHistory(existing, imported, valid, limit) {
-  const key = (r) => `${r.started_at}|${r.title}`;
+  const key = (r) =>
+    typeof r.recording_id === "string" && r.recording_id.trim()
+      ? `recording:${r.recording_id}`
+      : `legacy:${r.started_at}|${r.title}`;
   const seen = new Set(existing.map(key));
   const accepted = [];
   let duplicates = 0,

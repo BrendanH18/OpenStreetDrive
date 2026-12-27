@@ -7,12 +7,13 @@ uv run --locked --with playwright==1.65.3 python scripts/k3_leaderboard_demo_bro
 scripts/test_500_lab_arena_browser.py runs these with its own.
 """
 
-import argparse
+import csv
 import json
 import re
-import sys
 import traceback
 from urllib.parse import parse_qs
+
+from browser_driving_view import browser_main, click_download
 
 TIMEOUT_MS = 180_000
 
@@ -36,10 +37,15 @@ def check_page_frame(page, url):
     status = page.locator("#results-status").inner_text()
     assert re.search(r"\d+ drivers? · newest run ", status), status
     # The suite picker counts each suite's runs, and the tab names the suite shown.
-    options = page.locator("#results-version option").all_text_contents()
+    picker = page.locator("#results-version")
+    options = picker.locator("option").all_text_contents()
     assert len(options) > 1 and all(re.search(r"\(\d+ runs?\)$", label) for label in options), options
-    title = page.title()
-    assert title.endswith(" · Results · OpenStreetDrive") and title != "Results · OpenStreetDrive", title
+    expect(page).to_have_title("Legacy results · Results · OpenStreetDrive")
+    version = picker.locator('option[value^="v"]').first.get_attribute("value")
+    picker.select_option(version)
+    expect(page).to_have_title(f"Suite {version} · Results · OpenStreetDrive")
+    picker.select_option("legacy")
+    assert query(page)["suite"] == ["legacy"]
     # The legend, the compact toggle (remembered) and the footer.
     legend = page.locator("#results-legend")
     assert legend.evaluate("node => node.tagName === 'DETAILS' && !node.open")
@@ -118,19 +124,20 @@ def check_summary(page, url):
     expect(card.locator("h2")).not_to_have_text(name)
     expect(onward).to_be_focused()
     assert query(page)["driver"] != driver
-    with page.expect_download() as download:
-        card.get_by_role("button", name="Export runs CSV").click()
-    runs = download.value.path().read_text(encoding="utf-8-sig").splitlines()
+    download = click_download(card.get_by_role("button", name="Export runs CSV"))
+    runs = download.path().read_text(encoding="utf-8-sig").splitlines()
     assert runs[0].startswith("suite_version,suite,track,"), runs[0]
     assert len(runs) == 1 + card.locator(".driver-card-runs tbody tr, .driver-card-runs > tr").count(), len(runs)
     card.get_by_role("button", name="← Previous driver").click()
     expect(card.locator("h2")).to_have_text(name)
     card.get_by_role("button", name="Copy link to this card").click()
-    expect(card.locator(".results-action-status")).not_to_have_text("")
+    expect(card.locator(".results-action-status")).to_have_text("Link copied.")
+    card_link = page.evaluate("navigator.clipboard.readText()")
+    assert query(page)["driver"] == driver and card_link == page.evaluate("location.href"), card_link
     card.get_by_role("button", name="Close").click()
     expect(card).to_be_hidden()
     expect(page).not_to_have_url(re.compile(r"[?&]driver="))
-    page.goto(f"{url}/results?suite=legacy&driver={driver[0]}")
+    page.goto(card_link)
     ready(page)
     expect(page.locator("dialog.driver-card")).to_be_visible()
     expect(page.locator("dialog.driver-card h2")).to_have_text(name)
@@ -146,29 +153,35 @@ def check_summary(page, url):
     copied = page.evaluate("navigator.clipboard.readText().catch(() => null)")
     text = copied or summary.locator(".results-copy-fallback").input_value()
     assert text.startswith("**") and "\n| ---" in text and "Source: http" in text, text[:300]
-    with page.expect_download() as download:
-        summary.get_by_role("button", name="Export JSON").click()
-    exported = json.loads(download.value.path().read_text(encoding="utf-8"))
+    download = click_download(summary.get_by_role("button", name="Export JSON"))
+    exported = json.loads(download.path().read_text(encoding="utf-8"))
     assert exported["format"] == "jev-results-export/1" and exported["kind"] == "summary", list(exported)
     assert exported["source"] == "data/results.json" and exported["page"].startswith(url), exported["page"]
     assert exported["rows_shown"] == exported["rows_available"] > 0, list(exported)
     print("✓ k3 results: ranks, dates, cost per pass, driver card and its link, Markdown, export header", flush=True)
 
 
-def check_tables(page, url):
-    from playwright.sync_api import expect
-
+def open_legacy_practice(page, url):
     page.goto(url + "/results?suite=legacy")
     page.evaluate(
         """async () => {
       const { challengeById } = await import('/js/lab/challenges.js');
-      const version = challengeById('flagger').version || 1;
+      const completed = id => ({
+        version: challengeById(id).version || 1, attempts: 1, completed: true,
+        best_score: 80, last_at: new Date().toISOString(),
+      });
       localStorage.setItem('jev-fsd-practice-v1', JSON.stringify({
-        flagger: { version, attempts: 1, completed: true, best_score: 80, last_at: new Date().toISOString() },
+        flagger: completed('flagger'), 'on-your-bumper': completed('on-your-bumper'),
       }));
     }"""
     )
     page.reload()
+
+
+def check_tables(page, url):
+    from playwright.sync_api import expect
+
+    open_legacy_practice(page, url)
     ready(page)
     challenges = page.locator("#results-challenges")
     more = page.locator("#results-challenges-more")
@@ -211,19 +224,17 @@ def check_tables(page, url):
     boxes.first.uncheck()
     expect(headers).to_have_count(before - 1)
     # (an export says which columns were hidden when it was made)
-    with page.expect_download() as download:
-        challenges.get_by_role("button", name="Export JSON").click()
-    assert len(json.loads(download.value.path().read_text(encoding="utf-8"))["hidden_drivers"]) == 1
+    download = click_download(challenges.get_by_role("button", name="Export JSON"))
+    assert len(json.loads(download.path().read_text(encoding="utf-8"))["hidden_drivers"]) == 1
     expect(columns.locator("summary")).to_have_text(f"Columns ({drivers - 1} of {drivers})")
     hidden = query(page).get("challenges-hide")
     assert hidden and len(hidden) == 1, hidden
     page.reload()
     ready(page)
-    expect(challenges.locator("thead th")).to_have_count(before - 1)
-    columns = challenges.locator("details.results-columns")
+    expect(headers).to_have_count(before - 1)
     columns.locator("summary").click()
-    columns.get_by_role("checkbox").first.check()
-    expect(challenges.locator("thead th")).to_have_count(before)
+    boxes.first.check()
+    expect(headers).to_have_count(before)
     assert "challenges-hide" not in query(page)
     # The breakdowns of the rows shown, and their links into the filters.
     insights = more.locator("details.results-insights")
@@ -259,20 +270,22 @@ def check_tables(page, url):
     expect(more.locator(".results-you")).to_contain_text("Try next:")
     assert more.locator(".results-you a").get_attribute("href").find("challenge=") > 0
     expect(page.locator("#results-summary tfoot")).to_contain_text("You")
+    # Among these two completions, a model failed only On your bumper on the guarded track.
+    flagger = challenges.locator("#challenges-row-flagger")
+    expect(flagger.locator(".you-cell")).to_have_text("✓ completed")
     challenges.get_by_role("combobox", name=re.compile("practice", re.I)).select_option("beat")
-    for index in range(rows.count()):
-        cell = rows.nth(index).locator(".you-cell")
-        if cell.count():
-            expect(cell).to_contain_text("completed")
+    expect(flagger).to_have_count(0)
+    expect(rows).to_have_count(1)
+    expect(rows).to_have_attribute("id", "challenges-row-on-your-bumper")
+    expect(rows.locator(".you-cell")).to_have_text("✓ completed")
     challenges.get_by_role("button", name="Reset filters").click()
     # Markdown of the table shown, and the export header.
     challenges.get_by_role("button", name="Copy as Markdown").click()
     expect(challenges.locator(".results-action-status")).to_have_text(
         re.compile("Markdown copied|Copy the selected text")
     )
-    with page.expect_download() as download:
-        challenges.get_by_role("button", name="Export JSON").click()
-    exported = json.loads(download.value.path().read_text(encoding="utf-8"))
+    download = click_download(challenges.get_by_role("button", name="Export JSON"))
+    exported = json.loads(download.path().read_text(encoding="utf-8"))
     assert exported["format"] == "jev-results-export/1" and exported["rows_available"] == total, list(exported)
     assert exported["hidden_drivers"] == [] and exported["track"] == "guarded", list(exported)
     # The city grid: breakdowns, and a folded list wherever routes failed.
@@ -292,9 +305,24 @@ def check_tables(page, url):
     for index in range(folded):
         assert not city.locator("details.city-failures").nth(index).evaluate("node => node.open")
     assert city.locator("details.city-failures summary").first.inner_text().strip()
-    with page.expect_download() as download:
-        city.get_by_role("button", name="Export JSON").click()
-    assert json.loads(download.value.path().read_text(encoding="utf-8"))["kind"] == "city"
+    download = click_download(city.get_by_role("button", name="Export JSON"))
+    assert json.loads(download.path().read_text(encoding="utf-8"))["kind"] == "city"
+
+    # Only Haiku failed these two drives. The breakdowns and their filters follow the visible columns.
+    page.locator("#results-version").select_option("v5")
+    track = page.locator("#results-open")
+    columns = track.locator("details.results-columns")
+    columns.locator("summary").click()
+    columns.get_by_role("checkbox", name="Claude Haiku").uncheck()
+    expect(track.locator(".results-hardest button")).to_have_text(["After midnight"])
+    insights = page.locator("#results-open-more .results-insights")
+    insights.locator("summary").click()
+    insights.get_by_role("button", name="all passed 61").click()
+    for drive in ("flagger", "blind-left"):
+        expect(track.locator(f"#open-row-{drive} .row-agreement")).to_have_text("All 3 drivers passed")
+    track.get_by_role("button", name="Reset filters").click()
+    insights.get_by_role("button", name="verdicts split on 1").click()
+    expect(track.locator("tbody tr")).to_have_attribute("id", "open-row-after-midnight")
     print(
         "✓ k3 results: search marks and syntax, row links, columns, breakdowns, head to head, you, exports", flush=True
     )
@@ -303,30 +331,61 @@ def check_tables(page, url):
 def check_lists(page, url):
     from playwright.sync_api import expect
 
-    page.goto(url + "/results?suite=legacy")
+    page.goto(url + "/results?suite=legacy&replays-track=invalid")
     ready(page)
     port = page.evaluate("location.port")
     replays = page.locator("#results-replay")
-    expect(replays.locator("pre").first).to_contain_text(f"--port {port} ")
-    driver = replays.get_by_role("combobox", name="Terminal replay driver")
-    ids = driver.locator("option").evaluate_all("nodes => nodes.map((node) => node.value).filter(Boolean)")
-    driver.select_option(ids[0])
-    replays.get_by_role("searchbox").fill("challenges")
-    assert query(page)["replays-driver"] == [ids[0]], query(page)
-    assert query(page)["replays-query"] == ["challenges"], query(page)
+    commands = replays.locator("pre")
+    expect(commands.first).to_contain_text(f"--port {port} ")
+    all_commands = commands.all_text_contents()
+    search = replays.get_by_role("searchbox")
+    script = replays.get_by_role("button", name="Download as a script")
+    filters = {"driver": "jev", "suite": "v5", "track": "open", "engine": "node v22.23.5"}
+    fields = {key: replays.get_by_role("combobox", name=f"Terminal replay {key}") for key in filters}
+
+    def check_selection(expected, selected):
+        for key, field in fields.items():
+            expect(field).to_have_value(filters[key] if selected else "")
+        expect(search).to_have_value("challenges" if selected else "")
+        expect(commands).to_have_text(expected)
+        count = f"Showing {len(expected)} of {len(all_commands)} terminal replays"
+        expect(replays.locator('.results-toolbar [role="status"]')).to_have_text(count)
+        download = click_download(script)
+        assert download.suggested_filename == "jev-replays.sh"
+        body = download.path().read_text(encoding="utf-8")
+        assert body.startswith("#!/usr/bin/env bash\n") and "set -euo pipefail" in body, body[:200]
+        assert [line for line in body.splitlines() if "--replay " in line] == expected
+        assert f'echo "Replayed {len(expected)} recording' in body, body[-300:]
+
+    # A suite change starts a history entry. Filtering updates only that entry.
+    page.locator("#results-version").select_option("v5")
+    for key, value in filters.items():
+        fields[key].select_option(value)
+    search.fill("challenges")
+    filtered = commands.all_text_contents()
+    assert 0 < len(filtered) < len(all_commands)
+    page.go_back()
+    check_selection(all_commands, False)
+    assert query(page) == {"suite": ["legacy"], "replays-track": ["invalid"]}
+    page.go_forward()
+    check_selection(filtered, True)
+    params = query(page)
+    assert params["suite"] == ["v5"] and params["replays-query"] == ["challenges"], params
+    assert all(params[f"replays-{key}"] == [value] for key, value in filters.items()), params
     page.reload()
     ready(page)
-    replays = page.locator("#results-replay")
-    expect(replays.get_by_role("combobox", name="Terminal replay driver")).to_have_value(ids[0])
-    expect(replays.get_by_role("searchbox")).to_have_value("challenges")
+    expect(fields["driver"]).to_have_value("jev")
+    expect(search).to_have_value("challenges")
+    for key in ("suite", "track", "engine"):
+        fields[key].select_option("")
     # (the list's search takes the tables' syntax: an exclusion shows the rest)
-    with_word = replays.locator("pre").count()
-    replays.get_by_role("searchbox").fill("")
-    shown = replays.locator("pre").count()
-    replays.get_by_role("searchbox").fill("-challenges")
-    expect(replays.locator("pre")).to_have_count(shown - with_word)
-    replays.get_by_role("searchbox").fill("")
-    assert shown > 0
+    with_word = commands.count()
+    search.fill("")
+    shown = commands.count()
+    search.fill("-challenges")
+    expect(commands).to_have_count(shown - with_word)
+    search.fill("")
+    assert 0 < with_word < shown
     # (the long lists scroll in place, reached by keyboard, so the page's end stays near)
     for name in ("Terminal replays", "Result source files"):
         region = page.get_by_role("region", name=name)
@@ -343,14 +402,8 @@ def check_lists(page, url):
         return found;
     }""")
     assert not stray, stray
-    with page.expect_download() as download:
-        replays.get_by_role("button", name="Download as a script").click()
-    assert download.value.suggested_filename == "jev-replays.sh"
-    script = download.value.path().read_text(encoding="utf-8")
-    assert script.startswith("#!/usr/bin/env bash\n") and "set -euo pipefail" in script, script[:200]
-    assert script.count("--replay ") == shown and f'echo "Replayed {shown} recording' in script, script[-300:]
-    replays.get_by_role("searchbox").fill("no recording is called this")
-    expect(replays.get_by_role("button", name="Download as a script")).to_be_disabled()
+    search.fill("no recording is called this")
+    expect(script).to_be_disabled()
     # The source inventory: totals, data checks, kinds and the paths shown.
     sources = page.locator("#results-sources")
     expect(sources.locator(".results-digest")).to_contain_text(re.compile(r"This file holds \d+ runs · \d+ drives"))
@@ -365,9 +418,8 @@ def check_lists(page, url):
     sources.get_by_role("button", name="Copy the paths shown").click()
     expect(sources.locator(".results-action-status")).to_have_text(re.compile("Paths copied|Copy the selected text"))
     # The whole results file downloads as the page read it.
-    with page.expect_download() as download:
-        sources.get_by_role("button", name="Download the results file").click()
-    saved = json.loads(download.value.path().read_text(encoding="utf-8"))
+    download = click_download(sources.get_by_role("button", name="Download the results file"))
+    saved = json.loads(download.path().read_text(encoding="utf-8"))
     assert saved == page.evaluate("async () => (await fetch('/api/results')).json()")
     # Runs published since the last visit are named once.
     page.evaluate(
@@ -386,22 +438,54 @@ def check_lists(page, url):
 def check_replay(page, url):
     from playwright.sync_api import expect
 
-    # Playback with Skip stops on passes over the time the car stands still.
+    # Follow the label on the cached chart through to the bitmap the player actually displays.
+    page.add_init_script("""if (new URLSearchParams(location.search).get('replay') === 'jev-flagger') {
+      const proto = CanvasRenderingContext2D.prototype, {fillText, drawImage} = proto;
+      const labels = new WeakMap();
+      proto.fillText = function(text, ...args) {
+        if (String(text).startsWith('Peak ')) labels.set(this.canvas, text);
+        return fillText.call(this, text, ...args);
+      };
+      proto.drawImage = function(source, ...args) {
+        const result = drawImage.call(this, source, ...args);
+        if (this.canvas.matches('.published-replay-sparkline')) this.canvas.peakLabel = labels.get(source);
+        return result;
+      };
+    }""")
     page.goto(url + "/results?suite=legacy&replay=jev-flagger&at=0#replay-heading")
     skip = page.get_by_role("checkbox", name="Skip stops")
     expect(skip).to_be_visible(timeout=60_000)
-    stop = page.evaluate(
+    stop, peak, loss, kmh = page.evaluate(
         """async () => {
-      const { stopIntervals } = await import('/js/ui/replay-tools.js');
+      const { driveStats, stopIntervals } = await import('/js/ui/replay-tools.js');
       const replay = await (await fetch('/replays/jev-flagger.json')).json();
-      return stopIntervals(replay.frames).sort((a, b) => b.seconds - a.seconds)[0];
+      const stop = stopIntervals(replay.frames).sort((a, b) => b.seconds - a.seconds)[0];
+      const {top, brake} = driveStats(replay.frames);
+      return [stop, Math.round(top.kmh / 1.609344), (brake.kmh_per_s / 1.609344).toFixed(1), top.kmh];
     }"""
     )
+    unit = page.get_by_role("combobox", name="Speed unit")
+    chart = page.locator(".published-replay-sparkline")
+    brake = page.get_by_role("button", name="Go to hardest braking")
+
+    def check_mph():
+        expect(unit).to_have_value("mph")
+        expect(chart).to_have_js_property("peakLabel", f"Peak {peak} mph")
+        expect(brake).to_have_attribute("title", f"{loss} mph lost per second")
+
+    unit.select_option("mph")
+    check_mph()
+    page.locator(".published-replay-more summary").click()
+    download = click_download(page.get_by_role("button", name="Download path CSV"))
+    with download.path().open(encoding="utf-8-sig") as path:
+        rows = csv.DictReader(path)
+        assert max(abs(float(row["Speed (km/h)"])) for row in rows) == kmh
+    # The next load honours the saved unit. Skip stops passes over the time the car stands still.
     assert stop["seconds"] > 3, stop
-    skip.check()
     page.goto(f"{url}/results?suite=legacy&replay=jev-flagger&at={stop['from'] + 0.2:.2f}#replay-heading")
-    skip = page.get_by_role("checkbox", name="Skip stops")
     expect(skip).to_be_visible(timeout=60_000)
+    check_mph()
+    unit.select_option("km/h")
     skip.check()
     page.get_by_role("button", name="Play replay").click()
     page.wait_for_function(
@@ -414,9 +498,9 @@ def check_replay(page, url):
     page.get_by_role("link", name=re.compile("^Compare: Claude Haiku")).click()
     cursor = page.locator(".published-comparison-cursor")
     expect(cursor).to_contain_text("Claude Haiku is 5.4 km/h faster", timeout=60_000)
-    page.get_by_role("combobox", name="Speed unit").select_option("mph")
+    unit.select_option("mph")
     expect(cursor).to_contain_text("Claude Haiku is 3.4 mph faster")
-    print("✓ k3 results: skipped stops and the paired speed difference in mph", flush=True)
+    print("✓ k3 results: skipped stops, chart, braking and paired speed difference in mph", flush=True)
 
 
 def check_failed_load(page, url):
@@ -451,22 +535,32 @@ def check_commit_pin(page, url):
         body = response.text().replace("<head>", f'<head><meta name="jev-commit" content="{sha}">', 1)
         route.fulfill(response=response, body=body)
 
-    page.route(re.compile(r"/results(\?.*)?$"), with_commit)
-    page.goto(url + "/results?suite=legacy")
-    ready(page)
-    links = page.locator("#results-sources li a")
-    assert links.count() > 0
-    hrefs = links.evaluate_all("nodes => nodes.map((node) => node.href)")
-    assert all(f"/blob/{sha}/" in href for href in hrefs), hrefs[:3]
-    built = page.locator("#results-footer a").first
-    expect(built).to_have_text(sha[:7])
-    assert built.get_attribute("href").endswith(f"/commit/{sha}")
-    page.unroute(re.compile(r"/results(\?.*)?$"))
-    # Without a build commit the links name main and the footer names no commit.
-    page.goto(url + "/results?suite=legacy")
-    ready(page)
-    assert "/blob/main/" in page.locator("#results-sources li a").first.get_attribute("href")
-    expect(page.locator("#results-footer")).not_to_contain_text("built from")
+    address = url + "/results?suite=legacy&decisions=jev-open%2Fflagger&replay=jev-flagger"
+    page.route(address, with_commit, times=1)
+    for ref in (sha, "main"):
+        page.goto(address)
+        ready(page)
+        hrefs = page.locator("#results-sources li a").evaluate_all("nodes => nodes.map(node => node.href)")
+        assert hrefs and all(f"/blob/{ref}/" in href for href in hrefs), hrefs[:3]
+        footer = page.locator("#results-footer")
+        if ref == sha:
+            built = footer.locator("a").first
+            expect(built).to_have_text(sha[:7])
+            assert built.get_attribute("href").endswith(f"/commit/{sha}")
+        else:
+            expect(footer).not_to_contain_text("built from")
+        gallery = page.locator("#published-replay").get_by_role("link", name="Source recording")
+        expect(gallery).to_have_attribute("href", re.compile(f"/blob/{ref}/data/recordings/jev-open-"))
+        # Comparing recordings from different revisions keeps each simulation's historical commit.
+        sources = page.locator(".decision-sources")
+        for count in (1, 2):
+            if count == 2:
+                page.locator("#decision-with").select_option("jev-guarded")
+            for folder in ("results", "recordings"):
+                expect(sources.locator(f'a[href*="/blob/{ref}/data/{folder}/"]')).to_have_count(count)
+            for commit in ("a616469", "dcfc663")[:count]:
+                link = sources.get_by_role("link", name=f"Simulation {commit}")
+                expect(link).to_have_attribute("href", re.compile(f"/commit/{commit}"))
     print("✓ k3 results: source links and the footer follow the build commit", flush=True)
 
 
@@ -512,8 +606,4 @@ def check(url, chromium=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--url", default="http://127.0.0.1:8322")
-    parser.add_argument("--chromium")
-    args = parser.parse_args()
-    sys.exit(0 if check(args.url.rstrip("/"), args.chromium) else 1)
+    raise SystemExit(browser_main(check))

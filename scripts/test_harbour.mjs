@@ -1,36 +1,9 @@
-// The harbour edge from the coast layer (jev/osm/coast.py; static/js/render/harbour.js): the sea, quays,
-// wharves, railings, bollards, lamps, moored boats and waterfront apron are laid out from map data only, stay off the
-// streets and out of the water where they belong, cost at most four draws, draw no random numbers, and
-// leave the map's fingerprint (recordings, benchmarks, replays) as it was.
+// Render the harbour edge from the map pack's coast layer.
 import fs from "node:fs";
-import { registerHooks } from "node:module";
 import assert from "./safe_assert.mjs";
+import "./render_actor_test_support.mjs";
 
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
-const context = new Proxy(
-  {},
-  {
-    get: (target, key) =>
-      key in target ? target[key] : () => ({ addColorStop() {}, data: new Uint8ClampedArray(4), putImageData() {} }),
-    set: (target, key, value) => {
-      target[key] = value;
-      return true;
-    },
-  },
-);
-globalThis.document ??= {
-  createElement: () => ({ width: 1, height: 1, getContext: () => context }),
-  querySelector: () => null,
-};
-
+const { ShaderLib } = await import("three");
 const { MapData } = await import("../static/js/map/mapdata.js");
 const { names, readPreparedMap } = await import("./drive_lab_maps.mjs");
 const { mapFingerprint, simulatedPack } = await import("../static/js/brain/recording.js");
@@ -91,7 +64,7 @@ Math.random = () => {
   assert.ok(nearest < 160, `a quay lies beside the Lower Water Street view (${nearest.toFixed(0)} m)`);
   const wet = waterMask(seaBodies(map), 3);
   assert.ok(wet(1000, -100) && !wet(pose.x, pose.y), "the harbour is east of the street, the street is dry");
-  // nothing stands on a street, and every boat floats clear of the wharves
+  // nothing stands on a street, and every boat floats in the harbour
   for (const p of [...plan.posts, ...plan.lamps, ...plan.bollards])
     assert.ok(
       streetClearance(map, p.x, p.y) > 0.5,
@@ -139,6 +112,17 @@ Math.random = () => {
   assert.ok(meshes.length <= 4, `the harbour is at most four draws (${meshes.length})`);
   assert.equal(meshes.filter((m) => m.castShadow).length, 1, "only the iron and boats cast shadows");
   assert.ok(group.userData.counts.boats === plan.boats.length, "counts match the plan");
+  const deck = meshes.find((m) => m.geometry.hasAttribute("aDeck"));
+  const { aDeck, normal } = deck.geometry.attributes;
+  assert.equal([...new Set(aDeck.array)].sort().join(), "0,1,2", "plain stone, timber and granite paving");
+  for (let i = 0; i < aDeck.count; i++)
+    if (normal.getY(i) === 0) assert.equal(aDeck.getX(i), 0, "vertical sides are plain");
+  const shader = { ...ShaderLib.standard, uniforms: {} };
+  deck.material.onBeforeCompile(shader);
+  assert.match(shader.vertexShader, /vDeck\s*=\s*aDeck/);
+  const fragment = shader.fragmentShader.replace(/\s+/g, "");
+  assert.ok(fragment.includes("if(vDeck>0.5&&vDeck<1.5){floatplank="), "only timber gets plank seams");
+  assert.ok(/\}elseif\(vDeck>1\.5\)\{[^}]*floatsett=/.test(fragment), "the granite branch is exclusive");
   checks += 1;
 }
 

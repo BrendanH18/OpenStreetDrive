@@ -4,7 +4,8 @@ Slow down, move over (BC Motor Vehicle Act Regulations s. 47.02): in a free driv
 at the roadside with their lights flashing at any time (`?roadside=0` takes them off), each in two
 bays of a street's right-hand parking lane, 150 to 450 m from the car and out of its sight, for 2.5
 to 6 minutes, leaving once the car is well away: a tow truck (amber lights) in front of the car it is
-about to tow, or a police car (red and blue) behind the car it has pulled over. They are parked cars
+about to tow, or a police car (red and blue) behind the car it has pulled over. A new stop skips bays
+where a long vehicle approaching a turn would swing into either parked vehicle. They are parked cars
 that never pull out or open a door, so traffic, cyclists and collisions treat them as such. Passing
 one going its way, from 30 m short of its rear until past it, the limit is 40 km/h (70 where the
 street's is 80 or more): traffic keeps to it in every lane from 40 m before that, and Rules keeps to

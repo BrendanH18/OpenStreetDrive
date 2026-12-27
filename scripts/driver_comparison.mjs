@@ -37,6 +37,7 @@ export function publishedDrives(leaderboard, track, selected, authored = []) {
 // A saved comparison (check_driver.mjs --out comparison.json.gz), read again without driving
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const driveKey = ({ map, id }) => JSON.stringify([map, id]);
 
 // Check the shape check_driver.mjs writes, so a wrong file fails with what is missing.
 export function readComparison(value) {
@@ -47,9 +48,14 @@ export function readComparison(value) {
   for (const [track, entry] of tracks) {
     if (track !== "guarded" && track !== "open") throw new Error(`Unknown track "${track}" in the comparison.`);
     if (!isObject(entry) || !Array.isArray(entry.drives)) throw new Error(`The ${track} track has no drives.`);
-    for (const [i, drive] of entry.drives.entries())
+    const seen = new Set();
+    for (const [i, drive] of entry.drives.entries()) {
       if (!isObject(drive) || typeof drive.id !== "string" || typeof drive.pass !== "boolean")
         throw new Error(`The ${track} track drive ${i + 1} needs an id and a boolean verdict.`);
+      const key = driveKey(drive);
+      if (seen.has(key)) throw new Error(`The ${track} track contains a duplicate drive ${key}.`);
+      seen.add(key);
+    }
   }
   return value;
 }
@@ -157,8 +163,8 @@ export function comparisonDelta(before, after) {
   for (const [name, entry] of Object.entries(after.tracks)) {
     const earlier = before.tracks[name];
     if (!earlier) continue;
-    const old = new Map(earlier.drives.map((drive) => [`${drive.map}/${drive.id}`, drive]));
-    const now = new Map(entry.drives.map((drive) => [`${drive.map}/${drive.id}`, drive]));
+    const old = new Map(earlier.drives.map((drive) => [driveKey(drive), drive]));
+    const now = new Map(entry.drives.map((drive) => [driveKey(drive), drive]));
     tracks[name] = {
       fixed: [...now].filter(([key, drive]) => drive.pass && old.get(key)?.pass === false).map(([, drive]) => drive.id),
       broken: [...now]

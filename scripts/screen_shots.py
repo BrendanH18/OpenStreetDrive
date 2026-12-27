@@ -18,8 +18,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -126,11 +128,22 @@ FAILED = progress("""
   await app.finishDrive('finished');
 """)
 CLEAN = progress("""
-  for (let i = 0; i < 60 && !app.drive.finished; i++) app.advance(5, 20);
-  await new Promise(done => setTimeout(done, 400));
-  const mine = { ...JSON.parse(localStorage.getItem('jev-fsd-drives-v1'))[0], driver: 'manual' };
+  const { challengeById } = await import('/js/lab/challenges.js');
+  const { readHistory } = await import('/js/sim/drive-score.js');
+  const challenge = challengeById(new URLSearchParams(location.search).get('challenge'));
+  const { drive } = app;
+  for (let t = 0; t < (challenge.limit_s ?? 300) && !drive.finished; t += 5) app.advance(5, 20);
+  if (drive.finished !== 'arrived') throw Error(app.simulationError || `Rules did not arrive on ${challenge.id}`);
+  await app.finishDrive('arrived');
+  const [saved] = readHistory();
+  if (saved?.config?.challenge !== challenge.id || saved.recording_id !== app.recorder.recordingId ||
+      saved.driver !== 'rules' || saved.status !== 'arrived') throw Error(`Missing saved Rules drive for ${challenge.id}`);
+  const clean = challenge.roadTest
+    ? (await import('/js/lab/examiner.js')).examine(challenge, saved).pass
+    : (await import('/js/lab/practice.js')).challengeFailures(challenge, saved)?.length === 0 && !saved.resets;
+  if (!clean) throw Error(`Rules did not pass ${challenge.id}`);
+  const mine = { ...saved, driver: 'manual', practice: { outcome: challenge.roadTest ? 'passed' : 'completed', saved: true } };
   report.remember?.();
-  mine.practice = { outcome: mine.config.challenge.startsWith('road-test') ? 'passed' : 'completed', saved: true };
   report.show(mine, true);
 """)
 # (the library fades in)
@@ -253,22 +266,67 @@ def free_port():
         return s.getsockname()[1]
 
 
+def stop_server(process):
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def serve(tree):
     """Start the app from a tree and return (process, address) once it answers."""
     port = free_port()
     env = {**os.environ, "PORT": str(port), "JEV_FSD_QUIET": "1"}
     process = subprocess.Popen([sys.executable, "server.py"], cwd=tree, env=env, stdout=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
-    for _ in range(120):
-        if process.poll() is not None:
-            break
-        try:
-            urllib.request.urlopen(url, timeout=2).close()
-            return process, url
-        except OSError:
-            time.sleep(0.25)
-    process.kill()
-    raise SystemExit(f"screen_shots: the server in {tree} did not start")
+    try:
+        for _ in range(120):
+            if process.poll() is not None:
+                break
+            try:
+                urllib.request.urlopen(url, timeout=2).close()
+                return process, url
+            except OSError:
+                time.sleep(0.25)
+        raise SystemExit(f"screen_shots: the server in {tree} did not start")
+    except BaseException:
+        stop_server(process)
+        raise
+
+
+@contextmanager
+def serve_revisions(versions):
+    """Serve ordered (label, checkout Path or Git ref) pairs, closing each server before its tree."""
+    with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+        urls = []
+        for index, (label, ref) in enumerate(versions):
+            if isinstance(ref, Path):
+                tree = ref
+            else:
+                tree = Path(temporary) / f"tree-{index}"
+                subprocess.run(["git", "worktree", "add", "--detach", "-f", str(tree), ref], cwd=ROOT, check=True)
+                stack.callback(
+                    subprocess.run, ["git", "worktree", "remove", "--force", str(tree)], cwd=ROOT, check=False
+                )
+            process, url = serve(tree)
+            stack.callback(stop_server, process)
+            urls.append((label, url))
+        yield urls, Path(temporary)
+
+
+@contextmanager
+def comparison_servers(base, *, after_first=False, allow_checkout=False):
+    """Yield ordered (label, URL) pairs for this tree and an optional baseline."""
+    versions = [("after", ROOT)]
+    if base:
+        before = Path(base).resolve() if allow_checkout and Path(base, "server.py").exists() else str(base)
+        versions.append(("before", before))
+        if not after_first:
+            versions.reverse()
+    with serve_revisions(versions) as (urls, _):
+        yield urls
 
 
 def broken_shader(message):
@@ -295,8 +353,12 @@ def shoot(url, name, screen, path, quality):
         # (a shader that does not compile leaves its meshes out of the picture and only logs an error)
         page.on("console", lambda message: errors.append(message.text[:4000]) if broken_shader(message) else None)
         try:
-            page.goto(url + address, wait_until="domcontentloaded")
-            app = address.startswith("/?")
+            response = page.goto(url + address, wait_until="domcontentloaded")
+            if response is None:
+                raise Error(f"{address}: no response")
+            if not response.ok:
+                raise Error(f"{address}: HTTP {response.status}")
+            app = urllib.parse.urlsplit(address).path == "/"
             if app:
                 page.wait_for_function("!!window.__jev?.advance")
                 page.evaluate(STILL)
@@ -316,6 +378,18 @@ def shoot(url, name, screen, path, quality):
     return errors
 
 
+def positive_int(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be positive")
+    return value
+
+
+def shot_size(text):
+    width, height = map(positive_int, text.lower().split("x"))
+    return width, height
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", type=Path, default=Path(".shots"))
@@ -325,7 +399,7 @@ def main():
     parser.add_argument("--drive", action="store_true", help="drive a few seconds on each --page screen first")
     parser.add_argument("--phone", action="store_true", help="take each --page screen as a phone")
     parser.add_argument("--base", help="also photograph this commit")
-    parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    parser.add_argument("--jobs", type=positive_int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--jpeg", type=int, default=82, help="JPEG quality")
     parser.add_argument("--list", action="store_true", help="print the screen names and stop")
     args = parser.parse_args()
@@ -336,6 +410,10 @@ def main():
     screens = {k: v for k, v in SCREENS.items() if any(k.startswith(name) for name in wanted)} if wanted else {}
     for entry in args.page:
         name, _, address = entry.partition("=")
+        if not name.strip() or Path(name).name != name or not address.startswith(("/", "?")):
+            parser.error("--page needs NAME=PATH, for example bench=/bench")
+        if name in screens:
+            parser.error(f"duplicate screen name: {name}")
         screens[name] = (PHONE if args.phone else DESKTOP, address, args.drive, args.js, args.phone)
     if not wanted and not args.page:
         screens = SCREENS
@@ -343,34 +421,17 @@ def main():
         parser.error("no screen has that name (--list prints them)")
     args.out.mkdir(parents=True, exist_ok=True)
 
-    servers, failed = [], False
-    with tempfile.TemporaryDirectory() as temporary:
-        try:
-            trees = [("after", ROOT)]
-            if args.base:
-                before = Path(temporary) / "base"
-                subprocess.run(
-                    ["git", "worktree", "add", "--detach", "-f", str(before), args.base], cwd=ROOT, check=True
-                )
-                trees.insert(0, ("before", before))
-            jobs = []
-            for label, tree in trees:
-                process, url = serve(tree)
-                servers.append(process)
-                for name, screen in screens.items():
-                    file = args.out / (f"{name}.{label}.jpg" if args.base else f"{name}.jpg")
-                    jobs.append((url, name, screen, file, args.jpeg))
-            with ThreadPoolExecutor(args.jobs) as pool:
-                for job, errors in zip(jobs, pool.map(lambda job: shoot(*job), jobs)):
-                    print(f"{job[3]}{': ' + '; '.join(errors) if errors else ''}", flush=True)
-                    failed = failed or bool(errors)
-        finally:
-            for process in servers:
-                process.terminate()
-            if args.base:
-                subprocess.run(
-                    ["git", "worktree", "remove", "--force", str(Path(temporary) / "base")], cwd=ROOT, check=False
-                )
+    failed = False
+    with comparison_servers(args.base) as servers:
+        jobs = []
+        for label, url in servers:
+            for name, screen in screens.items():
+                file = args.out / (f"{name}.{label}.jpg" if args.base else f"{name}.jpg")
+                jobs.append((url, name, screen, file, args.jpeg))
+        with ThreadPoolExecutor(args.jobs) as pool:
+            for job, errors in zip(jobs, pool.map(lambda job: shoot(*job), jobs)):
+                print(f"{job[3]}{': ' + '; '.join(errors) if errors else ''}", flush=True)
+                failed = failed or bool(errors)
     return 1 if failed else 0
 
 

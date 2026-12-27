@@ -16,14 +16,12 @@ import argparse
 import base64
 import json
 import os
-import subprocess
 import sys
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from screen_shots import DRIVE, ROOT, STILL, TIMEOUT_MS, serve
+from screen_shots import DRIVE, ROOT, STILL, TIMEOUT_MS, comparison_servers
 
 HOURS = "06:30,08:00,12:00,15:30,17:45,19:30,21:00,23:00"
 WEATHERS = "dry,rain,fog,snow"
@@ -68,7 +66,7 @@ CELL = """([hour, width]) => {
   const s = small.getContext("2d");
   s.imageSmoothingQuality = "high";
   s.drawImage(copy, 0, 0, small.width, small.height);
-  return { image: small.toDataURL("image/jpeg", 0.88), ground: measure(0.45, 1), all: measure(0, 1),
+  return { image: small.toDataURL("image/jpeg", 0.88), ground: measure(0.5, 1), all: measure(0, 1),
     sun: view.atmosphere.elevationDeg };
 }"""
 
@@ -183,32 +181,14 @@ def main():
         maps = [entry["id"] for entry in MAP_CATALOG]
     args.out.mkdir(parents=True, exist_ok=True)
 
-    servers = []
-    with tempfile.TemporaryDirectory() as temporary:
-        try:
-            trees = [("after", ROOT)]
-            if args.base:
-                before = Path(temporary) / "base"
-                subprocess.run(
-                    ["git", "worktree", "add", "--detach", "-f", str(before), args.base], cwd=ROOT, check=True
-                )
-                trees.insert(0, ("before", before))
-            jobs = []
-            for label, tree in trees:
-                process, url = serve(tree)
-                servers.append(process)
-                # (half the hours to a page, so a sheet takes half as long)
-                parts = [part for part in (args.hours[::2], args.hours[1::2]) if part]
-                jobs += [(url, (label, m, w, p), args) for m in maps for w in args.weathers.split(",") for p in parts]
-            with ThreadPoolExecutor(args.jobs) as pool:
-                cells = [cell for part in pool.map(lambda job: street(*job), jobs) for cell in part]
-        finally:
-            for process in servers:
-                process.terminate()
-            if args.base:
-                subprocess.run(
-                    ["git", "worktree", "remove", "--force", str(Path(temporary) / "base")], cwd=ROOT, check=False
-                )
+    with comparison_servers(args.base) as servers:
+        jobs = []
+        # (half the hours to a page, so a sheet takes half as long)
+        parts = [part for part in (args.hours[::2], args.hours[1::2]) if part]
+        for label, url in servers:
+            jobs += [(url, (label, m, w, p), args) for m in maps for w in args.weathers.split(",") for p in parts]
+        with ThreadPoolExecutor(args.jobs) as pool:
+            cells = [cell for part in pool.map(lambda job: street(*job), jobs) for cell in part]
     order = {weather: i for i, weather in enumerate(args.weathers.split(","))}
     for map_key in maps:
         own = sorted(

@@ -37,9 +37,9 @@ Modules are in `static/js/sim/`; every feature's record is in `static/js/sim/fea
 | [Following distance](following-distance.md) | followingDistance | followingdistance | following.js | followingPolicy | — | — |
 | [Red-light runners](red-light-runners.md) | redRunners | redrunners | red-light-runner.js | runnerThreat | fresh_green_conflicts | redRunnersSeen |
 | [Sun glare](sun-glare.md) | sunGlare | sunglare | sun-glare.js | glareFor, glareCeiling | glare_speeding_seconds | sunGlareSeen |
-| [Driveway reversers](driveway-reversers.md) | driveways | driveways | driveway-reversers.js | reverserConflict | reversing_conflicts | drivewaysSeen |
+| [Driveway reversers](driveway-reversers.md) | driveways | driveways | driveway-reversers.js | reverserConflict, needsReverserClearance | reversing_conflicts | drivewaysSeen |
 | [Potholes](potholes.md) | potholes | potholes | potholes.js | safeSpeed, wheelRoom | pothole_hits | potholesSeen |
-| [Ball, then a child](ball-chase.md) | balls | balls | ball-chase.js | ballCover | ball_warnings_ignored | ballsSeen |
+| [Ball, then a child](ball-chase.md) | balls | balls | ball-chase.js | warningStands, coverSpeed | ball_warnings_ignored | ballsSeen |
 | [Geese](geese.md) | geese | geese | geese.js | geeseConflict | wildlife_conflicts | geeseSeen |
 | [Tailgaters](tailgaters.md) | tailgaters | tailgaters | tailgaters.js | tailgaterThreat | brake_checks | tailgatersSeen |
 | [Black ice](black-ice.md) | ice | ice | black-ice.js | safeSpeed, easeToward, iceLimit | ice_overspeed | iceSeen |

@@ -66,7 +66,7 @@ export class NoticeLog {
     if (!message) return null;
     const newest = this.entries[0];
     let entry;
-    if (newest && newest.text === message && newest.kind === kind && t - newest.t <= this.mergeS) {
+    if (newest && newest.text === message && newest.kind === kind && t >= newest.t && t - newest.t <= this.mergeS) {
       newest.count++;
       newest.t = t;
       entry = newest;

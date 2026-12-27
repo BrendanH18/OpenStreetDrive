@@ -1,22 +1,18 @@
-// Emergency vehicles: an ambulance or fire truck with its siren on, and everyone giving way to it.
-// Who it calls on, what the car senses and plans, what models are told, traffic pulling over,
-// closed-loop drives with Rules and the audit.
-// node --experimental-default-type=module scripts/test_emergency.mjs
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt } = await import("../static/js/map/mapdata.js");
+import { parkingPack, resample } from "./junction_fixtures.mjs";
+import assert, { assertFields, near } from "./safe_assert.mjs";
+const { MapData, joinLanes, pointAt } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
+const { Vehicle, CAR, AMBULANCE, BIKE, DELIVERY_VAN } = await import("../static/js/sim/vehicle.js");
+const { reserveSlot } = await import("../static/js/sim/parking.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { decide, driveForYields } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { emergencyCall, evOffset, pullOverOffset } = await import("../static/js/sim/emergency.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
@@ -25,58 +21,9 @@ const { obbOverlap } = await import("../static/js/sim/collision.js");
 // beside it, arms 200 m long: w, e, n, s. West Street (w-e) is the larger road; nothing has a sign.
 const ARM = 200,
   HALF = 1.6;
-const ARMS = { w: 180, e: 0, n: 90, s: -90 };
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
 function junction({ lanes: count = 1 } = {}) {
-  const offsets = Array.from({ length: count }, (_, i) => HALF + i * 3.2),
-    outer = count * 3.2 + 2.1;
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [];
-  for (const [arm, deg] of Object.entries(ARMS))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const [arm] of Object.entries(ARMS))
-    for (const [id, from, to] of [
-      [`${arm}_in`, arm, "c"],
-      [`${arm}_out`, "c", arm],
-    ]) {
-      const pts = [ends[from], ends[to]],
-        [rx, ry] = right(...pts);
-      edges.push({
-        id,
-        from,
-        to,
-        pts,
-        length: ARM,
-        lanes: count,
-        lane_width: 3.2,
-        lane_offsets: offsets,
-        asphalt: [-outer, outer],
-        parking: [2.1, 2.1],
-        cls: arm === "w" || arm === "e" ? "secondary" : "residential",
-        limit: 11.1,
-        oneway: false,
-        name: arm === "w" || arm === "e" ? "West Street" : "North Street",
-      });
-      offsets.forEach((d, idx) => lanes.push({ edge: id, idx, pts: pts.map(([x, y]) => [x + rx * d, y + ry * d]) }));
-    }
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
+  const offsets = Array.from({ length: count }, (_, i) => HALF + i * 3.2);
+  const map = new MapData(parkingPack(ARM, { offsets }));
   const routeData = {
     id: "east",
     polyline: resample(joinLanes(map.lane("w_in", 0).pts, map.lane("e_out", 0).pts)),
@@ -87,17 +34,7 @@ function junction({ lanes: count = 1 } = {}) {
   };
   return { map, routeData };
 }
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
-}
-const FRONT = (() => {
-  const c = new Vehicle(0, 0, 0, 0);
-  return c.spec.length - c.spec.rearOverhang;
-})();
+const FRONT = CAR.length - CAR.rearOverhang;
 const J = junction();
 
 // The car with its front at x = `front` going east at `v`, on its route along West Street (in its
@@ -114,11 +51,6 @@ function setup({ front = -120, v = 10, j = J } = {}) {
   return { world, fleet };
 }
 const J2 = junction({ lanes: 2 });
-const decide = (world) => {
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  return { snap, candidates, ...simulateAll(candidates, snap, world) };
-};
 const rules = new RulesBrain();
 
 {
@@ -133,9 +65,6 @@ const rules = new RulesBrain();
     "one-way: along the left",
   );
   assert.ok(Math.abs(pullOverOffset(oneway, 0, 1.9, true) - 0.3) < 1e-9, "not the curb lane: the lane's edge");
-  console.log(
-    "✓ it drives astride the centre line; others pull over to the edge of their lane or into an empty parking lane",
-  );
 }
 
 {
@@ -164,9 +93,6 @@ const rules = new RulesBrain();
   );
   ev.siren = false;
   assert.equal(emergencyCall(world.ego, ev), null, "no siren");
-  console.log(
-    "✓ it calls on vehicles ahead of it either way and on side streets, not ones it has passed or that follow it",
-  );
 }
 
 {
@@ -202,7 +128,6 @@ const rules = new RulesBrain();
   world.ego.v = 0;
   const over = buildSnapshot(world).emergency;
   assert.ok(Math.abs(over.bumper_to_stop_m) < 0.01, `stops where it is: ${over.bumper_to_stop_m}`);
-  console.log("✓ coming up behind, the car plans to pull over and stop, and Rules does");
 }
 
 {
@@ -231,7 +156,6 @@ const rules = new RulesBrain();
     d.clearing && d.bumper_to_stop_m >= 5.3 + 1 - 4 + FRONT - 0.01,
     `clears it: stops ${d.bumper_to_stop_m} m on`,
   );
-  console.log("✓ it stops short of a junction, or clears it first when too close to stop");
 }
 
 {
@@ -240,9 +164,7 @@ const rules = new RulesBrain();
   fleet.emergency.dispatch({ relation: "behind", kind: "fire_truck" });
   const { snap, candidates, eligible, rejected } = decide(world);
   const state = toJevState(snap, candidates, { rejected });
-  assert.equal(state.emergency_vehicle.kind, "fire truck");
-  assert.equal(state.emergency_vehicle.pull_over, true);
-  assert.equal(state.emergency_vehicle.coming_from, "behind");
+  assertFields(state.emergency_vehicle, { kind: "fire truck", pull_over: true, coming_from: "behind" });
   const clause = situationClauses(snap).find((c) => c.includes("fire truck"));
   assert.ok(clause?.includes("`pull_over`") && clause.startsWith("A fire truck"), clause);
   const { questions } = buildQuestions(snap, eligible);
@@ -254,23 +176,12 @@ const rules = new RulesBrain();
   const prompt = buildLlmPrompt(snap, { state, questions });
   assert.ok(prompt.messages[0].content.includes("Choose `pull_over`"));
   assert.ok(prompt.expect.candidate.includes("pull_over"));
-  console.log("✓ decision models and LLMs get the vehicle, a situation line, `pull_over` and a motion criterion");
 }
 
 // Run the world with Rules driving the route; returns what happened.
-function drive(world, fleet, seconds, each = () => {}) {
-  const autopilot = new Autopilot(world);
-  autopilot.setBrain("rules");
-  autopilot.setEnabled(true);
+function drive(world, fleet, seconds, each) {
   const out = { minV: Infinity, maxRight: 0, failed: 0, collisions: 0, overlaps: 0 };
-  for (let k = 0; k < seconds * 60; k++) {
-    stepWorld({ world, fleet, autopilot }, 1 / 60, world.t * 1000);
-    for (const e of world.events) if (e.type === "failed_to_yield") out.failed++;
-    each(world, out);
-    if (!autopilot.enabled) break;
-  }
-  out.collisions = world.violations.collisions;
-  out.arrived = !autopilot.enabled;
+  out.arrived = driveForYields(world, fleet, seconds, out, each);
   out.t = world.t;
   return out;
 }
@@ -298,8 +209,7 @@ function drive(world, fleet, seconds, each = () => {}) {
     `stopped ${stoppedAt}, passed ${passedAt}`,
   );
   assert.equal(touched, false, "never touched");
-  assert.equal(out.failed, 0);
-  assert.equal(out.collisions, 0);
+  assertFields(out, { failed: 0, collisions: 0 });
   assert.ok(out.arrived, `arrived by ${out.t}`);
   assert.equal(world.violations.deadlock_overrides, 0);
   console.log(
@@ -327,15 +237,11 @@ function drive(world, fleet, seconds, each = () => {}) {
   });
   assert.ok(stoppedRight >= 0.25, `pulled toward the 0.3 m lane-edge target before stopping: ${stoppedRight}`);
   assert.ok(fastest < 3, `only crawls forward to steer over: ${fastest} m/s`);
-  assert.equal(out.failed, 0);
-  assert.equal(out.collisions, 0);
-  console.log(
-    "✓ from rest beside parked cars, Rules leaves room to steer to the lane edge before stopping for the ambulance",
-  );
+  assertFields(out, { failed: 0, collisions: 0 });
 }
 
 // A traffic car with its rear axle at x (on West Street, going east unless `west`), straight on.
-function trafficCar(world, fleet, id, x, { v = 9, west = false } = {}) {
+function trafficCar(world, fleet, id, x, { v = 9, west = false, preplan = true } = {}) {
   const edge = !west ? "w_in" : x > 0 ? "e_in" : "w_out",
     lane = world.map.lane(edge, 0),
     s = !west ? ARM + x : x > 0 ? ARM - x : -x;
@@ -350,27 +256,15 @@ function trafficCar(world, fleet, id, x, { v = 9, west = false } = {}) {
     waiting: 0,
   });
   car.path = new NpcPath(world.map, fleet.random);
-  car.path.start(edge, 0, s, edge === "w_out" ? [] : [[west ? "w_out" : "e_out", 0]]);
+  car.path.start(edge, 0, s, !preplan || edge === "w_out" ? [] : [[west ? "w_out" : "e_out", 0]]);
   fleet.vehicles.push(car);
   return car;
 }
 
-for (const followingDistance of [false, true]) {
-  // traffic gives way too: a car ahead going the same way and one coming the other way pull over
-  // and stop, and the ambulance threads between them without touching either
-  const { world, fleet } = setup({ front: -190, v: 0 });
-  world.followingDistance = followingDistance;
-  // Off the streets but near enough to keep the ambulance active. A remote ego retires it
-  // after 10 s, even while it is still moving through this fixture.
-  world.ego.x = -120;
-  world.ego.y = 40;
-  const ahead = trafficCar(world, fleet, "ahead", -120, { v: 9 });
-  const oncoming = trafficCar(world, fleet, "oncoming", -20, { v: 9, west: true });
-  const ev = fleet.emergency.dispatch({ relation: "behind", kind: "ambulance", distance: 1 });
-  assert.equal(ev === null, true, "nothing to dispatch past with the car off the streets");
+function respondingAmbulance(world, fleet, s) {
   const lane = world.map.lane("w_in", 0),
-    p = pointAt(lane.pts, lane.cum, 10);
-  const amb = new Vehicle(p[0], 0, 0, 13, (await import("../static/js/sim/vehicle.js")).AMBULANCE);
+    p = pointAt(lane.pts, lane.cum, s);
+  const amb = new Vehicle(p[0], 0, 0, 13, AMBULANCE);
   Object.assign(amb, {
     id: "ambulance_t",
     kind: "ambulance",
@@ -386,8 +280,84 @@ for (const followingDistance of [false, true]) {
     blockedFor: 0,
   });
   amb.path = new NpcPath(world.map, fleet.random);
-  amb.path.start("w_in", 0, 10, [["e_out", 0]]);
+  amb.path.start("w_in", 0, s, [["e_out", 0]]);
   fleet.vehicles.push(amb);
+  return amb;
+}
+
+{
+  const { featureObstacle } = await import("../static/js/sim/features/index.js");
+  for (const [siren, transferred] of [
+    [true, false],
+    [false, true],
+  ]) {
+    const { world, fleet } = setup();
+    const amb = fleet.emergency.dispatch({ relation: "behind", kind: "ambulance", distance: 70 });
+    const slot = { edge: "w_in", curb: "right", x: amb.x + 35, y: -HALF - 2.65, reserved: null, occupant: null };
+    world.parked.slots.push(slot);
+    const schedule = () => {
+      fleet.nextPark = 0;
+      fleet.manageTraffic(1 / 60);
+    };
+    amb.siren = siren;
+    schedule();
+    assert.ok(fleet.vehicles.includes(amb) && !amb.parking && !slot.reserved, `parking with siren=${siren}`);
+    assert.equal(featureObstacle(amb)?.noParking?.(amb), true);
+    // A stale reservation may already have changed hands when the vehicle leaves.
+    reserveSlot(world.map, slot, amb);
+    amb.parking = { slot };
+    if (transferred) reserveSlot(world.map, slot, world.ego);
+    world.ego.x = amb.x + 221;
+    amb.age = 11;
+    fleet.emergency.retire();
+    assert.equal(fleet.vehicles.includes(amb), false);
+    if (transferred) assert.equal(slot.reserved?.owner === world.ego, true);
+    else {
+      assert.equal(slot.reserved === null, true);
+      const car = trafficCar(world, fleet, "parking", amb.x, { v: amb.v });
+      schedule();
+      assert.equal(slot.reserved?.owner === car, true, "the same bay is available to an ordinary car");
+    }
+  }
+}
+
+for (const [kind, target, withCar] of [
+  ["ambulance", 0, false],
+  ["fire_truck", 0, true],
+  ["ambulance", 2, true],
+]) {
+  const { world, fleet } = setup({ front: -20, v: 0 });
+  fleet.target = target;
+  const ev = fleet.emergency.dispatch({ relation: "behind", kind, distance: 160 });
+  near(world.ego.x - ev.x, 160);
+  const van = Object.assign(new Vehicle(-HALF, 152, -Math.PI / 2, 8, DELIVERY_VAN), {
+    id: "van_away",
+    kind: "delivery_van",
+  });
+  fleet.vehicles.push(van);
+  const far = withCar && trafficCar(world, fleet, "far", world.ego.x + 151, { west: true });
+  world.parked.add(Object.assign(new Vehicle(40, -HALF - 2.65), { id: "leaving", edge: "e_out", curb: "right" }));
+  const leaving = fleet.maybePullOut();
+  assert.ok(leaving?.pull && fleet.vehicles.includes(leaving));
+  assert.ok(ev.age < 10 && ev.siren && fleet.vehicles.includes(ev), `a pull-out cancelled the ${kind}`);
+  assert.ok(fleet.vehicles.includes(van), "a released delivery van stays in traffic");
+  if (withCar) assert.equal(fleet.vehicles.includes(far), target === 2, "only ordinary cars count toward the target");
+}
+
+for (const followingDistance of [false, true]) {
+  // traffic gives way too: a car ahead going the same way and one coming the other way pull over
+  // and stop, and the ambulance threads between them without touching either
+  const { world, fleet } = setup({ front: -190, v: 0 });
+  world.followingDistance = followingDistance;
+  // Off the streets but near enough to keep the ambulance active. A remote ego retires it
+  // after 10 s, even while it is still moving through this fixture.
+  world.ego.x = -120;
+  world.ego.y = 40;
+  const ahead = trafficCar(world, fleet, "ahead", -120, { v: 9 });
+  const oncoming = trafficCar(world, fleet, "oncoming", -20, { v: 9, west: true });
+  const ev = fleet.emergency.dispatch({ relation: "behind", kind: "ambulance", distance: 1 });
+  assert.equal(ev === null, true, "nothing to dispatch past with the car off the streets");
+  const amb = respondingAmbulance(world, fleet, 10);
   let aheadStopped = false,
     oncomingStopped = false,
     aheadRight = 0,
@@ -473,7 +443,6 @@ for (const followingDistance of [false, true]) {
   }
   assert.ok(amb.blockedFor > 6 || !amb.siren, "held up behind the car");
   assert.equal(blockFails, 1, "standing in the lane, it held the fire truck up");
-  console.log("✓ the audit counts a car that keeps going, and one that holds the vehicle up in its lane, once each");
 }
 
 {
@@ -519,9 +488,6 @@ for (const followingDistance of [false, true]) {
   assert.equal(touched, false);
   assert.equal(out.collisions, 0);
   assert.ok(out.arrived, `arrived by ${out.t.toFixed(1)} s`);
-  console.log(
-    "✓ where a fire truck cannot get by, the car drives on ahead of it once it has held it up, without failing to yield",
-  );
 }
 
 {
@@ -540,11 +506,64 @@ for (const followingDistance of [false, true]) {
   });
   assert.ok(right > 3.2 + 1.2, `moved ${right.toFixed(2)} m right`);
   assert.ok(ahead && ahead.id === amb.id, "the ambulance on the centre line is ahead of it");
-  assert.equal(out.failed, 0);
-  assert.equal(out.collisions, 0);
-  console.log(
-    "✓ on a street with two lanes each way the car moves into the curb lane to pull over, and keeps back from the ambulance on the centre line",
-  );
+  assertFields(out, { failed: 0, collisions: 0 });
+}
+
+{
+  // The ambulance has passed, still responding at 10 m/s along the centre line.
+  const front = -170;
+  const options = { front, v: 0, j: J2 };
+  const free = buildSnapshot(setup(options).world).target.v;
+  assert.ok(free > 10, "free to drive faster than the ambulance");
+  for (const [gap, target] of [
+    [25, 0],
+    [90, 5],
+    [151, free],
+  ]) {
+    const { world, fleet } = setup(options);
+    const amb = respondingAmbulance(world, fleet, ARM + front + gap + AMBULANCE.rearOverhang);
+    amb.v = 10;
+    const snap = buildSnapshot(world);
+    assert.equal(snap.emergency === null, true);
+    if (gap > 150) assert.equal(snap.emergency_ahead === null, true);
+    else near(snap.emergency_ahead?.gap_m, gap);
+    near(snap.target.v, target, 1e-9, `${gap} m behind the ambulance`);
+  }
+}
+
+for (const joined of [true, false]) {
+  // The next block starts 153 m from the rear axle, just beyond the ordinary plan.
+  // At a dead end the same two blocks touch on the map but have no shared node.
+  const pack = parkingPack(ARM, { offsets: [0], parking: 0 });
+  pack.edges = pack.edges.filter((e) => e.id === "w_in" || e.id === "e_out");
+  pack.lanes = pack.lanes.filter((l) => l.edge === "w_in" || l.edge === "e_out");
+  for (const e of pack.edges) e.oneway = true;
+  if (!joined) {
+    pack.nodes.push({ id: "end", x: 0, y: 0 });
+    pack.edges.find((e) => e.id === "w_in").to = "end";
+  }
+  const world = new World(new MapData(pack), { parked: 0, pedestrians: 0 });
+  const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
+  Object.assign(world.ego, { x: 61.8, y: 0, psi: 0, v: 0 });
+  const state = fleet.random.getState();
+  const car = trafficCar(world, fleet, "follower", -153, { preplan: false });
+  const amb = fleet.emergency.dispatch({ relation: "behind", kind: "ambulance", distance: 60 });
+  world.ego.x = 10.2; // hold the ambulance still on the second block
+  car.v = amb.v = 0;
+  const gap = () => amb.x - amb.spec.rearOverhang - car.front[0];
+  near(gap(), 149.6);
+  for (let k = 0; k < 240; k++) {
+    fleet.step(1 / 60);
+    world.t += 1 / 60;
+  }
+  near(amb.x, 1.8);
+  if (joined) {
+    near(gap(), 149.6, 1e-9, "traffic stays back across the edge boundary");
+    amb.x += 0.41;
+    assert.equal(fleet.emergency.ahead(car, car.path, car.path.s + FRONT) === null, true, "150.01 m across the join");
+  } else assert.ok(car.x > -150, "an ambulance beyond a dead end is off our path");
+  assert.equal(car.path.edges.length, 1, "looking ahead does not commit the next turn");
+  assert.equal(fleet.random.getState(), state, "looking ahead leaves the next turn draw untouched");
 }
 
 {
@@ -553,39 +572,8 @@ for (const followingDistance of [false, true]) {
   const { world, fleet } = setup({ front: -190, v: 0, j: J2 });
   world.ego.x = -400;
   world.ego.y = 400;
-  const lane = world.map.lane("w_in", 0),
-    p = pointAt(lane.pts, lane.cum, 120);
-  const car = new Vehicle(p[0], p[1], 0, 9);
-  Object.assign(car, {
-    id: "inner",
-    v0: 9,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-  });
-  car.path = new NpcPath(world.map, fleet.random);
-  car.path.start("w_in", 0, 120, [["e_out", 0]]);
-  fleet.vehicles.push(car);
-  const lp = pointAt(lane.pts, lane.cum, 20);
-  const amb = new Vehicle(lp[0], 0, 0, 13, (await import("../static/js/sim/vehicle.js")).AMBULANCE);
-  Object.assign(amb, {
-    id: "ambulance_t",
-    kind: "ambulance",
-    siren: true,
-    side: -HALF,
-    age: 0,
-    v0: 15,
-    driver: { aMax: 2.2, b: 3, s0: 3, T: 0.9, react: 0.3, lcRate: 0 },
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-    blockedBy: null,
-    blockedFor: 0,
-  });
-  amb.path = new NpcPath(world.map, fleet.random);
-  amb.path.start("w_in", 0, 20, [["e_out", 0]]);
-  fleet.vehicles.push(amb);
+  const car = trafficCar(world, fleet, "inner", 120 - ARM);
+  const amb = respondingAmbulance(world, fleet, 20);
   fleet.emergency.retire = () => {}; // (the driven car is off the streets)
   let right = 0,
     clear = false,
@@ -594,7 +582,7 @@ for (const followingDistance of [false, true]) {
     fleet.step(1 / 60);
     world.t += 1 / 60;
     right = Math.max(right, -car.y - HALF);
-    const gap = amb.x - amb.spec.rearOverhang - (car.x + 3.6);
+    const gap = amb.x - amb.spec.rearOverhang - (car.x + FRONT);
     if (gap > 40) clear = true;
     if (clear) closest = Math.min(closest, gap);
   }
@@ -603,7 +591,7 @@ for (const followingDistance of [false, true]) {
   // and does not close in on one standing 123 m ahead
   amb.frozen = 1e9;
   amb.v = 0;
-  car.x = amb.x - amb.spec.rearOverhang - 123 - 3.6;
+  car.x = amb.x - amb.spec.rearOverhang - 123 - FRONT;
   car.y = -HALF - 3.2;
   car.v = 0;
   car.path.start("w_in", 1, ARM + car.x, [["e_out", 1]]);
@@ -613,65 +601,59 @@ for (const followingDistance of [false, true]) {
     world.t += 1 / 60;
   }
   assert.ok(car.x - start < 0.5, `stayed back: moved ${(car.x - start).toFixed(2)} m`);
-  console.log("✓ traffic moves into the curb lane to pull over, and hangs back from the ambulance once it has gone by");
 }
 
 {
   // a car that stands in its lane without pulling over fails to yield when the ambulance gets past
   // it anyway
   const { world, fleet } = setup({ front: -120, v: 0 });
-  fleet.emergency.dispatch({ relation: "behind", kind: "ambulance", distance: 70 });
-  let failed = 0;
+  const amb = fleet.emergency.dispatch({ relation: "behind", kind: "ambulance", distance: 70 });
+  let failed = 0,
+    passed = false;
   for (let k = 0; k < 25 * 60; k++) {
+    const behind = amb.center[0] < world.ego.center[0];
     stepWorld({ world, fleet, autopilot: { enabled: false, step() {} }, input: {} }, 1 / 60, world.t * 1000);
-    for (const e of world.events) if (e.type === "failed_to_yield") failed++;
+    for (const e of world.events) {
+      if (e.type !== "failed_to_yield") continue;
+      assertFields(e, { to: "emergency vehicle", with: amb.id });
+      assert.ok(behind && amb.center[0] >= world.ego.center[0], "counted when the centres crossed");
+      assert.ok(amb.siren && fleet.vehicles.includes(amb));
+      failed++;
+    }
+    if (!passed && amb.x - amb.spec.rearOverhang > world.ego.front[0]) {
+      assert.ok(amb.siren && fleet.vehicles.includes(amb), "still responding as its rear clears the car");
+      passed = true;
+    }
   }
   assert.equal(failed, 1);
-  console.log("✓ the audit counts a car that stands in its lane while the vehicle gets past it");
+  assert.ok(passed, "the ambulance got past the stopped car");
+  assert.equal(world.violations.collisions, 0);
 }
 
 {
   // a contraflow cyclist (sim/contraflow.js) riding on along an ordinary street is in its way too
   const { world, fleet } = setup({ front: -120, v: 0 });
   Object.assign(world.ego, { x: 0, y: -150, psi: -Math.PI / 2 });
-  const lane = world.map.lane("w_in", 0),
-    p = pointAt(lane.pts, lane.cum, 10);
-  const { AMBULANCE, BIKE } = await import("../static/js/sim/vehicle.js");
-  const amb = new Vehicle(p[0], 0, 0, 13, AMBULANCE);
-  Object.assign(amb, {
-    id: "ambulance_t",
-    kind: "ambulance",
-    siren: true,
-    side: -HALF,
-    age: 0,
-    v0: 15,
-    driver: { aMax: 2.2, b: 3, s0: 3, T: 0.9, react: 0.3, lcRate: 0 },
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-    blockedBy: null,
-    blockedFor: 0,
-  });
-  amb.path = new NpcPath(world.map, fleet.random);
-  amb.path.start("w_in", 0, 10, [["e_out", 0]]);
-  fleet.vehicles.push(amb);
+  const amb = respondingAmbulance(world, fleet, 10);
   const rider = Object.assign(new Vehicle(amb.x + 50, 0, 0, 0, BIKE), { id: "contra_t", kind: "bike", contra: true });
   world.contraflow.riders.push(rider);
-  let touched = false;
+  let approached = false;
   for (let k = 0; k < 12 * 60; k++) {
     fleet.step(1 / 60);
     world.t += 1 / 60;
-    if (obbOverlap(amb.obb(), rider.obb(), 0)) touched = true;
+    assert.ok(amb.siren && fleet.vehicles.includes(amb), "the ambulance is still responding");
+    if (amb.v > 1 && amb.x > rider.x - 25 && amb.x < rider.x) approached = true;
+    assert.equal(obbOverlap(amb.obb(), rider.obb(), 0), false, "the ambulance never touches the cyclist");
   }
-  assert.equal(touched, false, "the ambulance never touches the cyclist");
-  console.log("✓ an ambulance keeps clear of a contraflow cyclist in its way");
+  assert.ok(approached, "the ambulance closed at least half the distance to the cyclist");
+  const stoppedShort = amb.v < 0.1 && amb.front[0] < rider.x - rider.spec.rearOverhang;
+  assert.ok(stoppedShort || amb.x - amb.spec.rearOverhang > rider.front[0], "stopped short or passed clear");
 }
 
 {
   // City rain s1-9: route lookahead has rounded away, but the physical
   // approach still leads across the siren's path until the car begins its turn.
   const { world } = setup({ front: -20, v: 0 });
-  const { AMBULANCE } = await import("../static/js/sim/vehicle.js");
   const ev = Object.assign(new Vehicle(0, 30, -Math.PI / 2, 4, AMBULANCE), {
     id: "crossing_siren",
     kind: "ambulance",
@@ -694,6 +676,50 @@ for (const followingDistance of [false, true]) {
   assert.equal(buildSnapshot(world).emergency?.id, ev.id, "planned corners must not release the obligation early");
   world.ego.psi = -Math.PI / 2;
   assert.equal(buildSnapshot(world).emergency === null, true, "turning away physically ends the call");
-  console.log("✓ a rounded route corner cannot hide a siren still crossing the physical approach");
+}
+
+{
+  const { holdsUp, leadsEmergency, emergencyLead } = await import("../static/js/sim/emergency.js");
+  const { auditEmergency } = await import("../static/js/sim/emergency-audit.js");
+  for (const pulled of [false, true]) {
+    const { world, fleet } = setup({ front: -60, v: 0 });
+    const ev = fleet.emergency.dispatch({ relation: "behind", kind: "fire_truck", distance: 60 });
+    ev.v = 0;
+    const first = trafficCar(world, fleet, "first", ev.x + 12, { west: true, v: 0 });
+    // A car across both lanes further ahead closes the passing gap, outside the 15 m blocking window.
+    const crossing = new Vehicle(ev.x + 30, -1, Math.PI / 2, 0);
+    const hz = 64; // Exact fractions of a second at the 3 s and 6 s boundaries.
+    const wait = (ticks = 1) => {
+      for (let i = 0; i < ticks; i++) {
+        fleet.emergency.step(ev, 1 / hz, [world.ego, ...fleet.vehicles, crossing]);
+        world.t += 1 / hz;
+      }
+      auditEmergency(world, world.roadInfo());
+    };
+    const ego = world.ego;
+    wait(7 * hz);
+    assert.equal(holdsUp(ev, first, 6), true);
+    assert.equal(holdsUp(ev, ego, 0), false);
+    ego.x = ev.x + 9;
+    if (pulled) ego.y -= 0.3;
+    wait();
+    assert.equal(holdsUp(ev, ego, 0), true);
+    first.x = ev.x - 20;
+    wait(3 * hz - 1);
+    assert.equal(ev.blockedFor, 10, "the truck's wait continues across a change of blockers");
+    assert.equal(ev.blockedBy.length, 1);
+    assert.equal(holdsUp(ev, first, 0), false);
+    assert.equal(leadsEmergency(ev, ego), false, "exactly 3 s");
+    assert.equal(emergencyLead(world, ev), false);
+    wait();
+    assert.equal(leadsEmergency(ev, ego), true);
+    assert.equal(emergencyLead(world, ev), pulled);
+    wait(3 * hz - 1);
+    assert.equal(holdsUp(ev, ego, 6), false, "exactly 6 s");
+    assert.equal(world.violations.failed_to_yield, 0);
+    wait();
+    assert.equal(holdsUp(ev, ego, 6), true);
+    assert.equal(world.violations.failed_to_yield, pulled ? 0 : 1);
+  }
 }
 process.exit(0);

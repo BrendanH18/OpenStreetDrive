@@ -22,6 +22,7 @@ export default {
   seen: "amberLightsSeen",
   buildAt: "early",
   build: (_world, { enabled }) => !!enabled,
+  resetContact: (world) => world.ego.amberChoices?.clear(),
   observeSignal(world, control, edge, rc, past, crossed) {
     const inter = world.amberLights ? world.map.intersections.get(control.id) : null;
     if (!inter || !world.visibility.canSee(world.ego, inter.x, inter.y)) return null;
@@ -182,7 +183,8 @@ export default {
     name: counter,
     label: "Ignored a safe amber stop or sped up to beat the light",
     failure: "failed to stop safely for amber",
-    examinerRemark: "Continued on amber when there was room to stop safely",
+    examinerRemark: "Continued on amber with room to stop safely or sped up to beat the light",
+    examinerIncident: "amber_light",
     category: "right_of_way",
     eventType: "amber_light",
   },

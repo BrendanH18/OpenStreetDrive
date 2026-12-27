@@ -11,6 +11,7 @@ import { setFacadeRelief, setMaxAnisotropy } from "./textures.js";
 import { naturalLawn, setLawnDetail } from "./lawn.js";
 import { setRoadDetail } from "./road-surface.js";
 import { PostFX, QUALITY } from "./post.js";
+import { presetPixelRatio } from "./adaptive-resolution.js";
 import { atmosphereFor, lighting, updateNightMaterials } from "./atmosphere.js";
 import { GroundReflection, MIRROR_SKIP_LAYER } from "./reflection.js";
 import { buildBackdrop, tintBackdrop } from "./backdrop.js";
@@ -32,7 +33,8 @@ import { inspectScene } from "./scene-inspection.js";
 import { sceneCensus } from "./scene-census.js";
 import { describeAtmosphere } from "./atmosphere-report.js";
 import { setNightQuality } from "./night-lights.js";
-import { estimateGPUMemory, viewTargets } from "./gpu-memory.js";
+import { shaderNoise } from "./shader-noise.js";
+import { estimateGPUMemory } from "./gpu-memory.js";
 import { TONE_MAPPING } from "./tone.js";
 
 export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
@@ -119,12 +121,12 @@ export const SUN_CASCADES = CASCADES_PATCHED
       { half: 130, ahead: 110, every: 4 },
     ]
   : [{ half: 70, ahead: 0, every: 1 }];
-// Shadow map size per cascade for each quality preset (Ultra no longer needs one 4096² map).
 // Below this key-light intensity (moonlight behind cloud) shadows are invisible and are not drawn.
 export const FAINT_KEY = 0.06;
 // Seconds for the exposure to adapt most of the way to a new light.
 export const EXPOSURE_ADAPT_S = 0.6;
-export const CASCADE_MAP = { low: 1024, high: 2048, ultra: 2048 };
+// Shadow map size per cascade for each quality preset.
+export const CASCADE_MAP = Object.fromEntries(Object.entries(QUALITY).map(([name, q]) => [name, q.shadowMap]));
 
 // Aerial perspective. Exponential fog thins with height, so rooftops and towers rise out of a fog
 // bank (the denser the fog, the shallower its layer), and in lit materials the fog toward the key
@@ -143,12 +145,7 @@ const FOG_PATCH = {
 	}
 	// Thick fog lies in banks: denser over some blocks, thinner over others, from noise at the
 	// middle and the end of the ray (FOG_BANK_M across), so it thickens and clears as you drive.
-	float fogBankHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
-	float fogBankNoise( vec2 p ) {
-		vec2 i = floor( p ), f = fract( p );
-		f = f * f * ( 3.0 - 2.0 * f );
-		return mix( mix( fogBankHash( i ), fogBankHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( fogBankHash( i + vec2( 0.0, 1.0 ) ), fogBankHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-	}
+	${shaderNoise("fogBank")}
 	float fogBanks( float density ) {
 		float k = smoothstep( 0.006, 0.018, density );
 		if ( k <= 0.0 ) return 1.0;
@@ -660,8 +657,7 @@ export class SceneView {
     setLawnDetail(this.quality);
     setRoadDetail(this.quality);
     setFacadeRelief(this.quality); // (Low draws the facades without their traced relief)
-    const dpr = window.devicePixelRatio;
-    const pixelRatio = Number.isFinite(dpr) && dpr > 0 ? Math.min(dpr, q.pixelRatio) : 1;
+    const pixelRatio = presetPixelRatio(this.quality, window.devicePixelRatio ?? 1);
     if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
     const shadowMap = CASCADE_MAP[this.quality];
     for (const light of this.shadowLights()) {
@@ -916,7 +912,12 @@ export class SceneView {
   // shot on screen when that view is up.
   cameraState() {
     this.camera.updateMatrixWorld();
-    const state = describeCamera(this.camera, { mode: this.mode, look: this.camLook });
+    let look = this.viewedAim ?? this.camLook;
+    if (this.blend?.active) {
+      const distance = this.camera.position.distanceTo(look);
+      look = new THREE.Vector3(0, 0, -distance).applyMatrix4(this.camera.matrixWorld);
+    }
+    const state = describeCamera(this.camera, { mode: this.mode, look });
     if (this.mode === "cinematic") state.shot = this.cinematic.info();
     return state;
   }
@@ -982,7 +983,9 @@ export class SceneView {
     this.snapCamera = true; // (the new view's own rig starts settled, not from the last one's place)
   }
 
-  updateCamera(ego, dt) {
+  updateCamera(ego, dt, photoMode = this.stillFrame) {
+    this.cameraCut = false;
+    this.stillFrame = photoMode;
     // A car whose position or heading is not a finite number (a failed step) has nowhere to put a
     // camera: keep the last good view. One such frame used to turn the eased camera position into
     // NaN for good, leaving a blank scene until the view was changed.
@@ -1015,8 +1018,7 @@ export class SceneView {
     if (this.mode === "cinematic") {
       this.sight ??= (from, to) => openShare(this.chaseObstacles, from, to, { slim: true, pad: 0.15 }) === 1;
       const shot = this.cinematic.pose(ego, dt, this.vehicleHeight, motion, this.chaseObstacles ? this.sight : null);
-      target.set(shot.position[0], shot.position[2], -shot.position[1]);
-      look.set(shot.look[0], shot.look[2], -shot.look[1]);
+      place(shot);
       fov = shot.fov;
       if (shot.cut) this.snapCamera = true;
       lerp = 1 - shot.lag ** dt;
@@ -1095,11 +1097,11 @@ export class SceneView {
         this.chaseDistance ?? 1,
         this.camera.aspect,
       );
-      target.set(pose.position[0], pose.position[2], -pose.position[1]);
-      look.set(pose.look[0], pose.look[2], -pose.look[1]);
+      place(pose);
       fov = pose.fov;
     }
     if (this.snapCamera !== false) {
+      this.cameraCut = !this.blend?.active;
       this.snapCamera = false;
       this.camPos.copy(target);
       this.camLook.copy(look);
@@ -1225,12 +1227,17 @@ export class SceneView {
     return this.detailScale;
   }
 
+  // Actors batch before prepareFrame. Both use the current lens at the preset's full resolution.
+  get projection() {
+    return projectionScale(this.camera, this.drawingBufferSize?.y / (this.resolutionScale ?? 1));
+  }
+
   // [inward, outward] metres at which the preset in use swaps a `kind` of actor for its cheaper shape
   // (far-detail.js), under the user's own detail scale; null where it never does, as in photo mode.
   farRange(kind) {
     const preset = this.stillFrame ? null : this.farTable?.[kind];
     if (!preset) return null;
-    const size = this.projection ?? 1;
+    const size = this.projection;
     return detailLimits([NEVER], this.detailScale ?? 1, preset, KEEP_M / size)[0].map((m) => m * size);
   }
 
@@ -1268,7 +1275,7 @@ export class SceneView {
       shadows: this.shadowReport(),
       scenery: this.lodReport(),
       census: sceneCensus(this.scene),
-      memory: estimateGPUMemory(this.scene, { targets: viewTargets(this) }),
+      memory: estimateGPUMemory(this.scene, { view: this }),
       inspection: {
         clean: inspection.clean,
         errors: inspection.errors,
@@ -1294,13 +1301,11 @@ export class SceneView {
     }
     this.sky.material.uniforms.cloudTime.value = lighting.time.value;
     this.camera.updateMatrixWorld();
+    this.stillFrame = photoMode;
     this.actorsInReach?.(); // (feature-views.js: the camera may have moved since the actors were placed)
     // Select detail once from the viewing camera. A mirrored camera must not change the meshes
     // between the reflection, shadow and main passes within the same frame.
-    // (a resolution lowered for a slow device keeps the preset's detail: adaptive-resolution.js)
-    const projection = projectionScale(this.camera, this.drawingBufferSize?.y / (this.resolutionScale ?? 1));
-    this.projection = projection;
-    this.stillFrame = photoMode;
+    const projection = this.projection;
     setFarShadows(this.cascades, !!this.farTable?.farShadows && !photoMode);
     for (const lod of this.sceneryLODs) {
       let root = lod;

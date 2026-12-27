@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
 import { OPEN_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
 import { canonicalJson, driverKind, hashText, mapFingerprint, simulatedPack } from "../static/js/brain/recording.js";
-import { isMain, readJson } from "./cli_tools.mjs";
+import { isMain, markdownCell, readJson } from "./cli_tools.mjs";
+import { isCommit, isId } from "./recording_artifacts.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -208,8 +209,7 @@ export function replayReadiness(
   const issues = [];
   if (manifest.source_dirty !== false)
     issues.push("The run was made on a checkout with uncommitted changes, so no checkout reproduces it exactly.");
-  if (!/^[0-9a-f]{40}$/.test(manifest.source_commit ?? ""))
-    issues.push("The manifest names no full source commit to check out.");
+  if (!isCommit(manifest.source_commit)) issues.push("The manifest names no full source commit to check out.");
   else if (current.source_commit !== manifest.source_commit)
     issues.push(
       `Check out ${manifest.source_commit} (this checkout is at ${current.source_commit ?? "an unknown commit"}).`,
@@ -220,7 +220,13 @@ export function replayReadiness(
     issues.push(
       `Use ${manifest.engine.replace(/^node /, "Node ")} (running ${current.engine.replace(/^node /, "Node ")}).`,
     );
-  else if (text(manifest.engine_version) && manifest.engine_version !== current.engine_version)
+  if (manifest.format === "jev-run-manifest/2" && !isId(manifest.engine_version))
+    issues.push("The manifest names no V8 build.");
+  else if (
+    manifest.engine === current.engine &&
+    text(manifest.engine_version) &&
+    manifest.engine_version !== current.engine_version
+  )
     issues.push(`Use the V8 build ${manifest.engine_version} (running ${current.engine_version}).`);
   return {
     driver: manifest.driver ?? null,
@@ -241,18 +247,17 @@ export function replayReadiness(
 // The readiness of several artifacts as a Markdown table: driver, suite, commit, engine, whether it
 // replays here and what to change first.
 export function readinessMarkdown(entries) {
-  const cell = (text) =>
-    String(text ?? "—")
-      .replace(/[\r\n]+/g, " ")
-      .replaceAll("|", "&#124;");
+  const cell = (text) => markdownCell(text ?? "—");
   const lines = [
     "| Artifact | Driver | Suite | Commit | Engine | Replays here | To change |",
     "|---|---|---|---|---|---|---|",
   ];
-  for (const [file, r] of entries)
+  for (const [file, r] of entries) {
+    const commit = isCommit(r.source_commit) ? r.source_commit.slice(0, 12) : null;
     lines.push(
-      `| ${cell(file)} | ${cell(r.driver)} | ${cell(r.suite_version)} | ${cell(r.source_commit?.slice(0, 12))} | ${cell(r.engine)} | ${r.ready ? "yes" : "no"} | ${cell(r.issues?.length ? r.issues.join(" ") : "—")} |`,
+      `| ${cell(file)} | ${cell(r.driver)} | ${cell(r.suite_version)} | ${cell(commit)} | ${cell(r.engine)} | ${r.ready ? "yes" : "no"} | ${cell(r.issues?.length ? r.issues.join(" ") : "—")} |`,
     );
+  }
   return `${lines.join("\n")}\n`;
 }
 

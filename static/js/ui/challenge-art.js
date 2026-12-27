@@ -177,11 +177,11 @@ function bike(x, y, turn, colour = WATCH) {
     1.35,
   );
 }
-const goose = (x, y, scale = 1) =>
+const goose = (x, y, scale = 1, turn = -90) =>
   at(
     x,
     y,
-    -90,
+    turn,
     ellipse(0, 0, 7, 4.4, "#c3ab8a") +
       rect(5, -1, 7, 2, "#14100c", 'rx="1"') +
       circle(12.4, 0, 2.2, "#14100c") +
@@ -353,16 +353,7 @@ function street(p, { kind = "narrow", cross = null, oneWay = false, sides = "hou
       const y = upper ? near - back - deep : near + back;
       parts.push(rect(x, y, wide, deep, p.house[Math.floor(next() * 4)], 'rx="2"'));
       if (city)
-        parts.push(
-          rect(
-            x + 4,
-            upper ? y + 4 : y + 4,
-            wide - 8,
-            deep - 8,
-            "none",
-            `stroke="${p.ridge}" stroke-width="1" opacity=".5"`,
-          ),
-        );
+        parts.push(rect(x + 4, y + 4, wide - 8, deep - 8, "none", `stroke="${p.ridge}" stroke-width="1" opacity=".5"`));
       else {
         const mid = y + deep / 2;
         parts.push(stroke(`M${n(x + 7)} ${n(mid)}H${n(x + wide - 7)}`, p.ridge, 1.6));
@@ -381,15 +372,15 @@ function street(p, { kind = "narrow", cross = null, oneWay = false, sides = "hou
   parts.push(rect(0, top - 10, ART_WIDTH, bottom - top + 20, p.walk));
   if (cross) parts.push(rect(left, 0, right - left, ART_HEIGHT, p.road));
   parts.push(rect(0, top, ART_WIDTH, bottom - top, p.road));
-  if (cross)
-    // (rounded kerbs at the junction's corners)
-    for (const [cx, cy, sweep] of [
-      [left, top, `M${left - 10} ${top}H${left}V${top - 10}Q${left} ${top} ${left - 10} ${top}Z`],
-      [right, top, `M${right + 10} ${top}H${right}V${top - 10}Q${right} ${top} ${right + 10} ${top}Z`],
-      [left, bottom, `M${left - 10} ${bottom}H${left}V${bottom + 10}Q${left} ${bottom} ${left - 10} ${bottom}Z`],
-      [right, bottom, `M${right + 10} ${bottom}H${right}V${bottom + 10}Q${right} ${bottom} ${right + 10} ${bottom}Z`],
-    ])
-      if (cx && cy) parts.push(shape(sweep, p.road));
+  if (cross) {
+    for (const y of [top, bottom]) {
+      const end = y === top ? y - 10 : y + 10;
+      for (const x of [left, right]) {
+        const start = x === left ? x - 10 : x + 10;
+        parts.push(shape(`M${start} ${y}H${x}V${end}Q${x} ${y} ${start} ${y}Z`, p.road));
+      }
+    }
+  }
   // Lines: yellow between two directions, broken white between lanes that go the same way.
   const across = (y, colour, dash) => {
     const line = (from, to) =>
@@ -1558,6 +1549,7 @@ export {
   bus,
   car,
   circle,
+  goose,
   person,
   rect,
   shape,

@@ -32,7 +32,7 @@ from urllib.parse import urlsplit, urlunsplit
 from . import VERSION
 from .client import tokens as tokens
 from .client import JevError, SpendGuard, retry_delay
-from .config import PROJECT_ROOT, Settings
+from .config import Settings, _shown_path
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -591,23 +591,17 @@ COMMON_FIELDS = frozenset(
 TIMEOUT_RANGE_S = (1.0, 60.0)
 
 
-def config_notes(raw: Any, known: frozenset, where: str, problems: List[str]) -> None:
+def config_notes(raw: dict, known: frozenset, problems: List[str]) -> None:
     """Notes on a hand-edited entry that still loads: a field nothing reads (a typo such as
     "max_token" would otherwise be ignored silently) and a timeout_s outside the range calls use.
     Fields starting with "_" are comments. Only registry loads report these; setup keeps them."""
-    if not isinstance(raw, dict):
-        return
-    name = raw.get("name")
-    label = "endpoint %r" % name if isinstance(name, str) and NAME_RE.fullmatch(name) else where
+    label = "endpoint %r" % raw["name"]
     unknown = sorted(str(k)[:40] for k in raw if not (isinstance(k, str) and k.startswith("_")) and k not in known)
     if unknown:
         problems.append(
             "%s: ignoring unknown field%s %s" % (label, "s" if len(unknown) > 1 else "", ", ".join(unknown))
         )
-    try:
-        timeout = number(raw.get("timeout_s"))
-    except (TypeError, ValueError, OverflowError):
-        return
+    timeout = number(raw.get("timeout_s"))
     low, high = TIMEOUT_RANGE_S
     if timeout is not None and not low <= timeout <= high:
         problems.append(
@@ -626,13 +620,8 @@ def reported_cost(usage: dict) -> Optional[float]:
     """The call's cost as the provider billed it (`usage.cost`, which OpenRouter reports), or None.
     Prompt caching and provider pricing make it differ from tokens at list prices, in both directions."""
     reported = usage.get("cost")
-    # (the range first: math.isfinite raises OverflowError on a huge JSON integer, and NaN fails it too)
-    if (
-        isinstance(reported, (int, float))
-        and not isinstance(reported, bool)
-        and 0 <= reported <= MAX_REPORTED_COST_USD
-        and math.isfinite(reported)
-    ):
+    # Bound the value before float conversion, which can overflow on huge JSON integers.
+    if isinstance(reported, (int, float)) and not isinstance(reported, bool) and 0 <= reported <= MAX_REPORTED_COST_USD:
         return float(reported)
     return None
 
@@ -690,8 +679,7 @@ def scrub(value: Any, secret: Optional[str], _depth: int = 0) -> Any:
 
 class Endpoint:
     """One configured endpoint: its key (read once), call statistics, rate limit and status probe.
-    Subclasses set `kind` (shown in messages) and `prefix` (the agent id prefix), and say where the
-    free status probe goes (`check_url`)."""
+    Subclasses set `kind` (shown in messages) and `prefix` (the agent id prefix)."""
 
     kind = "endpoint"
     prefix = ""
@@ -704,6 +692,7 @@ class Endpoint:
         self._key = settings.get(config.api_key_env) if config.api_key_env else None  # see api_key
         self.calls = 0
         self.errors = 0
+        self.invalid_answers = 0
         self.input_tokens = 0
         self.output_tokens = 0
         self.spent_usd = 0.0
@@ -744,6 +733,7 @@ class Endpoint:
             return {
                 "calls": self.calls,
                 "errors": self.errors,
+                "invalid_answers": self.invalid_answers,
                 "input_tokens": self.input_tokens,
                 "output_tokens": self.output_tokens,
                 "spent_usd": self.spent_usd,
@@ -768,6 +758,8 @@ class Endpoint:
     def public(self) -> dict:
         """Everything the browser may know about this endpoint. Never the key or a credentialed URL."""
         c = self.config
+        stats = self.stats()
+        del stats["invalid_answers"]
         return scrub(
             {
                 "name": c.name,
@@ -802,16 +794,17 @@ class Endpoint:
                         if getattr(c, field, default) != default
                     }
                 ),
-                **self.stats(),
+                **stats,
             },
             self.api_key,
         )
 
-    def fail(self, message: str, status: int, body: Any = None) -> EndpointError:
+    def fail(self, message: str, status: int, body: Any = None, *, invalid_answer: bool = False) -> EndpointError:
         """Count an error, remember it for the UI, and return it (scrubbed) to raise."""
         message = scrub("%s %r: %s" % (self.kind, self.config.name, message), self.api_key)
         with self._lock:
             self.errors += 1
+            self.invalid_answers += invalid_answer
             self.last_error = message
             key = str(status)
             self.errors_by_status[key] = self.errors_by_status.get(key, 0) + 1
@@ -822,6 +815,14 @@ class Endpoint:
 
     def no_key(self) -> EndpointError:
         return self.fail("no API key. Paste one in Connect a model, or set %s in .env." % self.config.api_key_env, 401)
+
+    def transport_error(self, err: Exception) -> EndpointError:
+        reason = err.reason if isinstance(err, urllib.error.URLError) else err
+        if isinstance(reason, (socket.timeout, TimeoutError)):
+            return self.fail("no reply within %g s (timeout_s)" % self.config.timeout_s, 504)
+        if isinstance(err, urllib.error.URLError):
+            return self.fail("could not reach %s: %s" % (public_url(self.config.base_url), reason), 502)
+        return self.fail(str(err) or type(err).__name__, 502)
 
     def limit(self) -> None:
         """Before each attempt: the shared budget always, and the shared or this endpoint's own rate limit."""
@@ -866,7 +867,7 @@ class Endpoint:
             raise ValueError("provider request is larger than max_request_bytes (%d)" % cap)
 
     def invalid(self, reason: str) -> None:
-        self.fail(reason, 502)
+        self.fail(reason, 502, invalid_answer=True)
 
     def record(self, result) -> None:
         self.guard.record(result)
@@ -907,7 +908,7 @@ class Endpoint:
         }
 
     def check_url(self) -> str:
-        raise NotImplementedError
+        return self.config.base_url + self.config.check_path
 
     def check(self, force: bool = False) -> dict:
         """Is the endpoint reachable, and is its key accepted? One GET that costs nothing. Cached briefly."""
@@ -959,36 +960,17 @@ class Endpoint:
                 }
             except urllib.error.HTTPError as err:
                 err.close()
+                status, reachable = "error", True
+                detail = "HTTP %d from %s" % (err.code, path)
                 if err.code in (401, 403):
-                    out = {
-                        "name": name,
-                        "status": "key rejected",
-                        "reachable": True,
-                        "detail": "HTTP %d from %s" % (err.code, path),
-                    }
+                    status = "key rejected"
                 elif 300 <= err.code < 400:  # calls refuse redirects too, so this endpoint cannot work
-                    out = {"name": name, "status": "unreachable", "reachable": False, "detail": str(err.reason)[:200]}
+                    status, reachable, detail = "unreachable", False, str(err.reason)[:200]
                 elif err.code in (404, 405):  # the server answered; some servers just do not offer this path
-                    out = {
-                        "name": name,
-                        "status": "ready",
-                        "reachable": True,
-                        "detail": "HTTP %d from %s" % (err.code, path),
-                    }
+                    status = "ready"
                 elif err.code in (429, 529):
-                    out = {
-                        "name": name,
-                        "status": "error",
-                        "reachable": True,
-                        "detail": "HTTP %d from %s; provider is rate limited or overloaded" % (err.code, path),
-                    }
-                else:
-                    out = {
-                        "name": name,
-                        "status": "error",
-                        "reachable": True,
-                        "detail": "HTTP %d from %s" % (err.code, path),
-                    }
+                    detail += "; provider is rate limited or overloaded"
+                out = {"name": name, "status": status, "reachable": reachable, "detail": detail}
             except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as err:
                 reason = getattr(err, "reason", err)
                 out = {
@@ -1061,11 +1043,7 @@ class EndpointRegistry:
         self.endpoints, self.problems = endpoints, problems
 
     def public(self) -> dict:
-        path = self.path(self.settings)
-        try:
-            shown = str(path.relative_to(PROJECT_ROOT))
-        except ValueError:
-            shown = path.name
+        shown = _shown_path(self.path(self.settings))
         with self._registry_lock:
             endpoints, problems = self.endpoints, self.problems
         return {

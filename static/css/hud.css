@@ -12,7 +12,6 @@
   --sign-zone: #d4ec2c;
   --lamp-off: #2c3a33;
   --lamp-on: #71e69e;
-  --lamp-glow: rgba(113, 230, 158, 0.53);
   --knob: #cfd8e3;
   --mode-text: #c5d6e6;
   --error-surface: #29171e;
@@ -262,12 +261,6 @@
 @media (min-width: 1081px) {
   .drawer { right: calc(var(--hud-side, var(--hud-map)) * var(--hud-zoom, 1) + var(--gap) * 2); }
 }
-:root[data-hud-surface="solid"] { --panel: var(--panel-solid); }
-:root[data-hud-surface="solid"] .badge { backdrop-filter: none; background: var(--panel-solid); }
-@media (prefers-reduced-transparency: reduce) {
-  :root { --panel: var(--panel-solid); }
-  .badge { backdrop-filter: none; background: var(--panel-solid); }
-}
 
 /* Light HUD theme (Settings > Controls > Display): the same semantic tokens, redrawn for light panels.
    The street, the limit sign and the photo tools keep their own colours. */
@@ -309,7 +302,6 @@
   --warn: #8f5200;
   --warn-soft: rgba(143, 82, 0, 0.1);
   --warn-line: rgba(143, 82, 0, 0.45);
-  --warn-glow: rgba(214, 140, 20, 0.6);
   --bad: #b3261e;
   --bad-strong: rgba(179, 38, 30, 0.2);
   --bad-line: rgba(179, 38, 30, 0.55);
@@ -327,7 +319,6 @@
   --mode-text: #1f3346;
   --lamp-off: #b7c3bc;
   --lamp-on: #13924a;
-  --lamp-glow: rgba(19, 146, 74, 0.4);
   --knob: #ffffff;
   --error-surface: #fdeced;
   --map-ground: #dfe5ec;
@@ -352,7 +343,13 @@
   --map-text: #1f2a38;
   --map-chip: rgba(255, 255, 255, 0.85);
 }
-:root[data-hud-theme="light"] .driver-switch[aria-checked="true"]::before { box-shadow: none; }
+
+:root[data-hud-surface="solid"] { --panel: var(--panel-solid); }
+:root[data-hud-surface="solid"] .badge { backdrop-filter: none; background: var(--panel-solid); }
+@media (prefers-reduced-transparency: reduce) {
+  :root, :root[data-hud-theme] { --panel: var(--panel-solid); }
+  .hud .badge { backdrop-filter: none; background: var(--panel-solid); }
+}
 
 /* Map card: the neighbourhood's name over the driving map, whose buttons show when the pointer or the
    focus comes to it, and always where there is no pointer. */
@@ -400,9 +397,14 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
    and Finish stay in reach under it: the Insights card stands beside the instruments, and the open drawer beside
    the map. (Viewport units grow with a column's zoom, so they are divided by it.) */
 #hud { --zoomed: var(--hud-zoom, 1); --dock-room: 104px; --map-beside: 0px; }
-body.ui-scaled #hud { --zoomed: var(--ui-scale, 1); }
-.hud .hud-top-right[data-map-view="overview"] { position: fixed; top: var(--gap); right: var(--gap); width: min-content; max-height: calc(100dvh / var(--zoomed) - 2 * var(--gap) - var(--dock-room)); padding: 0 14px 12px; overflow-y: auto; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
-[data-map-view="overview"] #minimap { width: min(640px, max(440px, 40vw), calc(100vw / var(--zoomed) - 2 * var(--gap) - 30px - var(--map-beside)), calc((100dvh / var(--zoomed) - 2 * var(--gap) - 190px - var(--dock-room)) * var(--overview-ratio, 1))); height: auto; aspect-ratio: var(--overview-ratio, 1); border-radius: var(--radius-md); }
+body.ui-scaled #hud { --zoomed: var(--hud-text); }
+.hud .hud-top-right[data-map-view="overview"] { position: fixed; top: var(--gap); right: var(--gap); width: min-content; max-height: max(50dvh / var(--zoomed), 100dvh / var(--zoomed) - 2 * var(--gap) - var(--dock-room)); padding: 0 14px 12px; overflow-y: auto; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
+/* On short screens the card scrolls before the picker shrinks past the small driving map. */
+[data-map-view="overview"] #minimap {
+  width: clamp(160px, min(max(440px, 40vw), 100vw / var(--zoomed) - 2 * var(--gap) - 30px - var(--map-beside),
+    (100dvh / var(--zoomed) - 2 * var(--gap) - 190px - var(--dock-room)) * var(--overview-ratio, 1)), 640px);
+  height: auto; aspect-ratio: var(--overview-ratio, 1); border-radius: var(--radius-md);
+}
 #hud[data-map="overview"][data-insights="closed"] .hud-right { justify-content: flex-end; }
 #hud[data-map="overview"][data-insights="closed"][data-seat="on"] .dock-bottom { right: calc(var(--hud-map) + 2 * var(--gap)); }
 @media (min-width: 1101px) {

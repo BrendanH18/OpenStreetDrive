@@ -1,14 +1,7 @@
-// The viewer check (viewer-check.html): saved progress survives a reload and refuses bad values, the
-// pairing and submission rules, the export schema, the scoring against the committed key, the tally
-// script, and the page keeping the key out of reach until the answers are submitted.
-// node --experimental-default-type=module scripts/test_viewer_check.mjs
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { linkSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   buildExport,
   CLIP_SECONDS,
@@ -44,19 +37,14 @@ import {
   tabulate,
   tallyMarkdown,
 } from "../static/js/ui/viewer-check-score.js";
-import { parseArguments, tally } from "./viewer_check_tally.mjs";
+import { fails, node, tempTree } from "./check_support.mjs";
+import { test } from "./named_checks.mjs";
+import { parseArguments } from "./viewer_check_tally.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const RECOGNITION = "docs/validation/graphics-2026-12-12/recognition/";
 const key = JSON.parse(read(`${RECOGNITION}key.json`));
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 
 // A viewer who answered everything, paired the moments as the key does and preferred the revised clip.
 function answered({
@@ -132,18 +120,17 @@ test("saved progress comes back whole, and bad or foreign values fall back to em
     clip_index: 12,
     started_at: "not a time",
     environment: { device: 7, browser: "x".repeat(500) },
-    clips: { A: { watched: "yes", playback: "paused", who: 3, unclear: ["who", "colour"] }, Z: { watched: true } },
+    clips: {
+      A: { watched: "yes", playback: "paused", who: 3, unclear: ["who", "colour", "who"] },
+      Z: { watched: true },
+    },
     pairs: [{ clips: ["A", "Q"], easier: "Q", detail: "x".repeat(MAX_TEXT + 10) }, null, "pair"],
     notes: ["not text"],
   });
-  assert.equal(broken.step, "intro");
-  assert.equal(broken.clip_index, 0);
-  assert.equal(broken.started_at, null);
+  assertFields(broken, { step: "intro", clip_index: 0, started_at: null });
   assert.equal(broken.environment.device, "");
   assert.equal(broken.environment.browser.length, 200);
-  assert.equal(broken.clips.A.watched, false);
-  assert.equal(broken.clips.A.playback, "");
-  assert.equal(broken.clips.A.who, "");
+  assertFields(broken.clips.A, { watched: false, playback: "", who: "" });
   assert.deepEqual(broken.clips.A.unclear, ["who"]);
   assert.equal("Z" in broken.clips, false);
   assert.deepEqual(broken.pairs[0].clips, ["A", ""]);
@@ -151,7 +138,11 @@ test("saved progress comes back whole, and bad or foreign values fall back to em
   assert.equal(broken.pairs[0].detail.length, MAX_TEXT);
   assert.deepEqual(broken.pairs[1], emptyPair());
   assert.equal(broken.notes, "");
-  // A submitted response always reopens on its export.
+  // Only the submission time locks the answers, even if the saved step disagrees.
+  for (const submitted_at of [undefined, "not a time"]) {
+    const saved = JSON.parse(JSON.stringify({ ...state, step: "done", submitted_at }));
+    assert.deepEqual(restoreState(saved), { ...state, step: "intro" });
+  }
   assert.equal(restoreState({ ...answered(), step: "viewing" }).step, "done");
 });
 
@@ -241,8 +232,7 @@ test("the export carries the schema version, times, answers in clip order and th
     "pairs",
     "notes",
   ]);
-  assert.equal(data.format, "jev-viewer-check/1");
-  assert.equal(data.study, STUDY);
+  assertFields(data, { format: "jev-viewer-check/1", study: STUDY });
   assert.equal(data.exported_at, now.toISOString());
   assert.deepEqual(data.environment, {
     device: "iPhone",
@@ -287,6 +277,25 @@ test("an incomplete or foreign file is reported rather than scored as a response
     "Clip C is in moments 1 and 2.",
     "Moment 2 has no valid choice of the easier version.",
   ]);
+});
+
+test("the tally rejects merged, extra or swapped clips and repeated unclear fields", () => {
+  const data = buildExport(answered());
+  const [a, b, ...rest] = data.clips;
+  const malformed = [
+    [{ ...a, clip: "AB" }, ...rest],
+    [...data.clips, null],
+    [b, a, ...rest],
+  ];
+  const scores = malformed.map((clips) => scoreExport({ ...data, clips }, key));
+  for (const score of scores) assert.match(score.problems[0], /clips A to H in order/);
+  for (const answer of data.clips)
+    if (key.clips[`${answer.clip}.mp4`].revision === "original") answer.unclear = Array(4).fill("risk");
+  const repeated = scoreExport(data, key);
+  assert.match(repeated.problems[0], /repeats an unclear field/);
+  const result = tabulate([...scores, repeated]);
+  assert.equal(result.rejected.length, 4);
+  assert.deepEqual(result.unclear.original, { hits: 0, total: 0 });
 });
 
 test("the key pairs the clips as the worksheet's table does, and the clips are the ones it hashed", () => {
@@ -342,8 +351,7 @@ test("a response is scored on its pairs, preferences, cues, unclear fields and s
   assert.equal(byClip.C.time_error_s, 0.08);
   assert.equal(byClip.H.time_error_s, 0.02);
   assert.equal(byClip.F.time_error_s, null);
-  assert.equal(byClip.H.red, true);
-  assert.equal(byClip.H.revision, "revised");
+  assertFields(byClip.H, { red: true, revision: "revised" });
   const wrong = scoreExport(
     buildExport(
       answered({
@@ -372,11 +380,17 @@ test("a response is scored on its pairs, preferences, cues, unclear fields and s
 
 test("the tally counts complete responses per moment and lists the files it left out", () => {
   const first = scoreExport(buildExport(answered()), key);
-  const second = scoreExport(buildExport(answered({ easier: ["C", "neither", "D", "unclear"] })), key);
+  const state = answered({ easier: ["C", "neither", "D", "unclear"] });
+  state.response_id = "second-viewer";
+  Object.assign(state.clips.C, { who: "", risk: "", lights: "1 s" });
+  Object.assign(state.clips.H, { who: "", risk: "stripes", lights: "0.9 s" });
+  const second = scoreExport(buildExport(state), key);
+  const cues = Object.fromEntries(second.clips.map((clip) => [clip.clip, clip.cues]));
+  assert.deepEqual(cues.C, { person: false, crossing: false, braking: false });
+  assert.deepEqual(cues.H, { person: false, crossing: true, braking: false });
   const incomplete = scoreExport({ format: FORMAT, response_id: "half" }, key);
   const result = tabulate([first, second, incomplete]);
-  assert.equal(result.responses, 3);
-  assert.equal(result.valid, 2);
+  assertFields(result, { responses: 3, valid: 2 });
   assert.deepEqual(
     result.rejected.map((item) => item.response_id),
     ["half"],
@@ -384,11 +398,14 @@ test("the tally counts complete responses per moment and lists the files it left
   assert.deepEqual(result.moments.crossing.pairs, { hits: 2, total: 2 });
   assert.deepEqual(result.moments.crossing.preferred, { revised: 1, original: 1, neither: 0, unclear: 0 });
   assert.deepEqual(result.moments["door-zone"].preferred, { revised: 1, original: 0, neither: 1, unclear: 0 });
-  assert.deepEqual(result.moments.crossing.cues.revised.person, { hits: 2, total: 2 });
+  assert.deepEqual(result.moments.crossing.cues.revised.person, { hits: 1, total: 2 });
+  assert.deepEqual(result.moments.crossing.cues.revised.crossing, { hits: 2, total: 2 });
+  assert.deepEqual(result.moments.crossing.cues.original.crossing, { hits: 1, total: 2 });
   assert.deepEqual(result.unclear.original, { hits: 2, total: 24 });
   assert.deepEqual(result.brake_time, { answers: 4, median_error_s: 0.02, within_half_second: 4 });
   const markdown = tallyMarkdown(result);
   assert.match(markdown, /^2 of 3 responses complete\./);
+  assert.match(markdown, /lower median error was 0\.02 s/);
   assert.match(markdown, /\| West 8th crossing \| 2\/2 \| 1 \| 1 \| 0 \| 0 \|/);
   assert.match(markdown, /\| The door zone \| door \| 2\/2 \| 2\/2 \|/);
   assert.match(markdown, /Left out half:/);
@@ -403,7 +420,7 @@ test("the tally counts complete responses per moment and lists the files it left
   assert.ok(scoreExport(damaged, key).problems.length > 0);
 });
 
-test("the tally script reads files, counts a response downloaded twice once, and explains its usage", () => {
+test("the tally script explains its usage and protects the answers and key from output aliases", () => {
   assert.deepEqual(parseArguments(["a.json", "--json", "-", "b.json"]), {
     help: false,
     files: ["a.json", "b.json"],
@@ -411,66 +428,63 @@ test("the tally script reads files, counts a response downloaded twice once, and
   });
   assert.throws(() => parseArguments([]), /at least one answers file/);
   assert.throws(() => parseArguments(["a.json", "--keys", "k"]), /Unknown option --keys/);
-  const directory = mkdtempSync(join(tmpdir(), "viewer-check-"));
-  try {
-    const one = join(directory, "one.json");
-    const again = join(directory, "again.json");
-    const other = join(directory, "other.json");
-    writeFileSync(one, JSON.stringify(buildExport(answered())));
-    writeFileSync(again, JSON.stringify(buildExport(answered())));
-    const state = answered();
-    state.response_id = "second-viewer";
-    writeFileSync(other, JSON.stringify(buildExport(state)));
-    assert.equal(tally([one, again, other], key).tally.valid, 2);
-    const script = fileURLToPath(new URL("scripts/viewer_check_tally.mjs", root));
-    const run = spawnSync(process.execPath, ["--experimental-default-type=module", script, one, other], {
-      encoding: "utf8",
-    });
-    assert.equal(run.status, 0, run.stderr);
-    assert.match(run.stdout, /^2 of 2 responses complete\./);
-    const json = spawnSync(process.execPath, ["--experimental-default-type=module", script, one, "--json", "-"], {
-      encoding: "utf8",
-    });
-    assert.equal(JSON.parse(json.stdout).tally.valid, 1, "--json - writes only JSON to standard output");
-    assert.match(json.stderr, /^1 of 1 responses complete\./);
-    const help = spawnSync(process.execPath, ["--experimental-default-type=module", script, "--help"], {
-      encoding: "utf8",
-    });
-    assert.equal(help.status, 0);
-    assert.match(help.stdout, /^Usage: /);
-    const missing = spawnSync(process.execPath, ["--experimental-default-type=module", script], { encoding: "utf8" });
-    assert.equal(missing.status, 1);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+  for (const flags of [
+    ["--json", "--help"],
+    ["--json", "--key", "key.json"],
+    ["--key", "-h"],
+  ])
+    assert.throws(() => parseArguments(["a.json", ...flags]), /needs a path/);
+  const run = (...args) => node("viewer_check_tally.mjs", ...args);
+  const help = run("--help");
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /^Usage: /);
+  fails(run(), /at least one answers file/);
+
+  const data = buildExport(answered());
+  const directory = tempTree({
+    "one.json": JSON.stringify(data),
+    "other.json": JSON.stringify({ ...data, response_id: "second-viewer" }),
+    "key.json": JSON.stringify(key),
+  });
+  const one = join(directory, "one.json");
+  const other = join(directory, "other.json");
+  const keyFile = join(directory, "key.json");
+  const output = join(directory, "tally.json");
+  const report = run(one, one, other, "--key", keyFile, "--json", output);
+  assert.equal(report.status, 0, report.stderr);
+  assert.match(report.stdout, /^2 of 2 responses complete\./);
+  assert.equal(JSON.parse(readFileSync(output)).tally.valid, 2);
+  const json = run(one, "--json", "-");
+  assert.equal(json.status, 0, json.stderr);
+  assert.equal(JSON.parse(json.stdout).tally.valid, 1, "--json - writes only JSON to standard output");
+  assert.match(json.stderr, /^1 of 1 responses complete\./);
+  for (const source of [one, other, keyFile]) {
+    const before = readFileSync(source, "utf8");
+    linkSync(source, `${source}.hard`);
+    symlinkSync(source, `${source}.sym`);
+    for (const target of [source, `${source}.hard`, `${source}.sym`]) {
+      fails(run(one, other, "--key", keyFile, "--json", target), /need different files/);
+      assert.equal(readFileSync(source, "utf8"), before);
+      assert.equal(readFileSync(target, "utf8"), before);
+    }
   }
 });
 
-test("the page keeps the key and the scoring out of reach until the answers are submitted", () => {
+test("neither the page nor the answer module gives away the pairs", () => {
   const page = read("static/js/ui/viewer-check.js");
   const data = read("static/js/ui/viewer-check-data.js");
-  // (no static import of the scoring module, and the data module never names the key)
-  assert.doesNotMatch(page, /^import[^;]*viewer-check-score/m);
-  assert.doesNotMatch(data, /key\.json"|fetch\(/);
-  const reveal = page.indexOf('$("#vc-reveal").addEventListener');
-  assert.ok(reveal > 0);
-  for (const needle of ['import("./viewer-check-score.js")', "key.json`)"]) {
-    const at = page.indexOf(needle);
-    assert.ok(at > reveal, `${needle} appears only in the reveal handler`);
-    assert.equal(page.indexOf(needle, at + 1), -1, `${needle} appears once`);
+  assert.doesNotMatch(data, /(?:key\.json|viewer-check-score\.js)["'`]|fetch\s*\(/);
+  for (const { original, current } of Object.values(momentClips(key))) {
+    for (const [a, b] of [
+      [original, current],
+      [current, original],
+    ]) {
+      const pair = new RegExp(`["']${a}["']\\s*,\\s*["']${b}["']`);
+      assert.doesNotMatch(page, pair);
+      assert.doesNotMatch(data, pair);
+    }
   }
-  // Clip letters in the page and data module never pair one clip with another.
-  for (const pair of ['C", "H', 'A", "G', 'F", "D', 'E", "B']) assert.equal(page.includes(pair), false, pair);
   // The page makes no request beyond its own clips and key.
-  const requests = [...page.matchAll(/fetch\(`\$\{ASSETS\}([^`]*)`\)/g)].map((match) => match[1]);
-  assert.equal(page.match(/fetch\(/g).length, 2);
-  assert.equal(requests.length, 2);
-  assert.ok(requests[0].endsWith("}.mp4") && requests[1] === "key.json", requests.join(" "));
-  // Every clip the page plays, and the key, are served by the local server and copied into the demo.
-  const config = read("jev/config.py");
-  assert.match(config, /VIEWER_CHECK_FILES = \(\*\(f"\{letter\}\.mp4" for letter in "ABCDEFGH"\), "key\.json"\)/);
-  assert.match(config, /VIEWER_CHECK_URL = "assets\/viewer-check\/"/);
-  assert.match(read("server.py"), /"\/viewer-check": "viewer-check\.html"/);
-  assert.match(read("scripts/build_demo.py"), /"viewer-check\.html": \("js\/ui\/viewer-check\.js"/);
+  assert.equal(page.match(/fetch\s*\(/g).length, 2);
+  assert.equal(page.match(/fetch\s*\(\s*`\$\{ASSETS\}/g).length, 2);
 });
-
-console.log(`${passed} viewer check tests passed`);

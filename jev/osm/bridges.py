@@ -17,8 +17,7 @@ passing under the bridge, across it, is not on it). A span is kept with its `edg
 `bridge` tag's value: `yes`, `viaduct`, ...). Stretches closer together than JOIN_M are one; those
 shorter than MIN_SPAN_M are left out, as are roundabout rings.
 
-The file is separate from the pack (`<key>.bridges.v1.json`), so adding it leaves the streets as they
-were. Nothing reads it but black ice (static/js/sim/black-ice.js).
+Black ice (static/js/sim/black-ice.js), the renderer and map reports use `<key>.bridges.v1.json`.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ from typing import Callable, List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
 from .graph import DRIVABLE
 from .parse import OsmData
 from .project import Projection
@@ -66,13 +65,9 @@ def build_bridges(
     """The cached bridges for a bbox, built from its raw OSM download if that is on disk (it is never
     downloaded here). None when there is neither."""
     path = bridges_path(maps_dir, bbox)
-    if not force:
-        cached = load_bridges(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_bridges, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     layer = bridges_from_osm(osm, pack)
     write_json(path, layer)
     log("map: built %s (%d street spans on bridges)" % (path.name, len(layer["spans"])))
@@ -158,15 +153,14 @@ def bridges_from_osm(osm: OsmData, pack: dict) -> dict:
             p = g.point_at(pts, s, cum)
             h = g.heading_at(pts, s, cum)
             # (the nearest bridge way going its way)
-            d, way = min(((_along(w, p, h), k) for k, w in enumerate(near)), default=(math.inf, None))
-            if way is None or d > MATCH_M:
+            d, index = min((_along(w, p, h), k) for k, w in enumerate(near))
+            if d > MATCH_M:
                 continue
-            way = near[way]
             at = s * scale
             if runs and at - runs[-1][1] <= JOIN_M:
                 runs[-1][1] = at
             else:
-                runs.append([at, at, way])
+                runs.append([at, at, near[index]])
         for a, b, way in runs:
             if b - a < MIN_SPAN_M:
                 continue

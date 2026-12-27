@@ -3,6 +3,7 @@
 // `ROAD.gripAt` (sim/vehicle.js) and vehicle stepping stays exactly as without the feature.
 import { iceNotice } from "../black-ice.js";
 import { r1 } from "../../common.js";
+import { hazardSpeed } from "../lane-hazards.js";
 import { current as weather } from "../weather.js";
 import {
   BlackIce,
@@ -13,6 +14,7 @@ import {
   iceSensing,
   iceSimCheck,
   iceStopDecel,
+  iceTarget,
   iceTurn,
   npcIce,
   patchesUnder,
@@ -22,14 +24,15 @@ import {
 const ICE_WHERE = { bridge: "a bridge deck", shade: "a stretch in the shade of tall buildings" };
 
 // Black ice the car has seen, and the caution while conditions favour it, for models.
-function iceClause(a, k, ahead) {
+function iceClause(snap) {
+  const { black_ice: a, ice_caution: k, black_ice_ahead: ahead } = snap;
   const caution = k
     ? `Conditions favour black ice (${k.text}): it forms first on bridges, overpasses and shaded stretches, thin and nearly invisible, while the rest of the road looks dry or damp.`
     : "";
   const bridge = k?.bridge
     ? k.bridge.on
       ? ` The car is on a bridge${k.bridge.name ? ` (${k.bridge.name})` : ""}: keep to ${r1(k.slow.mps)} m/s or less until the end of it, ${Math.max(0, Math.round(k.bridge.ends_in_m))} m on.`
-      : ` A bridge${k.bridge.name ? ` (${k.bridge.name})` : ""} starts ${Math.max(0, Math.round(k.bridge.starts_in_m))} m ahead: ease off to ${r1(k.slow.mps)} m/s before it (\`car.target_speed\` already does).`
+      : ` A bridge${k.bridge.name ? ` (${k.bridge.name})` : ""} starts ${Math.max(0, Math.round(k.bridge.starts_in_m))} m ahead. Ease off to ${r1(k.slow.mps)} m/s or less before it.`
     : "";
   if (!a) return `${caution}${bridge}`;
   const where = `on ${ICE_WHERE[a.kind]}${a.name ? ` (${a.name})` : ""}`;
@@ -38,9 +41,10 @@ function iceClause(a, k, ahead) {
   const lead = a.on_ice
     ? `The car is on black ice ${where}, ${Math.max(0, Math.round(a.ends_in_m))} m from the end of it: its tyres have about a tenth of their grip.`
     : `The road ${Math.round(a.starts_in_m)} m ahead, ${where}, has a glossy sheen: black ice, ${a.length_m} m of it, where the tyres have about a tenth of their grip.`;
+  const target = r1(iceTarget(snap));
   const how = a.on_ice
-    ? ` Do not brake, accelerate or steer sharply: ease off and hold steady at ${r1(a.speed_mps)} m/s or less until all four wheels are off it (\`slow_for_ice\`, or \`car.target_speed\`). Braking hard here slides the car.`
-    : ` Slow down now, on the dry road, to ${r1(a.speed_mps)} m/s by the time the front wheels reach it, then cross it steadily, without braking, accelerating or steering sharply (choose \`slow_for_ice\`; \`car.target_speed\` already slows for it). Leave more room to anything ahead: on the ice the car can hardly stop.`;
+    ? ` Do not brake, accelerate or steer sharply. Ease gently toward ${target} m/s or less (\`slow_for_ice\`) and keep steady until all four wheels are off it. Braking hard here slides the car.`
+    : ` Ease off early (\`slow_for_ice\`). Aim for ${target} m/s or less before the front wheels reach the ice. Leave extra room ahead and cross steadily without braking, accelerating or steering sharply.`;
   return `${caution}${bridge} ${lead}${how}${more}`.trim();
 }
 
@@ -103,7 +107,7 @@ export default {
     const bi = snap.black_ice,
       ib = snap.ice_caution?.bridge;
     const text = bi
-      ? `Black ice ${bi.on_ice ? "under the car: hold steady, no braking" : `${Math.round(bi.starts_in_m)} m ahead: ${Math.round(bi.speed_mps * 3.6)} km/h before it`}`
+      ? `Black ice ${bi.on_ice ? "under the car: hold steady, no braking" : `${Math.round(bi.starts_in_m)} m ahead, ${Math.round(iceTarget(snap) * 3.6)} km/h or less before it`}`
       : ib && ib.starts_in_m < 80
         ? `Near freezing: bridge ${ib.on ? "here" : `in ${Math.round(ib.starts_in_m)} m`}, ${Math.round(snap.ice_caution.slow.mps * 3.6)} km/h`
         : null;
@@ -197,9 +201,7 @@ export default {
           laneUntil,
           law: { ...inLane({ kind: "lane", vTarget: target }), slowTo: earlySlows(ice) },
           steer: "hold lane, steering gently",
-          speed: snap.black_ice.on_ice
-            ? "ease off, no braking, and hold steady across the ice"
-            : "ease off before the ice, then hold steady across it",
+          speed: snap.black_ice.on_ice ? "ease off gently on the ice" : "ease off before the ice",
         });
       }
     },
@@ -258,7 +260,7 @@ export default {
           length_m: a.length_m,
           grip: "about a tenth of dry asphalt",
           safe_speed: r1(a.safe_mps),
-          cross_at: r1(a.speed_mps),
+          cross_at: r1(iceTarget(snap)),
           ...(snap.black_ice_ahead.length > 1 ? { more_ahead: snap.black_ice_ahead.length - 1 } : {}),
         };
       }
@@ -285,31 +287,30 @@ export default {
   slowOutcome: {
     at: "end",
     run(c, snap) {
-      if (c.id === "slow_for_ice" && snap.black_ice)
-        return snap.black_ice.on_ice
-          ? `clear, eases off to ${r1(snap.black_ice.speed_mps)} m/s without braking and holds steady across the ice`
-          : `clear, eases off early, on the dry road, to ${r1(snap.black_ice.speed_mps)} m/s before the black ice and holds it across, without braking on it`;
-      if (c.law.slowTo && snap.black_ice && c.sim.end_speed > 0.5)
-        return `clear, slows to ${r1(snap.black_ice.speed_mps)} m/s by the black ice and holds it across`;
-      return null;
+      const speed = hazardSpeed(c.law, snap.black_ice_ahead);
+      if (speed === null || c.sim.end_speed <= 0.5) return null;
+      const target = r1(Math.min(speed, iceTarget(snap, c.law.vTarget)));
+      const plan =
+        c.id === "slow_for_ice"
+          ? `eases off ${snap.black_ice.on_ice ? "gently on" : "early for"} the black ice without braking on it`
+          : "allows for black ice";
+      return `clear, ${plan}, aims for ${target} m/s or less and ends at ${r1(c.sim.end_speed)} m/s`;
     },
   },
   clause: {
     at: "streetHazards",
-    run: (snap) =>
-      snap.black_ice || snap.ice_caution ? iceClause(snap.black_ice, snap.ice_caution, snap.black_ice_ahead) : null,
+    run: (snap) => (snap.black_ice || snap.ice_caution ? iceClause(snap) : null),
   },
   prompt: {
     at: "rearTraffic",
-    text: `- Near freezing (\`ice_caution\`), black ice forms first on bridges, overpasses and shaded stretches, and it is nearly invisible. Keep to \`ice_caution.bridge.keep_to\` across a bridge. Once \`black_ice\` is reported, choose \`slow_for_ice\` (or another candidate whose \`end_speed\` is at or below \`car.target_speed\`): slow on the dry road, before the ice, to \`black_ice.cross_at\`, then cross it steadily. On the ice (\`black_ice.under_car\`), never brake, accelerate or steer sharply: ease off and hold steady until the car is off it, and leave extra room to anything ahead.`,
+    text: `- Near freezing (\`ice_caution\`), black ice forms first on bridges, overpasses and shaded stretches, and it is nearly invisible. Keep at or below \`ice_caution.bridge.keep_to\` across a bridge. Once \`black_ice\` is reported, choose \`slow_for_ice\` or another candidate whose \`end_speed\` is at or below \`car.target_speed\`. Aim for \`black_ice.cross_at\` or less before the ice. On the ice (\`black_ice.under_car\`), ease off gently and leave extra room ahead. Never brake, accelerate or steer sharply.`,
   },
 
   // Traffic and cyclists slow for black ice ahead, and for bridges in icy weather, and on or coming up to
   // it only ease the pedals and the wheel (a streetcar's steel wheels do not feel it).
   trafficYield(world, n, front) {
-    if (!(world.ice?.list.length && !n.transit?.tram)) return null;
+    if (!world.ice?.enabled || n.transit?.tram) return null;
     const r = npcIce(world, n, front);
-    if (!r) return null;
-    return r.limit < Infinity ? { limit: r.limit, controls: gentleOnIce } : { limit: r.limit };
+    return r && world.ice.list.length ? { ...r, controls: gentleOnIce } : r;
   },
 };

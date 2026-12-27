@@ -77,7 +77,7 @@ report exactly as before.
 of Larch Street (`e103`, southbound from West 13th Avenue, 426 m, one lane each way, 50 km/h, parking at both kerbs) that is
 straight with room to park all along it (`parkerSites`). Its right kerb is lined with parked cars,
 1.3 m apart, from 70 m behind a gap of 8 m to 30 m past it, and cars line the far kerb too. The car
-sets off at 30 km/h; the parker starts 18 m ahead of it at the same speed, 55 m short of its stop,
+sets off at 30 km/h. The parker starts about 18 m ahead at the same speed, 55 m short of its stop,
 already signalling for the gap; the route ends 60 m past the gap. It stops about 11 s in, pauses and
 reverses in, parked about 29 s in. Rules and the cautious agent stop at the hold line, about 9 m
 behind it, wait, and then drive on (arriving at about 42 and 43 s). A driver who follows it close and

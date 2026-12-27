@@ -277,6 +277,25 @@ function lampHalos(lamps) {
   return halos;
 }
 
+// Road lamps restore their ground pools as they leave. Facade lamps have no pools.
+function fadeWeights(weights, wanted, rate, slots, poolFade) {
+  const drop = (i) => {
+    weights.delete(i);
+    if (poolFade) poolFade[i] = 1;
+  };
+  for (const i of wanted) if (!weights.has(i)) weights.set(i, 0);
+  for (const [i, w] of weights) {
+    if (wanted.has(i)) weights.set(i, Math.min(1, w + rate));
+    else if (w <= rate) drop(i);
+    else weights.set(i, w - rate);
+  }
+  // More lamps fading than slots: let the dimmest outgoing ones go at once.
+  if (weights.size > slots) {
+    const outgoing = [...weights].filter(([i]) => !wanted.has(i)).sort((a, b) => a[1] - b[1]);
+    for (const [i] of outgoing.slice(0, weights.size - slots)) drop(i);
+  }
+}
+
 // The lamps nearest the camera, chosen a few times a second (and at once after a camera jump). The
 // nearest LAMP_WANTED light the weather surfaces analytically (with spare slots for lamps fading out); the nearest REAL_LIGHTS of those are
 // also real point lights for everything else. Lamps fade in and out of both sets rather than popping,
@@ -376,48 +395,21 @@ export class NearLights {
       this.select(center, dir);
     }
     this.jumped = false;
-    this.fadeLamps(jumped ? Infinity : step / LAMP_FADE_S);
-    this.fadeFacades(jumped ? Infinity : step / LAMP_FADE_S);
+    const rate = jumped ? Infinity : step / LAMP_FADE_S;
+    this.fadeLamps(rate);
+    this.fadeFacades(rate);
     const bright = k * lighting.lamps.value;
-    this.fadeRealLights(jumped ? Infinity : step / LAMP_FADE_S, bright);
+    this.fadeRealLights(rate, bright);
     this.writeUniforms(bright);
   }
 
-  // The nearest facadeLamps.wanted of the chosen lamps light the facades, fading in and out of that
-  // set as the analytic set does; while more fade than facadeLamps.held allows, the dimmest leaving
-  // ones go at once.
   fadeFacades(rate) {
     const wanted = new Set(this.order.slice(0, facadeLamps.wanted));
-    for (const i of wanted) if (!this.facades.has(i)) this.facades.set(i, 0);
-    for (const [i, w] of this.facades) {
-      const next = wanted.has(i) ? Math.min(1, w + rate) : Math.max(0, w - rate);
-      if (next <= 0 && !wanted.has(i)) this.facades.delete(i);
-      else this.facades.set(i, next);
-    }
-    const held = Math.min(FACADE_SLOTS, facadeLamps.held);
-    if (this.facades.size > held) {
-      const outgoing = [...this.facades].filter(([i]) => !wanted.has(i)).sort((a, b) => a[1] - b[1]);
-      for (const [i] of outgoing.slice(0, this.facades.size - held)) this.facades.delete(i);
-    }
+    fadeWeights(this.facades, wanted, rate, Math.min(FACADE_SLOTS, facadeLamps.held));
   }
 
   fadeLamps(rate) {
-    for (const i of this.wanted) if (!this.weights.has(i)) this.weights.set(i, 0);
-    for (const [i, w] of this.weights) {
-      const next = this.wanted.has(i) ? Math.min(1, w + rate) : Math.max(0, w - rate);
-      if (next <= 0 && !this.wanted.has(i)) {
-        this.weights.delete(i);
-        if (this.fade) this.fade.array[i] = 1;
-      } else this.weights.set(i, next);
-    }
-    // More lamps fading than slots: let the dimmest outgoing ones go at once.
-    if (this.weights.size > LAMP_SLOTS) {
-      const outgoing = [...this.weights].filter(([i]) => !this.wanted.has(i)).sort((a, b) => a[1] - b[1]);
-      for (const [i] of outgoing.slice(0, this.weights.size - LAMP_SLOTS)) {
-        this.weights.delete(i);
-        if (this.fade) this.fade.array[i] = 1;
-      }
-    }
+    fadeWeights(this.weights, this.wanted, rate, LAMP_SLOTS, this.fade?.array);
     if (this.fade) {
       for (const [i, w] of this.weights) this.fade.array[i] = 1 - w;
       this.fade.needsUpdate = true;
@@ -448,50 +440,31 @@ export class NearLights {
   }
 
   writeUniforms(k) {
-    const p = this.uniforms.nightLamps.value,
-      a = this.uniforms.nightLampAims.value;
-    let n = 0;
-    for (const [i, w] of this.weights) {
-      if (n === LAMP_SLOTS) break;
-      const lamp = this.lamps[i];
-      const light = lamp.tall ? LAMP_LIGHT.tall : LAMP_LIGHT.short;
-      const ax = lamp.lx - lamp.x,
-        ay = lamp.ly - lamp.y;
-      const reach = Math.hypot(ax, ay);
-      const o = n * 4;
-      p[o] = lamp.lx;
-      p[o + 1] = lamp.h - 0.2;
-      p[o + 2] = -lamp.ly;
-      p[o + 3] = k * light.intensity * w;
-      a[o] = reach > 1e-3 ? ax / reach : 0;
-      a[o + 1] = reach > 1e-3 ? -ay / reach : 0;
-      a[o + 2] = light.reach;
-      a[o + 3] = lampWarmth(i);
-      n++;
-    }
-    this.uniforms.nightLampCount.value = n;
-    if (!this.uniforms.nightFacadeLamps) return;
-    const fp = this.uniforms.nightFacadeLamps.value,
-      fa = this.uniforms.nightFacadeAims.value;
-    let f = 0;
-    for (const [i, w] of this.facades) {
-      if (f === FACADE_SLOTS) break;
-      const lamp = this.lamps[i];
-      const light = lamp.tall ? LAMP_LIGHT.tall : LAMP_LIGHT.short;
-      const ax = lamp.lx - lamp.x,
-        ay = lamp.ly - lamp.y;
-      const reach = Math.hypot(ax, ay);
-      const o = f * 4;
-      fp[o] = lamp.lx;
-      fp[o + 1] = lamp.h - 0.2;
-      fp[o + 2] = -lamp.ly;
-      fp[o + 3] = k * light.intensity * w;
-      fa[o] = reach > 1e-3 ? ax / reach : 0;
-      fa[o + 1] = reach > 1e-3 ? -ay / reach : 0;
-      fa[o + 2] = light.reach;
-      fa[o + 3] = lampWarmth(i);
-      f++;
-    }
-    this.uniforms.nightFacadeCount.value = f;
+    const pack = (weights, slots, p, a) => {
+      let n = 0;
+      for (const [i, w] of weights) {
+        if (n === slots) break;
+        const lamp = this.lamps[i];
+        const light = lamp.tall ? LAMP_LIGHT.tall : LAMP_LIGHT.short;
+        const ax = lamp.lx - lamp.x,
+          ay = lamp.ly - lamp.y;
+        const reach = Math.hypot(ax, ay);
+        const o = n * 4;
+        p[o] = lamp.lx;
+        p[o + 1] = lamp.h - 0.2;
+        p[o + 2] = -lamp.ly;
+        p[o + 3] = k * light.intensity * w;
+        a[o] = reach > 1e-3 ? ax / reach : 0;
+        a[o + 1] = reach > 1e-3 ? -ay / reach : 0;
+        a[o + 2] = light.reach;
+        a[o + 3] = lampWarmth(i);
+        n++;
+      }
+      return n;
+    };
+    const u = this.uniforms;
+    u.nightLampCount.value = pack(this.weights, LAMP_SLOTS, u.nightLamps.value, u.nightLampAims.value);
+    if (!u.nightFacadeLamps) return;
+    u.nightFacadeCount.value = pack(this.facades, FACADE_SLOTS, u.nightFacadeLamps.value, u.nightFacadeAims.value);
   }
 }

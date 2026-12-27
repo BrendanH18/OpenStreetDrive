@@ -1,14 +1,14 @@
 // Snow s1-5: a bus must leave the junction clear while an oncoming car exits a narrowing.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { kitsilano } = await import("./progress_helpers.mjs");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
-const { snowbankYield } = await import("../static/js/sim/snowbanks.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
+import { kitsilano } from "./progress_helpers.mjs";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, CAR } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { pointAt, headingAt } from "../static/js/map/mapdata.js";
+import { snowbankYield } from "../static/js/sim/snowbanks.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+
 const map = kitsilano(),
   world = new World(map, { parked: 0, pedestrians: 0, weather: "snow", snowbanks: true, followingDistance: true });
 Object.assign(world.ego, { x: -220, y: 120 });
@@ -41,13 +41,11 @@ assert.equal(plan.turn.mayEnter, false);
 assert.ok(plan.hold < bus.path.edges[1].sStart - 5, "wait before the junction, not across the narrowing's exit");
 // With the bank farther beyond the corner, an ordinary car can wait there.
 world.snowbanks.build({ narrowings: [{ edge: "e111", a: 25, b: 77 }] });
-for (const n of [bus, car]) for (const pe of n.path.edges) delete pe.snowbank;
 const ordinary = Object.assign(new Vehicle(bus.x, bus.y, bus.psi, 3), { id: "ordinary", path: bus.path });
 world.snowbanks.step(1 / 60);
 const ordinaryPlan = snowbankYield(world, ordinary, ordinary.path.s + CAR.length - CAR.rearOverhang);
 assert.ok(ordinaryPlan.hold > bus.path.edges[1].sStart, "with room beyond the corner, keep the usual hold point");
 world.snowbanks.build({ narrowings: [{ edge: "e111", a: 15, b: 67 }] });
-for (const n of [bus, car]) for (const pe of n.path.edges) delete pe.snowbank;
 // A car already beyond the bank still needs to reach and leave its stop line.
 const pose = { x: car.x, y: car.y, psi: car.psi, v: car.v, s: car.path.s };
 Object.assign(car, { x: -169.86, y: 67.32, psi: 1.55, v: 0 });
@@ -72,5 +70,4 @@ for (let k = 0; k < 45 * 60; k++) {
 assert.equal(hit, false);
 assert.ok(car.x < -200, `the oncoming car leaves the narrowing and junction: x=${car.x}`);
 assert.ok(bus.y < 45, `the bus then turns into the clear street: y=${bus.y}`);
-console.log("✓ turning traffic waits before the junction and lets a snowbank corridor empty");
 process.exit(0);

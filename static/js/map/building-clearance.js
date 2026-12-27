@@ -19,6 +19,8 @@
 // object as before, so a map with no intrusion is unchanged. scripts/audit_building_clearance.py
 // reports what a pack has before and after.
 
+import { area as signedArea } from "./building-scenery.js";
+import { bounds } from "./polygon.js";
 import { CURB, GUTTER } from "./streets.js";
 
 export const CLEARANCE_M = GUTTER + CURB; // beyond the asphalt edge: the back of the curb
@@ -34,16 +36,6 @@ const CUT_BEYOND_M = 0.01;
 const CELL = 50;
 
 const r2 = (v) => Math.round(v * 100) / 100;
-
-function signedArea(pts) {
-  let sum = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i],
-      q = pts[(i + 1) % pts.length];
-    sum += p[0] * q[1] - q[0] * p[1];
-  }
-  return sum / 2;
-}
 
 function perimeter(pts) {
   let sum = 0;
@@ -81,20 +73,6 @@ function tidy(pts) {
   }
   while (out.length > 1 && Math.hypot(out[0][0] - out.at(-1)[0], out[0][1] - out.at(-1)[1]) <= 0.05) out.pop();
   return out;
-}
-
-function bounds(pts) {
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  for (const [x, y] of pts) {
-    x0 = Math.min(x0, x);
-    y0 = Math.min(y0, y);
-    x1 = Math.max(x1, x);
-    y1 = Math.max(y1, y);
-  }
-  return [x0, y0, x1, y1];
 }
 
 const usable = (pts) =>

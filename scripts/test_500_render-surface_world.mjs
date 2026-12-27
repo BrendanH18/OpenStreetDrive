@@ -1,51 +1,15 @@
-// Buildings, streets, signs and the skyline on the bundled Kitsilano map and small fixtures:
-// facade styles and attributes, rooftop units, awnings, lane-wear attributes, approach lines,
-// drains and lids, sign retroreflection, the North Shore backdrop and merged city silhouettes.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { registerHooks } from "node:module";
+import { bareMap } from "./drive_lab_maps.mjs";
+import { KITSILANO, THREE, drawn, patched } from "./k2_render_world_env.mjs";
 
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
-const drawn = [];
-globalThis.document = {
-  querySelector: () => null,
-  createElement() {
-    const context = {
-      font: "",
-      fillText(text) {
-        drawn.push(text);
-      },
-      measureText: (text) => ({ width: String(text).length * 20 }),
-      createLinearGradient: () => ({ addColorStop() {} }),
-      createRadialGradient: () => ({ addColorStop() {} }),
-      createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
-      getImageData(_x, _y, w, h) {
-        return this.createImageData(w, h);
-      },
-    };
-    for (const name of "fillRect strokeRect roundRect quadraticCurveTo clearRect beginPath moveTo lineTo closePath stroke fill arc save restore translate rotate putImageData".split(
-      " ",
-    ))
-      context[name] = () => {};
-    return { getContext: () => context };
-  },
-};
-
-const THREE = await import("three");
-const { MapData } = await import("../static/js/map/mapdata.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const B = await import("../static/js/render/buildings.js");
 const { MARK_ATTRIBUTES } = await import("../static/js/render/road-marks.js");
-const { buildRoads, laneFrame, laneDashes, roadFrame } = await import("../static/js/render/roads.js");
+const { buildRoads, laneFrame, laneDashes, manholeLids, roadFrame, streetLids } = await import(
+  "../static/js/render/roads.js"
+);
+const { FACADE_TILE, setFacadeRelief, utilityCoverTexture } = await import("../static/js/render/textures.js");
 const { GeoBuilder } = await import("../static/js/render/geo.js");
 const { buildStreetSigns } = await import("../static/js/render/signs.js");
 const { buildBackdrop, tintBackdrop, farRidge } = await import("../static/js/render/backdrop.js");
@@ -54,20 +18,7 @@ const { lighting, updateNightMaterials } = await import("../static/js/render/atm
 const { nightLights } = await import("../static/js/render/night-lights.js");
 const { LAYER } = await import("../static/js/render/scene.js");
 
-// Run a material's shader hook on the standard shader and return the patched source.
-function patched(material) {
-  const shader = {
-    uniforms: {},
-    vertexShader: THREE.ShaderLib.standard.vertexShader,
-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
-  };
-  material.onBeforeCompile(shader, {});
-  return shader;
-}
-
-const dir = new URL("../data/maps/", import.meta.url);
-const packName = readdirSync(dir).find((name) => /^623b012bc8b5\.v\d+\.pack\.json$/.test(name));
-const map = new MapData(JSON.parse(readFileSync(new URL(packName, dir), "utf8")));
+const map = bareMap(KITSILANO);
 
 // --- facade styles ---
 const tally = { house: {}, block: {} };
@@ -103,10 +54,15 @@ for (const { geometry, material } of buildings.children) {
 assert.ok(sharedCorners > 0, "building faces share vertices");
 const facades = buildings.children.filter((m) => m.geometry.hasAttribute("aFacade"));
 assert.equal(facades.length > 0, true);
+const styles = { house: new Set(), block: new Set() };
+const facadeMaterials = new Map();
 // (aFacade: the style in its whole part and the building's trim and wear, B.facadeSeed, in its fraction;
 // aWall: each wall's distances to its run's corners, and on a house its run's plane)
 let cornered = 0;
 for (const mesh of facades) {
+  const kind = mesh.geometry.hasAttribute("aDoor") ? "house" : "block";
+  if (!facadeMaterials.has(kind)) facadeMaterials.set(kind, mesh.material);
+  assert.ok(facadeMaterials.get(kind) === mesh.material, `one facade material for every ${kind}`);
   const a = mesh.geometry.attributes.aFacade,
     w = mesh.geometry.attributes.aWall;
   assert.equal(a.count, mesh.geometry.attributes.position.count);
@@ -116,6 +72,7 @@ for (const mesh of facades) {
   for (let i = 0; i < a.count; i++) {
     const v = a.getX(i),
       style = Math.floor(v);
+    styles[kind].add(style);
     assert.equal(style >= 0 && style < 3 && v - style > 0.05 && v - style < 0.95, true);
     if (w.getX(i) < B.NOT_A_CORNER - 1e-3 && w.getX(i) >= 0) cornered++;
   }
@@ -152,19 +109,15 @@ assert.deepEqual(
   [true, true, false, false, true, true],
 );
 // three styles per kind share one material and one draw per chunk
-const facadeMaterials = new Set(facades.map((m) => m.material));
-assert.equal(facadeMaterials.size, 2, "one facade material per kind");
+for (const kind of ["house", "block"]) assert.deepEqual([...styles[kind]].sort(), [0, 1, 2], `${kind} styles`);
+const house = facadeMaterials.get("house");
+assert.ok(house !== facadeMaterials.get("block"), "each kind uses its own material");
 // (houses, blocks, roofs, flat roofs, details and hedges, and since the second thousand the glow of
 // porch lamps and shop signs, solar panels and aircraft beacons; the styles add none)
 assert.equal(new Set(buildings.children.map((m) => m.material)).size <= 9, true, "styles add no materials");
-// every style appears in the facade attribute of some chunk
-const used = new Set();
-for (const mesh of facades) for (const v of mesh.geometry.attributes.aFacade.array) used.add(Math.floor(v));
-assert.deepEqual([...used].sort(), [0, 1, 2]);
-
 // the facade shader patches every chunk it relies on
-for (const mesh of facades.slice(0, 1)) {
-  const { fragmentShader, vertexShader, uniforms } = patched(mesh.material);
+for (const material of facadeMaterials.values()) {
+  const { fragmentShader, vertexShader, uniforms } = patched(material);
   for (const gone of ["#include <map_fragment>", "#include <normal_fragment_maps>", "#include <roughnessmap_fragment>"])
     assert.equal(fragmentShader.includes(gone), false, `facade replaces ${gone}`);
   for (const added of [
@@ -191,28 +144,31 @@ for (const mesh of facades.slice(0, 1)) {
   assert.equal(uniforms.nightEgoBeam, nightLights.nightEgoBeam);
   // (the driven car's real spot lights light the walls: its analytic beam lights them only past the
   // spots' cone, night-lights.js facadeLit)
-  assert.equal(mesh.material.defines.EGO_SPOTLIGHTS, "");
+  assert.equal(material.defines.EGO_SPOTLIGHTS, "");
   assert.match(fragmentShader, /if \( i == nightEgoBeam \) \{\s*vec3 spotAxis/);
   assert.equal(uniforms.uNight, lighting.night);
   assert.equal(uniforms.uTime, lighting.time);
-  assert.equal(mesh.material.normalMap?.isDataTexture, true, "facades carry a normal map");
+  assert.equal(material.normalMap?.isDataTexture, true, "facades carry a normal map");
 }
 // High and Ultra trace the facades' relief up close; Low draws them as their textures paint them, with a
 // smaller program (textures.js setFacadeRelief, set from the preset before the precompile, as the lawn's
 // detail is)
 {
-  const { setFacadeRelief } = await import("../static/js/render/textures.js");
-  const material = facades[0].material;
-  assert.ok("FACADE_TRACE" in material.defines, "High is the default");
-  assert.match(
-    patched(material).fragmentShader,
-    /#ifdef FACADE_TRACE[\s\S]*?#else\s*const float near = 0\.0;\s*#endif/,
-    "without it nothing is traced",
-  );
-  const version = material.version;
+  const versions = new Map();
+  for (const material of facadeMaterials.values()) {
+    assert.ok("FACADE_TRACE" in material.defines, "High is the default");
+    assert.match(
+      patched(material).fragmentShader,
+      /#ifdef FACADE_TRACE[\s\S]*?#else\s*const float near = 0\.0;\s*#endif/,
+      "without it nothing is traced",
+    );
+    versions.set(material, material.version);
+  }
   setFacadeRelief("low");
-  assert.ok(!("FACADE_TRACE" in material.defines) && material.version > version, "Low drops it and recompiles");
-  assert.equal(material.defines.EGO_SPOTLIGHTS, "", "and keeps the rest");
+  for (const [material, version] of versions) {
+    assert.ok(!("FACADE_TRACE" in material.defines) && material.version > version, "Low drops it and recompiles");
+    assert.equal(material.defines.EGO_SPOTLIGHTS, "", "and keeps the rest");
+  }
   setFacadeRelief("ultra");
   assert.ok(
     facades.every((m) => "FACADE_TRACE" in m.material.defines),
@@ -221,15 +177,15 @@ for (const mesh of facades.slice(0, 1)) {
   setFacadeRelief("high");
   // (a define is a macro: one named as anything the shader declares would blank that name, and the
   // program would not compile; the night facade's defines included. Comments go before macros do.)
-  for (const mesh of facades) {
-    const { vertexShader, fragmentShader } = patched(mesh.material);
+  for (const material of facadeMaterials.values()) {
+    const { vertexShader, fragmentShader } = patched(material);
     const code = `${vertexShader}\n${fragmentShader}`
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/\/\/.*$/gm, "")
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
-    for (const name of Object.keys(mesh.material.defines))
+    for (const name of Object.keys(material.defines))
       assert.ok(!new RegExp(`\\b${name}\\b`).test(code), `the define ${name} names nothing in the shader`);
   }
 }
@@ -241,9 +197,7 @@ for (const mesh of facades.slice(0, 1)) {
 // only as far as the trace reaches (leafBack, back: the recess times near), so nothing jumps where the
 // trace fades out. The foundation's fine map is fetched only on the foundation (footFine).
 {
-  const { FACADE_TILE } = await import("../static/js/render/textures.js");
-  const house = facades.find((m) => m.material.customProgramCacheKey().endsWith("-house"));
-  const code = patched(house.material).fragmentShader.replace(/\s+/g, " ");
+  const code = patched(house).fragmentShader.replace(/\s+/g, " ");
   // GLSL statements as a JavaScript function of `args`, returning `out` (GLSL's scalar builtins given)
   const GLSL = {
     clamp: (x, a, b) => Math.min(Math.max(x, a), b),
@@ -416,20 +370,21 @@ assert.deepEqual(
   "tiny roofs stay bare",
 );
 
-// awnings sit over the shop bays: their centres fall every 3 m in the wall's texture coordinate
-let awnings = 0;
+// Every shop bay has a sign. Only some have an awning.
+let bays = 0;
 for (const s of buildingShapes(map).filter((x) => x.kind === "block")) {
   for (const a of B.shopAwnings(map, s.pts, s.i)) {
-    awnings++;
+    bays++;
     const u = a.x * a.ux + a.y * a.uy;
     const phase = (((u - 1.5) % 3) + 3) % 3;
-    assert.equal(Math.min(phase, 3 - phase) < 1e-6, true, `awning off its bay (${phase})`);
+    assert.equal(Math.min(phase, 3 - phase) < 1e-6, true, `shop off its bay (${phase})`);
     const near = map.nearestLane(a.x + a.nx * 6, a.y + a.ny * 6, null, 60); // (the wall was tested at its midpoint)
-    assert.equal(!!near, true, "awnings face a street");
+    assert.equal(!!near, true, "shops face a street");
   }
 }
-assert.equal(awnings, counts.awnings);
-assert.deepEqual(B.shopAwnings({}, shapes[0].pts, 1), [], "no street data, no awnings");
+assert.equal(bays, counts.signs);
+assert.ok(counts.awnings < bays, "some signs have no awning");
+assert.deepEqual(B.shopAwnings({}, shapes[0].pts, 1), [], "no street data, no shop bays");
 
 // --- streets ---
 assert.deepEqual(laneFrame({ oneway: true, lanes: 2, lane_width: 3, lane_offsets: [-1.5, 1.5] }), {
@@ -494,11 +449,34 @@ assert.match(
   /float paintWear[\s\S]+mix\(diffuseColor.rgb, snowColor/,
   "paint wears under the snow",
 );
-const covers = roads.group.children.filter((m) => m.material?.map && m.renderOrder === LAYER.marking);
-assert.equal(covers.length > 0, true, "drains and manhole lids are drawn");
-const coverTris = covers.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
-assert.equal(coverTris > 400, true, `cover triangles: ${coverTris}`);
-// lids keep clear of mid-block crosswalks (the cover layer only holds drains and lids)
+const atlas = utilityCoverTexture();
+assert.ok(atlas.isTexture && atlas.image.width === 512 && atlas.image.height === 256);
+const covers = roads.group.children.filter((m) => m.material?.map === atlas && m.renderOrder === LAYER.marking);
+let grates = 0,
+  lids = 0;
+for (const { geometry } of covers) {
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i += 3) {
+    const u = [uv.getX(i), uv.getX(i + 1), uv.getX(i + 2)];
+    if (Math.max(...u) < 0.5) grates++;
+    else {
+      assert.ok(Math.min(...u) >= 0.5 && u.includes(0.75), "each lid triangle reaches the right tile's centre");
+      lids++;
+    }
+  }
+}
+assert.ok(grates > 0 && lids > 0 && grates + lids > 400, `cover triangles: ${grates} grate, ${lids} lid`);
+assert.equal(lids, 20 * streetLids(map).length);
+// Put a crossing on a real candidate, leaving another lid on the same street.
+{
+  const edge = [...map.edges.values()].find((e) => manholeLids(e, 0, e.cum.at(-1)).length >= 2);
+  assert.ok(edge, "a street with two candidate lids");
+  const stations = (crossings) => manholeLids(edge, 0, edge.cum.at(-1), crossings).map((lid) => lid.s);
+  const [first, ...rest] = stations([]);
+  assert.deepEqual(stations([first]), rest);
+  assert.deepEqual(stations([first + 3.3]), rest, "keep the lid clear of the crossing's edge");
+  assert.deepEqual(stations([first + 3.5]), [first, ...rest]);
+}
 const curbFaces = roads.group.children.filter((m) => m.material?.userData.surface === "curb" && m.renderOrder === 0);
 assert.equal(
   curbFaces.every((m) => m.material.normalMap && m.material.map),
@@ -527,22 +505,23 @@ const xs = (b) => {
   return out;
 };
 // (the paint's own ends: each quad is a little longer, for its edge to fade over)
-const ends = (b) => {
-  const mark = b.toGeometry().getAttribute("aMark");
-  return xs(b).map((x, i) => [x - mark.getZ(i) - mark.getW(i), x - mark.getZ(i) + mark.getW(i)]);
+// On this straight each stripe is one quad. Leave out the faint ghost of the previous line.
+const stripes = (b) => {
+  const { position, aMark, aFresh } = b.toGeometry().attributes;
+  const out = [];
+  for (let i = 0; i < position.count; i++) {
+    const mid = position.getX(i) - aMark.getZ(i);
+    const from = mid - aMark.getW(i),
+      to = mid + aMark.getW(i);
+    assert.ok(to <= 100.001, "no paint past the end");
+    if (i % 6 === 0 && aFresh.getX(i) > 0.1) out.push([Number(from.toFixed(3)), Number(to.toFixed(3))]);
+  }
+  return out;
 };
-const near = (a, b) => Math.abs(a - b) < 1e-3;
+const dashes = [1, 10, 19, 28, 37, 46, 55, 64, 73, 82, 91].map((s) => [s, s + 3]);
+assert.deepEqual(stripes(dashed), dashes, "3 m of paint every 9 m");
+assert.deepEqual(stripes(solid), [...dashes.slice(0, 8), [70, 100]], "dashes until the last 30 m before the signal");
 assert.equal(Math.max(...xs(dashed)) < 100, true);
-assert.equal(
-  ends(solid).some(([from, to]) => near(from, 70) && near(to, 100)),
-  true,
-  "one solid line, from 30 m out to the stop line",
-);
-assert.equal(
-  ends(solid).every(([, to]) => to <= 100.001),
-  true,
-  "and no paint past it",
-);
 assert.equal(xs(solid).filter((x) => x > 70 && x < 100).length, 0, "and runs unbroken");
 
 // stop signs read ARRÊT in Québec
@@ -558,17 +537,15 @@ assert.equal(drawn.includes("ARRÊT") && !drawn.includes("STOP"), true);
 // sign faces shine back at night
 lighting.night.value = 0;
 updateNightMaterials();
-// (sign faces glow at 0.05 by day; lamp heads have their own levels)
-const faces = quebec.group.children.filter((m) => m.material?.emissiveIntensity === 0.05);
-// (the stop and yield faces print from one shared atlas mesh since the second-thousand batch)
-assert.equal(faces.length >= 1 && faces.some((m) => m.name === "Sign faces"), true, "the shared sign faces");
-const day = faces.map((m) => m.material.emissiveIntensity);
+const faces = quebec.group.children.filter((m) => m.name === "Sign faces");
+assert.equal(faces.length, 1, "the stop and yield faces share one atlas mesh");
+const signFace = faces[0].material;
+assert.ok(signFace.map?.isTexture && signFace.emissiveMap === signFace.map);
+assert.equal(signFace.emissive.getHex(), 0xffffff);
+assert.equal(signFace.emissiveIntensity, 0.05);
 lighting.night.value = 1;
 updateNightMaterials();
-assert.equal(
-  faces.every((m, i) => m.material.emissiveIntensity > 5 * day[i]),
-  true,
-);
+assert.equal(signFace.emissiveIntensity, 0.45);
 lighting.night.value = 0;
 updateNightMaterials();
 

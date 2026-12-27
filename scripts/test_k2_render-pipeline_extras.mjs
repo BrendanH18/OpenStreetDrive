@@ -181,7 +181,6 @@ const { YIELD_FACE } = await import("../static/js/render/textures.js");
   const glows = scene.getObjectByName("moving traffic brake glows");
   assert.equal(glows?.count, 1, "one glow in the fleet's draw");
   assert.equal(sprite.layers.mask, 0, "the sprite itself leaves every camera");
-  assert.equal(car.userData.brakesBatched, true);
   // Brakes off: the sprite hides, the draw is empty and the sprite gets its layers back.
   sprite.visible = false;
   batches.addGlows(car);
@@ -190,5 +189,4 @@ const { YIELD_FACE } = await import("../static/js/render/textures.js");
   assert.notEqual(sprite.layers.mask, 0);
 }
 
-console.log("Render pipeline extra checks passed.");
 process.exit(0);

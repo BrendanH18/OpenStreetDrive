@@ -153,14 +153,14 @@ export default {
     at: "streetHazards",
     run({ snap, laneUntil, inLane, approach, stopAt, FRONT }, out) {
       const gc = snap.geese_crossing;
-      if (gc && (!gc.wait || gc.bumper_to_stop_m > 0.3)) {
+      if (gc) {
         out.push({
           id: "wait_for_geese",
           laneUntil,
           law: inLane({
             kind: "lane",
             vTarget: Math.min(approach, gc.limit_mps ?? approach),
-            ...(gc.wait ? { stopAtRoute: stopAt(gc.stop_s_route - FRONT - 0.5) } : {}),
+            ...(gc.wait ? { stopAtRoute: stopAt(gc.stop_s_route - FRONT - Math.min(0.5, gc.bumper_to_stop_m)) } : {}),
           }),
           steer: "hold lane",
           speed: gc.wait
@@ -170,19 +170,20 @@ export default {
       }
     },
   },
-  // Where the car stops for them: a metre past it is still short of their way.
+  // Allow a metre past the stop point, keeping a metre short of the file or holding still if closer.
   sim: {
     at: "streetHazards",
     run(_world, snap) {
-      const geeseStop = snap.geese_crossing?.wait ? snap.geese_crossing.stop_s_route : null;
-      if (geeseStop === null) return null;
+      const gc = snap.geese_crossing;
+      if (!gc?.wait) return null;
+      const limit = gc.stop_s_route + Math.min(1, Math.max(0, gc.gap_m - 1));
       let into = false;
       return {
         start() {
           into = false;
         },
         along(s, front) {
-          if (s + front > geeseStop + 1) into = true;
+          if (s + front > limit) into = true;
         },
         reject: (c) => (into && c.law.kind !== "hard_brake" ? "drives_into_geese" : null),
       };
@@ -211,10 +212,10 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.id === "wait_for_geese" && snap.geese_crossing)
         return snap.geese_crossing.wait
-          ? `clear, stops ${Math.max(0, r1(snap.geese_crossing.bumper_to_stop_m - c.sim.progress_m))} m short of the geese's way across`
+          ? stopOutcome(c, snap.geese_crossing.gap_m, "the geese's way across")
           : "clear, slows for the geese by the road";
       return null;
     },

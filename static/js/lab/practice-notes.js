@@ -11,15 +11,19 @@ const tidy = (text) =>
     .slice(0, NOTE_LIMIT)
     .trim();
 
-// Every saved note by drive id; unreadable storage reads as no notes.
+function loadNotes(store) {
+  const data = JSON.parse(store.getItem(NOTES_KEY) ?? "{}");
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new TypeError("Invalid practice notes");
+  return data;
+}
+
 export function readNotes(storage) {
   try {
-    const data = JSON.parse((storage ?? globalThis.localStorage).getItem(NOTES_KEY) ?? "{}");
-    if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+    const data = loadNotes(storage ?? globalThis.localStorage);
     return Object.fromEntries(
       Object.entries(data)
-        .filter(([, text]) => typeof text === "string" && tidy(text))
-        .map(([id, text]) => [id, tidy(text)]),
+        .map(([id, text]) => [id, typeof text === "string" && tidy(text)])
+        .filter(([, text]) => text),
     );
   } catch {
     return {};
@@ -30,7 +34,7 @@ export function readNotes(storage) {
 export function saveNote(id, text, storage) {
   try {
     const store = storage ?? globalThis.localStorage;
-    const { [id]: _, ...others } = readNotes(store);
+    const { [id]: _, ...others } = loadNotes(store);
     const note = tidy(text);
     store.setItem(NOTES_KEY, JSON.stringify(note ? { ...others, [id]: note } : others));
     return true;

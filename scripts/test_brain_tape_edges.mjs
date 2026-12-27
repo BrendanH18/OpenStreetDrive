@@ -10,13 +10,7 @@ import {
   recordingHeader,
   requestKey,
 } from "../static/js/brain/recording.js";
-
-let checks = 0;
-async function test(name, run) {
-  await run();
-  checks++;
-  console.log(name);
-}
+import { testAsync as test } from "./named_checks.mjs";
 
 const driver = "llm:tape-test";
 const header = recordingHeader({ driver });
@@ -208,13 +202,12 @@ await test("Wrapping a model for one tape leaves the original transport reusable
 });
 await test("A wrapped transport still receives its original model instance", async () => {
   const brain = {
-    endpoint: "local",
     transport() {
-      return { endpoint: this.endpoint };
+      return { original: this === brain };
     },
   };
   const wrapped = newTape().tape("d", "record").brainFor(pilot, driver, brain);
-  assert.equal((await wrapped.transport(path, body)).endpoint, "local");
+  assert.equal((await wrapped.transport(path, body)).original, true);
 });
 await test("A tape never dispatches the underlying transport when its signal has already aborted", async () => {
   const signal = AbortSignal.abort();
@@ -266,5 +259,3 @@ await test("Replay comparison leaves the caller's arena report and its start tim
   assert.deepEqual(clean.report, { decisions: 1 });
   assert.equal(report.started_at, "now");
 });
-
-console.log(`${checks} tape edge checks passed.`);

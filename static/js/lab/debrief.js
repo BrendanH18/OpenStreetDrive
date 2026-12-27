@@ -1,13 +1,14 @@
 // What the challenge debrief says beyond its verdict (ui/debrief.js draws it). Pure functions of a
-// saved drive report, its challenge and the saved practice record; the verdict itself is only ever
-// `challengeFailures` (lab/practice.js), never re-derived here.
+// saved drive report, its challenge and the saved practice record. A clean arrival passes the
+// challenge audit without a reset.
+import { plural } from "../spelling.js";
 import { challengeConfig } from "./challenge-config.js";
+import { cleanArrival } from "./drive-history.js";
 import { failureIncidentType, failureRemark } from "./examiner.js";
 import { challengeFailures, practiceEligible } from "./practice.js";
 
 const finite = (value) => Number.isFinite(value) && value >= 0;
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 // A sentence for each reason bench/metrics.js `failures()` gives. A registered feature's reason takes
@@ -95,7 +96,7 @@ const KEY_NAMES = {
   time: "time of day",
   traffic: "traffic",
   car: "car",
-  clock: "decision clock",
+  clock: "time-of-day clock rate",
 };
 export function changedSettings(challenge, report) {
   return Object.entries(challengeConfig(challenge))
@@ -163,10 +164,11 @@ export function debriefText(challenge, model) {
 // tools can print it). `record` is the saved practice record of the challenge, or null.
 export function debriefModel(challenge, report, record = null) {
   const reasons = challengeFailures(challenge, report);
+  const clean = cleanArrival(report, reasons?.length === 0);
   const moments = failureMoments(report, reasons);
   return {
     available: reasons !== null,
-    clean: reasons !== null && reasons.length === 0 && !(report.resets > 0),
+    clean,
     failures: moments.map(({ reason, incident }) => ({
       reason,
       explanation: failureExplanation(reason),
@@ -175,7 +177,7 @@ export function debriefModel(challenge, report, record = null) {
       moment: momentText(incident),
     })),
     route_share: routeShareText(report),
-    caveats: reasons?.length === 0 ? cleanCaveatText(report) : null,
+    caveats: clean ? cleanCaveatText(report) : null,
     ineligible: ineligibleText(challenge, report),
     attempt: attemptContext(record, report),
   };

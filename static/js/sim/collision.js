@@ -8,17 +8,17 @@ function projectedRadius(x, y, c, s, length, width) {
 
 export function obbOverlap(a, b, margin = 0) {
   const dx = a.center[0] - b.center[0],
-    dy = a.center[1] - b.center[1],
-    near = a.halfLength + b.halfLength + margin + 0.01;
-  if ((near > 0 ? lengthOver(dx, dy, near) : Math.hypot(dx, dy) - near) > 0) return false;
-  const ah = a.heading,
-    bh = b.heading;
-  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(ah) || !Number.isFinite(bh))
-    throw new RangeError("Invalid collision box pose");
+    dy = a.center[1] - b.center[1];
   const al = a.halfLength + margin / 2,
     aw = a.halfWidth + margin / 2,
     bl = b.halfLength + margin / 2,
     bw = b.halfWidth + margin / 2;
+  const near = Math.sqrt(al * al + aw * aw) + Math.sqrt(bl * bl + bw * bw) + 0.01;
+  if (lengthOver(dx, dy, near) > 0) return false;
+  const ah = a.heading,
+    bh = b.heading;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(ah) || !Number.isFinite(bh))
+    throw new RangeError("Invalid collision box pose");
   const ac = Math.cos(ah),
     as = Math.sin(ah),
     bc = Math.cos(bh),

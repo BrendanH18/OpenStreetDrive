@@ -147,9 +147,14 @@ def selected_route(route):
     geometry = route.get("geometry")
     require(isinstance(geometry, dict), "missing routed endpoints")
     endpoints = []
-    for key in ("start", "goal"):
+    for key, lane in (("start", lanes[0]), ("goal", lanes[-1])):
         detail = geometry.get(key)
         require(isinstance(detail, dict) and point(detail.get("routed_xy")), f"invalid routed {key} point")
+        if "routed_lane" in detail:
+            require(
+                type(detail["routed_lane"]) is int and detail["routed_lane"] == lane,
+                f"routed {key} lane disagrees with route lanes",
+            )
         endpoints.append(detail["routed_xy"])
     polyline = route.get("polyline")
     if "polyline" in route:

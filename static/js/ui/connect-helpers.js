@@ -1,6 +1,8 @@
 // Text, checks and model-list search for the Connect a model dialog (ui/model-setup.js). Nothing here
 // touches the page or sends a request; the server checks everything again.
 
+import { plural } from "../spelling.js";
+
 // Typical tokens of one decision, from the committed recordings (docs/model-results.md).
 const TYPICAL_TOKENS = { decision: { input: 3500, output: 0 }, llm: { input: 6500, output: 150 } };
 const DRIVER_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -12,7 +14,6 @@ const KEY_PREFIXES = [
 ];
 
 const price = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const trimEnd = (url) =>
   String(url || "")
     .trim()

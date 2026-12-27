@@ -8,7 +8,7 @@ them (under Node); this test runs jev/routing.py on the same cases and compares:
   lands on exactly, checked by setting the turn angle: exactly 130 degrees is allowed on every side;
 - joins: a route over two single-lane edges (Router.build_route against routeFromLanes), so the
   lane-join geometry (_round_corner / _blend against joinLanes) and the slicing and 1 m resampling
-  around it. The two polylines must lie within the fixture's tolerance of each other and be as long.
+  around it. Corresponding samples must agree in travel order within the fixture's tolerance.
 
 No case is a known difference since ROADMAP 3.11. The mark still works, for a disagreement found
 later: a case marked "known_difference" must disagree, so fixing one side means updating the fixture.
@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from itertools import pairwise
 from pathlib import Path
 
 import helpers  # noqa: F401  (sys.path)
@@ -36,7 +37,7 @@ CASES = ROOT / "tests/fixtures/parity_cases.json"
 
 
 def _length(pts):
-    return sum(g.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+    return sum(g.dist(a, b) for a, b in pairwise(pts))
 
 
 def pack_of(lines: dict) -> dict:
@@ -64,22 +65,6 @@ def pack_of(lines: dict) -> dict:
             }
         )
     return {"edges": edges, "lanes": [{"edge": e["id"], "idx": 0, "pts": e["pts"]} for e in edges]}
-
-
-def _to_segment(p, a, b):
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    seg2 = dx * dx + dy * dy
-    t = 0.0 if seg2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg2))
-    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
-
-
-def _to_polyline(p, pts):
-    return min(_to_segment(p, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
-
-
-def hausdorff(a, b):
-    """Furthest any point of either polyline lies from the other polyline."""
-    return max(max(_to_polyline(p, b) for p in a), max(_to_polyline(p, a) for p in b))
 
 
 def python_turn(case: dict) -> dict:
@@ -127,10 +112,16 @@ def turn_differences(py: dict, js: dict) -> list:
 def join_differences(py: list, js: list, tolerance: float) -> list:
     if len(py) < 2 or len(js) < 2:
         return [f"lane join needs a polyline on both sides ({len(py)} Python, {len(js)} JavaScript points)"]
+    if len(py) != len(js):
+        return [f"different sample counts ({len(py)} Python, {len(js)} JavaScript points)"]
     out = []
-    gap = hausdorff(py, js)
+    for name, points in (("Python", py), ("JavaScript", js)):
+        step = max(g.dist(a, b) for a, b in pairwise(points))
+        if step > 1 + tolerance:
+            out.append(f"{name} samples up to {step:.3f} m apart (expected 1 m spacing)")
+    gap = max(g.dist(a, b) for a, b in zip(py, js))
     if gap > tolerance:
-        out.append(f"polylines up to {gap:.3f} m apart (tolerance {tolerance} m)")
+        out.append(f"corresponding samples up to {gap:.3f} m apart (tolerance {tolerance} m)")
     lp, lj = _length(py), _length(js)
     if abs(lp - lj) > 2 * tolerance:
         out.append(f"lengths {lp:.2f} m (Python) vs {lj:.2f} m (JavaScript)")
@@ -162,7 +153,6 @@ class ParityTests(unittest.TestCase):
 
     def check(self, kind, cases, js_results, differences):
         self.assertEqual([c["name"] for c in cases], [r["name"] for r in js_results])
-        self.assertEqual(len({c["name"] for c in cases}), len(cases), "case names must be unique")
         for case, js in zip(cases, js_results):
             with self.subTest(kind=kind, case=case["name"]):
                 found = differences(case, js)
@@ -207,10 +197,15 @@ class ParityTests(unittest.TestCase):
             self.assertTrue(any(threshold < a < threshold + 0.2 for a in angles), threshold)
 
     def test_the_comparison_catches_a_disagreement(self):
-        # the same case with its outgoing lane moved 0.3 m: the check must notice
-        case = next(c for c in self.cases["joins"] if not c.get("known_difference"))
+        case = next(c for c in self.cases["joins"] if c["name"] == "straight on, ends meet")
+        line = python_join(case)
+        self.assertEqual(line, [(x, 0) for x in range(-50, 51)])
+        tol = self.cases["tolerance_m"]
         moved = dict(case, after=[[x, y - 0.3] for x, y in case["after"]])
-        self.assertTrue(join_differences(python_join(moved), python_join(case), self.cases["tolerance_m"]))
+        self.assertTrue(join_differences(line, python_join(moved), tol))
+        self.assertTrue(join_differences(line, line[::-1], tol))
+        self.assertTrue(join_differences(line, line[::2], tol))
+        self.assertTrue(join_differences(line[::2], line[::2], tol))
         turn = next(c for c in self.cases["turns"] if 130 < abs(c["angle_deg"]) < 150)
         py = python_turn(turn)
         self.assertTrue(

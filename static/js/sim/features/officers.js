@@ -257,7 +257,7 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "wait_for_officer" && snap.intersection)
-        return `clear, stops ${Math.max(0, r1(snap.intersection.bumper_to_line_m - c.sim.progress_m))} m ahead, at the line, as the officer holds the car`;
+        return `clear, ends ${r1(c.sim.progress_m)} m ahead under the officer's direction`;
       if (c.id === "go_on_officer_wave") return `clear, goes on through the junction as the officer waves the car on`;
       return null;
     },

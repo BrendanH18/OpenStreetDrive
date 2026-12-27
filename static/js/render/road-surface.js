@@ -114,9 +114,14 @@ function markDetail(material) {
   else delete material.defines.ROAD_DETAIL;
   material.needsUpdate = true;
 }
+function forgetDetail({ target }) {
+  detailed.delete(target);
+  target.removeEventListener("dispose", forgetDetail);
+}
 // Have a material follow the quality setting through its ROAD_DETAIL define.
 export function withRoadDetail(material) {
   detailed.add(material);
+  material.addEventListener("dispose", forgetDetail);
   markDetail(material);
   return material;
 }
@@ -484,7 +489,7 @@ vec4 slabRandom = roadRandom( slabCell.x, slabCell.y * 3.7 + 1.3 );
 diffuseColor.rgb *= 0.9 + 0.13 * slab;
 diffuseColor.rgb *= mix( vec3( 1.02, 1.0, 0.965 ), vec3( 0.985, 1.0, 1.015 ), walkHash( slabCell + 5.5 ) );
 // (one sample of the broad noise: red the puddles, green the soil washed onto the walk, blue mottling)
-vec3 walkN = texture2D( walkMacro, vWalkXZ * 0.11 ).rgb;
+vec3 walkN = texture2D( macroMap, vGroundXZ * 0.11 ).rgb;
 diffuseColor.rgb *= 0.95 + 0.1 * walkN.b;
 // a slab taken up and poured again now and then: pale and clean, or filled with asphalt until it is
 float walkNew = step( 0.93, slabRandom.x ), walkFill = step( 0.988, slabRandom.x );
@@ -515,8 +520,8 @@ diffuseColor.rgb *= 1.0 + 0.04 * exp( - walkTread * walkTread );
 }
 #endif
 // gum and drip stains
-vec2 stainCell = floor( vWalkXZ / 0.9 );
-vec2 stainAt = fract( vWalkXZ / 0.9 ) - 0.5 - ( vec2( walkHash( stainCell + 3.0 ), walkHash( stainCell + 7.0 ) ) - 0.5 ) * 0.6;
+vec2 stainCell = floor( vGroundXZ / 0.9 );
+vec2 stainAt = fract( vGroundXZ / 0.9 ) - 0.5 - ( vec2( walkHash( stainCell + 3.0 ), walkHash( stainCell + 7.0 ) ) - 0.5 ) * 0.6;
 float stain = step( 0.86, walkHash( stainCell ) ) * ( 1.0 - smoothstep( 0.02, 0.05 + 0.1 * walkHash( stainCell + 11.0 ), length( stainAt ) ) );
 diffuseColor.rgb *= 1.0 - 0.28 * stain;
 // rain stands in the hollows of old slabs
@@ -536,28 +541,18 @@ export function sidewalkMaterial() {
     aoMapIntensity: 0.7,
     roughness: 0.9,
   });
-  const macro = macroTexture();
   withRoadDetail(material);
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.walkMacro = { value: macro };
     shader.uniforms.walkWet = lighting.wet;
     shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nattribute vec2 aWalk;\nvarying vec2 vWalk;\nvarying vec2 vWalkXZ;",
-      )
-      .replace(
-        "#include <project_vertex>",
-        "#include <project_vertex>\nvWalk = aWalk;\nvWalkXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;",
-      );
+      .replace("#include <common>", "#include <common>\nattribute vec2 aWalk;\nvarying vec2 vWalk;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvWalk = aWalk;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <map_pars_fragment>",
         `#include <map_pars_fragment>
-        uniform sampler2D walkMacro;
         uniform float walkWet;
         varying vec2 vWalk;
-        varying vec2 vWalkXZ;
         ${COVER_GLSL}
         float walkHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
         float roadSnowTrack( float drift ) {

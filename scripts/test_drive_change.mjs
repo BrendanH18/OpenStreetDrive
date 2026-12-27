@@ -1,24 +1,15 @@
-// Node 22: node --experimental-default-type=module scripts/test_drive_change.mjs
-// Another drive on the street already open (static/js/main.js changeDrive): which addresses the street can have
-// (ui/drive-address.js), when two of them are one drive, and what a drive leaves behind on the street and on the
-// graphics card when the next takes its place (render/drive-stage.js, render/actor-resources.js).
 import "./render_actor_test_support.mjs";
 import assert, { same } from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
 
 const THREE = await import("three");
 const { challengeById, CHALLENGES } = await import("../static/js/lab/challenges.js");
-const { PAGE_PARAMS, driveKey, driveOnStreet, readDrive } = await import("../static/js/ui/drive-address.js");
+const { driveKey, driveOnStreet, readDrive } = await import("../static/js/ui/drive-address.js");
 const { DriveStage } = await import("../static/js/render/drive-stage.js");
+const { setRoadDetail, withRoadDetail } = await import("../static/js/render/road-surface.js");
 const { shareActorResources } = await import("../static/js/render/actor-resources.js");
 const { homeLightSamples } = await import("../static/js/render/home-lights.js");
 const { laterGroup } = await import("../static/js/render/precompile.js");
-
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 const door = CHALLENGES.find(({ map }) => map === "kitsilano"),
   away = CHALLENGES.find(({ map }) => map !== "kitsilano");
@@ -66,10 +57,11 @@ test("the same drive by another address, driver or paint is one drive, and a set
 });
 
 test("the open street has a drive on its own map, asked for in the way the page was", () => {
+  const startup = ["stats", "adaptive", "touch", "units", "modules", "pseudo"];
   const here = {
     path: "http://localhost:8322/",
     streets: new Set(["", "kitsilano"]),
-    page: Object.fromEntries(PAGE_PARAMS.map((name) => [name, null])),
+    page: Object.fromEntries(startup.map((name) => [name, null])),
     quality: (params) => params.get("quality") !== "ultra",
   };
   const has = (address, more = {}) => driveOnStreet(address, { ...here, ...more }) !== null;
@@ -90,7 +82,7 @@ test("the open street has a drive on its own map, asked for in the way the page 
     "/?map=kitsilano&explore=1",
     "/?quality=ultra",
     "/?replay=1", // (no drive is saved for it here, and the page it opens says so)
-    ...PAGE_PARAMS.map((name) => `/?${name}=1`),
+    ...startup.map((name) => `/?${name}=1`),
   ])
     same(has(address), false, address);
   same(has("/?stats=1", { page: { ...here.page, stats: "1" } }), true);
@@ -148,8 +140,15 @@ test("what a drive held is freed once, but for what is shared or still drawn wit
   const root = new THREE.Group();
   root.add(new THREE.Mesh(own, paint), new THREE.Mesh(own, [paint, glass]), new THREE.Mesh(both, asphalt));
   root.add(new THREE.Mesh(everyone, glass), new THREE.Sprite(material("a lamp's glow")));
-  const many = watched(Object.assign(new THREE.InstancedMesh(own, paint, 2), { name: "instances" }), freed);
-  root.add(many);
+  const many = watched(
+    Object.assign(new THREE.InstancedMesh(geometry("instance shape"), paint, 2), { name: "instances" }),
+    freed,
+  );
+  const markings = withRoadDetail(material("markings"));
+  const batch = new THREE.BatchedMesh(2, 6, 6, markings);
+  watched(Object.assign(batch.geometry, { name: "batch shape" }), freed);
+  withRoadDetail(asphalt);
+  root.add(many, batch);
   const waiting = material("compiled ahead");
   const samples = homeLightSamples();
   for (const sample of samples) watched(sample.material, freed);
@@ -164,7 +163,17 @@ test("what a drive held is freed once, but for what is shared or still drawn wit
   scene.add(next);
   view.later = laterGroup([new THREE.Mesh(own.clone(), waiting), ...homeLightSamples()]);
   free();
-  same(freed.sort().join(), "Porch light,Window spill,a lamp's glow,instances,own shape");
+  same(
+    freed.sort().join(),
+    "Porch light,Window spill,a lamp's glow,batch shape,instance shape,instances,markings,own shape",
+  );
+  const retired = markings.version;
+  for (const quality of ["low", "high"]) {
+    const live = asphalt.version;
+    setRoadDetail(quality);
+    same(markings.version, retired);
+    same(asphalt.version, live + 1);
+  }
 });
 
 const { load } = await import("./drive_lab_maps.mjs");
@@ -203,5 +212,4 @@ for (const city of ["montreal", "ottawa"]) {
   });
 }
 
-console.log(`${checks} drive change checks passed`);
 process.exit(0);

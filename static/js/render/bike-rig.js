@@ -11,6 +11,7 @@ export const CRANK_M = 0.17;
 export const PEDAL_Z = 0.12;
 export const PEDAL_H = 0.022;
 const HAND_Z = 0.23;
+const grip = new THREE.Vector3();
 const FOOT_DOWN_Z = -0.23;
 const bank = new THREE.Quaternion();
 const forward = new THREE.Vector3(1, 0, 0);
@@ -28,7 +29,7 @@ function shift(current, active, dt) {
   return current + THREE.MathUtils.clamp(target - current, -step, step);
 }
 
-export function poseRider(mesh, crank, state = "pedalling", signal = null, steer = 0, roll = 0, dt = null) {
+export function poseRider(mesh, bars, crank, state = "pedalling", signal = null, roll = 0, dt = null) {
   const u = mesh.userData;
   const s = mesh.scale.y;
   u.dismount = shift(u.dismount, state === "stopped", dt);
@@ -75,6 +76,7 @@ export function poseRider(mesh, crank, state = "pedalling", signal = null, steer
     knee.rotation.z = -2 * half;
     ankle.rotation.set(-splay - roll * down, 0, 2 * half - thigh, "ZXY");
   }
+  bars.updateMatrix();
   for (const arm of u.arms) {
     const { shoulder, elbow, side } = arm;
     if ((signal === "left" && side < 0) || (signal === "right" && side > 0)) {
@@ -82,13 +84,12 @@ export function poseRider(mesh, crank, state = "pedalling", signal = null, steer
       elbow.rotation.set(0, 0, 0);
       continue;
     }
-    gripAt(
-      mesh,
-      arm,
-      (BIKE_BAR[0] + side * HAND_Z * Math.sin(steer) - x) / s,
-      (BIKE_BAR[1] - mesh.position.y) / s,
-      (side * HAND_Z * Math.cos(steer)) / s,
-    );
+    grip
+      .set(0, 0, side * HAND_Z)
+      .applyMatrix4(bars.matrix)
+      .sub(mesh.position)
+      .divideScalar(s);
+    gripAt(mesh, arm, grip.x, grip.y, grip.z);
   }
   u.neck.rotation.z = -lean - 0.13;
   u.neck.rotation.y = signal === "left" ? 0.65 : signal === "right" ? -0.65 : 0;

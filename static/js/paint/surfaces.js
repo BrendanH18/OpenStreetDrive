@@ -3,17 +3,7 @@
 // sealing and the water's ripples. The page's textures (render/textures.js) and its paint
 // worker (render/paint-worker.js) both paint them from here, to the byte alike. Like noise.js this needs no
 // Three.js, no canvas, no document and no random numbers.
-import {
-  clamp255,
-  fbm,
-  hash,
-  normalMapData,
-  paintPixels,
-  smoothstep,
-  tileNoise,
-  tileValues,
-  valueNoise,
-} from "./noise.js";
+import { fbm, hash, normalMapData, paintPixels, smoothstep, tileNoise, tileValues, valueNoise } from "./noise.js";
 
 // ---- Colour maps: each a square of RGBA bytes (paintPixels), which the page puts on a canvas as it is ----
 
@@ -26,7 +16,7 @@ export function asphaltPixels() {
     if (grain > PALE_STONE)
       v += 10 + 14 * hash(x, y, 10); // light aggregate
     else if (grain < DARK_PIT) v -= 16; // dark pits
-    return [clamp255(v + 1), clamp255(v), clamp255(v - 1)];
+    return [v + 1, v, v - 1];
   });
 }
 // The share of the grains that are pale stones, and that are pits, for the picture and its surface.
@@ -67,7 +57,7 @@ export function concretePixels() {
     const n = noise(x, y);
     const g = hash(x, y, 4);
     const v = 176 + (n - 0.5) * 26 + (g - 0.5) * 12;
-    return [clamp255(v), clamp255(v - 1), clamp255(v - 4)];
+    return [v, v - 1, v - 4];
   });
 }
 
@@ -83,21 +73,12 @@ export function curbPixels() {
 
 // Asphalt shingles: rows every 1/16 of the tile with staggered tab gaps and per-tab shade.
 export function shinglePixels() {
-  const rows = 16,
-    tabs = 8,
-    size = 512;
-  const rowH = size / rows,
-    tabW = size / tabs;
-  return paintPixels(size, (x, y) => {
-    const row = Math.floor(y / rowH);
-    const off = ((row % 2) * tabW) / 2;
-    const tab = Math.floor(((x + off) % size) / tabW);
-    const inRow = (y % rowH) / rowH;
-    const gap = (x + off) % tabW < 2;
+  return paintPixels(512, (x, y) => {
+    const { row, tab, inRow, gap } = shingleAt(x, y);
     let v = 200 + (hash(tab, row, 3) - 0.5) * 50 + (hash(x, y, 8) - 0.5) * 30;
     v *= 0.72 + 0.28 * inRow; // shadow under the row above
     if (gap || inRow < 0.08) v *= 0.45;
-    return [clamp255(v), clamp255(v), clamp255(v)];
+    return [v, v, v];
   });
 }
 
@@ -107,7 +88,7 @@ export function flatRoofPixels() {
     const n = noise(x, y);
     const g = hash(x, y, 2);
     const v = 150 + (n - 0.5) * 40 + (g - 0.5) * 30;
-    return [clamp255(v), clamp255(v), clamp255(v + 2)];
+    return [v, v, v + 2];
   });
 }
 
@@ -123,7 +104,7 @@ export function barkPixels() {
     const ridge = Math.abs(Math.sin(Math.PI * ((x / 256) * 19 + 1.5 * wander(x, y) + 0.62 * ripple(x, y))));
     const furrow = (1 - smoothstep(0.05, 0.3 + 0.5 * open(x, y), ridge)) * (0.45 + 0.55 * open(x, y));
     const v = (190 - 104 * furrow + 40 * fibre(x, y)) * (0.86 + 0.24 * stain(x, y)) + (hash(x, y, 75) - 0.5) * 18;
-    return [clamp255(v), clamp255(v * 0.97), clamp255(v * 0.93)];
+    return [v, v * 0.97, v * 0.93];
   });
 }
 
@@ -398,7 +379,7 @@ export function seamPixels() {
   return paintPixels(128, (x, y) => {
     const { pan, at } = seamAt(x);
     const v = 214 + (hash(pan, 0, 6) - 0.5) * 16 + (stain(x, y) - 0.5) * 34 - (at > 0.055 && at < 0.12 ? 62 : 0);
-    return [clamp255(v), clamp255(v), clamp255(v)];
+    return [v, v, v];
   });
 }
 export function seamSurfaceData() {

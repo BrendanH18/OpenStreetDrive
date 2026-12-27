@@ -20,13 +20,14 @@
 // only once a runner has committed within SEEN_M of the car (`World.redRunnersSeen`). With the option
 // off nothing here is computed and no random number is drawn.
 
-import { rng } from "../common.js";
+import { r1, rng } from "../common.js";
 import { amberStoppingDistance } from "./amber.js";
 import { approachPhase, movementSignal } from "./signals.js";
 import { approachTo } from "./priority.js";
 import { comfort } from "./vehicle.js";
 import { isEmergency, isEmergencyVehicle } from "./emergency.js";
 import { isPlow } from "./snow-plow.js";
+import { isParkingTraffic } from "./features/index.js";
 
 // The chance that a driver who could stop for the amber runs it instead, drawn once per approach.
 export const RUNNER_CHANCE = 0.12;
@@ -70,7 +71,7 @@ const ordinary = (n) =>
   !n.rail &&
   !n.collect &&
   !n.pull &&
-  !n.parking &&
+  !isParkingTraffic(n) &&
   !isPlow(n) &&
   !isEmergency(n) &&
   !isEmergencyVehicle(n);
@@ -235,8 +236,7 @@ export function redLightRunner(world, i, heading) {
   if (!inter) return null;
   const threat = runnerThreat(world, world.ego, inter, heading, seenNear(world, inter));
   if (!threat) return null;
-  const o = threat.vehicle,
-    r1 = (x) => Math.round(x * 10) / 10;
+  const o = threat.vehicle;
   const edge = world.route?.controls.find((c) => c.control.id === i.id)?.edge;
   return {
     id: o.id ?? null,
@@ -260,18 +260,31 @@ function seenNear(world, inter) {
 }
 
 // The audit, each step on the way up to a signal: the runner the car must not enter ahead of, once it
-// has been in sight while the car could still stop for it (`world.runnerCall` remembers that per
-// junction), or null. `past`: how far the front bumper is past the line.
+// has been in sight while the car could still stop for it on this visit, or null. `past`: how far the
+// front bumper is past the line.
 export function auditRunner(world, interId, edgeId, turn, heading, past) {
   const inter = world.map.intersections.get(interId);
-  if (!inter || past > 0.5 || past < -HOLD_LOOK_M) return null;
-  if (movementSignal(approachPhase(inter, edgeId, world.t), turn) !== "green") return null;
+  if (
+    !inter ||
+    past > 0.5 ||
+    past < -HOLD_LOOK_M ||
+    movementSignal(approachPhase(inter, edgeId, world.t), turn) !== "green"
+  ) {
+    world.runnerCall = null;
+    return null;
+  }
   const ego = world.ego,
     others = seenNear(world, inter);
   const threat = others.length ? runnerThreat(world, ego, inter, heading, others) : null;
-  const call = world.runnerCall?.id === interId ? world.runnerCall : (world.runnerCall = { id: interId, owed: false });
-  if (threat && past < 0 && canStopForRunner(ego, -past)) call.owed = true;
-  return threat && call.owed ? threat : null;
+  // World tracks the previous approach by edge alone when driving without a route.
+  const last = world.lastRoad?.edgeId;
+  const sameApproach = last === edgeId || last === `${edgeId}:${interId}`;
+  if (!sameApproach || world.runnerCall?.id !== interId) world.runnerCall = null;
+  if (!world.runnerCall?.owed && threat && past < 0 && canStopForRunner(ego, -past))
+    world.runnerCall = { id: interId, owed: true };
+  const owed = world.runnerCall?.owed;
+  if (past >= 0) world.runnerCall = null;
+  return threat && owed ? threat : null;
 }
 
 // The HUD line for a runner the car waits for, or sees: said once each time it changes.

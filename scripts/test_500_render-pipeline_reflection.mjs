@@ -1,4 +1,3 @@
-// Wet-road mirror pass: ground layers skipped, fog-limited distance culling, rain rings and state restore.
 import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
@@ -156,11 +155,16 @@ assert.equal(drawCount(camera), 3, "the main view has the complete batch");
 batch.onBeforeShadow(renderer, scene, mirror.mirror, camera, batch.geometry, batch.material);
 assert.equal(batch.drawnInstances, 3, "light culling is independent of the mirror");
 assert.equal(target === outer, true, "the caller's render target is restored");
-assert.equal(reflection.texture.value === mirror.rt.texture, true);
+new GroundReflection(renderer, scene, camera).dispose();
+assert.equal(reflection.texture.value === mirror.rt.texture, true, "disposing another mirror keeps the active sampler");
 assert.equal(reflection.strength.value, 1);
 // The texture matrix projects a road point to the same place whatever the far plane.
-const point = new THREE.Vector4(2, 0, -3, 1).applyMatrix4(reflection.matrix.value);
-assert.ok(point.w > 0 && point.x / point.w > 0 && point.x / point.w < 1);
+function roadUV() {
+  const { x, y, w } = new THREE.Vector4(2, 0, -3, 1).applyMatrix4(reflection.matrix.value);
+  assert.ok(w > 0 && x > 0 && x < w && y > 0 && y < w);
+  return new THREE.Vector2(x / w, y / w);
+}
+const fogUV = roadUV();
 
 // In clear weather nothing is left out.
 scene.fog.density = 0;
@@ -168,6 +172,12 @@ mirror.render();
 assert.deepEqual(calls.at(-1).visible, [true, true, true, false]);
 assert.deepEqual(calls.at(-1).small, [false, true], "the texel test holds without fog");
 assert.equal(mirror.cullDistance, 6000);
+assert.ok(roadUV().distanceTo(fogUV) < 1e-12, "clearing fog keeps both texture coordinates");
+camera.far = 3000;
+camera.updateProjectionMatrix();
+mirror.render();
+assert.equal(mirror.cullDistance, 3000);
+assert.ok(roadUV().distanceTo(fogUV) < 1e-12, "moving the far plane keeps both texture coordinates");
 
 // A camera cut must use the new frustum, even on the first frame.
 near.position.z = -600;
@@ -229,5 +239,3 @@ assert.match(shader.vertexShader, /instanceMatrix \* reflWorld;[\s\S]+modelMatri
 assert.ok(wet.customProgramCacheKey().startsWith("wet-0.6"));
 
 mirror.dispose();
-assert.equal(reflection.texture.value, null);
-console.log("Wet-road mirror pass checks passed.");

@@ -1,4 +1,3 @@
-import { contraflowNotice } from "../contraflow.js";
 import { r1 } from "../../common.js";
 import { cumulative, pointAt } from "../../map/mapdata.js";
 import {
@@ -7,16 +6,18 @@ import {
   auditContraflow,
   comingOut,
   contraLine,
+  contraflowMeeting,
+  contraflowNotice,
   contraflowOf,
   entryHold,
   isContraflowRider,
+  oncomingRider,
   riderConflict,
   roomRight,
   trafficYield,
 } from "../contraflow.js";
 import { minPassM } from "../cyclist-pass.js";
 import { comfort } from "../vehicle.js";
-import { wrap } from "../world.js";
 
 const CF_SHIFT_MPS = 0.7;
 
@@ -49,7 +50,7 @@ function contraflowCyclist(world, { p, frontS, lane, road, executing, stopSpeedF
   const entries = [];
   for (let i = 0; i < route.edges.length; i++) {
     const start = starts[i];
-    if (start > frontS + 60) break;
+    if (start > frontS + ENTRY_LOOK_M) break;
     if (start > frontS - 2 && contraflowOf(map, route.edges[i]))
       entries.push({ id: route.edges[i], start, hold: entryHold(map, route.edges[i], start) });
   }
@@ -89,38 +90,40 @@ function contraflowCyclist(world, { p, frontS, lane, road, executing, stopSpeedF
   // (a contraflow street ahead the car cannot yet see into, ENTRY_LOOK_M along the cyclists' line: it
   // comes up to where it would wait no faster than it could stop there, creeping the last of the way,
   // as at a blind junction, until it can see whether one is coming)
-  let entryLimit = null;
+  let blindEntry = null;
   for (const en of entries) {
     if (en.hold <= frontS - 0.5) continue;
     const e = map.edges.get(en.id),
-      line = contraLine(e, contraflowOf(map, e.id).side),
+      marking = contraflowOf(map, e.id),
+      line = contraLine(e, marking.side),
       cum = cumulative(line),
       len = cum[cum.length - 1];
-    const [x, y] = pointAt(line, cum, Math.max(0, len - Math.min(ENTRY_LOOK_M, len)));
+    const [x, y] = pointAt(line, cum, Math.max(0, len - ENTRY_LOOK_M));
     if (world.visibility.canSee(ego, x, y)) continue;
-    // (gently, with room to spare: the cyclist may come into sight only at the corner)
-    const vl = stopSpeedFor(Math.max(0, en.hold - frontS - 2), 0.6 * comfort().decel) + 1;
-    if (entryLimit === null || vl < entryLimit) entryLimit = vl;
+    // Brake to a 1 m/s crawl two metres before the hold. A cyclist may only appear at the corner.
+    const vl = Math.hypot(1, stopSpeedFor(Math.max(0, en.hold - frontS - 2), 0.6 * comfort().decel));
+    if (!blindEntry || vl < blindEntry.entry_limit_mps)
+      blindEntry = { street: e.name || "", lane_kind: marking.kind, lane_side: marking.side, entry_limit_mps: vl };
   }
   const exec = executing?.law?.detour?.id?.startsWith?.("cf:") ? executing.law.detour : null;
   let detour = null;
   if (shift > 0.05) {
     const id = `cf:${shiftFor.id}`,
       from = exec?.id === id ? exec.from : p.s,
-      full = Math.max(from + 1, from + Math.max(6, 2 * ego.v));
+      full = from + Math.max(6, 2 * ego.v);
     const q = route.project(shiftFor.x, shiftFor.y, p.index);
     const back = Math.max(full, (q ? q.s : frontS) + ego.spec.rearOverhang + 2);
     detour = { id, from, full, back, to: back + 10, shift: Math.round(shift * 100) / 100 };
   } else if (exec && p.s < exec.to) detour = exec;
-  if (!best && !detour)
-    return entryLimit === null
+  const n = best?.n || (detour && (shiftFor || world.contraflow.riders.find((r) => `cf:${r.id}` === detour.id)));
+  if (!n)
+    return !blindEntry
       ? null
       : {
           id: null,
           cyclist_id: null,
           relation: "entering",
-          street: map.edges.get(entries[0].id)?.name || "",
-          lane_kind: contraflowOf(map, entries[0].id)?.kind || "shared",
+          ...blindEntry,
           wait: false,
           stop_s_route: null,
           bumper_to_stop_m: null,
@@ -129,33 +132,32 @@ function contraflowCyclist(world, { p, frontS, lane, road, executing, stopSpeedF
           shift_m: 0,
           room_m: Math.round(room(frontS) * 100) / 100,
           detour: null,
-          entry_limit_mps: entryLimit,
         };
   // (stopped, it waits where it is)
   const stopS = best ? Math.max(best.at, frontS) : null;
   const wait = !!best;
-  const n = best?.n || shiftFor || world.contraflow.riders.find((r) => `cf:${r.id}` === detour.id);
-  if (!n) return null;
-  const e = map.edges.get(n.path.segs.find((g) => g.contra)?.id);
+  const segment = n.path.segs.find((g) => n.path.s < g.sEnd);
+  const track = segment?.contra ? contraflowOf(map, segment.id) : null;
   return {
     id: n.id,
     cyclist_id: n.id,
     relation: best ? best.relation : "oncoming",
-    street: e?.name || "",
-    lane_kind: e ? contraflowOf(map, e.id)?.kind || "shared" : "shared",
+    street: map.edges.get(segment?.id)?.name || "",
+    lane_kind: track?.kind ?? null,
+    lane_side: track?.side ?? null,
     gap_m: Math.max(0, Math.hypot(n.x - ego.x, n.y - ego.y) - ego.spec.length + ego.spec.rearOverhang),
     speed: n.v,
     eta_s: best ? best.c.eta_s : null,
     need_s: best ? best.c.need_s : null,
     wait,
-    stop_s_route: wait ? stopS : null,
+    stop_s_route: stopS,
     bumper_to_stop_m: wait ? stopS - frontS : null,
     yield_s_route: best ? best.at : null,
     min_pass_m: min,
     shift_m: detour ? detour.shift : 0,
     room_m: Math.round(room(frontS) * 100) / 100,
     detour,
-    entry_limit_mps: entryLimit,
+    entry_limit_mps: blindEntry?.entry_limit_mps ?? null,
   };
 }
 
@@ -167,13 +169,22 @@ const CONTRAFLOW_RELATION = {
   crossing: "coming out of its street, across the car's way",
 };
 
+function contraflowLane(c) {
+  if (c.lane_kind === "shared") return "cyclists share the street";
+  const side = c.lane_side ? ` on the driver's ${c.lane_side}` : "";
+  return (c.lane_kind === "track" ? "a contraflow cycle track" : "a painted contraflow lane") + side;
+}
+
 // A cyclist riding against a one-way street that allows it (sim/contraflow.js).
 function contraflowClause(c) {
   if (c.relation === "entering")
-    return `The car is about to enter ${c.street || "a one-way street"} where cyclists may ride against the traffic, on the driver's left, and it cannot see into it yet: come up slowly, ready to stop short of the junction, and look both ways (\`car.target_speed\` already does).`;
+    return `The car is about to enter ${c.street || "a one-way street"} where cyclists may ride against the traffic (${contraflowLane(c)}). It cannot see into the street yet. Come up slowly, ready to stop short of the junction, and look both ways (\`car.target_speed\` already does).`;
   const w = Math.max(0, Math.round(c.bumper_to_stop_m ?? 0)),
     where = c.street ? ` on ${c.street}` : "";
-  const lead = `Cyclist \`${c.cyclist_id}\` is riding against the one-way${where}, as cyclists may there (${c.lane_kind === "shared" ? "no lane: it shares the street" : "in a painted contraflow lane on the driver's left"}), ${Math.round(c.gap_m)} m away. Look both ways on such a street: a cyclist can come from the "wrong" way.`;
+  const riding = c.lane_kind
+    ? `riding against the one-way${where}, as cyclists may there (${contraflowLane(c)}), `
+    : "";
+  const lead = `Cyclist \`${c.cyclist_id}\` is ${riding}${Math.round(c.gap_m)} m away.`;
   const hold =
     w < 2
       ? "Hold still until it has gone by."
@@ -181,10 +192,10 @@ function contraflowClause(c) {
   if (c.wait && c.relation === "turning_in")
     return `${lead} It is coming out of the street the car is about to enter: give way to it before entering, short of the junction. ${hold}`;
   if (c.wait && c.relation === "oncoming")
-    return `${lead} It is coming the other way along the car's street, and there is not room to pass it with the minimum passing distance (${c.min_pass_m} m) even moved over to the right: move over and stop, and let it go by. ${hold}`;
+    return `${lead} It is coming the other way along the car's street. There is too little room to pass it with the minimum passing distance (${c.min_pass_m} m). ${hold}`;
   if (c.wait)
     return `${lead} Its way crosses the car's ${c.relation === "turning_off" ? "turn at the junction ahead, as oncoming traffic's would" : "way"}, and it would get there first (in ${r1(c.eta_s)} s; the car needs ${r1(c.need_s)} s to be clear): give way to it as to oncoming traffic. ${hold}`;
-  return `${lead} It is coming the other way: keep to the right, ${r1(c.shift_m)} m over (the car's candidates already do), leaving it at least ${c.min_pass_m} m as it goes by.`;
+  return `${lead} It is coming the other way. Follow the candidates' lateral move and leave it at least ${c.min_pass_m} m as it goes by.`;
 }
 
 export default {
@@ -239,7 +250,7 @@ export default {
         at: "afterMerge",
         order: 0,
         when: (score) => score.contraflowMeets || score.contraflowCutoffs,
-        text: "On a one-way street where cyclists may ride both ways, look both ways. Before turning or going straight into one, check for a cyclist coming out of it against the traffic, on your left, and let them clear the junction first. Driving along one, keep right for a cyclist coming the other way, and where that doesn't leave them at least 1 m (1.5 m above 50 km/h), stop and let them go by.",
+        text: "On a one-way street where cyclists may ride both ways, look both ways. Before entering, check for a cyclist coming out against the traffic and let them clear the junction first. Leave an oncoming cyclist at least 1 m (1.5 m above 50 km/h). If there isn't room, stop and let them go by.",
       },
     ],
   },
@@ -259,7 +270,7 @@ export default {
       cf?.relation === "entering"
         ? "Contraflow street ahead, out of sight: creep and look both ways"
         : cf
-          ? `Cyclist against the one-way ${Math.round(cf.gap_m)} m away: ${cf.wait ? `${cf.relation === "oncoming" ? "no room to pass, move over and" : "give way,"} wait${cf.bumper_to_stop_m > 0.5 ? ` in ${Math.round(cf.bumper_to_stop_m)} m` : ""}` : `keep right, ${cf.min_pass_m} m clear`}`
+          ? `Cyclist against the one-way ${Math.round(cf.gap_m)} m away: ${cf.wait ? `${cf.relation === "oncoming" ? "no room to pass," : "give way,"} wait${cf.bumper_to_stop_m > 0.5 ? ` in ${Math.round(cf.bumper_to_stop_m)} m` : ""}` : `leave ${cf.min_pass_m} m clear`}`
           : null;
     return text ? { order: 20, label: "Contraflow", text } : null;
   },
@@ -276,7 +287,7 @@ export default {
   obstacle: {
     test: (o) => isContraflowRider(o),
     traffic: true,
-    oncoming: (rider, vehicle) => Math.abs(wrap(rider.psi - vehicle.psi)) > (Math.PI * 2) / 3,
+    oncoming: oncomingRider,
   },
   trafficActors: (world) => world.contraflow?.riders,
   stepAfterTraffic(world, _fleet, dt) {
@@ -310,7 +321,7 @@ export default {
   sense: {
     at: "beforeRunner",
     run(world, snap, ctx) {
-      if (world.contraflow?.riders.length) snap.contraflow_cyclist = contraflowCyclist(world, ctx);
+      if (world.contraflow?.enabled) snap.contraflow_cyclist = contraflowCyclist(world, ctx);
     },
   },
   limit: {
@@ -358,7 +369,7 @@ export default {
           steer: cf.detour ? "move over to the right" : "hold lane",
           speed:
             cf.relation === "oncoming"
-              ? "stop, moved over, and let the cyclist coming the other way go by"
+              ? "stop and let the cyclist coming the other way go by"
               : "stop and let the cyclist riding against the one-way go by",
         });
       }
@@ -379,15 +390,8 @@ export default {
         along(s, front) {
           if (wait !== null && s + front > wait + 0.5) cut = true;
         },
-        near(car, box, rider, ob, ahead, side, meeting) {
-          if (
-            meeting &&
-            isContraflowRider(rider) &&
-            car.v > 1 &&
-            Math.abs(ahead) < box.halfLength + ob.halfLength &&
-            side - box.halfWidth - ob.halfWidth < clearance - 0.1
-          )
-            meet = true;
+        near(car, box, rider, ob, _ahead, _side, meeting) {
+          if (meeting && isContraflowRider(rider) && contraflowMeeting(box, ob, car.v, clearance).tooClose) meet = true;
         },
         reject(c) {
           if (c.law.kind === "hard_brake") return null;
@@ -406,6 +410,7 @@ export default {
       if (snap.contraflow_cyclist?.relation === "entering")
         state.contraflow_street = {
           street: snap.contraflow_cyclist.street,
+          lane: contraflowLane(snap.contraflow_cyclist),
           cyclists_may_come_against_the_traffic: true,
           can_see_into_it: false,
           target_speed: r1(snap.contraflow_cyclist.entry_limit_mps),
@@ -414,13 +419,10 @@ export default {
         const c = snap.contraflow_cyclist;
         state.contraflow_cyclist = {
           id: c.cyclist_id,
-          riding: "against the one-way, as cyclists may on this street",
+          ...(c.lane_kind ? { riding: "against the one-way, as cyclists may on this street" } : {}),
           relation: CONTRAFLOW_RELATION[c.relation],
           ...(c.street ? { street: c.street } : {}),
-          lane:
-            c.lane_kind === "shared"
-              ? "no lane: it shares the street"
-              : "a painted contraflow lane on the driver's left",
+          ...(c.lane_kind ? { lane: contraflowLane(c) } : {}),
           gap_m: r1(c.gap_m),
           speed: r1(c.speed),
           ...(c.wait
@@ -444,7 +446,7 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "yield_to_contraflow_cyclist" && snap.contraflow_cyclist?.wait)
-        return `clear, waits ${Math.max(0, r1(snap.contraflow_cyclist.bumper_to_stop_m - c.sim.progress_m))} m ahead for the cyclist riding against the one-way`;
+        return `clear, ends ${r1(c.sim.progress_m)} m ahead, yielding to the cyclist riding against the one-way`;
       return null;
     },
   },
@@ -458,6 +460,6 @@ export default {
   },
   prompt: {
     at: "beforeRunner",
-    text: `- On a one-way street where cyclists may ride both ways, look both ways: a cyclist can come against the traffic, on the driver's left (\`contraflow_cyclist\`). Choose \`yield_to_contraflow_cyclist\` when \`situation\` says the car must wait for one: short of the junction while one comes out of the street the car is about to enter, short of its way when the car would cross it (as for oncoming traffic), or stopped, moved over to the right, when it comes the other way along the car's street with less than the minimum passing distance. Keep the car there until it has gone by. Otherwise keep right as the candidates do, leaving it at least \`contraflow_cyclist.min_passing_distance_m\`.`,
+    text: `- On a one-way street where cyclists may ride both ways, look both ways for a cyclist coming against the traffic (\`contraflow_cyclist\`). Choose \`yield_to_contraflow_cyclist\` when \`situation\` says the car must wait. Stop short of the junction while a cyclist comes out of the street the car is about to enter, short of the cyclist's path when crossing it, or before meeting an oncoming cyclist with too little room to pass. Wait until the cyclist has gone by. Otherwise follow the candidates' path, leaving at least \`contraflow_cyclist.min_passing_distance_m\`.`,
   },
 };

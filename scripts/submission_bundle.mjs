@@ -1,7 +1,15 @@
 // Submission files contain recorded data only. Replay never loads a submitted agent module.
 import { canonicalJson, RECORDING_FORMAT } from "../static/js/brain/recording.js";
 import { jsonDifferences } from "./cli_tools.mjs";
-import { authoredDriveMismatch, isArenaSet, isFingerprint, isId, isRecord, isTrack } from "./recording_artifacts.mjs";
+import {
+  authoredDriveMismatch,
+  isArenaSet,
+  isFingerprint,
+  isId,
+  isRecord,
+  isTrack,
+  manifestPackIssue,
+} from "./recording_artifacts.mjs";
 import { ARENA_SETS, parseArenaTape } from "./arena_tape.mjs";
 import { suiteDefinition } from "./canonical_suite.mjs";
 import { runCost } from "./run_manifest.mjs";
@@ -54,6 +62,8 @@ export function preflightSubmission(bundle) {
   const { header, results } = tape;
   const { manifest, summary } = report;
   if (report.stopped) throw new Error("The submitted Arena run was stopped.");
+  if (manifestPackIssue(manifest, report.results))
+    throw new Error("The reported pack version disagrees with the manifest.");
   if (!isArenaSet(manifest.suite?.set) || manifest.suite.kind !== "arena" || manifest.suite.set !== header.arena.set)
     throw new Error("The manifest and recording must agree on the Arena set.");
   const listed = new Set(header.arena.ids);

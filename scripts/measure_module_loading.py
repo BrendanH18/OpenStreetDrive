@@ -36,8 +36,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 QUERY = "drive=manual&stats=1"
 STARTUP = "() => window.__jev?.view?.frameStats?.startup ?? null"
 
@@ -50,7 +48,6 @@ def delayed_port(port: int, rtt_ms: float):
         return
     tc = ["sudo", "-n", "tc"]
     commands = [
-        [*tc, "qdisc", "add", "dev", "lo", "root", "handle", "1:", "prio", "bands", "4"],
         [*tc, "qdisc", "add", "dev", "lo", "parent", "1:4", "handle", "40:", "netem", "delay", f"{rtt_ms / 2:g}ms"]
         + ["limit", "100000"],
     ]
@@ -59,12 +56,13 @@ def delayed_port(port: int, rtt_ms: float):
             [*tc, "filter", "add", "dev", "lo", "parent", "1:0", "protocol", "ip", "prio", "1", "u32"]
             + ["match", "ip", direction, str(port), "0xffff", "flowid", "1:4"]
         )
+    subprocess.run([*tc, "qdisc", "add", "dev", "lo", "root", "handle", "1:", "prio", "bands", "4"], check=True)
     try:
         for command in commands:
             subprocess.run(command, check=True)
         yield
     finally:
-        subprocess.run([*tc, "qdisc", "del", "dev", "lo", "root"], check=False)
+        subprocess.run([*tc, "qdisc", "del", "dev", "lo", "root", "handle", "1:"], check=False)
 
 
 def connect_ms(port: int, samples: int = 5) -> float:
@@ -150,11 +148,16 @@ def one_run(playwright, url: str, chromium: str | None, timeout_s: float, warm: 
                 connection=response.get("connectionId"),
                 reused=response.get("connectionReused"),
                 protocol=response.get("protocol"),
-                cached=response.get("fromDiskCache") or response.get("fromPrefetchCache"),
             )
 
         def finished(event):
             requests.setdefault(event["requestId"], {}).update(end=event["timestamp"], bytes=event["encodedDataLength"])
+
+        def failed(event):
+            requests.setdefault(event["requestId"], {}).update(
+                end=event["timestamp"],
+                failure={"error": event["errorText"], "canceled": event.get("canceled", False)},
+            )
 
         def received_raw(event):
             # (the status on the wire: a cached file checked with the server shows 200 in responseReceived)
@@ -164,6 +167,7 @@ def one_run(playwright, url: str, chromium: str | None, timeout_s: float, warm: 
         cdp.on("Network.responseReceived", received)
         cdp.on("Network.responseReceivedExtraInfo", received_raw)
         cdp.on("Network.loadingFinished", finished)
+        cdp.on("Network.loadingFailed", failed)
         cdp.send("Network.enable")
 
         def load():
@@ -221,6 +225,8 @@ def summarize(requests: dict, record: dict, url: str, version: str, problems: li
         }
 
     page_modules = [r for r in modules if r["start"] <= page_end]
+    failures = [r for r in ours if "failure" in r or r.get("status", r.get("wire_status", 0)) >= 400]
+    network_failures = [{"url": r["url"], **r["failure"]} for r in failures if "failure" in r]
     return {
         "url": url,
         "browser": version,
@@ -245,7 +251,8 @@ def summarize(requests: dict, record: dict, url: str, version: str, problems: li
             "module_requests": sum(1 for r in modules if r["start"] <= ready_end),
             "module_depth": max((depth[r["url"]] for r in modules if r["start"] <= ready_end), default=0),
         },
-        "failed_requests": sorted({r["url"] for r in ours if r.get("status", 200) >= 400}),
+        "failed_requests": sorted({r["url"] for r in failures}),
+        **({"network_failures": network_failures} if network_failures else {}),
         "problems": problems[:20],
     }
 
@@ -269,6 +276,8 @@ def main(argv=None) -> int:
     parser.add_argument("--warm", action="store_true", help="measure a second load in the same browser")
     parser.add_argument("--out", type=Path, help="write the runs as JSON")
     args = parser.parse_args(argv)
+    if args.runs < 1:
+        parser.error("--runs must be positive")
     from playwright.sync_api import sync_playwright
 
     server = None

@@ -149,10 +149,8 @@ export function stepPuddles(world) {
   if (!world.challenge.triggered && world.puddlesSeen) world.challenge.triggered = true;
 }
 
-export const scenario = puddleScenario;
+export { puddleScenario as scenario, stepPuddles as step };
 
 export function install(world, _fleet, _challenge, scenario) {
   installPuddles(world, scenario);
 }
-
-export const step = (world) => stepPuddles(world);

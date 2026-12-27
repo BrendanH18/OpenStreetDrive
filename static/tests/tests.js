@@ -7,7 +7,7 @@ import { runK3HudTests } from "./k3-hud-input-a11y-tests.js";
 import { runExplorerTests } from "./explorer-tests.js";
 import { runPracticeTests } from "./practice-tests.js";
 import { runRoadTestTests } from "./road-test-tests.js";
-import { MapData } from "../js/map/mapdata.js";
+import { MapData, headingAt, offsetPoint } from "../js/map/mapdata.js";
 import { Route } from "../js/map/route.js";
 import { Vehicle, CAR, BIKE, DELIVERY_VAN, ROAD, comfort } from "../js/sim/vehicle.js";
 import { ringBusy } from "../js/sim/roundabout.js";
@@ -20,11 +20,13 @@ import { NpcFleet } from "../js/sim/npc.js";
 import { phaseOf, pedPhase } from "../js/sim/signals.js";
 import { buildSnapshot } from "../js/brain/sensors.js";
 import { sampleCandidates, simulateAll } from "../js/brain/candidates.js";
-import { toJevState, buildQuestions } from "../js/brain/state.js";
+import { toJevState, buildQuestions, situationClauses } from "../js/brain/state.js";
+import { questionBudget } from "../js/brain/introspect.js";
 import { RulesBrain } from "../js/brain/rules.js";
 import { safetyBrake } from "../js/brain/safety.js";
 import { Visibility } from "../js/sim/visibility.js";
 import { fixtureWorld, crossingPedestrian, buildRealismCases } from "./jev-fixtures.js";
+import { parkingStreet } from "./straight-roads.js";
 import { buildSuite } from "../js/bench/scenarios.js";
 import { planParking, spacesAlong, stepParking, parkedPose, KERB_MAX_M } from "../js/sim/parallel-park.js";
 import { blindSpeed, blindSpot } from "../js/sim/hidden-hazards.js";
@@ -53,10 +55,8 @@ async function run() {
   // pure pursuit converges from a 2 m offset within 4 s
   {
     const car = new Vehicle(0, 2, 0, 8);
-    let s = 0;
     for (let t = 0; t < 4; t += 1 / 60) {
-      const p = route.project(car.x, car.y);
-      s = p.s;
+      const s = route.project(car.x, car.y).s;
       car.step(1 / 60, { steer: purePursuit(car, route, s, 0), accel: speedControl(car.v, 8) });
     }
     check(
@@ -120,14 +120,11 @@ async function run() {
   // OBB overlap
   {
     const a = { center: [0, 0], heading: 0, halfLength: 2.25, halfWidth: 0.95 };
-    check(
-      "obb overlap: touching side by side",
-      obbOverlap(a, { center: [0, 1.8], heading: 0, halfLength: 2.25, halfWidth: 0.95 }),
-    );
-    check(
-      "obb no overlap: 3 m apart laterally",
-      !obbOverlap(a, { center: [0, 3], heading: 0, halfLength: 2.25, halfWidth: 0.95 }),
-    );
+    const sideBySide = (y) => obbOverlap(a, { ...a, center: [0, y] });
+    check("obb overlap: 10 cm of side overlap", sideBySide(1.8));
+    check("obb overlap: touching side by side", sideBySide(1.9));
+    check("obb no overlap: just beyond side contact", !sideBySide(1.9 + 1e-6));
+    check("obb no overlap: 3 m apart laterally", !sideBySide(3));
     check(
       "obb overlap: crossing at 90 deg",
       obbOverlap(a, { center: [1, 1], heading: Math.PI / 2, halfLength: 2.25, halfWidth: 0.95 }),
@@ -169,7 +166,6 @@ async function run() {
     // put a stationary NPC ~9.5 m ahead: far enough that braking gently still works (the brakes lag)
     const blocker = new Vehicle();
     blocker.id = "car_x";
-    const f = world.ego.front;
     blocker.x = world.ego.x + Math.cos(world.ego.psi) * 14;
     blocker.y = world.ego.y + Math.sin(world.ego.psi) * 14;
     blocker.psi = world.ego.psi;
@@ -235,20 +231,26 @@ async function run() {
       r.candidateId !== "keep_lane_hold" && r.candidateId !== "keep_lane_limit",
       r.candidateId,
     );
-    void f;
   }
   // parked cars sit in the parking lane, clear of every travel lane
   {
     const world = new World(map, { seed: 3 });
     const list = world.parked.list;
     check("parked cars spawned", list.length > 500, `${list.length}`);
-    let worst = Infinity;
+    let worst = Infinity,
+      matched = 0;
     for (const car of list.slice(0, 400)) {
       const [cx, cy] = car.center;
       const near = map.nearestLane(cx, cy, car.psi, 15);
-      if (near) worst = Math.min(worst, Math.abs(near.lateral));
+      if (!Number.isFinite(near?.lateral)) continue;
+      matched++;
+      worst = Math.min(worst, Math.abs(near.lateral));
     }
-    check("parked cars clear of the lanes", worst > 1.9, `closest lane center ${worst.toFixed(2)} m`);
+    check(
+      "parked cars clear of the lanes",
+      matched === 400 && worst > 1.9,
+      `${matched}/400 matched, closest lane center ${worst.toFixed(2)} m`,
+    );
     check(
       "parked cars found by obstaclesNear",
       world.obstaclesNear(list[0].center[0], list[0].center[1], 3).includes(list[0]),
@@ -260,10 +262,7 @@ async function run() {
     if (rb) {
       const node = map.nodes.get(rb.vertices[0]);
       const entry = Math.atan2(node.y - rb.y, node.x - rb.x);
-      const at = (a) => {
-        const v = new Vehicle(rb.x + Math.cos(a) * rb.lane_r, rb.y + Math.sin(a) * rb.lane_r, a + Math.PI / 2, 4);
-        return v;
-      };
+      const at = (a) => new Vehicle(rb.x + Math.cos(a) * rb.lane_r, rb.y + Math.sin(a) * rb.lane_r, a + Math.PI / 2, 4);
       check("roundabout: circulating car upstream blocks the entry", ringBusy(rb, node, [at(entry - 1.2)]));
       check("roundabout: car well past the entry does not", !ringBusy(rb, node, [at(entry + 1.5)]));
     } else check("roundabout present on the map", false);
@@ -448,7 +447,13 @@ async function run() {
       "speed permits stopping within fog range",
       snap.target.reasons.includes("limited visibility") && snap.target.v < 8,
     );
-    check("planner rejects acceleration beyond visible stopping room", sim.rejected.visibility_stopping_distance > 0);
+    const limit = candidates.find((c) => c.id === "keep_lane_limit");
+    check(
+      "planner excludes the speed-limit maneuver beyond visible stopping room",
+      limit?.reject === "visibility_stopping_distance" &&
+        sim.rejected.visibility_stopping_distance > 0 &&
+        !sim.eligible.some((c) => c.id === limit.id),
+    );
     setWeather("dry");
     check("clearing fog reveals the same car", buildSnapshot(world).following?.id === far.id);
   }
@@ -483,11 +488,22 @@ async function run() {
     const snap = buildSnapshot(world),
       candidates = sampleCandidates(snap, world);
     simulateAll(candidates, snap, world);
+    const centered = candidates.find((c) => c.id === "keep_lane_limit"),
+      left = candidates.find((c) => c.id === "left_1_hold");
     check(
-      "door blocks a predicted centered maneuver",
-      candidates.some((c) => c.sim.collision?.id === door.id),
+      "the centered speed-limit maneuver hits the door, holding speed a metre left clears it",
+      centered?.law.offset === 0 &&
+        centered.sim.collision?.id === door.id &&
+        left?.law.offset === -1 &&
+        left.eligible &&
+        !left.sim.collision,
     );
     check("car cannot pull out with its door open", !world.parked.remove(car));
+    world.ego.x = door.x - 7;
+    check(
+      "the close-following instruction identifies the open door",
+      situationClauses(buildSnapshot(world)).some((text) => text.includes("The open door ahead is close")),
+    );
     world.ego.x = door.x - 2;
     world.ego.v = 4;
     check("safety brake detects the door panel", safetyBrake(world, buildSnapshot(world), null) !== null);
@@ -549,15 +565,23 @@ async function run() {
     const real = new World(map, { parked: 0, pedestrians: 0 });
     const realFleet = new NpcFleet(real, { count: 1, bikes: 0 });
     const driver = realFleet.vehicles[0];
-    driver.v = 7;
-    const pose = [driver.x, driver.y, driver.psi, driver.v];
+    const stale = driver.path.edges[0].id;
+    const lane = map.laneList.find((l) => l.edge !== stale && l.idx > 0 && l.length > 40);
+    const [x, y] = offsetPoint(lane, 20, 0.25);
+    const psi = headingAt(lane.pts, lane.cum, 20);
+    Object.assign(driver, { x, y, psi, v: 7 });
+    const near = map.nearestLane(x, y, psi, 40);
     realFleet.recoverPath(driver);
+    const first = driver.path.edges[0];
+    check(
+      "NPC path recovery replaces a stale route with the nearest lane at the driver's position",
+      first.id !== stale && first.id === near.lane.edge && first.lane === near.lane.idx && driver.path.s === near.s,
+    );
     check(
       "NPC path recovery preserves pose and velocity",
-      JSON.stringify(pose) === JSON.stringify([driver.x, driver.y, driver.psi, driver.v]),
+      driver.x === x && driver.y === y && driver.psi === psi && driver.v === 7,
     );
   }
-  // Fixture drift is an error: live validation must exercise the same wording as the app.
   {
     const world = new World(map, { parked: 0, pedestrians: 0 });
     world.ego.v = 14;
@@ -594,71 +618,7 @@ async function run() {
   // two parked cars is found, and the car reverses into it, parallel and within 30 cm of the kerb,
   // without touching either car; a space too short is not offered.
   {
-    const street = {
-      lanes: 1,
-      lane_width: 3.5,
-      width: 11.8,
-      lane_offsets: [1.75],
-      asphalt: [-5.9, 5.9],
-      parking: [2.4, 2.4],
-      cls: "residential",
-      limit: 11.2,
-      oneway: false,
-      name: "Test Street",
-    };
-    const kerbMap = new MapData({
-      bbox: [0, 0, 1, 1],
-      extent: [-20, -40, 220, 40],
-      edges: [
-        {
-          id: "in",
-          from: "a",
-          to: "b",
-          pts: [
-            [0, 0],
-            [200, 0],
-          ],
-          length: 200,
-          ...street,
-        },
-        {
-          id: "out",
-          from: "b",
-          to: "a",
-          pts: [
-            [200, 0],
-            [0, 0],
-          ],
-          length: 200,
-          ...street,
-        },
-      ],
-      lanes: [
-        {
-          edge: "in",
-          idx: 0,
-          pts: [
-            [0, -1.75],
-            [200, -1.75],
-          ],
-        },
-        {
-          edge: "out",
-          idx: 0,
-          pts: [
-            [200, 1.75],
-            [0, 1.75],
-          ],
-        },
-      ],
-      nodes: [
-        { id: "a", x: 0, y: 0 },
-        { id: "b", x: 200, y: 0 },
-      ],
-      intersections: [],
-      stops: [],
-      buildings: [],
-    });
+    const { MAP: kerbMap } = parkingStreet({ end: 200 });
     const spaceOf = (gap) => {
       const world = new World(kerbMap, { parked: 0, pedestrians: 0, park: true });
       for (const [id, rear] of [
@@ -698,71 +658,7 @@ async function run() {
   // blind-spot speed beside them; off, neither.
   {
     setWeather("dry");
-    const street = {
-      lanes: 1,
-      lane_width: 3.5,
-      width: 11.8,
-      lane_offsets: [1.75],
-      asphalt: [-5.9, 5.9],
-      parking: [2.4, 2.4],
-      cls: "residential",
-      limit: 13.9,
-      oneway: false,
-      name: "Quiet Street",
-    };
-    const quietMap = new MapData({
-      bbox: [0, 0, 1, 1],
-      extent: [-20, -40, 220, 40],
-      edges: [
-        {
-          id: "in",
-          from: "a",
-          to: "b",
-          pts: [
-            [0, 0],
-            [200, 0],
-          ],
-          length: 200,
-          ...street,
-        },
-        {
-          id: "out",
-          from: "b",
-          to: "a",
-          pts: [
-            [200, 0],
-            [0, 0],
-          ],
-          length: 200,
-          ...street,
-        },
-      ],
-      lanes: [
-        {
-          edge: "in",
-          idx: 0,
-          pts: [
-            [0, -1.75],
-            [200, -1.75],
-          ],
-        },
-        {
-          edge: "out",
-          idx: 0,
-          pts: [
-            [200, 1.75],
-            [0, 1.75],
-          ],
-        },
-      ],
-      nodes: [
-        { id: "a", x: 0, y: 0 },
-        { id: "b", x: 200, y: 0 },
-      ],
-      intersections: [],
-      stops: [],
-      buildings: [],
-    });
+    const { MAP: quietMap } = parkingStreet({ end: 200, name: "Quiet Street", limit: 13.9 });
     const quiet = (hazards) => {
       const world = new World(quietMap, { parked: 0, pedestrians: 0, hazards });
       for (const [i, rear] of [60, 66.1, 72.2, 78.3, 84.4].entries()) {
@@ -838,13 +734,15 @@ async function run() {
   for (const fixture of fixtures) {
     const saved = await (await fetch(`/tests/fixtures/jev/${fixture.name}.json`)).json();
     check(`Jev fixture matches current pipeline: ${fixture.name}`, JSON.stringify(saved) === JSON.stringify(fixture));
+    const budget = questionBudget(fixture.questions);
     check(
-      `Jev question fits API limits: ${fixture.name}`,
-      Object.values(fixture.questions).every((q) => q.instructions.length <= 2000),
+      `Jev instructions fit the ${budget.limit}-character API limit: ${fixture.name}`,
+      budget.questions.length > 0 && budget.questions.every((q) => q.chars > 0 && !q.overLimit),
     );
   }
-  const approach = fixtures.find((f) => f.name === "mid_block_approach"),
-    at = fixtures.find((f) => f.name === "mid_block_at");
+  const fixtureOf = (name) => fixtures.find((f) => f.name === name);
+  const approach = fixtureOf("mid_block_approach"),
+    at = fixtureOf("mid_block_at");
   check(
     "mid-block wording distinguishes approaching and holding",
     approach.questions.motion.instructions.includes("22 m ahead") &&
@@ -852,10 +750,43 @@ async function run() {
       approach.state.pedestrian.mid_block &&
       at.state.pedestrian.distance === "at",
   );
+  const pedestrianGap = (text) => /\b1\.1 m\b/.test(text) && !/\bcars?\b/i.test(text);
+  for (const { name, state, questions } of [at, fixtureOf("crosswalk_at")]) {
+    const choices = questions.vector.criteria;
+    check(
+      `Jev reports the gap to a crossing pedestrian without inventing a car: ${name}`,
+      state.pedestrian.in_path &&
+        !state.following &&
+        state.candidates.length === 2 &&
+        Object.keys(choices).length === 2 &&
+        state.candidates.every(({ id, outcome }) => pedestrianGap(outcome) && pedestrianGap(choices[id])),
+    );
+  }
+  for (const [name, kind] of [
+    ["cyclist_ahead", "cyclist"],
+    ["open_door", "open door"],
+  ]) {
+    const { car, following } = fixtureOf(name).state;
+    check(
+      `Jev attributes the speed cap to the observed ${kind}`,
+      following?.kind === kind && car.target_reason === `${following.kind} ahead`,
+    );
+  }
+  const door = fixtureOf("open_door");
+  for (const [id, clearance, braking] of [
+    ["keep_lane_hold", 0.2, 0],
+    ["left_0.5_hold", 0.6, 0.4],
+    ["left_1_hold", 1.1, 0.9],
+  ]) {
+    const candidate = door.state.candidates.find((c) => c.id === id);
+    check(
+      `Jev reports the clearance and braking tradeoff beside the door: ${id}`,
+      candidate?.min_clearance_m === clearance && candidate.max_decel === braking,
+    );
+  }
   check(
-    "Jev receives clearance and comfort tradeoffs",
-    approach.state.candidates.some((c) => "max_decel" in c) &&
-      !approach.questions.vector.instructions.includes("normally pick the centered candidate"),
+    "Jev can choose extra clearance without a default preference for the centered maneuver",
+    !door.questions.vector.instructions.includes("normally pick the centered candidate"),
   );
   const victoria = new MapData(await api("/api/map?map=victoria"));
   const citySuite = await buildSuite(victoria, { count: 1, seed: 1 });

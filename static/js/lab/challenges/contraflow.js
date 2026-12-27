@@ -74,14 +74,12 @@ export function contraflowScenario(map, challenge) {
   const front = CAR.length - CAR.rearOverhang,
     s = lane.length - (CF_START_M * lane.length) / a.length - front;
   const p = pointAt(lane.pts, lane.cum, s);
-  // (the cyclist: on the block, or the contraflow block of the street before it, straight on)
-  const up = (map.inn.get(e.to) || [])
+  // The car continues along the street and the rider comes back along it against traffic.
+  const straight = (map.out.get(e.to) || [])
     .map((id) => map.edges.get(id))
-    .find((u) => contraflowOf(map, u.id) && u.from !== e.from && Math.abs(map.turnAngle(u.id, e.id)) < 0.3);
-  // (the street straight on past the block, for the car; the next contraflow block, where it is one)
-  const on = (map.out.get(e.to) || [])
-    .map((id) => map.edges.get(id))
-    .find((o) => o.to !== e.from && o.length > CF_GOAL_M + 10 && Math.abs(map.turnAngle(e.id, o.id)) < 0.3);
+    .filter((o) => o.to !== e.from && Math.abs(map.turnAngle(e.id, o.id)) < 0.3);
+  const up = straight.find((o) => contraflowOf(map, o.id)),
+    on = straight.find((o) => o.length > CF_GOAL_M + 10);
   const ahead = on ? map.lane(on.id, on.lanes - 1) : null;
   const route = ahead
     ? routeFromLanes(map, [lane, into, ahead], s, (CF_GOAL_M * ahead.length) / on.length)
@@ -105,12 +103,13 @@ export function contraflowScenario(map, challenge) {
 export function placeContraflowRider(world, spec) {
   world.contraflow.target = 0;
   const n = world.contraflow.place({ edge: spec.edge, at: spec.at, v: spec.v, v0: spec.v, color: 0x0f766e });
-  if (!n) throw new Error(`Could not place the contraflow cyclist on ${spec.edge}.`);
+  if (!n?.path.segs.some((s) => s.contra && s.node === spec.junction))
+    throw new Error(`Could not route the contraflow cyclist from ${spec.edge} to ${spec.junction}.`);
   const node = world.map.nodes.get(spec.junction);
   return { cyclistId: n.id, at: [node.x, node.y], triggered: true };
 }
 
-export const scenario = contraflowScenario;
+export { contraflowScenario as scenario };
 
 export function install(world, _fleet, _challenge, scenario) {
   Object.assign(world.challenge, placeContraflowRider(world, scenario.contraflow));

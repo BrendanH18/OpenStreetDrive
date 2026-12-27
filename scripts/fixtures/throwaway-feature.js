@@ -2,14 +2,14 @@
 // declares in this one file. The test registers it with one import and one FEATURES entry, applied to
 // the registry's source as it loads, and checks that every part of the app the registry feeds picks it
 // up. It is never registered in the app.
-export const seen = { steps: 0, senses: 0, frames: 0 };
+export const seen = { steps: 0, audits: 0, senses: 0, frames: 0 };
 
 export default {
   key: "lanterns",
   seen: "lanternsSeen",
   calls: "lanternCalls",
   snapshot: { lantern_ahead: null },
-  build: (_world, { enabled }) => ({ enabled: !!enabled, lit: 0 }),
+  build: (_world, { enabled, options }) => ({ enabled: !!enabled, lit: 0, options }),
   metric: {
     at: "streetHazards",
     name: "lanterns_knocked",
@@ -21,6 +21,12 @@ export default {
     if (!world.lanterns.enabled) return;
     world.lanterns.lit++;
     seen.steps++;
+  },
+  audit: {
+    at: "streetHazards",
+    run(world) {
+      if (world.lanterns.enabled) seen.audits++;
+    },
   },
   sense: {
     at: "streetHazards",
@@ -92,7 +98,9 @@ export default {
           mount(mesh, person) {
             if (person.lanternBearer) mesh.userData.lantern = true;
           },
-          sync() {},
+          sync(mesh, person) {
+            if (mesh.userData.lantern) mesh.userData.lanternLit = person.lit;
+          },
         },
         transientPeople: ["lantern_"],
       },

@@ -1,59 +1,25 @@
 // Run on /tests: await import('/tests/road-test-tests.js').then(m => m.runRoadTestTests()).
 // The Road tests section of the lab library, the examiner's directions in the HUD and the examiner's
 // sheet in the drive report. Fixtures never write to browser storage.
-import { DriveLab } from "../js/ui/lab.js";
-import { DriveReport } from "../js/ui/drive-report.js";
 import { ExaminerPrompt } from "../js/ui/road-test.js";
 import { challengeConfig, challengeById } from "../js/lab/challenges.js";
 import { ROAD_TESTS } from "../js/lab/road-tests.js";
 import { ROAD_TEST_KEY } from "../js/lab/practice.js";
+import { authoredLink, withLab, withMemoryStores } from "./lab-fixtures.js";
 
 export async function runRoadTestTests() {
   const results = [],
     check = (name, ok, detail) => results.push({ name, ok: !!ok, ...(detail ? { detail } : {}) });
-  const fixture = document.createElement("div");
-  fixture.innerHTML =
-    '<div class="hud-top-left"></div><div id="hud-right"></div><div id="hud-left"></div><div id="settings"></div>';
-  document.body.prepend(fixture);
-  const noop = () => {},
-    before = localStorage.getItem(ROAD_TEST_KEY);
-  let lab, driveReport;
-  const authoredLink = (anchor, test, driver) => {
-    if (anchor?.tagName !== "A") return false;
-    const url = new URL(anchor.href),
-      expected = challengeConfig(test);
-    return (
-      url.searchParams.get("drive") === driver &&
-      ["challenge", "map", "seed", "weather", "time", "traffic", "car", "clock"].every(
-        (key) => url.searchParams.get(key) === String(expected[key]),
-      )
-    );
-  };
-  try {
+  await withLab(async ({ lab, driveReport, storage, removeLab }) => {
     const kits = ROAD_TESTS[0];
-    localStorage.setItem(
-      ROAD_TEST_KEY,
-      JSON.stringify({
-        [kits.id]: {
-          version: kits.version,
-          attempts: 2,
-          passes: 1,
-          best: { pass: true, demerits: 3, fails: 0, at: "2026-11-07T10:00:00Z" },
-          last_at: "2026-11-07T11:00:00Z",
-        },
-      }),
-    );
-    lab = new DriveLab({
-      city: { city: "Vancouver" },
-      demo: true,
-      onScenic: noop,
-      onPause: noop,
-      onSeek: noop,
-      onBranch: noop,
-      onLive: noop,
-      onAgent: noop,
-      onPerception: noop,
-    });
+    const record = {
+      version: kits.version,
+      attempts: 2,
+      passes: 1,
+      best: { pass: true, demerits: 3, fails: 0, at: "2026-11-07T10:00:00Z" },
+      last_at: "2026-11-07T11:00:00Z",
+    };
+    storage.setItem(ROAD_TEST_KEY, JSON.stringify({ [kits.id]: record }));
     lab.challenges();
     const cards = () => [...lab.dialog.querySelectorAll(".road-test-grid [data-road-test]")];
     const card = (test) => cards().find((a) => a.dataset.roadTest === test.id);
@@ -94,7 +60,8 @@ export async function runRoadTestTests() {
       cards().length === ROAD_TESTS.length &&
         cards().every((a) => authoredLink(a, challengeById(a.dataset.roadTest), "rules")),
     );
-    lab.dialog.close();
+    const libraryEntry = history.state;
+    await removeLab();
 
     // the examiner's directions, along a straight stand-in route
     const pts = Array.from({ length: 301 }, (_, i) => [i, 0]),
@@ -134,7 +101,6 @@ export async function runRoadTestTests() {
     );
 
     // the examiner's sheet
-    driveReport = new DriveReport({ onFinish: noop, onNewDrive: noop });
     const report = {
       title: kits.title,
       map: kits.map,
@@ -171,7 +137,16 @@ export async function runRoadTestTests() {
       ],
     };
     const sheet = () => driveReport.dialog.querySelector(".examiner-sheet");
+    driveReport.remember();
     driveReport.show(report);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: libraryEntry }));
+    check(
+      "Forward to a library entry cannot reopen a removed lab or close the current report",
+      libraryEntry?.lab?.trail.at(-1)?.view === "library" &&
+        !lab.dialog.isConnected &&
+        lab.view === null &&
+        driveReport.dialog.open,
+    );
     check(
       "A road test report shows the examiner's sheet instead of the challenge debrief",
       sheet() &&
@@ -200,7 +175,17 @@ export async function runRoadTestTests() {
         ?.textContent.includes("Manual road test passed and recorded") &&
         driveReport.dialog
           .querySelector(".challenge-practice-note")
-          ?.textContent.includes("Your best: Pass · 3 demerits"),
+          ?.textContent.includes("Your best: Pass · 3 demerits") &&
+        !driveReport.dialog.querySelector(".report-news")?.textContent.includes("Your first pass"),
+    );
+    // Both authored tests are still v1. Version zero would be discarded as invalid on read.
+    storage.setItem(ROAD_TEST_KEY, JSON.stringify({ [kits.id]: { ...record, version: kits.version + 1 } }));
+    driveReport.remember();
+    driveReport.show(report);
+    check(
+      "A pass on another version cannot suppress the first pass of this test",
+      driveReport.dialog.querySelector(".report-news")?.textContent.includes("Your first pass of this test") &&
+        !driveReport.dialog.querySelector(".challenge-practice-note")?.textContent.includes("Your best:"),
     );
     let replayIndex = null;
     driveReport.onReplay = (index) => {
@@ -245,15 +230,33 @@ export async function runRoadTestTests() {
       "Saved reports without audit counters cannot be marked",
       sheet()?.querySelector(".challenge-verdict")?.textContent === "Result unavailable",
     );
-  } finally {
-    if (before === null) localStorage.removeItem(ROAD_TEST_KEY);
-    else localStorage.setItem(ROAD_TEST_KEY, before);
-    lab?.dialog.close();
-    lab?.dialog.remove();
-    lab?.replay.remove();
-    driveReport?.dialog.close();
-    driveReport?.dialog.remove();
-    fixture.remove();
-  }
+  });
+  await withMemoryStores(async (outside) => {
+    const session = window.sessionStorage;
+    const page = [...document.body.children];
+    const original = '{"existing":true}';
+    outside.setItem(ROAD_TEST_KEY, original);
+    for (const method of ["getItem", "setItem"]) {
+      const allowed = outside[method];
+      outside[method] = () => {
+        throw new DOMException("Storage blocked", "SecurityError");
+      };
+      const interrupted = new Error("Interrupted road test");
+      const caught = await withLab(({ storage }) => {
+        storage.setItem(ROAD_TEST_KEY, "{}");
+        throw interrupted;
+      }).catch((error) => error);
+      outside[method] = allowed;
+      check(
+        `A failed fixture leaves progress and the page intact with ${method} blocked`,
+        caught === interrupted &&
+          window.localStorage === outside &&
+          window.sessionStorage === session &&
+          outside.getItem(ROAD_TEST_KEY) === original &&
+          document.body.children.length === page.length &&
+          page.every((node, i) => document.body.children[i] === node),
+      );
+    }
+  });
   return results;
 }

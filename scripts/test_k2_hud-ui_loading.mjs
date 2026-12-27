@@ -1,8 +1,5 @@
-// The loading page (ui/loading.js): the place it names, its progress line and steps, the slow-start note, the
-// hint for a failed start, the copyable report and how it leaves, with fake elements and timers; and the main.js
-// messages and pieces of work it follows.
-// node --experimental-default-type=module scripts/test_k2_hud-ui_loading.mjs
-import assert from "node:assert/strict";
+// Check the loading page through startup, delays and errors.
+import assert, { assertFields } from "./safe_assert.mjs";
 import { readFileSync } from "node:fs";
 import {
   LOADING_STEPS,
@@ -17,13 +14,7 @@ import {
   slowNote,
   startupReport,
 } from "../static/js/ui/loading.js";
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
+import { test } from "./named_checks.mjs";
 
 test("each loading message maps to its step, the longest matching start winning", () => {
   assert.equal(loadingStep("Checking simulator status…"), 1);
@@ -39,11 +30,7 @@ test("each loading message maps to its step, the longest matching start winning"
 const main = readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8");
 test("main.js still says each step, so the page follows the real startup", () => {
   const said = [...main.matchAll(/loadingText\.textContent\s*=[^;]*?["`]([^"`$]+)/g)].map((m) => m[1]);
-  for (const start of LOADING_STEPS)
-    assert.ok(
-      said.some((text) => text.startsWith(start)),
-      `main.js no longer says "${start}…"`,
-    );
+  assert.deepEqual(said.map(loadingStep), [1, 2, 3, 4, 5, 6]);
 });
 
 test("the line reports every piece of the street as it is finished, in order, and never goes back", () => {
@@ -108,8 +95,7 @@ test("a lost server and an unknown challenge get their own hints; other errors n
   const demo = startupHint(new TypeError("Failed to fetch"), { href: "https://example.org/drive/" }, true).text;
   assert.ok(/connection/.test(demo) && !/server/.test(demo), demo);
   const lab = startupHint(new Error("Unknown challenge."), where);
-  assert.equal(lab.href, "/");
-  assert.equal(lab.label, "Open Drive Lab");
+  assertFields(lab, { href: "/", label: "Open Drive Lab" });
   assert.equal(startupHint(new Error("The map contains no drivable streets."), where), null);
   assert.equal(startupHint(null, where), null);
 });
@@ -140,13 +126,15 @@ test("following the message names the step and shows the slow note on time", () 
   const text = { textContent: "Starting 3D graphics…" };
   const step = { textContent: "" };
   const slow = { hidden: true };
-  let fire = null,
+  let now = 2400,
+    fire = null,
     delay = null,
     cleared = false;
   const stop = followLoading({
     text,
     step,
     slow,
+    now: () => now,
     setTimer: (fn, ms) => {
       fire = fn;
       delay = ms;
@@ -158,16 +146,16 @@ test("following the message names the step and shows the slow note on time", () 
   });
   assert.equal(step.textContent, `Step 4 of ${LOADING_STEPS.length}`);
   assert.equal(delay, SLOW_START_MS);
+  assert.equal(slow.hidden, true);
+  now += delay;
   fire();
   assert.equal(slow.hidden, false);
   assert.equal(
     slow.textContent,
-    "Still starting 3D graphics (step 4 of 6). Large maps and software graphics can take a minute to start.",
+    "Still starting 3D graphics (step 4 of 6) after 15 s. Large maps and software graphics can take a minute to start.",
   );
   stop();
   assert.equal(cleared, true);
   assert.equal(slow.hidden, true);
   assert.doesNotThrow(() => followLoading({})());
 });
-
-console.log(`${passed} passed`);

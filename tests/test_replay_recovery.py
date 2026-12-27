@@ -3,13 +3,12 @@
 import gzip
 import hashlib
 import json
-import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-from pathlib import Path
+from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
 from scripts import replay_evidence as evidence
 from scripts import replay_recovery as recovery
@@ -20,9 +19,7 @@ TAPE = recovery.REFRESH_TAPE
 
 class ReplayRecoveryTest(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = helpers.temp_dir(self)
         self.verdicts = self.root / "weekly"
         self.prior = self.root / "prior"
         self.verdicts.mkdir()
@@ -146,7 +143,10 @@ class ReplayRecoveryTest(unittest.TestCase):
                 self.record("published", **fields)
                 tape = self.plan()["tapes"][0]
                 self.assertEqual(tape["evidence"]["published"], {"status": "stale", "issues": [expected]})
-                self.assertTrue(all(r["action"] == "verify-source" for r in tape["drives"]))
+                self.assertEqual(
+                    [(r["id"], r["action"]) for r in tape["drives"]],
+                    [("a", "verify-source"), ("b", "verify-source"), ("c", "verify-source")],
+                )
         self.record("published", "Error", "private error text")
         report = self.plan()
         self.assertNotIn("private error text", json.dumps(report))
@@ -203,13 +203,55 @@ class ReplayRecoveryTest(unittest.TestCase):
         self.save_tape()
         self.assertEqual(self.plan()["tapes"][0]["artifact_issue"], "verdict-mismatch")
         self.raw["results"]["b"]["pass"] = False
-        self.raw["drives"]["a"] = {"other": []}
+        self.raw["drives"]["a"] = {"other": [{"timeout": True}]}
         self.save_tape()
         self.assertEqual(self.plan()["tapes"][0]["evidence"]["published"]["issues"], ["tape_sha256"])
         del self.raw["drives"]["a"]
         self.save_tape()
         self.assertEqual(self.plan()["tapes"][0]["artifact_issue"], "roster-mismatch")
         self.assertEqual(self.plan()["actions"], {})
+
+    def assert_blocked_tape(self, issue):
+        self.save_tape()
+        report = self.plan()
+        self.assertEqual(report["tapes"][0]["artifact_issue"], issue)
+        self.assertEqual(report["tapes"][0]["drives"], [])
+        self.assertEqual(report["actions"], {})
+        self.assertEqual(recovery.replay_commands(report), "")
+
+    def test_local_answer_and_failure_cannot_share_one_outcome(self):
+        self.raw["format"] = "jev-local-recording/1"
+        self.row["driver"] = self.raw["header"]["driver"] = "synthetic"
+        self.raw["header"]["behaviors"] = {drive: {"questionDriven": True, "timeoutMs": None} for drive in "abc"}
+        response = {"answer": {}}
+        self.raw["drives"]["a"] = {"request": [{"response": response}]}
+        self.save_tape()
+        self.assertEqual(self.plan()["actions"], {"verify-source": 3})
+        response["failure"] = {"message": "failed"}
+        self.assert_blocked_tape("invalid-recording")
+
+    def test_numbered_tape_requires_the_published_suite_and_clean_manifest(self):
+        self.row["suite_version"] = "v2"
+        header = self.raw["header"]
+        header["manifest"] = {"source_commit": SOURCE, "source_dirty": False}
+
+        def label_tape(version):
+            for section in (header, header["manifest"], *self.raw["results"].values()):
+                section["suite_version"] = version
+
+        label_tape("v2")
+        self.save_tape()
+        self.assertEqual(self.plan()["actions"], {"verify-source": 3})
+        label_tape("v1")
+        self.assert_blocked_tape("publication-mismatch")
+        label_tape("v2")
+        for section, change in (
+            (self.raw["results"]["b"], {"suite_version": "v1"}),
+            (header["manifest"], {"suite_version": "v1"}),
+            (header["manifest"], {"source_dirty": True}),
+        ):
+            with self.subTest(change=change), patch.dict(section, change):
+                self.assert_blocked_tape("publication-mismatch")
 
     def bench(self, ids):
         self.row.update(map="kitsilano", failed=[{"id": ids[1]}])
@@ -249,32 +291,27 @@ class ReplayRecoveryTest(unittest.TestCase):
         self.assertEqual(report["tapes"][0]["artifact_issue"], "roster-mismatch")
         self.assertEqual(report["actions"], {})
 
-    def test_heldout_is_excluded_even_when_only_a_legacy_field_or_id_identifies_it(self):
-        self.bench(["s1-1", "s1-2", "s1-3"])
-        self.row["manifest"] = {"suite": {"kind": "bench", "config": {"heldout": True}}}
-        self.assertEqual(self.plan()["tapes"], [])
-        del self.row["manifest"]
-        for section, field, value in [
-            (self.row, "seed", "101"),
-            (self.raw["header"]["bench"], "heldout", True),
-            (self.raw["header"]["bench"], "seeds", ["102"]),
-            (self.raw["header"], "seed", 103),
-        ]:
-            with self.subTest(field=field, value=value):
-                old = section.get(field)
-                section[field] = value
-                self.save_tape()
-                self.assertEqual(self.plan()["tapes"], [])
-                self.assertEqual(self.plan()["excluded_heldout_tapes"], 1)
-                if old is None:
-                    del section[field]
-                else:
-                    section[field] = old
-        self.raw["results"]["s101-1"] = self.raw["results"].pop("s1-1")
-        self.save_tape()
+    def assert_heldout_excluded(self):
         report = self.plan()
-        self.assertNotIn("s101-1", json.dumps(report))
+        self.assertEqual(report["excluded_heldout_tapes"], 1)
+        self.assertEqual(report["tapes"], [])
+        payload = json.dumps(report)
+        for drive in self.raw["results"].keys() | self.raw["drives"].keys():
+            self.assertNotIn(drive, payload)
         self.assertEqual(recovery.replay_commands(report), "")
+        self.assertEqual(self.cli("--commands"), "")
+
+    def test_heldout_id_alone_excludes_a_matching_legacy_roster(self):
+        self.bench(["s101-1", "s1-2", "s1-3"])
+        self.assert_heldout_excluded()
+
+    def test_heldout_table_keys_are_excluded_before_roster_validation(self):
+        self.bench(["s1-1", "s1-2", "s1-3"])
+        for table in ("results", "drives"):
+            with self.subTest(table=table), patch.dict(self.raw[table]):
+                self.raw[table]["s101-1"] = self.raw[table].pop("s1-1")
+                self.save_tape()
+                self.assert_heldout_excluded()
 
     def test_cli_summary_file_selection_and_comparison_pairing(self):
         verdict_file = self.record("published")

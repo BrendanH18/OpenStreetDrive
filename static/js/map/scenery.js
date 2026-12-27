@@ -1,20 +1,15 @@
 // One deterministic source of roadside placements for rendering and collision geometry.
 // This module has no browser/Three dependency, so headless worlds see the same solid scenery.
 import { pointAt, headingAt } from "./mapdata.js";
+import { bounds } from "./polygon.js";
 import { lengthOver, polylineIndex, SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
-import { GUTTER, CURB } from "./streets.js";
+import { GUTTER, CURB, STREET } from "./streets.js";
 import { sceneryHash } from "./scenery-hash.js";
 import { buildingShapes, boxPolygon } from "./building-scenery.js";
 export { sceneryHash } from "./scenery-hash.js";
 
 const ZONE_SIGN_IN_M = 4; // a zone sign stands at least this far past the corner of a junction
 const cache = new WeakMap();
-const BOULEVARD = {
-  residential: 1.8,
-  living_street: 1.2,
-  tertiary: 1.2,
-  unclassified: 1.2,
-};
 const ARTERIAL = new Set(["primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"]);
 const LIT = new Set([...ARTERIAL, "residential", "unclassified", "living_street"]);
 export const surfaceHalf = (e) => Math.max(Math.abs(e.asphalt[0]), Math.abs(e.asphalt[1])) + GUTTER;
@@ -102,16 +97,7 @@ const wallKey = (i, j) => i * 0x100000 + j;
 function buildingClearance(map) {
   const grid = new Map();
   for (const { pts } of buildingShapes(map)) {
-    let x0 = Infinity,
-      y0 = Infinity,
-      x1 = -Infinity,
-      y1 = -Infinity;
-    for (const [x, y] of pts) {
-      x0 = Math.min(x0, x);
-      y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x);
-      y1 = Math.max(y1, y);
-    }
+    const [x0, y0, x1, y1] = bounds(pts);
     const wall = { pts, x0, y0, x1, y1 };
     for (let i = wallCell(x0); i <= wallCell(x1); i++)
       for (let j = wallCell(y0); j <= wallCell(y1); j++) {
@@ -199,6 +185,9 @@ export function sceneryFor(map) {
   const spots = result.trees;
   const clear = (x, y, margin) =>
     !nearBuilding(x, y, margin) && typeof map.roadDistance === "function" && map.roadDistance(x, y).distance > 1;
+  const addPostCircle = ({ id, x, y }, kind, radius) => {
+    result.circles.push({ id, kind, x, y, radius });
+  };
   // A post `lat` right of `e` at `s`, moved outward in 0.5 m steps (at most 3 m) until it stands
   // clear of every carriageway; null when no such spot exists.
   const clearOfTraffic = trafficClearance(map);
@@ -211,7 +200,7 @@ export function sceneryFor(map) {
   };
   for (const st of roads.streets) {
     const e = st.edge,
-      blvd = BOULEVARD[e.cls];
+      blvd = Object.hasOwn(STREET, e.cls) ? STREET[e.cls][0] : 0;
     if (!blvd) continue;
     const L = e.cum.at(-1),
       trim = (id) => ((roads.legs.get(id) || []).length >= 3 ? roads.nodeR.get(id) + 7 : 2);
@@ -285,13 +274,7 @@ export function sceneryFor(map) {
           id: `lamp_post:${e.id}:${s}`,
         };
         result.lamps.push(lamp);
-        result.circles.push({
-          id: lamp.id,
-          kind: "lamp_post",
-          x: lamp.x,
-          y: lamp.y,
-          radius: 0.22,
-        });
+        addPostCircle(lamp, "lamp_post", 0.22);
       }
     }
   const labels = new Set(),
@@ -330,13 +313,7 @@ export function sceneryFor(map) {
         id: `sign_post:${e.id}:${plate.speed ? "speed" : "street"}`,
       };
       result.streetSigns.push(item);
-      result.circles.push({
-        id: item.id,
-        kind: "sign_post",
-        x: item.x,
-        y: item.y,
-        radius: 0.035,
-      });
+      addPostCircle(item, "sign_post", 0.035);
     }
   }
   for (const stop of (map.stops || new Map()).values()) {
@@ -458,13 +435,7 @@ export function sceneryFor(map) {
         id: `signal_post:${inter.id}:${a.edge}`,
       };
       result.signals.push(item);
-      result.circles.push({
-        id: item.id,
-        kind: "signal_post",
-        x: item.x,
-        y: item.y,
-        radius: 0.17,
-      });
+      addPostCircle(item, "signal_post", 0.17);
     }
   return result;
 }

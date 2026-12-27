@@ -29,7 +29,7 @@
 // crossed one: `World.roadClosuresSeen`). With the option off nothing here is computed and no random
 // number is drawn.
 
-import { rng } from "../common.js";
+import { r1, rng } from "../common.js";
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
 import { browserRoute } from "../demo/routing.js";
 
@@ -76,8 +76,6 @@ export const REPLAN_M = 12;
 export const NPC_STOP_BACK_M = 2;
 // Drivers moved off a block as it closes go somewhere at least AWAY_M from the car.
 export const AWAY_M = 150;
-
-const r1 = (x) => Math.round(x * 10) / 10;
 
 // One board of a barricade: a static obstacle (`kind` "barricade") the size of the board, its long side
 // across the street (so `psi` is along it, as for a vehicle: `spec.length` is the board's depth).
@@ -133,12 +131,11 @@ export function reverseOf(map, edgeId) {
   return null;
 }
 
-// A point `lat` metres right of edge `e`'s centreline, `s` metres along it (the pack's length).
-function onEdge(e, s, lat = 0) {
+// A point on the centreline, `s` metres along the edge in the pack's units.
+function onEdge(e, s) {
   const sc = (Math.max(0, Math.min(e.length, s)) * e.cum[e.cum.length - 1]) / Math.max(1e-6, e.length);
-  const p = pointAt(e.pts, e.cum, sc),
-    h = headingAt(e.pts, e.cum, sc);
-  return { x: p[0] + Math.sin(h) * lat, y: p[1] - Math.cos(h) * lat, h };
+  const [x, y] = pointAt(e.pts, e.cum, sc);
+  return { x, y, h: headingAt(e.pts, e.cum, sc) };
 }
 
 // The closure of the block edge `edgeId` runs along, both ways: its two barricades (`ends`, each a line
@@ -150,22 +147,20 @@ export function buildClosure(map, edgeId, id, since = 0) {
     own = back ? [edgeId, back] : [edgeId];
   const setback = (node) =>
     Math.max(SETBACK_MIN_M, Math.min(e.length * SETBACK_MAX_SHARE, crossHalf(map, node, own) + PAST_KERB_M));
-  const sA = setback(e.from),
-    sB = setback(e.to);
+  const nodes = [e.from, e.to],
+    [sA, sB] = nodes.map(setback);
   const boards = [],
     ends = [];
-  for (const [k, s, flip] of [
-    [0, sA, false],
-    [1, e.length - sB, true],
-  ]) {
-    const c = onEdge(e, s),
+  for (const [k, node] of nodes.entries()) {
+    const flip = k === 1,
+      c = onEdge(e, flip ? e.length - sB : sA),
       psi = flip ? c.h + Math.PI : c.h;
     const lo = flip ? -e.asphalt[1] : e.asphalt[0],
       hi = flip ? -e.asphalt[0] : e.asphalt[1];
     const width = hi - lo,
       n = Math.max(1, Math.ceil(width / BOARD_MAX_M)),
       w = width / n;
-    ends.push({ k, node: flip ? e.to : e.from, x: c.x, y: c.y, psi, lo, hi });
+    ends.push({ k, node, x: c.x, y: c.y, psi, lo, hi });
     for (let i = 0; i < n; i++) {
       const lat = lo + (i + 0.5) * w;
       boards.push(
@@ -186,7 +181,7 @@ export function buildClosure(map, edgeId, id, since = 0) {
     id,
     street: e.name || "",
     edges: own,
-    nodes: [e.from, e.to],
+    nodes,
     ends,
     boards,
     entry,
@@ -344,10 +339,8 @@ export class RoadClosures {
 
   near(x, y, r) {
     const out = [];
-    for (const c of this.list) {
-      if (Math.abs(c.x - x) > r + 120 || Math.abs(c.y - y) > r + 120) continue;
+    for (const c of this.list)
       for (const b of c.boards) if (Math.abs(b.x - x) < r + 2 && Math.abs(b.y - y) < r + 2) out.push(b);
-    }
     return out;
   }
 
@@ -382,7 +375,7 @@ export class RoadClosures {
   }
 
   // The drivers on the block of `closure`, or committed to it, who must be moved elsewhere as it closes; or
-  // null when one of them cannot be (the car can see it, or it keeps to a way of its own).
+  // null when one cannot be (it is parking or pulling out, the car can see it, or it keeps to its own way).
   blockFree(world, fleet, closure, fixed) {
     const out = [],
       own = new Set(closure.edges);
@@ -395,15 +388,12 @@ export class RoadClosures {
       const on = own.has(cur.id),
         committed = later.length && own.has(later[0].id) && cur.sEnd - path.s <= REPLAN_M + 3;
       if (!on && !committed && !later.some((e) => own.has(e.id))) continue;
-      if (!free(n)) {
-        if (!fixed) return null;
-        out.push(n);
-        continue;
-      }
-      if (on || committed) {
+      if (free(n)) {
+        if (!on && !committed) continue;
         if (!fixed && world.sees(world.ego, n)) return null;
-        out.push(n);
-      }
+      } else if (!fixed) return null;
+      if (n.parking || n.parker || n.pull) return null;
+      out.push(n);
     }
     return out;
   }
@@ -547,7 +537,6 @@ export function auditRoadClosures(world) {
   }
   const range = world.visibility.range + 5;
   for (const c of rc.list) {
-    if (Math.abs(c.x - ego.x) > 200 || Math.abs(c.y - ego.y) > 200) continue;
     if (
       !rc.known.has(c.id) &&
       c.boards.some((b) => Math.hypot(b.x - ego.x, b.y - ego.y) < range && world.visibility.sees(ego, b))
@@ -578,17 +567,12 @@ export function auditRoadClosures(world) {
 export function roadClosedNotice(snap, world = null) {
   const rc = snap?.road_closed || (world ? knownAhead(world) : null);
   if (!rc) return null;
-  if (rc.detour_planned === undefined)
-    return {
-      key: `${rc.id}:seen`,
-      text: `ROAD CLOSED AHEAD · DETOUR${rc.street ? ` · ${rc.street}` : ""}`,
-      stop: false,
-    };
+  const stop = rc.detour_planned === false;
   return {
-    key: `${rc.id}:${rc.detour_planned ? "detour" : "stop"}`,
-    text: rc.detour_planned
-      ? `ROAD CLOSED AHEAD · DETOUR${rc.street ? ` · ${rc.street}` : ""}`
-      : `ROAD CLOSED AHEAD · finding a detour`,
-    stop: !rc.detour_planned,
+    key: `${rc.id}:${stop ? "stop" : rc.detour_planned ? "detour" : "seen"}`,
+    text: stop
+      ? "ROAD CLOSED AHEAD · finding a detour"
+      : `ROAD CLOSED AHEAD · DETOUR${rc.street ? ` · ${rc.street}` : ""}`,
+    stop,
   };
 }

@@ -30,7 +30,8 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
+from .graph import parse_digits
 from .parse import OsmData
 from .project import Projection
 
@@ -66,13 +67,9 @@ def build_zones(
     """The cached zones for a bbox, built from its raw OSM download if that is on disk (it is never
     downloaded here). None when there is neither."""
     path = zones_path(maps_dir, bbox)
-    if not force:
-        cached = load_zones(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_zones, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     zones = zones_from_osm(osm, pack)
     log("map: built %s (%d school and playground zones)" % (path.name, len(zones["zones"])))
     write_json(path, zones)
@@ -87,7 +84,8 @@ def kind_of(tags: dict, point: bool = False) -> Optional[str]:
         return "playground"
     if tags.get("amenity") != "school":
         return None
-    levels = [int(v) for v in re.findall(r"\d+", tags.get("isced:level") or "")]
+    values = re.findall(r"\d+", tags.get("isced:level") or "")
+    levels = [level for v in values if (level := parse_digits(v)) is not None]
     if levels and min(levels) >= 4:
         return None
     if point and not levels and not tags.get("grades"):

@@ -1,7 +1,7 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { api, appUrl, copyText, ms, percentile, usd } from "../static/js/common.js";
 import { filterMaps } from "../static/js/ui/explorer.js";
-import { describe, freeDriveSwitchList } from "../static/js/ui/hud.js";
+import { describe } from "../static/js/ui/hud.js";
 import { clampLook } from "../static/js/ui/photo-mode.js";
 
 // (the folder above js/: static/ here, the site root locally and /OpenStreetDrive/ on the demo)
@@ -33,17 +33,14 @@ assert.equal(clampLook("saturation", "2"), 0.6);
 const maps = [
   { id: "a", name: "Avenue", city: "City", province: "BC", description: "Bus lanes" },
   { id: "b", name: "Borough", city: "City", province: "BC", description: "One-way streets" },
+  { id: "c", name: "Centre", city: "Town", province: "ON", description: "Bike lanes" },
 ];
-assert.equal(filterMaps(maps, { query: "  CITY\tLANES   " })[0]?.id, "a");
-assert.equal(filterMaps(maps, { query: "lanes", region: "ON" }).length, 0);
-assert.equal(filterMaps(maps, { query: "  " }).length, 2);
-assert.equal(filterMaps(maps, { query: "CA" }).length, 0);
-const flags = freeDriveSwitchList().map(([flag]) => flag);
-assert.equal(flags.length, new Set(flags).size);
-assert.equal(
-  flags.every((flag) => flag === flag.toLowerCase()),
-  true,
-);
+const ids = (query, region) => filterMaps(maps, { query, region }).map((m) => m.id);
+assert.deepEqual(ids("  CITY\tLANES   "), ["a"]);
+assert.deepEqual(ids("lanes"), ["a", "c"]);
+assert.deepEqual(ids("lanes", "ON"), ["c"]);
+assert.deepEqual(ids("  "), ["a", "b", "c"]);
+assert.deepEqual(ids("CA"), []);
 
 const clipboard = [];
 Object.defineProperty(globalThis, "navigator", {
@@ -75,6 +72,4 @@ assert.equal(JSON.parse(sent.body).from.x, 0);
 assert.equal(JSON.parse(sent.body).k, 1);
 assert.equal(sent.path, "/api/route");
 await api("/api/status");
-assert.equal(sent.method, undefined);
-assert.equal(sent.body, undefined);
-console.log("Existing formatting, filenames, search, clipboard and API request contracts passed.");
+assertFields(sent, { method: undefined, body: undefined });

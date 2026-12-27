@@ -1,7 +1,3 @@
-// What a drive hears of the world (static/js/ui/audio-scene.js): it only reads (a drive that is listened to
-// stays identical to one that is not), it keeps to its few voices and makes nothing new, and each thing that
-// sounds is noticed once: a bicycle bell, a car door, a bus stopping, a streetcar, geese, bumps, a crossing.
-//   node --experimental-default-type=module scripts/test_audio_scene.mjs
 globalThis.document = { querySelector: () => null };
 const { default: assert } = await import("./safe_assert.mjs");
 const { load } = await import("./drive_lab_maps.mjs");
@@ -91,18 +87,20 @@ const many = street(quiet({ npcs: Array.from({ length: 20 }, (_, i) => at(80 - i
 assert.equal(many.own.vehicles.filter((h) => h.vehicle).length, VOICES);
 assert.ok(Math.max(...many.own.vehicles.map((h) => h.distance)) < 60);
 
-// A cyclist being caught up rings once; one far off, or beside a parked car, does not.
-const ride = (egoSpeed) => {
-  const cyclist = at(30, 2, { kind: "bike", v: 5, spec: { length: 1.8, rearOverhang: 0.4 } });
+// A cyclist rings once as either catches the other, unless the car is parked.
+const ride = (egoSpeed, start) => {
+  const cyclist = at(start, 2, { kind: "bike", v: 5, spec: { length: 1.8, rearOverhang: 0.4 } });
   return street(quiet({ npcs: [cyclist] }), 8, (t, world) => {
     world.ego.v = egoSpeed;
     world.ego.x = x + egoSpeed * t;
-    cyclist.x = x + 30 + 5 * t;
+    cyclist.x = x + start + 5 * t;
   });
 };
-assert.equal(ride(9).names.join(), "bike");
-assert.ok(ride(9).events[0].distance < 15);
-assert.equal(ride(0).names.join(), "");
+const passing = ride(9, 30);
+assert.equal(passing.names.join(), "bike");
+assert.ok(passing.events[0].distance < 15);
+assert.equal(ride(1, -8).names.join(), "bike");
+assert.equal(ride(0, -8).names.join(), "");
 
 // A door swings open and shuts: two sounds, from its own side.
 const door = { x: x + 8, y: y - 4, t: 0, duration: 6, angle: 0 };
@@ -122,12 +120,14 @@ const pullIn = (kind) => {
 };
 assert.equal(pullIn("bus").names.join(), "air");
 assert.equal(pullIn(undefined).names.join(), "");
-// A streetcar rings as it pulls away from its stop.
-const tram = at(20, 3, { kind: "streetcar", v: 0, spec: { length: 30, rearOverhang: 3 } });
-const leaving = street(quiet({ npcs: [tram] }), 9, (t) => {
-  tram.v = t < 6 ? 0 : 3;
+// Thirty seconds of travel either side of a single stop, all in earshot.
+const tram = at(-90, 3, { kind: "streetcar", spec: { length: 30, rearOverhang: 3 } });
+const leaving = street(quiet({ npcs: [tram] }), 66, (t) => {
+  tram.v = t >= 30 && t < 36 ? 0 : 3;
+  tram.x += tram.v * DT;
 });
 assert.equal(leaving.names.join(), "tram");
+assert.equal(leaving.events[0].t, 36);
 
 // Geese honk now and then, not without end.
 const geese = street(quiet({ geese: { gaggles: [{ geese: [{ x: x + 15, y }] }] } }), 20, () => {});
@@ -162,24 +162,37 @@ const wait = (gong) =>
     {
       map: railway,
       ego: { x: crossing.x + 20, y: crossing.y, psi: 0, v: 0, spec },
-      npcs: [{ x: crossing.x + 60, y: crossing.y, psi: 0, v: 12, kind: "train", rail: { gong }, spec }],
+      npcs: [
+        { x: crossing.x + 60, y: crossing.y, psi: 0, v: 12, kind: "train", rail: { gong }, spec },
+        { x: crossing.x + 30, y: crossing.y, psi: 0, v: 8, kind: "ambulance", siren: true, spec },
+      ],
       t: 0,
     },
     0.5,
     () => {},
   );
-assert.ok(wait(true).nearest < 30);
+const bell = wait(true).own;
+assert.ok(bell.crossing.distance < 30 && bell.gong.distance < 50 && bell.siren.distance < 15);
+bell.reset();
+for (const sound of [bell.crossing, bell.gong, bell.siren]) assert.equal(sound.distance, Infinity);
 assert.equal(wait(false).nearest, Infinity);
 
-// A jump back (a rewind) starts afresh, and a world with nothing in it is silence.
-const jumped = new SoundScene();
-const world = quiet({ npcs: [at(20, 3, { v: 8 })], t: 50 });
-jumped.read(world);
-world.t = 10;
-jumped.read(world);
-assert.equal(jumped.eventCount, 0);
+// A rewind forgets the moving bus, so seeing it stopped is no longer a braking event.
+function busStopAt(t) {
+  const bus = at(20, 3, { kind: "bus", v: 8 });
+  const world = quiet({ npcs: [bus], t: 50 });
+  const own = new SoundScene().read(world);
+  bus.v = 0;
+  world.t = t;
+  return own.read(world);
+}
+const stopped = busStopAt(51);
+assert.equal(stopped.eventCount, 1);
+assert.equal(stopped.events[0].name, "air");
+stopped.reset();
+assert.equal(stopped.eventCount, 0);
+assert.equal(busStopAt(10).eventCount, 0);
 assert.equal(new SoundScene().read({}).eventCount, 0);
 assert.equal(new SoundScene().read(null).vehicles.length, VOICES);
 
-console.log("The scene passed: read only, bounded, and every sound noticed once.");
 process.exit(0);

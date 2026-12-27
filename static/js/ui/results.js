@@ -1,7 +1,7 @@
 // The read-only leaderboard (/results, results.html in the demo): every committed result, from
 // data/results.json (scripts/build_results.py), served by /api/results or the demo's bundled copy.
 
-import { api, $, h, appUrl, copyText } from "../common.js";
+import { actionButton, api, $, h, appUrl, copyText } from "../common.js";
 import { downloadCsv, downloadJson } from "./export.js";
 import { driveScores } from "../bench/scores.js";
 import { CHALLENGES } from "../lab/challenges.js";
@@ -81,6 +81,7 @@ import {
   downloadText,
   driverDialog,
   matrixInsights,
+  replaceResultsUrl,
   resultsFooter,
   sourcesPanel,
   timeEl,
@@ -135,34 +136,13 @@ function watchReplayLink(id, { className = null, label = "Watch the replay", pla
       onclick: (event) => {
         if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        history.pushState(history.state, "", publishedReplayUrl(location.href, id));
-        if (play && !matchMedia("(prefers-reduced-motion: reduce)").matches) playWhenLoaded($("#published-replay"));
-        window.dispatchEvent(new Event("published-replay-navigation"));
+        navigateReplay(publishedReplayUrl(location.href, id), { force: true, autoplay: play });
         $("#replay-heading").scrollIntoView();
         $("#replay-heading").focus({ preventScroll: true });
       },
     },
     label,
   );
-}
-// Press Play on the drive the player loads next. Gives up if it has not loaded in a while.
-let stopWaiting = null;
-function playWhenLoaded(player) {
-  stopWaiting?.();
-  const before = player.querySelector(".published-replay-player");
-  const observer = new MutationObserver(() => {
-    const loaded = player.querySelector(".published-replay-player");
-    if (!loaded || loaded === before) return;
-    stopWaiting?.();
-    [...loaded.querySelectorAll("button")].find((button) => button.textContent === "Play replay")?.click();
-  });
-  observer.observe(player, { childList: true, subtree: true });
-  const timer = setTimeout(() => stopWaiting?.(), 20_000);
-  stopWaiting = () => {
-    observer.disconnect();
-    clearTimeout(timer);
-    stopWaiting = null;
-  };
 }
 // Go to one drive's row in the tables, whatever their filters hide.
 function openDriveRow(suite, id) {
@@ -256,6 +236,32 @@ function failedDriveLinks(drives, section) {
       ),
     ]),
   );
+}
+
+function tableView(section, filters, count, parts, { columns, exportCsv, exportJson, markdown }) {
+  const heading = `${section}-heading`;
+  return [
+    h(
+      "div",
+      { class: "results-toolbar" },
+      ...filters.controls,
+      columns,
+      count,
+      h("span", { class: "results-toolbar-spacer" }),
+      h(
+        "div",
+        { class: "results-toolbar-exports" },
+        h("button", { type: "button", class: "chip-button", onclick: exportCsv }, "Export CSV"),
+        h("button", { type: "button", class: "chip-button", onclick: exportJson }, "Export JSON"),
+        ...copyButton("Copy as Markdown", markdown, "Markdown copied."),
+      ),
+    ),
+    h(
+      "div",
+      { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-labelledby": heading },
+      stackTable(h("table", { class: "results-matrix", "aria-labelledby": heading }, parts)),
+    ),
+  ];
 }
 
 function summaryTable(data, { drivers, pilots }, version) {
@@ -566,25 +572,7 @@ function summaryTable(data, { drivers, pilots }, version) {
   return h(
     "div",
     { class: "table-wrap panel" },
-    h(
-      "div",
-      { class: "results-toolbar" },
-      ...filters.controls,
-      countEl,
-      h("span", { class: "results-toolbar-spacer" }),
-      h(
-        "div",
-        { class: "results-toolbar-exports" },
-        h("button", { type: "button", class: "chip-button", onclick: exportCsv }, "Export CSV"),
-        h("button", { type: "button", class: "chip-button", onclick: exportJson }, "Export JSON"),
-        ...copyButton("Copy as Markdown", markdown, "Markdown copied."),
-      ),
-    ),
-    h(
-      "div",
-      { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-labelledby": "summary-heading" },
-      stackTable(h("table", { class: "results-matrix", "aria-labelledby": "summary-heading" }, thead, tbody, tfoot)),
-    ),
+    tableView("summary", filters, countEl, [thead, tbody, tfoot], { exportCsv, exportJson, markdown }),
     pilots.length
       ? h(
           "p",
@@ -651,19 +639,15 @@ function filterControls(section, state, config, render) {
     );
     controls.set(key, select);
   }
-  const reset = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button results-reset",
-      onclick: () => {
-        Object.assign(state, RESULTS_FILTERS);
-        sync();
-        render(true);
-        search.focus();
-      },
-    },
+  const reset = actionButton(
     "Reset filters",
+    () => {
+      Object.assign(state, RESULTS_FILTERS);
+      sync();
+      render(true);
+      search.focus();
+    },
+    "chip-button results-reset",
   );
   // (the filters are in the address already; the link opens this table with them)
   const copyStatus = h("span", { class: "results-copy-status", role: "status" });
@@ -674,28 +658,20 @@ function filterControls(section, state, config, render) {
     hidden: true,
     "aria-label": `Link to the ${section} view`,
   });
-  const copyLink = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      onclick: async () => {
-        clearTimeout(debounce);
-        persist();
-        const url = viewUrl(section, state);
-        const copied = await copyText(url.href);
-        if (!copyLink.isConnected) return;
-        copyFallback.hidden = copied;
-        copyStatus.textContent = copied ? "Link copied." : "Copy the selected link.";
-        if (!copied) {
-          copyFallback.value = url.href;
-          copyFallback.focus();
-          copyFallback.select();
-        }
-      },
-    },
-    "Copy link to this view",
-  );
+  const copyLink = actionButton("Copy link to this view", async () => {
+    clearTimeout(debounce);
+    persist();
+    const url = viewUrl(section, state);
+    const copied = await copyText(url.href);
+    if (!copyLink.isConnected) return;
+    copyFallback.hidden = copied;
+    copyStatus.textContent = copied ? "Link copied." : "Copy the selected link.";
+    if (!copied) {
+      copyFallback.value = url.href;
+      copyFallback.focus();
+      copyFallback.select();
+    }
+  });
   function sync() {
     for (const [key, control] of controls) control.value = state[key];
   }
@@ -703,13 +679,7 @@ function filterControls(section, state, config, render) {
   const persist = () => {
     const url = new URL(location.href);
     writeResultFilters(url.searchParams, section, state);
-    if (url.href === location.href) return;
-    try {
-      history.replaceState(history.state, "", url);
-      window.dispatchEvent(new Event("results-view-change"));
-    } catch {
-      // Filtering remains available when the browser throttles URL updates.
-    }
+    if (replaceResultsUrl(url)) window.dispatchEvent(new Event("results-view-change"));
   };
   return {
     controls: [...controls.values(), reset, copyLink, copyFallback, copyStatus],
@@ -802,13 +772,13 @@ function challengeTable(
   const hidden = readHidden(new URL(location.href).searchParams, section, matrix.drivers);
   const shownIndexes = () =>
     matrix.drivers.map((_, index) => index).filter((index) => !hidden.has(matrix.drivers[index]));
-  const isModel = (index) => {
-    const driver = Object.hasOwn(data.drivers, matrix.drivers[index]) ? data.drivers[matrix.drivers[index]] : null;
-    return Boolean(driver?.kind) && driver.kind !== "rules" && driver.kind !== "agent";
+  const isShownModel = (index) => {
+    const id = matrix.drivers[index];
+    const driver = Object.hasOwn(data.drivers, id) ? data.drivers[id] : null;
+    return !hidden.has(id) && Boolean(driver?.kind) && driver.kind !== "rules" && driver.kind !== "agent";
   };
-  const practice = open ? null : readPractice();
-  const roadTests = open ? null : readRoadTests();
-  const you = !!practice?.available && !!roadTests?.available;
+  const yourStatus = open ? null : yourStatusReader();
+  const you = !!yourStatus;
   const galleryId = (row, index) =>
     open && row.cells[index] ? publishedReplayOf(row.id, matrix.drivers[index], matrix.runs[index]) : null;
   const decisionRuns = matrix.runs.map((run) =>
@@ -881,32 +851,28 @@ function challengeTable(
   const tbody = h("tbody");
   const tfoot = h("tfoot");
   const hardest = h("p", { class: "results-note results-hardest" });
-  // (your own practice on this browser beside the published drivers; guarded table only)
-  const yourStatus = (row) => {
-    const c = challenge(row.id);
-    if (!c) return null;
-    return c.roadTest ? roadTestStatus(c, roadTests.records) : practiceStatus(c, practice.records);
-  };
   const countEl = h("span", { class: "results-toolbar-count", role: "status" });
   const rowTitle = (row) => challenge(row.id)?.title || row.id;
   const rowMap = (row) => mapDisplayName(data, row.map);
-  const visibleRows = () =>
+  const visibleRows = (indexes) =>
     filterResultRows(matrix.rows, state, {
       drivers: matrix.drivers,
-      describe: (row) => [
+      shownIndexes: indexes,
+      describe: (row, cells) => [
         rowTitle(row),
         row.id,
         rowMap(row),
         row.map,
-        ...row.cells.flatMap((cell) => cell?.failures ?? []),
+        ...cells.flatMap((cell) => cell?.failures ?? []),
       ],
       kind: (row) => (challenge(row.id)?.roadTest ? "road-test" : "challenge"),
       practice: (row) => {
-        if (state.practice === "beat") return beatModel(row, yourStatus, isModel) ? "beat" : null;
+        if (state.practice === "beat") return beatModel(row, yourStatus, isShownModel) ? "beat" : null;
         const status = yourStatus(row);
         return status === "passed" ? "completed" : status;
       },
-      replay: (row, driver) => matrix.drivers.some((id, index) => (!driver || id === driver) && galleryId(row, index)),
+      replay: (row, driver) =>
+        matrix.drivers.some((id, index) => (driver ? id === driver : !hidden.has(id)) && galleryId(row, index)),
       failed: (cell) => !cell.pass,
       metric: (row, column, metric) => {
         if (column === "challenge") return rowTitle(row);
@@ -960,15 +926,15 @@ function challengeTable(
 
   const render = (persist = false) => {
     if (persist) filters.persist();
-    const rows = visibleRows();
     const indexes = shownIndexes();
+    const rows = visibleRows(indexes);
     const shownDrivers = indexes.map((index) => matrix.drivers[index]);
     // (the rows as the table shows them: the driver columns left after hiding)
     const shownRows = rows.map((row) => ({ ...row, cells: indexes.map((index) => row.cells[index]) }));
     countEl.textContent = `Showing ${rows.length} of ${matrix.rows.length}${filters.activeText()}`;
     insights.update(shownRows, shownDrivers);
     compare.update(rows);
-    youNote?.update(rows, yourStatus, isModel);
+    youNote?.update(shownRows, yourStatus, (index) => isShownModel(indexes[index]));
     // (per-driver totals of the rows shown, and the drives most drivers failed: lab/results-insights.js)
     tfoot.replaceChildren(
       ...(rows.length > 1
@@ -990,7 +956,7 @@ function challengeTable(
           ]
         : []),
     );
-    const worst = hardestDrives(rows, 5);
+    const worst = hardestDrives(shownRows, 5);
     hardest.hidden = !worst.length;
     // (each name narrows the table to that drive, through its search box)
     hardest.replaceChildren(
@@ -999,19 +965,15 @@ function challengeTable(
             "Failed by the most drivers: ",
             ...worst.flatMap((r, i) => [
               i ? ", " : "",
-              h(
-                "button",
-                {
-                  type: "button",
-                  class: "text-button results-hardest-link",
-                  onclick: () => {
-                    const search = filters.controls[0];
-                    search.value = r.id;
-                    search.dispatchEvent(new Event("input"));
-                    search.focus();
-                  },
-                },
+              actionButton(
                 rowTitle({ id: r.id }),
+                () => {
+                  const search = filters.controls[0];
+                  search.value = r.id;
+                  search.dispatchEvent(new Event("input"));
+                  search.focus();
+                },
+                "text-button results-hardest-link",
               ),
               ` (${r.failed} of ${r.measured})`,
             ]),
@@ -1049,11 +1011,12 @@ function challengeTable(
     );
     tbody.replaceChildren(
       ...(rows.length
-        ? rows.map((row) => {
+        ? rows.map((row, rowIndex) => {
             const c = challenge(row.id);
             const anchor = rowAnchor(section, row.id);
             // (among the columns shown: the one passing driver that was quickest, and the one best score)
-            const shownCells = indexes.map((index) => row.cells[index]);
+            const shownCells = shownRows[rowIndex].cells;
+            const agreement = rowAgreementText(shownRows[rowIndex]);
             const fastest = indexes[fastestIndex(shownCells)];
             const scores = shownCells.map((cell) => cellScore(cell));
             const topScore = scores.filter(Number.isFinite).length > 1 ? indexes[bestIndex(scores)] : undefined;
@@ -1076,7 +1039,7 @@ function challengeTable(
                   "#",
                 ),
                 c?.roadTest ? h("small", {}, "Road test") : null,
-                ((text) => (text ? h("small", { class: "row-agreement" }, text) : null))(rowAgreementText(row)),
+                agreement ? h("small", { class: "row-agreement" }, agreement) : null,
               ),
               ...indexes.map((idx) => {
                 const cell = row.cells[idx];
@@ -1186,7 +1149,7 @@ function challengeTable(
     return markdownExport(
       `${suiteLabel(version)}: ${open ? "open track" : "challenges and road tests"}`,
       ["Drive", "Map", ...indexes.map((index) => driverDisplayName(data, matrix.drivers[index]))],
-      visibleRows().map((row) => [
+      visibleRows(indexes).map((row) => [
         rowTitle(row),
         rowMap(row),
         ...indexes.map((index) => {
@@ -1200,8 +1163,8 @@ function challengeTable(
     );
   };
   const exportCsv = () => {
-    const rows = visibleRows();
     const indexes = shownIndexes();
+    const rows = visibleRows(indexes);
     const headers = [
       "Challenge",
       "ID",
@@ -1240,14 +1203,15 @@ function challengeTable(
     downloadCsv(`jev-results-${suiteSlug}-${version}.csv`, headers, body);
   };
   const exportJson = () => {
-    const rows = visibleRows().map((row) => ({
+    const indexes = shownIndexes();
+    const rows = visibleRows(indexes).map((row) => ({
       id: row.id,
       title: rowTitle(row),
       kind: challenge(row.id)?.roadTest ? "road-test" : "challenge",
       map: row.map,
       map_name: rowMap(row),
       drivers: Object.fromEntries(
-        shownIndexes().map((i) => [
+        indexes.map((i) => [
           matrix.drivers[i],
           row.cells[i]
             ? { ...row.cells[i], computed_score: cellScore(row.cells[i]), path_score: pathScore(row.cells[i]) }
@@ -1273,11 +1237,7 @@ function challengeTable(
     onchange: () => {
       const url = new URL(location.href);
       writeHidden(url.searchParams, section, hidden, matrix.drivers);
-      try {
-        history.replaceState(history.state, "", url);
-      } catch {
-        // The columns still hide when the browser throttles URL updates.
-      }
+      replaceResultsUrl(url);
       render();
     },
   });
@@ -1325,26 +1285,12 @@ function challengeTable(
   return h(
     "div",
     { class: "table-wrap panel" },
-    h(
-      "div",
-      { class: "results-toolbar" },
-      ...filters.controls,
-      matrix.drivers.length > 1 ? columns : null,
-      countEl,
-      h("span", { class: "results-toolbar-spacer" }),
-      h(
-        "div",
-        { class: "results-toolbar-exports" },
-        h("button", { type: "button", class: "chip-button", onclick: exportCsv }, "Export CSV"),
-        h("button", { type: "button", class: "chip-button", onclick: exportJson }, "Export JSON"),
-        ...copyButton("Copy as Markdown", markdown, "Markdown copied."),
-      ),
-    ),
-    h(
-      "div",
-      { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-labelledby": `${section}-heading` },
-      stackTable(h("table", { class: "results-matrix", "aria-labelledby": `${section}-heading` }, thead, tbody, tfoot)),
-    ),
+    tableView(section, filters, countEl, [thead, tbody, tfoot], {
+      columns: matrix.drivers.length > 1 ? columns : null,
+      exportCsv,
+      exportJson,
+      markdown,
+    }),
     hardest,
   );
 }
@@ -1551,34 +1497,17 @@ function cityTable(grid, data, version = LEGACY_SUITE, more = null) {
   return h(
     "div",
     { class: "table-wrap panel" },
-    h(
-      "div",
-      { class: "results-toolbar" },
-      ...filters.controls,
-      countEl,
-      h("span", { class: "results-toolbar-spacer" }),
-      h(
-        "div",
-        { class: "results-toolbar-exports" },
-        h("button", { type: "button", class: "chip-button", onclick: exportCsv }, "Export CSV"),
-        h("button", { type: "button", class: "chip-button", onclick: exportJson }, "Export JSON"),
-        ...copyButton("Copy as Markdown", markdown, "Markdown copied."),
-      ),
-    ),
-    h(
-      "div",
-      { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-labelledby": "city-heading" },
-      stackTable(h("table", { class: "results-matrix", "aria-labelledby": "city-heading" }, thead, tbody, tfoot)),
-    ),
+    tableView("city", filters, countEl, [thead, tbody, tfoot], { exportCsv, exportJson, markdown }),
   );
 }
 
 function replayList(list, data) {
-  if (!list.length) return h("p", { class: "muted" }, "No terminal replays have been published.");
+  if (!list.length) return { node: h("p", { class: "muted" }, "No terminal replays have been published.") };
   const items = h("ul");
   const counts = h("p", { role: "status" });
   const search = h("input", {
     type: "search",
+    maxlength: 160,
     placeholder: "Search terminal replays…",
     "aria-label": "Search terminal replays",
     oninput: () => render(),
@@ -1593,21 +1522,6 @@ function replayList(list, data) {
       (id) => driverDisplayName(data, id),
     ).choices.map(([value, title]) => h("option", { value }, title)),
   );
-  // (the list's filters are kept in the address as replays-query, -driver, -suite, -track and -engine)
-  const fields = () => ({ query: search, driver: drivers, suite: version, track: tracks, engine });
-  const persist = () => {
-    const url = new URL(location.href);
-    for (const [key, control] of Object.entries(fields())) {
-      if (control.value) url.searchParams.set(`replays-${key}`, control.value.slice(0, 160));
-      else url.searchParams.delete(`replays-${key}`);
-    }
-    if (url.href === location.href) return;
-    try {
-      history.replaceState(history.state, "", url);
-    } catch {
-      // Filtering remains available when the browser throttles URL updates.
-    }
-  };
   let shown = list;
   const script = h(
     "button",
@@ -1660,13 +1574,23 @@ function replayList(list, data) {
       suiteLabel,
     ).choices.map(([value, title]) => h("option", { value }, title)),
   );
-  // (open with the filters a link carries; a value the list does not offer is ignored)
-  const params = new URL(location.href).searchParams;
-  for (const [key, control] of Object.entries(fields())) {
-    const value = params.get(`replays-${key}`);
-    if (value === null) continue;
-    if (control === search) control.value = value.slice(0, 160);
-    else if ([...control.options].some((option) => option.value === value)) control.value = value;
+  const fields = Object.entries({ query: search, driver: drivers, suite: version, track: tracks, engine });
+  function persist() {
+    const url = new URL(location.href);
+    for (const [key, control] of fields) {
+      if (control.value) url.searchParams.set(`replays-${key}`, control.value.slice(0, 160));
+      else url.searchParams.delete(`replays-${key}`);
+    }
+    replaceResultsUrl(url);
+  }
+  function sync() {
+    const params = new URL(location.href).searchParams;
+    for (const [key, control] of fields) {
+      const value = params.get(`replays-${key}`) ?? "";
+      if (control === search) control.value = value.slice(0, 160);
+      else control.value = [...control.options].some((option) => option.value === value) ? value : "";
+    }
+    render(false);
   }
   function render(save = true) {
     if (save) persist();
@@ -1695,27 +1619,23 @@ function replayList(list, data) {
     const kitsilano = r.sourceCommit === KITSILANO_REPLAY_SOURCE;
     const copyStatus = h("span", { role: "status" });
     const command = h("pre", { tabindex: "0", "aria-label": "Terminal command" }, r.command);
-    const copyBtn = h(
-      "button",
-      {
-        type: "button",
-        class: "chip-button results-copy-btn",
-        onclick: async () => {
-          copyStatus.textContent = "";
-          if (await copyText(r.command)) {
-            copyStatus.textContent = "Command copied.";
-          } else {
-            command.focus();
-            const selection = document.getSelection();
-            const range = document.createRange();
-            range.selectNodeContents(command);
-            selection?.removeAllRanges();
-            selection?.addRange(range);
-            copyStatus.textContent = "Use your keyboard to copy the selected command.";
-          }
-        },
-      },
+    const copyBtn = actionButton(
       "Copy command",
+      async () => {
+        copyStatus.textContent = "";
+        if (await copyText(r.command)) {
+          copyStatus.textContent = "Command copied.";
+        } else {
+          command.focus();
+          const selection = document.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(command);
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          copyStatus.textContent = "Use your keyboard to copy the selected command.";
+        }
+      },
+      "chip-button results-copy-btn",
     );
     return h(
       "li",
@@ -1748,8 +1668,8 @@ function replayList(list, data) {
       copyStatus,
     );
   }
-  render(false);
-  return h(
+  sync();
+  const node = h(
     "div",
     { class: "panel results-replay" },
     h(
@@ -1771,6 +1691,7 @@ function replayList(list, data) {
       ".",
     ),
   );
+  return { node, sync };
 }
 
 // The row a `#challenges-row-<id>` address names: marked, and scrolled to once the tables are drawn.
@@ -1940,14 +1861,16 @@ async function main() {
       window.dispatchEvent(new Event("results-view-change"));
       renderVersion();
     };
+    // (on the local app the replay commands name the port this page is served on)
+    const replays = replayList(recordings(data, { port: replayPort(location.port, demo) }), data);
     window.onpopstate = () => {
       filter.value = readSuite();
       renderVersion();
+      replays.sync?.();
     };
     window.onhashchange = () => showTargetRow();
     renderVersion();
-    // (on the local app the replay commands name the port this page is served on)
-    $("#results-replay").replaceChildren(replayList(recordings(data, { port: replayPort(location.port, demo) }), data));
+    $("#results-replay").replaceChildren(replays.node);
     $("#results-sources").replaceChildren(sourcesPanel(data, source));
     if (!pageReady) {
       pageReady = true;
@@ -1972,7 +1895,8 @@ async function main() {
     const cardDriver = readDriverParam(new URL(location.href).searchParams, data);
     if (cardDriver) showDriver(cardDriver);
     const reader = $("#recorded-decisions");
-    const mount = () => mountRecordedDecisions(reader, publications, data, (id) => challenge(id)?.title ?? id);
+    const mount = () =>
+      mountRecordedDecisions(reader, publications, data, (id) => challenge(id)?.title ?? id, buildCommit);
     if (initialPublications) mount();
     else {
       const retry = h("button", { type: "button", class: "chip-button" }, "Retry decision summaries");
@@ -2030,5 +1954,5 @@ document.addEventListener("keydown", (event) => {
   search.select();
 });
 
+const navigateReplay = mountPublishedReplay($("#published-replay"), buildCommit);
 main();
-mountPublishedReplay($("#published-replay"));

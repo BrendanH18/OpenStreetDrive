@@ -1,7 +1,8 @@
 // No left turn: the first signed, unconditional no-left-turn restriction on the map (sim/turn-
 // restrictions.js) whose direct route takes the banned turn; the route is the legal detour.
 import { browserRoute } from "../../demo/routing.js";
-import { cumulative, pointAt, headingAt } from "../../map/mapdata.js";
+import { pointAt, headingAt } from "../../map/mapdata.js";
+import { routeTags } from "./shared/kit.js";
 
 export const challenge = {
   id: "no-left-turn",
@@ -42,13 +43,7 @@ export function scenario(map, challenge) {
       route,
       goal,
       traffic_seed: challenge.seed,
-      tags: {
-        length_m: Math.round(cumulative(route.polyline).at(-1)),
-        signals: route.edges.filter((id) => map.edges.get(id).control?.type === "signal").length,
-        stops: route.edges.filter((id) => map.edges.get(id).control?.type === "stop").length,
-        lefts: route.turns.filter((t) => t.dir === "left").length,
-        rights: route.turns.filter((t) => t.dir === "right").length,
-      },
+      tags: routeTags(map, route),
       restriction: r.id,
       street: e.name,
     };

@@ -18,6 +18,14 @@ let open = null;
 // The lists of the frame being drawn, or null.
 export const openLists = () => open;
 
+// Three counts a range four to a texel whatever the format. Each range must stay within one row.
+export function markListRows(texture, used) {
+  const { width } = texture.image;
+  texture.clearUpdateRanges();
+  for (let at = 0; at < used; at += width) texture.addUpdateRange(at * 4, Math.min(width, used - at) * 4);
+  texture.needsUpdate = true;
+}
+
 const clip = new THREE.Matrix4();
 
 // Three asks the browser for these three settings the first time it sends part of a texture, and the answer waits
@@ -137,10 +145,7 @@ export class FrameLists {
         texture.name = "Batch lists";
         this.ring[slot] = texture;
       }
-      // Three counts a range four to a texel whatever the format, and a range must stay within a row.
-      texture.clearUpdateRanges();
-      for (let at = 0; at < used; at += width) texture.addUpdateRange(at * 4, Math.min(width, used - at) * 4);
-      texture.needsUpdate = true;
+      markListRows(texture, used);
       renderer.initTexture?.(texture);
     }
     // What the batches changed since they were last drawn goes now too, rather than between their draws.

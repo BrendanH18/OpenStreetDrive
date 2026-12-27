@@ -1,8 +1,3 @@
-// Facade details on buildings (render/buildings.js): roof trim (a pitched roof's fascia and soffit,
-// a block's cornice, a flat roof's cap) never crosses a window row of the facade texture, a gable
-// end's slope never cuts off a window, and the balconies of apartment towers vary from block to
-// block instead of repeating one grid. A tower's shop windows stay on its ground storey: the storeys
-// above repeat the facade tile's upper floors.
 import assert from "node:assert/strict";
 import { loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 import { names } from "./drive_lab_maps.mjs";
@@ -13,14 +8,15 @@ const { FACADE_STYLES, FACADE_TILE, facadeLayout, facadeRepeat, headBoard } = aw
 );
 const { FACADE_PX, facadeFields } = await import("../static/js/paint/facades.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
-const { flagPoles } = await import("../static/js/render/flags.js");
+const { FLAG_SHARE, flagPoles } = await import("../static/js/render/flags.js");
+const { hash01 } = await import("../static/js/render/geo.js");
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 const { lookOf } = await import("../static/js/render/house-looks.js");
 const { streetHouses, reservedSites } = await import("../static/js/render/street-fronts.js");
 const { outskirtsOf } = await import("../static/js/render/surroundings.js");
 
 // The openings as the texture paints them (textures.js facadeTile): the frame around the glass,
-// the sill under it and, on brick, the lintel over it. Worked out here from the layout, not taken
+// the sill under it and, on brick and stone, the lintel over it. Worked out here from the layout, not taken
 // from buildings.js.
 function openings(kind, style) {
   const frame = style === "curtain" ? 0.05 : 0.09;
@@ -168,11 +164,16 @@ for (const style of FACADE_STYLES.house) {
             for (let n = Math.floor((c - hw) / FACADE_TILE) - 2; n <= Math.ceil((c + hw) / FACADE_TILE) + 1; n++) {
               const X = x + n * FACADE_TILE + origin,
                 Y = y + t * FACADE_TILE;
-              if (X + w + 2 * f < c - hw || X - 2 * f > c + hw || Y + tall + f < wallH || Y - 0.85 > top) continue;
+              if (X + w + 2 * f < c - hw || X - 2 * f > c + hw || Y + tall + 3 * f < wallH || Y - 0.85 > top) continue;
               // (on siding and shakes a head board 3 cm wider than the casing tops the frame)
               const board = headBoard(style),
                 frame = [X - f, X + w + f, Y - f, Y + tall + f],
-                head = board ? [X - f - 0.03, X + w + f + 0.03, Y + tall + f, Y + tall + f + board] : frame,
+                head =
+                  style === "brick" || style === "stone"
+                    ? [X - 2 * f, X + w + 2 * f, Y + tall + f, Y + tall + 3 * f]
+                    : board
+                      ? [X - f - 0.03, X + w + f + 0.03, Y + tall + f, Y + tall + f + board]
+                      : frame,
                 sill = [X - 1.6 * f, X + w + 1.6 * f, Y - 2.4 * f, Y - f],
                 dirt = [X, X + w, Y - 0.85, Y];
               const shown = pieces.some(
@@ -209,6 +210,13 @@ assert.ok(
   windowsShown > 1000 && windowsBlanked > 1000,
   `gable windows shown ${windowsShown}, blanked ${windowsBlanked}`,
 );
+// On this Québec gable the casing fits under the slope but the stone lintel would be clipped.
+{
+  const { x, y, w, h } = facadeLayout("house", "stone").find((pane) => pane.floor === 1 && pane.w === 1.05);
+  const pieces = B.gablePieces("house", "stone", x + w / 2, 2.43, 3.45, 3.45 + 2.43 * 1.17);
+  const blank = pieces.reduce((sum, p) => sum + (p.plain ? overlap(p.pts, [x, x + w, y, y + h]) : 0), 0);
+  assert.ok(Math.abs(blank - w * h) < 1e-6, "plain wall covers the entire pane under the cut lintel");
+}
 
 // --- a house wall's bays fall from its corners ---
 for (let span = 0.6; span < 25; span += 0.137) {
@@ -413,17 +421,17 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
 // --- flags stand on the roof as drawn ---
 const ottawa = loadMap(names.ottawa);
 {
-  const shapes = buildingShapes(ottawa);
-  let flagged = 0;
-  for (const pole of flagPoles(ottawa)) {
-    const tops = shapes.filter((b) => b.kind === "block" && !b.pitched).map((b) => B.wallTop(b).wallH - 0.5);
+  const roofs = buildingShapes(ottawa)
+    .filter((b) => b.kind === "block" && !b.pitched && b.h >= 9 && b.h <= 60 && hash01(b.i, 301) < FLAG_SHARE)
+    .map((b) => ({ i: b.i, z: B.wallTop(b).wallH - 0.5, footprint: new B.FootprintIndex([b.pts]) }));
+  const poles = flagPoles(ottawa);
+  assert.ok(poles.length > 0);
+  for (const { x, y, z } of poles) {
     assert.ok(
-      tops.some((z) => Math.abs(z - pole.z) < 1e-9),
-      "the pole's foot is half a metre under a drawn roof",
+      roofs.some((roof) => Math.abs(roof.z - z) < 1e-9 && roof.footprint.near(x, y, 0)),
+      "the pole's foot is half a metre under the roof at its own coordinates",
     );
-    flagged++;
   }
-  assert.ok(flagged > 0);
 }
 
 // --- balconies: a scheme per tower ---

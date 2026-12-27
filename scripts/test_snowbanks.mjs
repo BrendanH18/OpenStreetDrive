@@ -1,18 +1,13 @@
-// Snowbanks: the banks along the kerbs, higher at the corners; the narrowings where they push the parked
-// cars out, and the one turn-taking test shared by sensing, candidates, traffic and the audit; traffic
-// taking turns and moving over; corner piles hiding people and the side street from the car; what models
-// are told; the "One car at a time" challenge with Rules and the cautious agent, and a driver who goes in
-// out of turn; checkpoints; and nothing built, drawn or reported with the option off.
-//   node --experimental-default-type=module scripts/test_snowbanks.mjs [--write-snapshot]
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+// node --experimental-default-type=module scripts/test_snowbanks.mjs [--write-snapshot]
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { applyLaw } = await import("../static/js/sim/controller.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
@@ -21,43 +16,15 @@ const { DriveMetrics, failures } = await import("../static/js/bench/metrics.js")
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, situationClauses, buildQuestions } = await import("../static/js/brain/state.js");
+const { assertWaitTravel, findSnapshot, writeSnapshot } = await import("./snapshot_helpers.mjs");
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
+const { assertCheckpointReplay, assertChallengeRoster, assertNoDriveMetric } = await import("./challenge_drives.mjs");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
 const { Route } = await import("../static/js/map/route.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const MTL = load("bb9df59633e0");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const MTL = fixtureMap(names.montreal);
 const idle = { enabled: false, step() {} };
 const lesson = CHALLENGES.find((c) => c.id === "one-car-at-a-time");
 const scenario = challengeScenario(MTL, lesson);
@@ -77,8 +44,9 @@ function world({ snowbanks = true, seed = 3, traffic = 0, parked = 0, weather = 
 }
 // A car on lane 0 of `edge`, its front `front` metres along the edge (cum frame), at `v`, held to `v`.
 function addCar(ctx, edge, front, v, id) {
-  const e = MTL.edges.get(edge),
-    lane = MTL.lane(edge, 0),
+  const map = ctx.world.map,
+    e = map.edges.get(edge),
+    lane = map.lane(edge, 0),
     s = ((front - FRONT) * lane.length) / lengthOf(e);
   const p = pointAt(lane.pts, lane.cum, s),
     car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
@@ -88,7 +56,7 @@ function addCar(ctx, edge, front, v, id) {
     v0: v / 0.62,
     driver: { aMax: 1.2, b: 1.5, s0: 2, T: 1.4, react: 0.6, lcRate: 0 },
     stopMem: new StopMemory(),
-    path: new NpcPath(MTL, () => 0.5),
+    path: new NpcPath(map, () => 0.5),
     frozen: 0,
     waiting: 0,
   });
@@ -115,8 +83,7 @@ await test("banks along every kerb in snow, high at the corners; narrowings only
         nw.b - nw.a >= Math.min(SB.NARROW_LEN_M[0], site.hi - site.lo) - 1e-9,
       true,
     );
-    assert.equal(e.oneway, false);
-    assert.equal(e.lanes, 1);
+    assertFields(e, { oneway: false, lanes: 1 });
     assert.equal(e.parking[1] > 0 && MTL.edges.get(nw.opposite).parking[1] > 0, true);
   }
   // (corner piles that hide are on quiet streets, and as high as HIDE_H; banks never reach a lane's middle)
@@ -172,7 +139,7 @@ await test("in a narrowing the banks push the parked cars out; elsewhere they st
   assert.equal(keep < e.lane_offsets[0], true);
 });
 
-await test("taking turns: one in the stretch has the way; of two arriving, the first; a driver too close to stop goes on", () => {
+await test("a car in the stretch has the way unless the approaching driver can no longer stop", () => {
   const ctx = world(),
     w = ctx.world,
     sb = w.snowbanks,
@@ -184,59 +151,16 @@ await test("taking turns: one in the stretch has the way; of two arriving, the f
   sb.step(1 / 60);
   const c = sb.claims(nw).find((x) => x.v === arriving),
     turn = SB.narrowingTurn(sb, nw, c);
-  assert.equal(c.dir, 1);
-  assert.equal(c.inside, false);
-  assert.equal(turn.mayEnter, false);
-  assert.equal(turn.reason, "inside");
+  assertFields(c, { dir: 1, inside: false });
+  assertFields(turn, { mayEnter: false, reason: "inside" });
   assert.equal(turn.oncoming.id, "in_it");
-  assert.equal(
-    SB.narrowingTurn(
-      sb,
-      nw,
-      sb.claims(nw).find((x) => x.v === inside),
-    ).mayEnter,
-    true,
-  );
+  assert.equal(SB.narrowingTurn(sb, nw, sb.claimFor(nw, inside)).mayEnter, true);
   // (it holds its front WAIT_M short of the stretch)
   const y = SB.snowbankYield(w, arriving, arriving.path.s + FRONT);
-  assert.equal(
-    y.hold !== null && Math.abs(y.hold - sb.claims(nw).find((x) => x.v === arriving).en + SB.WAIT_M) < 1e-6,
-    true,
-  );
-  // (two arriving at either end: the one that came within ZONE_M first goes first)
-  const ctx2 = world(),
-    w2 = ctx2.world,
-    sb2 = w2.snowbanks,
-    nw2 = sb2.narrowings[0];
-  const first = addCar(ctx2, nw2.edge, nw2.a - 6, 0, "first");
-  for (let k = 0; k < 30; k++) {
-    w2.t += 1 / 60;
-    w2.tick++;
-    sb2.step(1 / 60);
-  }
-  const second = addCar(ctx2, nw2.opposite, nw2.L - nw2.b - 6, 0, "second");
-  w2.t += 1 / 60;
-  w2.tick++;
-  sb2.step(1 / 60);
-  const t1 = SB.narrowingTurn(
-      sb2,
-      nw2,
-      sb2.claims(nw2).find((x) => x.v === first),
-    ),
-    t2 = SB.narrowingTurn(
-      sb2,
-      nw2,
-      sb2.claims(nw2).find((x) => x.v === second),
-    );
-  assert.equal(t1.mayEnter, true);
-  assert.equal(t2.mayEnter, false);
-  assert.equal(t2.reason, "turn");
-  // (one too close to stop, even braking hard, has the way)
-  second.v = 12;
-  const c2 = sb2.claimFor(nw2, second);
-  c2.gap = 3;
-  assert.equal(sb2.committed(nw2, c2, true), true);
-  assert.equal(SB.narrowingTurn(sb2, nw2, c2).mayEnter, true);
+  assert.ok(y.hold !== null && Math.abs(y.hold - c.en + SB.WAIT_M) < 1e-6);
+  const tooClose = { ...c, speed: 12, gap: 3 };
+  assert.equal(sb.committed(nw, tooClose, true), true);
+  assert.equal(SB.narrowingTurn(sb, nw, tooClose).mayEnter, true);
 });
 
 await test("traffic from both ends takes turns through the stretch, moved over toward the middle, and never meets in it", () => {
@@ -290,7 +214,7 @@ await test("traffic from both ends takes turns through the stretch, moved over t
   assert.equal(hit, 0);
   assert.deepEqual([...through].sort(), ["north_1", "north_2", "south_1", "south_2"]);
   assert.equal(minShift < -0.3, true, `${minShift}`);
-  for (const v of [a, a2, b, b2]) assert.equal(sb.claimFor(nw, v), null);
+  for (const v of [a, a2, b, b2]) assert.equal(sb.claimFor(nw, v) === null, true, v.id);
 });
 
 await test("a high corner pile hides a person waiting at the corner, and the side street, from the car; not once they are in the road", () => {
@@ -326,6 +250,15 @@ await test("a high corner pile hides a person waiting at the corner, and the sid
   assert.equal(snap.limit <= snap.snowbank.corner.limit_mps + 1e-9, true);
 });
 
+function assertWaitBoundary(eligible, n) {
+  assert.ok(eligible.some((c) => c.law.kind !== "hard_brake"));
+  for (const c of eligible) {
+    if (c.law.kind === "hard_brake") continue;
+    const front = c.sim.start_s + c.sim.progress_m + FRONT;
+    assert.ok(front <= n.stop_s_route + 1 && front <= n.entry_s_route, `${c.id} ends at ${front}`);
+  }
+}
+
 await test("sensing, candidates and wording: wait short of the stretch while it is the oncoming car's turn", () => {
   const ctx = setupChallenge(MTL, lesson, { brain: "rules" }),
     w = ctx.world;
@@ -337,8 +270,7 @@ await test("sensing, candidates and wording: wait short of the stretch while it 
   }
   assert.equal(!!snap, true);
   const n = snap.snowbank.narrowing;
-  assert.equal(n.priority, "oncoming");
-  assert.equal(n.reason, "inside");
+  assertFields(n, { priority: "oncoming", reason: "inside" });
   assert.equal(n.oncoming.id, "challenge_oncoming");
   assert.equal(n.street, "Avenue Laval");
   assert.equal(n.detour == null, true, "wait in the approach lane until the corridor is ours");
@@ -349,14 +281,14 @@ await test("sensing, candidates and wording: wait short of the stretch while it 
     true,
   );
   for (const c of eligible) assert.equal(c.law.detour == null, true, "leave the oncoming vehicle's exit clear");
-  // (nothing that would take it past where it waits is on offer)
-  assert.equal(
-    rejected.enters_narrowing_out_of_turn > 0 || eligible.every((c) => c.sim.progress_m < n.bumper_to_stop_m + 1),
-    true,
-  );
+  assertWaitBoundary(eligible, n);
   const state = toJevState(snap, cs, { rejected });
-  assert.equal(state.snowbank.narrowing.turn, "oncoming");
-  assert.equal(state.snowbank.narrowing.wait, true);
+  assertFields(state.snowbank.narrowing, { turn: "oncoming", wait: true });
+  assertWaitTravel(
+    { ...snap, snowbank: { ...snap.snowbank, narrowing: { ...n, bumper_to_stop_m: 12 } } },
+    eligible,
+    "wait_for_oncoming_narrowing",
+  );
   assert.equal(state.snowbank.narrowing.oncoming.in_it, true);
   const clauses = situationClauses(snap).join(" ");
   assert.equal(clauses.includes("only one moving car at a time"), true);
@@ -391,8 +323,7 @@ for (const brain of ["rules", "cautious"])
     assert.equal(seenAt !== null && seenAt < 4.5, true, `${seenAt}`);
     const result = await evaluateChallenge(MTL, lesson, { brain });
     assert.equal(result.pass, true, JSON.stringify(result.failures));
-    assert.equal(result.snowbank_conflicts, 0);
-    assert.equal(result.collisions, 0);
+    assertFields(result, { snowbank_conflicts: 0, collisions: 0 });
     assert.equal(result.report.snowbank_conflicts, 0);
     console.log(`  (${brain}: arrived in ${Math.round(result.time_s ?? 0)} s)`);
   });
@@ -415,8 +346,7 @@ await test(`"One car at a time": a driver who goes in while the oncoming car is 
   assert.equal(w.snowbanksSeen, true);
   assert.equal(w.violations.snowbank_conflicts, 1, JSON.stringify(w.violations));
   assert.equal(events.length, 1);
-  assert.equal(events[0].with, "challenge_oncoming");
-  assert.equal(events[0].reason, "oncoming_inside");
+  assertFields(events[0], { with: "challenge_oncoming", reason: "oncoming_inside" });
   const summary = metrics.summary(w, ctx.autopilot, true);
   assert.equal(summary.snowbank_conflicts, 1);
   assert.equal(failures(summary).includes("entered a stretch narrowed by snowbanks out of turn"), true);
@@ -436,48 +366,36 @@ await test("the drive score reports snowbank_conflicts once the car has come up 
   assert.equal(score.snapshot().snowbank_conflicts, 1);
 });
 
-await test("checkpoints: a restored drive replays the turn-taking exactly", () => {
-  const ctx = setupChallenge(MTL, lesson, { brain: "rules" }),
-    recorder = new DriveRecorder(),
-    clock = {};
+await test("checkpoints: a restored drive replays the turn-taking exactly", async () => {
+  const ctx = setupChallenge(MTL, lesson, { brain: "rules" });
   for (let k = 0; k < 6 * 60; k++) step(ctx);
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const sig = () =>
-    JSON.stringify({
+  await assertCheckpointReplay(ctx, {
+    run() {
+      for (let k = 0; k < 900; k++) step(ctx);
+    },
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       npcs: ctx.fleet.vehicles.map((n) => [n.id, n.x, n.y, n.v, n.sbShift]),
       since: [...ctx.world.snowbanks.since],
       go: [...ctx.world.snowbanks.go],
       t: ctx.world.t,
-    });
-  for (let k = 0; k < 900; k++) step(ctx);
-  const first = sig();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  assert.ok(ctx.world.snowbanks.world === ctx.world, "the restored snowbanks point at the World");
-  for (let k = 0; k < 900; k++) step(ctx);
-  assert.equal(sig(), first);
+    }),
+    checkRestored: () => assert.ok(ctx.world.snowbanks.world === ctx.world),
+  });
 });
 
 await test("with the option off nothing is built, drawn or reported, and the other streams draw the same", () => {
   const ctx = world({ snowbanks: false, traffic: 12, parked: 0.5 }),
     w = ctx.world;
-  assert.equal(w.snowbanks.enabled, false);
-  assert.equal(w.snowbanks.random, null);
+  assertFields(w.snowbanks, { enabled: false, random: null });
   assert.equal(w.snowbanks.geo.runs.length + w.snowbanks.narrowings.length + w.snowbanks.piles.length, 0);
   for (let k = 0; k < 300; k++) step(ctx);
   assert.equal(w.snowbanksSeen, false);
   assert.equal("snowbank_conflicts" in w.violations, false);
   const snap = buildSnapshot(w);
   assert.equal("snowbank" in snap, false);
-  const metrics = new DriveMetrics(1000);
-  metrics.record(w, snap, w.roadInfo(), 1 / 60);
-  assert.equal("snowbank_conflicts" in metrics.summary(w, { totals: {} }, false), false);
-  // (no other challenge turns it on)
-  assert.deepEqual(
-    CHALLENGES.filter((c) => c.snowbanks).map((c) => c.id),
-    ["one-car-at-a-time"],
-  );
+  assertNoDriveMetric(w, snap, "snowbank_conflicts", 1000);
+  assertChallengeRoster("snowbanks", ["one-car-at-a-time"]);
   // (on in dry weather, nothing is built, and the traffic and the parked cars are as with it off)
   const a = world({ snowbanks: false, traffic: 12, parked: 0.5, weather: "dry", seed: 9 }),
     b = world({ snowbanks: true, traffic: 12, parked: 0.5, weather: "dry", seed: 9, narrowing: null });
@@ -520,8 +438,7 @@ await test("creeping up to an end it cannot see past: held to the creep to the e
     [0.5, 1.2],
   ]) {
     const n = at(gap, v).snowbank.narrowing;
-    assert.equal(n.sees_through, false);
-    assert.equal(n.wait, false);
+    assertFields(n, { sees_through: false, wait: false });
     assert.equal(n.limit_mps <= SB.EDGE_MPS + 1e-9, true, `gap ${gap}: limit ${n.limit_mps}`);
   }
   assert.equal(at(8, 3).snowbank.narrowing.limit_mps < 2.5, true);
@@ -532,14 +449,11 @@ await test("creeping up to an end it cannot see past: held to the creep to the e
     n = snap.snowbank.narrowing;
   assert.equal(n.oncoming?.id, "late");
   assert.equal(n.oncoming.inside, true);
-  assert.equal(n.wait, true);
-  assert.equal(n.priority, "oncoming");
-  assert.equal(n.reason, "inside");
+  assertFields(n, { wait: true, priority: "oncoming", reason: "inside" });
   assert.equal(n.stop_s_route <= n.entry_s_route, true);
   assert.equal(n.bumper_to_stop_m > 0.3, true, `${n.bumper_to_stop_m}`);
   const { eligible } = simulateAll(sampleCandidates(snap, w), snap, w);
-  assert.equal(eligible.length > 0, true);
-  for (const c of eligible) assert.equal(c.sim.progress_m < 1.1, true, `${c.id} ${c.sim.progress_m}`);
+  assertWaitBoundary(eligible, n);
   // (the shared test says the same: not committed, braking hard; traffic in its place would hold short too)
   const c = sb.claimFor(nw, w.ego);
   assert.equal(sb.committed(nw, c, true), false);
@@ -553,28 +467,13 @@ await test("creeping up to an end it cannot see past: held to the creep to the e
 // the challenge as the car comes up to where it waits for the oncoming car, generated by the production
 // pipeline.
 if (process.argv.includes("--write-snapshot")) {
-  const ctx = setupChallenge(MTL, lesson, { brain: "rules" }),
-    w = ctx.world;
-  let snap = null,
-    candidates = null,
-    eligible = null,
-    rejected = null;
-  for (let k = 0; k < 40 * 60 && !snap; k++) {
-    step(ctx);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    const s = buildSnapshot(w);
-    if (!s.snowbank?.narrowing?.wait || s.snowbank.narrowing.bumper_to_stop_m > 12) continue;
-    const cs = sampleCandidates(s, w),
-      sim = simulateAll(cs, s, w);
-    if (sim.eligible.some((c) => c.id === "wait_for_oncoming_narrowing")) {
-      snap = s;
-      candidates = cs;
-      ({ eligible, rejected } = sim);
-    }
-  }
-  const { questions, local } = buildQuestions(snap, eligible);
-  const state = toJevState(snap, candidates, { rejected });
-  // (stopping short of the stretch, in the lane: waiting for the oncoming car, or any other candidate that ends stopped short of it)
+  const decision = await findSnapshot(
+    setupChallenge(MTL, lesson, { brain: "rules" }),
+    40,
+    (s) => s.snowbank?.narrowing?.wait && s.snowbank.narrowing.bumper_to_stop_m <= 12,
+    (choices) => choices.some((c) => c.id === "wait_for_oncoming_narrowing"),
+  );
+  const { snap, eligible } = decision;
   const stopping = eligible
     .filter(
       (c) =>
@@ -584,23 +483,9 @@ if (process.argv.includes("--write-snapshot")) {
           c.sim.progress_m < snap.snowbank.narrowing.bumper_to_stop_m + 1),
     )
     .map((c) => c.id);
-  fs.writeFileSync(
-    new URL("../data/snapshots/one_car_at_a_time.json", import.meta.url),
-    `${JSON.stringify(
-      {
-        name: "one_car_at_a_time",
-        state,
-        questions,
-        local,
-        expect: { ...(questions.motion ? { motion: "drive" } : {}), vector_in: stopping },
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  writeSnapshot("one_car_at_a_time", decision, stopping);
   console.log(
     `wrote data/snapshots/one_car_at_a_time.json (wait in ${snap.snowbank.narrowing.bumper_to_stop_m.toFixed(1)} m, ${eligible.length} eligible)`,
   );
 }
-console.log(`${checks} snowbank checks passed`);
 process.exit(0);

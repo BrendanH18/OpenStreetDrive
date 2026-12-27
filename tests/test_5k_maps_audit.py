@@ -1,16 +1,12 @@
 import hashlib
-import io
 import json
-import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
-from jev.osm.audit import Artifact, References, audit_map, check_layer, check_pack
+from jev.osm.audit import Artifact, References, audit_map, audited_map_data, check_layer, check_pack
 from jev.osm.audit_schema import Array, LAYER_SCHEMAS, NullableArray, Object, PACK_SCHEMA
 from jev.osm.cache import decode_json, write_json
 from jev.osm.fetch import cache_key
@@ -64,9 +60,7 @@ class MapSchemasTest(unittest.TestCase):
 
 class AuditTest(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.maps = Path(work.name)
+        self.maps = helpers.temp_dir(self)
         self.pack = decode_json(pack_path(MAPS_DIR, BBOX).read_bytes())
 
     def layer(self, name, version, data):
@@ -75,16 +69,11 @@ class AuditTest(unittest.TestCase):
         return path
 
     def command(self, *args, maps_dir=None):
-        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
-            try:
-                code = fetch_map.main(["fetch_map.py", "--maps-dir", str(maps_dir or self.maps), *args])
-            except SystemExit as exit_error:
-                code = exit_error.code
-        return code, out.getvalue(), err.getvalue()
+        return helpers.run(fetch_map.main, "fetch_map.py", "--maps-dir", str(maps_dir or self.maps), *args)
 
     def test_bundled_audit_is_read_only_and_passes(self):
         with (
-            patch("jev.osm.fetch.fetch_osm_xml", side_effect=AssertionError("network")),
+            patch("jev.osm.fetch.fetch_osm", side_effect=AssertionError("network")),
             patch("jev.osm.fetch.read_xml", side_effect=AssertionError("raw OSM")),
             patch("jev.osm.cache.write_bytes", side_effect=AssertionError("write")),
         ):
@@ -112,16 +101,19 @@ class AuditTest(unittest.TestCase):
 
     def test_bad_preferred_crossing_still_reports_usable_fallback(self):
         write_json(pack_path(self.maps, BBOX), self.pack)
-        bad = self.layer("crossings", "2", {"crossings": [{}]})
-        good = self.layer("crossings", "1", {"crossings": []})
-        audit = audit_map("sample", BBOX, self.maps, include_layers={"crossings"})
-        self.assertFalse(audit.ok)
-        preferred, fallback = audit.artifacts[1:]
-        self.assertEqual(preferred.file, bad.name)
-        self.assertFalse(preferred.selected)
-        self.assertEqual(fallback.file, good.name)
-        self.assertTrue(fallback.selected)
-        self.assertIn("$.crossings[0].edge", {issue.path for issue in preferred.issues})
+        crossing = decode_json((MAPS_DIR / f"{KEY}.crossings.v1.json").read_bytes())["crossings"][0]
+        good = self.layer("crossings", "1", {"crossings": [crossing]})
+        for record, reason in (({}, "required field"), (dict(crossing, edge="absent"), "unknown edge")):
+            with self.subTest(reason=reason):
+                bad = self.layer("crossings", "2", {"crossings": [record]})
+                audit, data = audited_map_data("sample", BBOX, self.maps, include_layers={"crossings"})
+                self.assertFalse(audit.ok)
+                preferred, fallback = audit.artifacts[1:]
+                self.assertEqual((preferred.file, preferred.selected, preferred.status), (bad.name, False, "invalid"))
+                self.assertEqual((fallback.file, fallback.selected), (good.name, True))
+                issues = {issue.path: issue.message for issue in preferred.issues}
+                self.assertIn(reason, issues["$.crossings[0].edge"])
+                self.assertEqual(data["crossings"], decode_json(good.read_bytes()))
 
     def test_shadowed_crossing_file_is_still_audited(self):
         write_json(pack_path(self.maps, BBOX), self.pack)
@@ -159,15 +151,20 @@ class AuditTest(unittest.TestCase):
         path.write_bytes(path.read_bytes() + b"\n")
         code, output, _ = self.command(*args)
         self.assertEqual(code, 1)
+        report = json.loads(output)
+        self.assertEqual(report["summary"]["issues"], 1)
         self.assertEqual(
-            json.loads(output)["maps"][0]["differences"],
+            report["maps"][0]["differences"],
             [{"path": path.name, "message": "bytes differ from reference"}],
         )
         self.layer("crossings", "2", {"crossings": []})
         layer.unlink()
-        _, output, _ = self.command(*args)
+        code, output, _ = self.command(*args)
+        self.assertEqual(code, 1)
+        report = json.loads(output)
+        self.assertEqual(report["summary"]["issues"], 3)
         self.assertEqual(
-            {r["message"] for r in json.loads(output)["maps"][0]["differences"]},
+            {r["message"] for r in report["maps"][0]["differences"]},
             {"bytes differ from reference", "only in map directory", "only in reference directory"},
         )
 

@@ -195,8 +195,10 @@ def run(view, args) -> dict:
         if report["rows"] and "x" not in report["rows"][0]:
             raise ValueError(f"the {args.report} report has no places to filter with --near")
         x, y, *_ = locate(view, args.near)
-        rows = [{"away_m": round(g.dist((x, y), (row["x"], row["y"]))), **row} for row in report["rows"]]
+        rows = [{"away_m": g.dist((x, y), (row["x"], row["y"])), **row} for row in report["rows"]]
         report["rows"] = sorted((row for row in rows if row["away_m"] <= args.radius), key=lambda row: row["away_m"])
+        for row in report["rows"]:
+            row["away_m"] = round(row["away_m"])
         report["summary"] = {f"within {args.radius:g} m": len(report["rows"]), "on the whole map": len(rows)}
     place_rows(view, report)
     return report

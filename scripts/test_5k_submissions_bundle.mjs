@@ -79,84 +79,22 @@ assert.equal(preflightSubmission(readSubmission(bundle)).header.driver, "outside
 verifyPublishedRows(bundle.report, bundle.recording, comparableResult);
 
 for (const [change, diagnostic] of [
+  [(b) => Object.assign(b.report, { stopped: "budget" }), /Arena run was stopped/],
+  [(b) => Object.assign(b.report.manifest.suite, { set: "all" }), /agree on the Arena set/],
+  [(b) => Object.assign(b.report.manifest, { driver: "other" }), /recording drivers/],
+  [(b) => Object.assign(b.report.manifest, { model: "other" }), /recording models/],
+  [(b) => Object.assign(b.report.manifest, { engine: "other" }), /recording engines/],
+  [(b) => Object.assign(b.report.manifest, { track: "guarded" }), /recording tracks/],
+  [(b) => Object.assign(b.report, { suite_version: "v1" }), /suite version/],
+  [(b) => Object.assign(b.report.manifest.suite, { drives: {} }), /authored drives differ/],
+  [(b) => Object.assign(b.report.manifest, { maps: {} }), /map list differs/],
+  [(b) => Object.assign(b.report.manifest.maps.kitsilano, { fingerprint: "different" }), /different fingerprint/],
+  [(b) => Object.assign(b.report.results[0], { stopped: true }), /stopped or encountered a simulation error/],
   [
-    (b) => {
-      b.report.stopped = "budget";
-    },
-    /Arena run was stopped/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.suite.set = "all";
-    },
-    /agree on the Arena set/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.driver = "other";
-    },
-    /recording drivers/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.model = "other";
-    },
-    /recording models/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.engine = "other";
-    },
-    /recording engines/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.track = "guarded";
-    },
-    /recording tracks/,
-  ],
-  [
-    (b) => {
-      b.report.suite_version = "v1";
-    },
-    /suite version/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.suite.drives = {};
-    },
-    /authored drives differ/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.maps = {};
-    },
-    /map list differs/,
-  ],
-  [
-    (b) => {
-      b.report.manifest.maps.kitsilano.fingerprint = "different";
-    },
-    /different fingerprint/,
-  ],
-  [
-    (b) => {
-      b.report.results[0].stopped = true;
-    },
+    (b) => Object.assign(b.recording.results[id], { simulation_error: "error" }),
     /stopped or encountered a simulation error/,
   ],
-  [
-    (b) => {
-      b.recording.results[id].simulation_error = "error";
-    },
-    /stopped or encountered a simulation error/,
-  ],
-  [
-    (b) => {
-      b.report.results[0].map = "other";
-    },
-    /authored map/,
-  ],
+  [(b) => Object.assign(b.report.results[0], { map: "other" }), /authored map/],
   [
     (b) => {
       b.report.results[0].seed++;
@@ -169,78 +107,18 @@ for (const [change, diagnostic] of [
     },
     /authored version/,
   ],
-  [
-    (b) => {
-      b.report.results[0].track = "guarded";
-    },
-    /report track/,
-  ],
-  [
-    (b) => {
-      b.recording.results[id].mode = "realtime";
-    },
-    /recorded in lockstep/,
-  ],
-  [
-    (b) => {
-      delete b.recording.results[id].result_sha;
-    },
-    /result fingerprint/,
-  ],
-  [
-    (b) => {
-      b.report.results[0].failures = "timeout";
-    },
-    /list of failure reasons/,
-  ],
-  [
-    (b) => {
-      b.report.results[0].failures = ["time limit"];
-    },
-    /inconsistent verdict/,
-  ],
-  [
-    (b) => {
-      b.report.results[0].model_share = 2;
-    },
-    /invalid model_share/,
-  ],
-  [
-    (b) => {
-      b.report.results[0].fallback_share = "0";
-    },
-    /invalid fallback_share/,
-  ],
-  [
-    (b) => {
-      b.report.summary.set = "all";
-    },
-    /summary disagrees/,
-  ],
-  [
-    (b) => {
-      b.report.summary.drives = 2;
-    },
-    /wrong drive count/,
-  ],
-  [
-    (b) => {
-      b.report.summary.passed = 0;
-    },
-    /wrong pass count/,
-  ],
-  [
-    (b) => {
-      b.report.summary.flagged_choices = 1;
-    },
-    /wrong flagged choice count/,
-  ],
-  [
-    (b) => {
-      b.recording.results[id].cost_usd = 1;
-    },
-    /costs disagree/,
-  ],
+  [(b) => Object.assign(b.report.results[0], { track: "guarded" }), /report track/],
+  [(b) => Object.assign(b.recording.results[id], { mode: "realtime" }), /recorded in lockstep/],
+  [(b) => delete b.recording.results[id].result_sha, /result fingerprint/],
+  [(b) => Object.assign(b.report.results[0], { failures: "timeout" }), /list of failure reasons/],
+  [(b) => Object.assign(b.report.results[0], { failures: ["time limit"] }), /inconsistent verdict/],
+  [(b) => Object.assign(b.report.results[0], { model_share: 2 }), /invalid model_share/],
+  [(b) => Object.assign(b.report.results[0], { fallback_share: "0" }), /invalid fallback_share/],
+  [(b) => Object.assign(b.report.summary, { set: "all" }), /summary disagrees/],
+  [(b) => Object.assign(b.report.summary, { drives: 2 }), /wrong drive count/],
+  [(b) => Object.assign(b.report.summary, { passed: 0 }), /wrong pass count/],
+  [(b) => Object.assign(b.report.summary, { flagged_choices: 1 }), /wrong flagged choice count/],
+  [(b) => Object.assign(b.recording.results[id], { cost_usd: 1 }), /costs disagree/],
 ]) {
   const candidate = create();
   change(candidate);
@@ -282,4 +160,3 @@ for (const [change, diagnostic] of [
 ]) {
   assert.throws(() => verifySubmissionManifest(tape, { ...current, ...change }, [id]), diagnostic);
 }
-console.log("Submission preflight, attribution and report differences passed.");

@@ -81,15 +81,20 @@ const paths = {
 };
 
 export function driveIcon(name) {
+  const svg = pathIcon(Object.hasOwn(paths, name) ? paths[name] : paths.straight);
+  svg.dataset.icon = name;
+  return svg;
+}
+
+export function pathIcon(data) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", "drive-icon");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
-  svg.dataset.icon = name;
   const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", Object.hasOwn(paths, name) ? paths[name] : paths.straight);
+  path.setAttribute("d", data);
   svg.append(path);
   return svg;
 }

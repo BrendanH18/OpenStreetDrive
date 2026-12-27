@@ -1,7 +1,6 @@
 /* Reviewing a drive (ui/lab.js, ui/replay-timeline.js): the clock, the timeline and its controls. */
 .replay-deck { position: relative; }
 .replay-controls { display: grid; gap: 8px; }
-.replay-controls[hidden] { display: none; }
 #hud[data-replay="controls"] .replay-heading { position: absolute; top: 8px; right: 10px; }
 #hud[data-replay="controls"] .replay-heading .muted { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .replay-now { display: flex; align-items: baseline; gap: 12px; min-height: 32px; margin: 0; padding-right: 130px; font-size: var(--type-body); color: var(--text-soft); }
@@ -27,7 +26,6 @@
 .replay-tick:is(:hover, .now)::after { transform: scale(1.3); }
 .replay-tick[data-kind="stop"]::after { border-radius: 2px; }
 .replay-bubble { position: absolute; bottom: calc(100% + 12px); transform: translateX(-50%); padding: 4px 9px; font-size: var(--type-small); font-variant-numeric: tabular-nums; white-space: pre; color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius-md); pointer-events: none; }
-.replay-bubble[hidden] { display: none; }
 
 .replay-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .replay-buttons :is(button, select) { min-height: 32px; }

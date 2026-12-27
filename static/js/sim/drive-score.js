@@ -29,6 +29,28 @@ const COUNTERS = {
 const clamp = (n, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 const round = (n, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
 
+// The examiner marks any excursion and the benchmark fails at one second.
+// Keep tenths unless that would move a brief excursion across either boundary.
+export function reportedOffRoadSeconds(seconds) {
+  if (!Number.isFinite(seconds)) return null;
+  const tenths = round(seconds);
+  if (seconds > 0 && seconds < 1 && (tenths === 0 || tenths === 1)) {
+    const precise = round(seconds, 3);
+    return precise > 0 && precise < 1 ? precise : seconds;
+  }
+  return tenths;
+}
+
+// Count one episode when braking exceeds 3.5 m/s² for 0.2 s. Six 60 Hz ticks can
+// round a sample just under 0.1 s and put an exact 3.5 just over the threshold.
+export function recordHardBrake(stats, acceleration, dt) {
+  const previous = stats.brakingFor;
+  stats.brakingFor = acceleration < -3.5 - 1e-9 ? previous + dt : 0;
+  if (previous + 1e-9 >= 0.2 || stats.brakingFor + 1e-9 < 0.2) return false;
+  stats.hardBrakes++;
+  return true;
+}
+
 export class DriveScore {
   constructor(world, { title = "Free drive", map = "", driver = "manual", route = null } = {}) {
     this.title = title;
@@ -75,7 +97,6 @@ export class DriveScore {
     this.lastV = world.ego.v;
     this.lastA = null;
     this.brakingFor = 0;
-    this.brakingCounted = false;
     this.lastGap = Infinity;
     this.lastTtc = Infinity;
     this.laneHeading = null;
@@ -108,12 +129,14 @@ export class DriveScore {
   }
 
   incident(type, message, extra = {}) {
-    if (type === "simulation_error" && !this.finished) this.simulationError = message;
+    if (this.finished) return;
+    if (type === "simulation_error") this.simulationError = message;
     if (this.incidents.length < 100)
       this.incidents.push({ type, message, at_s: round(this.elapsed), at_m: Math.round(this.distance), ...extra });
   }
 
   reset() {
+    if (this.finished) return;
     this.resets++;
     this.incident("reset", "Returned the car to its lane");
     this.lastA = null;
@@ -123,7 +146,8 @@ export class DriveScore {
   record(world, road, dt) {
     if (this.finished || !Number.isFinite(dt) || dt <= 0 || world.paused) return;
     const ego = world.ego,
-      speed = Math.abs(ego.v);
+      speed = Math.abs(ego.v),
+      movingForward = ego.v > 2;
     this.elapsed += dt;
     this.distance += speed * dt;
     this.maxSpeed = Math.max(this.maxSpeed, speed);
@@ -235,11 +259,11 @@ export class DriveScore {
         ? "Ease off. You’re above the speed limit."
         : Math.abs(ego.latAccel || 0) > 3
           ? "Slow down before the bend."
-          : this.lastTtc < 1.5
+          : movingForward && this.lastTtc < 1.5
             ? "Brake gently now. The gap is closing."
-            : this.followingEnabled && this.followingMessage
+            : movingForward && this.followingEnabled && this.followingMessage
               ? this.followingMessage
-              : !this.followingEnabled && this.lastGap / Math.max(speed, 0.1) < 1.2
+              : movingForward && !this.followingEnabled && this.lastGap / ego.v < 1.2
                 ? "Leave more space to the vehicle ahead."
                 : "Look ahead. Keep your inputs smooth.");
 
@@ -258,18 +282,9 @@ export class DriveScore {
     }
     if (this.lastV !== null) {
       const a = (ego.v - this.lastV) / h;
-      if (a < -3.5) {
-        this.harsh += h;
-        this.brakingFor += h;
-        if (this.brakingFor + 1e-9 >= 0.2 && !this.brakingCounted) {
-          this.brakingCounted = true;
-          this.hardBrakes++;
-          this.incident("hard_brake", "Hard braking");
-        }
-      } else {
-        this.brakingFor = 0;
-        this.brakingCounted = false;
-      }
+      const started = recordHardBrake(this, a, h);
+      if (this.brakingFor > 0) this.harsh += h;
+      if (started) this.incident("hard_brake", "Hard braking");
       if (this.lastA !== null && Math.abs((a - this.lastA) / h) > 5) this.jerk += h;
       this.lastA = a;
     }
@@ -285,11 +300,11 @@ export class DriveScore {
     const egoSideMove = pose
       ? Math.abs((ego.x - pose.x) * Math.sin(pose.psi) - (ego.y - pose.y) * Math.cos(pose.psi))
       : 0;
-    if (speed > 2)
+    if (movingForward)
       for (const other of world.obstaclesNear(
         ego.x,
         ego.y,
-        this.followingEnabled ? Math.max(60, speed * 6 + 20) : 35,
+        this.followingEnabled ? Math.max(60, ego.v * 6 + 20) : 35,
       )) {
         const [x, y] = other.center || [other.x, other.y];
         const rel = ego.toLocal(x, y);
@@ -301,8 +316,9 @@ export class DriveScore {
         if (g <= 0) continue; // physical overlaps belong to collision auditing
         gap = Math.min(gap, g);
         const forwardSpeed = (other.v || 0) * Math.cos((other.psi || 0) - ego.psi);
-        if (speed - forwardSpeed > 0.5 && g / (speed - forwardSpeed) < ttc) {
-          ttc = g / (speed - forwardSpeed);
+        const closing = ego.v - forwardSpeed;
+        if (closing > 0.5 && g / closing < ttc) {
+          ttc = g / closing;
           dangerWith = other;
         }
         if (
@@ -331,14 +347,14 @@ export class DriveScore {
     this.lastTtc = ttc;
     let recovering = false;
     if (this.followingEnabled) recovering = this.sampleFollowing(this, { ego, leader, nextNearby, dt: h, round });
-    else if (gap / Math.max(speed, 0.1) < 1.2) this.closeFollowing += h;
+    else if (movingForward && gap / ego.v < 1.2) this.closeFollowing += h;
     if (ttc < 1.5 && !(recovering && dangerWith === leader?.vehicle)) this.danger += h;
     if (!offRoad && !wrongWay && !speeding) {
       if (ttc < 1.5) this.coach = "Brake gently now. The gap is closing.";
       else {
         const message = featureCoachMessage("afterSample", this, coachContext) || this.followingMessage;
         if (message) this.coach = message;
-        else if (!this.followingEnabled && gap / Math.max(speed, 0.1) < 1.2)
+        else if (movingForward && !this.followingEnabled && gap / ego.v < 1.2)
           this.coach = "Leave more space to the vehicle ahead.";
       }
     }
@@ -485,7 +501,7 @@ export class DriveScore {
       ...featureCoachReport("afterFlagger", this, round),
       stopped_on_tracks: this.onTracks,
       blocked_junction: this.blockedJunctions,
-      off_road_s: round(this.offRoad),
+      off_road_s: reportedOffRoadSeconds(this.offRoad),
       wrong_way_s: round(this.wrongWay),
       close_following_s: round(this.closeFollowing),
       danger_s: round(this.danger),
@@ -515,24 +531,35 @@ export class DriveScore {
 
 export const HISTORY_KEY = "jev-fsd-drives-v1";
 export const HISTORY_LIMIT = 20;
+export function isDriveReport(d) {
+  return (
+    d?.model_version === SCORE_VERSION &&
+    Number.isFinite(d.score) &&
+    typeof d.title === "string" &&
+    typeof d.map === "string" &&
+    typeof d.driver === "string" &&
+    (d.config == null || (typeof d.config === "object" && !Array.isArray(d.config))) &&
+    (d.config?.challenge == null || typeof d.config.challenge === "string") &&
+    (d.started_at == null || typeof d.started_at === "string") &&
+    (d.status == null || typeof d.status === "string") &&
+    (d.grade == null || typeof d.grade === "string") &&
+    Array.isArray(d.tips) &&
+    d.tips.every((tip) => typeof tip === "string") &&
+    Array.isArray(d.incidents) &&
+    d.incidents.every((i) => i && typeof i === "object" && (i.message == null || typeof i.message === "string")) &&
+    Object.keys(SCORE_WEIGHTS).every((key) => Number.isFinite(d.categories?.[key]))
+  );
+}
 export function readHistoryState(storage) {
+  let raw;
   try {
-    storage ||= globalThis.localStorage;
-    const data = JSON.parse(storage.getItem(HISTORY_KEY) ?? "[]");
-    if (!Array.isArray(data)) return { reports: [], available: false };
-    const reports = data.filter(
-      (d) =>
-        d?.model_version === SCORE_VERSION &&
-        Number.isFinite(d.score) &&
-        typeof d.title === "string" &&
-        typeof d.map === "string" &&
-        Array.isArray(d.tips) &&
-        Array.isArray(d.incidents) &&
-        Object.keys(SCORE_WEIGHTS).every((key) => Number.isFinite(d.categories?.[key])),
-    );
-    return { reports: reports.slice(0, HISTORY_LIMIT), available: reports.length === data.length };
+    raw = (storage ?? globalThis.localStorage).getItem(HISTORY_KEY) ?? "[]";
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data)) return { reports: [], available: false, raw };
+    const reports = data.filter(isDriveReport);
+    return { reports: reports.slice(0, HISTORY_LIMIT), available: reports.length === data.length, raw };
   } catch {
-    return { reports: [], available: false };
+    return { reports: [], available: false, blocked: raw === undefined, raw };
   }
 }
 export function readHistory(storage) {
@@ -541,7 +568,9 @@ export function readHistory(storage) {
 export function saveDrive(report, storage) {
   try {
     storage ||= globalThis.localStorage;
-    const history = [report, ...readHistory(storage)].slice(0, HISTORY_LIMIT);
+    const { reports, available } = readHistoryState(storage);
+    if (!available || !isDriveReport(report)) return false;
+    const history = [report, ...reports].slice(0, HISTORY_LIMIT);
     storage.setItem(HISTORY_KEY, JSON.stringify(history));
     return true;
   } catch {

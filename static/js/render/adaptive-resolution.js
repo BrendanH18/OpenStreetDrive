@@ -132,6 +132,7 @@ export class AdaptiveResolution {
   // The preset's own resolution while something needs it (a photo, a replay, a timed drive); the
   // resolution in use before comes back afterwards.
   hold(on) {
+    if (this.quality !== this.view?.quality) this.reset();
     if (this.held === !!on) return;
     this.held = !!on;
     if (this.held) {
@@ -146,7 +147,6 @@ export class AdaptiveResolution {
     if (this.enabled === !!on) return;
     if (this.level) this.set(0);
     this.enabled = !!on;
-    this.heldLevel = 0;
     this.reset();
   }
 

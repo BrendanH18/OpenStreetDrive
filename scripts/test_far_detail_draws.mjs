@@ -1,6 +1,7 @@
 // What Low's cheaper distance (render/far-detail.js) puts on screen: each shape against the one it stands in
 // for, the far sun shadow's draw lists, and that the view tells the scenery and the fleet which preset is on.
 import { KITSILANO, loadMap, THREE } from "./k2_render_world_env.mjs";
+import { actorWorld } from "./render_actor_fixtures.mjs";
 import assert from "./safe_assert.mjs";
 
 const { FAR_DETAIL, farDetail, KEEP_M, NEVER } = await import("../static/js/render/far-detail.js");
@@ -272,23 +273,49 @@ setMultiDraw(false);
     const { position } = geometry.attributes,
       index = geometry.getIndex();
     const corners = Array.from({ length: (index ?? position).count }, (_, i) => index?.getX(i) ?? i);
-    const areas = trianglesOf(corners).map((t) => across(position, t).y / 2);
-    assert.ok(Math.min(...areas) > 0, "every piece faces up");
-    return { pieces: areas.length, area: areas.reduce((sum, a) => sum + a, 0) };
+    // Opposite edges cancel at shared coordinates, including between separate squares.
+    const boundary = new Set();
+    for (const triangle of trianglesOf(corners)) {
+      assert.ok(across(position, triangle).y > 0, "every piece faces up");
+      const points = triangle.map((i) => at(position, i).toArray().join());
+      for (const [i, a] of points.entries()) {
+        const b = points[(i + 1) % 3];
+        if (boundary.delete(`${b}>${a}`)) continue;
+        const edge = `${a}>${b}`;
+        assert.ok(!boundary.has(edge), `duplicate sea edge ${edge}`);
+        boundary.add(edge);
+      }
+    }
+    return { pieces: corners.length / 3, boundary: [...boundary].sort() };
   };
   const own = surface(near),
     open = surface(far(near));
   assert.ok(open.pieces < own.pieces / 2);
-  assert.ok(Math.abs(open.area / own.area - 1) < 1e-6, `${open.area} m² of sea for ${own.area}`);
+  assert.deepEqual(open.boundary, own.boundary, "same directed coastline and no unpaired interior edges");
 }
 
 // 7. A steel balcony keeps the side of its railing that faces the street, or all of it would vanish at once.
 {
   const { buildBuildings } = await import("../static/js/render/buildings.js");
+  const { throughStreet } = await import("./straight_roads.mjs");
   const steel = new THREE.Color(0x3a3e42);
+  // Block 26 has steel balconies. Its only street is to the south, so every front faces +Z.
+  const street = throughStreet({ y: -14 });
+  street.pack.buildings = [
+    {
+      part_of: 26,
+      h: 24,
+      pts: [
+        [0, 0],
+        [24, 0],
+        [24, 12],
+        [0, 12],
+      ],
+    },
+  ];
   let own = 0,
     far = 0;
-  buildBuildings(map).traverse((o) => {
+  buildBuildings(street).traverse((o) => {
     const ranges = o.geometry?.userData.near;
     const color = o.geometry?.getAttribute("color");
     if (!ranges || !color) return;
@@ -299,9 +326,15 @@ setMultiDraw(false);
     };
     const { count } = index ?? color;
     for (let i = 0; i < count; i += 3) own += rail(i);
+    const { position } = o.geometry.attributes;
     let at = 0;
     for (const [from, to] of [...ranges, [count, count]]) {
-      for (; at < from; at += 3) far += rail(at);
+      for (; at < from; at += 3) {
+        if (!rail(at)) continue;
+        far++;
+        const triangle = [at, at + 1, at + 2].map((i) => index?.getX(i) ?? i);
+        assert.ok(across(position, triangle).z > 0, "the street side of the railing stays");
+      }
       at = to;
     }
   });
@@ -414,22 +447,7 @@ setMultiDraw(false);
   view.prepareFrame(0);
 
   // The fleet takes that range: a car past it wears the cheaper body, and its own again on High.
-  const world = {
-    map: { edges: new Map(), intersections: new Map(), calming: [], rail: [], buslanes: [], transit: [] },
-    t: 0,
-    weather: "dry",
-    ego: { x: 0, y: 0, psi: 0, v: 0 },
-    parked: { list: [], activeDoors: [] },
-    crowd: { list: [] },
-    contraflow: { riders: [] },
-    driveways: { cars: [] },
-    roadside: { vehicles: [] },
-    doubleParked: { vans: [] },
-    laneClosures: { zones: [] },
-    workZones: { zones: [] },
-    officers: { list: [] },
-    potholes: { enabled: false },
-  };
+  const world = actorWorld({ potholes: { enabled: false } });
   const { CAR } = await import("../static/js/sim/vehicle.js");
   const car = { id: "n1", x: outward + 20, y: 0, psi: 0, v: 0, delta: 0, spec: CAR, color: 0x335577, style: 0 };
   const actors = mountActorViews(view, world, { vehicles: [car] });

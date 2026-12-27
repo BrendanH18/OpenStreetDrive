@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { DecisionBrain } from "../static/js/brain/decision.js";
 import { JevBrain, decisionResult } from "../static/js/brain/jev.js";
 import { LlmBrain, llmDecision } from "../static/js/brain/llm.js";
@@ -14,7 +13,7 @@ import {
 
 import { CHALLENGES } from "../static/js/lab/challenges.js";
 import { setupChallenge } from "../static/js/lab/evaluation.js";
-import { MapData } from "../static/js/map/mapdata.js";
+import { fixtureMap } from "./drive_lab_maps.mjs";
 
 const endpoint = { id: "decision:stub", name: "stub", timeout_s: 2 };
 const decision = () => new DecisionBrain(endpoint);
@@ -87,8 +86,7 @@ for (const driver of [jev, decision]) {
     signalSeen = signal;
     pathSeen = path;
     instructions = body.questions.motion.instructions;
-    assert.equal(body.tick, 7);
-    assert.equal(body.epoch, 9);
+    assertFields(body, { tick: 7, epoch: 9 });
     assert.equal(Object.hasOwn(body, "endpoint"), path === "/api/decision/decide");
     return { tick: 7, epoch: 9, answers, meta, trace };
   };
@@ -100,8 +98,7 @@ for (const driver of [jev, decision]) {
   );
   assert.equal(signalSeen === controller.signal, true);
   assert.equal(characterCount(instructions), MAX_QUESTION_CHARS);
-  assert.equal(result.meta.source, brain.name);
-  assert.equal(result.meta.input_tokens, 201);
+  assertFields(result.meta, { source: brain.name, input_tokens: 201 });
   assert.equal(result.motion, "drive");
   assert.equal(pathSeen, brain.name === "jev" ? "/api/decide" : "/api/decision/decide");
 }
@@ -179,8 +176,7 @@ for (const [make, kind] of [
   ]) {
     await assert.rejects(serve(make(), { ...kind, ...echo, meta, trace }), (error) => {
       assert.match(error.message, message);
-      assert.equal(error.meta.input_tokens, 201);
-      assert.equal(error.meta.live_call, true);
+      assertFields(error.meta, { input_tokens: 201, cost_usd: 0.001, live_call: true });
       assert.equal(error.trace === trace, true);
       return true;
     });
@@ -246,10 +242,8 @@ const frozen = Object.freeze({
 });
 const clean = decisionResult({ answers: { ...answers, vector: frozen } }, request, eligible, meta);
 assert.equal(clean.answers.vector.confidence, null);
-assert.equal(clean.answers.vector.probabilities.slow, 0);
-assert.equal(clean.answers.vector.probabilities.keep, 1);
+assertFields(clean.answers.vector.probabilities, { slow: 0, keep: 1 });
 assert.equal(Object.keys(clean.answers.vector.probabilities).join(), "slow,keep");
-assert.equal(Object.keys(frozen.probabilities).length, 4);
 for (const confidence of [-1, 1.001, "0.6", true, NaN, null]) {
   const result = decisionResult(
     { answers: { ...answers, motion: { ...answers.motion, confidence } } },
@@ -318,8 +312,7 @@ assert.equal(llmDecision({ candidate: {}, route: false }, { local: {} }, {}).rou
 assert.equal(llmDecision(Object.create(answer), { local: {} }, {}).candidateId, null);
 assert.equal(llmDecision({ route: "a" }, { local: { route: null } }, {}).routeId, null);
 
-const pack = JSON.parse(readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url)));
-const map = new MapData(pack);
+const map = fixtureMap("623b012bc8b5.v7.pack.json");
 for (const preflight of [true, false]) {
   const { world, autopilot } = setupChallenge(map, CHALLENGES[0]);
   const brain = llm();
@@ -341,8 +334,8 @@ for (const preflight of [true, false]) {
   assert.match(autopilot.lastDecision.meta.error, preflight ? /invalid model request/ : /reply tick/);
   assert.equal(autopilot.totals.calls, preflight ? 0 : 1);
   assert.equal(autopilot.totals.tokens, preflight ? 0 : meta.input_tokens);
+  assert.equal(autopilot.totals.cost, preflight ? 0 : 0.001);
   assert.equal(autopilot.inFlight, null);
 }
 
-console.log("Browser model request, response and fallback checks passed.");
 process.exit(0);

@@ -49,6 +49,8 @@ README = ROOT / "README.md"
 FORMAT = "jev-results/1"
 LEGACY_MANIFEST_FORMAT = "jev-run-manifest/1"
 MANIFEST_FORMAT = "jev-run-manifest/2"
+MODEL_RECORDING_FORMAT = "jev-model-recording/1"
+LOCAL_RECORDING_FORMAT = "jev-local-recording/1"
 LEGACY_SUITE = "legacy"
 CUSTOM_SUITE = "custom"
 LEGACY_RESULTS_THROUGH = "2026-11-20"
@@ -79,7 +81,7 @@ def distinct_ids(value, *, allow_empty=False) -> bool:
     )
 
 
-def read_json(path: Path):
+def _load_json(stream):
     def unique_keys(pairs):
         result = {}
         for key, value in pairs:
@@ -91,10 +93,13 @@ def read_json(path: Path):
     def invalid_constant(value):
         raise ValueError(f"invalid JSON number {value}")
 
+    return json.load(stream, object_pairs_hook=unique_keys, parse_constant=invalid_constant)
+
+
+def read_json(path: Path):
     try:
-        return json.loads(
-            path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys, parse_constant=invalid_constant
-        )
+        with path.open(encoding="utf-8-sig") as stream:
+            return _load_json(stream)
     except (OSError, ValueError) as error:
         raise ValueError(f"{rel(path)}: {error}") from error
 
@@ -296,17 +301,61 @@ def shares(results: list[dict]) -> dict:
         if all(f"{name}_decisions" in r for r in results):
             count = sum(r[f"{name}_decisions"] or 0 for r in results)
             out[f"{name}_decisions"] = count
-            out[f"{name}_share"] = round_share(count / decisions)
         else:
-            out[f"{name}_share"] = round_share(
-                sum((r.get(f"{name}_share") or 0) * (r.get("decisions") or 0) for r in results) / decisions
-            )
+            count = sum((r.get(f"{name}_share") or 0) * (r.get("decisions") or 0) for r in results)
+        out[f"{name}_share"] = round_share(count / decisions)
     return out
 
 
-def read_recording(path: Path) -> dict:
-    with (gzip.open if path.suffix == ".gz" else open)(path, "rt", encoding="utf-8-sig") as f:
-        return json.load(f)
+def drive_totals(results: list[dict]) -> dict:
+    return {key: sum(r.get(key) or 0 for r in results) for key in ("fallbacks", "hard_brakes", "safety_brakes")}
+
+
+def _model_driver_kind(driver) -> str | None:
+    # Match driverKind in static/js/brain/recording.js.
+    if driver == "jev":
+        return "jev"
+    if isinstance(driver, str) and driver.startswith(("decision:", "llm:")):
+        return driver.partition(":")[0]
+    return None
+
+
+def _check_model_header(header: dict) -> None:
+    driver = header.get("driver")
+    kind = _model_driver_kind(driver)
+    if kind is None:
+        raise ValueError("recording needs a model driver ID")
+    if "kind" in header and header["kind"] != kind:
+        raise ValueError("recording driver and kind disagree")
+    endpoint = header.get("endpoint", {})
+    if not isinstance(endpoint, dict):
+        raise ValueError("recording endpoint must be an object")
+    if "id" in endpoint and endpoint["id"] != driver:
+        raise ValueError("recording endpoint and driver IDs disagree")
+
+
+def read_recording(path: Path, *, facts_only=False) -> dict:
+    """Validate the tape for both publication and recorded decision summaries."""
+    with (gzip.open if path.suffix == ".gz" else open)(path, "rt", encoding="utf-8-sig") as stream:
+        full = _load_json(stream)
+    if not isinstance(full, dict):
+        raise ValueError("recording must be an object")
+    for field in ("header", "results", "drives"):
+        if not isinstance(full.get(field), dict):
+            raise ValueError(f"recording needs a {field} object")
+    if any(not nonblank(drive_id) or not isinstance(row, dict) for drive_id, row in full["results"].items()):
+        raise ValueError("recording results need drive IDs and result objects")
+    if full.get("format") == MODEL_RECORDING_FORMAT:
+        _check_model_header(full["header"])
+    elif full.get("format") != LOCAL_RECORDING_FORMAT:
+        raise ValueError(f"unsupported recording format {full.get('format')!r}")
+    if full["drives"].keys() != full["results"].keys():
+        raise ValueError("recording drives and results have different drive IDs")
+    answered = answered_by(full)
+    if facts_only:
+        del full["drives"]
+        full["answered"] = answered
+    return full
 
 
 _FACTS: dict[Path, tuple[tuple, dict]] = {}
@@ -324,36 +373,76 @@ def recording_facts(path: Path) -> dict:
         cached = _FACTS.get(resolved)
         if cached is not None and cached[0] == key:
             return cached[1]
-        full = read_recording(path)
-        if not isinstance(full, dict):
-            raise ValueError("recording must be an object")
-        for field in ("header", "results", "drives"):
-            if not isinstance(full.get(field), dict):
-                raise ValueError(f"recording needs a {field} object")
-        if any(not nonblank(drive_id) or not isinstance(row, dict) for drive_id, row in full["results"].items()):
-            raise ValueError("recording results need drive IDs and result objects")
-        facts = {**{k: v for k, v in full.items() if k != "drives"}, "answered": answered_by(full)}
+        facts = read_recording(path, facts_only=True)
         _FACTS[resolved] = (key, facts)
         return facts
     except _ARTIFACT_ERRORS as error:
         raise ValueError(f"{rel(path)}: {error}") from error
 
 
+def recorded_outcome(call, label: str, *, local=False) -> str:
+    """Validate the outcome envelope shared by model and local replay."""
+    if not isinstance(call, dict):
+        raise ValueError(f"{label}: expected an object")
+    kinds = call.keys() & {"response", "timeout", "cancelled", "error"}
+    if len(kinds) != 1:
+        raise ValueError(f"{label}: expected exactly one recorded outcome type")
+    kind = kinds.pop()
+    if "raw_response" in call and (kind != "response" or call["raw_response"] is not True):
+        raise ValueError(f"{label}: invalid raw_response marker")
+    if kind in ("timeout", "cancelled") and call[kind] is not True:
+        raise ValueError(f"{label}: {kind} must be true")
+    if kind == "error" and not _has_message(call["error"]):
+        raise ValueError(f"{label}: expected an error with a message")
+    if local and kind == "response":
+        reply = call[kind]
+        if not isinstance(reply, dict) or ("answer" in reply) == ("failure" in reply):
+            raise ValueError(f"{label}: expected a local answer or failure")
+        if "failure" in reply and not _has_message(reply["failure"]):
+            raise ValueError(f"{label}: expected a local failure with a message")
+    return kind
+
+
+def _has_message(error) -> bool:
+    return isinstance(error, dict) and isinstance(error.get("message"), str)
+
+
+def _check_local_behaviors(recording: dict) -> None:
+    behaviors = recording["header"].get("behaviors")
+    if not isinstance(behaviors, dict) or behaviors.keys() != recording["drives"].keys():
+        raise ValueError("local recording needs behavior metadata for exactly the recorded drives")
+    for drive_id, behavior in behaviors.items():
+        if not isinstance(behavior, dict) or type(behavior.get("questionDriven")) is not bool:
+            raise ValueError(f"local drive {drive_id!r} needs boolean questionDriven metadata")
+        timeout = behavior.get("timeoutMs")
+        if "timeoutMs" not in behavior or (
+            timeout is not None and not (finite_number(timeout) and 0 < timeout <= 2**31 - 1)
+        ):
+            raise ValueError(f"local drive {drive_id!r} has invalid timeoutMs metadata")
+
+
 def answered_by(recording: dict) -> tuple[list[str], float | None, int]:
     """The model ids that answered (from each reply's meta), the cost billed by the provider when
     every reply carries `usage.cost`, and the number of replies."""
     models, billed, replies, with_cost = {}, 0.0, 0, 0
+    local = recording.get("format") == LOCAL_RECORDING_FORMAT
+    if local:
+        _check_local_behaviors(recording)
     for drive_id, drive in recording["drives"].items():
         if not nonblank(drive_id) or not isinstance(drive, dict):
             raise ValueError(f"invalid recording drive {drive_id!r}")
         for channel, calls in drive.items():
             label = f"recording drive {drive_id!r}, {channel}"
+            if not nonblank(channel):
+                raise ValueError(f"{label}: empty request key")
             if not isinstance(calls, list):
                 raise ValueError(f"{label}: expected a call array")
+            if not calls:
+                raise ValueError(f"{label}: expected a nonempty call array")
             for index, call in enumerate(calls, 1):
-                if not isinstance(call, dict):
-                    raise ValueError(f"{label} call {index}: expected an object")
-                reply = call.get("response")
+                if recorded_outcome(call, f"{label} call {index}", local=local) != "response":
+                    continue
+                reply = call["response"]
                 if reply is None or reply == {}:
                     continue
                 if not isinstance(reply, dict):
@@ -639,13 +728,13 @@ def checked_manifest(path: Path, run: dict, date: str, recording: dict | None = 
         mismatch = canonical_mismatch(run, manifest, CANONICAL[version])
         require(mismatch is None, f"run is outside the canonical {version} suite ({mismatch})")
     model, prompt = manifest.get("model"), manifest.get("prompt_hash")
-    is_model = driver == "jev" or driver.startswith(("decision:", "llm:"))
-    is_local = recording is not None and recording.get("format") == "jev-local-recording/1"
+    is_model = _model_driver_kind(driver) is not None
+    is_local = recording is not None and recording.get("format") == LOCAL_RECORDING_FORMAT
     if is_model:
         require(nonblank(model), "invalid model id in the manifest")
         require(fingerprint(prompt), "invalid prompt fingerprint in the manifest")
         require(recording is not None, "model runs need a corresponding recording")
-        require(not is_local, "model runs need a model recording")
+        require(recording.get("format") == MODEL_RECORDING_FORMAT, "model runs need a model recording")
     elif is_local:
         require(config is None and model is None and fingerprint(prompt), "invalid local agent provenance")
     else:
@@ -819,6 +908,8 @@ def published_drive(result: dict, map_sha: str | None = None, comparison: dict |
             not isinstance(inputs, dict)
             or inputs.get("method") != "driven-corridor-v1"
             or not has_score_inputs(inputs)
+            or not 0 <= inputs["progress"] <= 1
+            or any(inputs[k] is not None and inputs[k] < 0 for k in SCORE_NULLABLE)
             or any(inputs[k] != result.get(k) for k in shared)
         ):
             raise ValueError(f"{result['challenge']}: invalid driven-corridor score measurements")
@@ -864,11 +955,11 @@ def challenge_sources():
 def submission_driver(path: Path, report: dict, recording: dict, manifest: dict, submitter: str) -> tuple[str, dict]:
     summary, results = report["summary"], report["results"]
     driver = summary["brain"]
-    local = recording.get("format") == "jev-local-recording/1"
+    local = recording.get("format") == LOCAL_RECORDING_FORMAT
     if (
         not manifest
         or manifest["format"] != MANIFEST_FORMAT
-        or not (local or recording.get("format") == "jev-model-recording/1")
+        or not (local or recording.get("format") == MODEL_RECORDING_FORMAT)
         or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}" if local else r"jev|(?:llm|decision):[a-z0-9_-]+", driver)
         or (local and driver in BUILT_IN)
         or len(results) != len(manifest["suite"]["drives"])
@@ -971,9 +1062,7 @@ def _build_challenge_row(
         "model": model,
         "model_requested": requested if requested != model else None,
         **shares(row_results),
-        "fallbacks": sum(r.get("fallbacks") or 0 for r in row_results),
-        "hard_brakes": sum(r.get("hard_brakes") or 0 for r in row_results),
-        "safety_brakes": sum(r.get("safety_brakes") or 0 for r in row_results),
+        **drive_totals(row_results),
         # (the open track: how often the car went on with a manoeuvre that broke a road rule)
         **({"flagged_choices": sum(r.get("flagged_choices") or 0 for r in row_results)} if track == "open" else {}),
         "driving_s": round(sum(r.get("time_s") or 0 for r in row_results), 1),
@@ -1008,9 +1097,13 @@ def committed_runs() -> list[Path]:
     lands there too; only committed baselines are published."""
     paths = sorted(RUNS.glob("*.json"))
     try:
+        (ROOT / ".git").lstat()
+    except FileNotFoundError:
+        return paths  # A release archive contains only the runs that were shipped.
+    try:
         out = subprocess.run(["git", "ls-files", "-z", "--", str(RUNS)], cwd=ROOT, capture_output=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return paths  # not a git checkout (a release archive): everything there is what was shipped
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ValueError(f"{rel(RUNS)}: git ls-files failed: {error}") from error
     tracked = {(ROOT / p).resolve() for p in out.stdout.decode().split("\0") if p}
     return [p for p in paths if p.resolve() in tracked]
 
@@ -1050,11 +1143,20 @@ def check_result_rows(results: list, id_key: str) -> None:
             "flagged_choices",
             "decisions",
             "model_decisions",
+            "partial_decisions",
             "local_decisions",
             "fallback_decisions",
         ):
             if field in row and row[field] is not None and not nonnegative_integer(row[field]):
                 raise ValueError(f"{drive}: {field} must be a nonnegative integer")
+        total = row.get("decisions") or 0
+        model = row.get("model_decisions")
+        counts = (model, row.get("local_decisions"), row.get("fallback_decisions"))
+        assigned = sum(count for count in counts if count is not None)
+        if assigned > total or (None not in counts and assigned != total):
+            raise ValueError(f"{drive}: model, local and fallback decision counts disagree with decisions")
+        if (row.get("partial_decisions") or 0) > (model if model is not None else total - assigned):
+            raise ValueError(f"{drive}: partial_decisions exceeds the number of model decisions")
         for field in ("model_share", "local_share", "fallback_share"):
             if field in row and row[field] is not None and (not nonnegative_number(row[field]) or row[field] > 1):
                 raise ValueError(f"{drive}: {field} must be between zero and one")
@@ -1119,6 +1221,9 @@ def _check_run_shape(run):
             raise ValueError(f"benchmark config {field} must be an integer >= {minimum}")
     if config.get("track") not in (None, "guarded", "open"):
         raise ValueError("benchmark config has an invalid track")
+    for field, choices in (("features", ("bare", "city")), ("weather", WEATHERS)):
+        if field in config and config[field] not in choices:
+            raise ValueError(f"benchmark config {field} must be one of {', '.join(choices)}")
 
 
 def _validated_run(path: Path, *, validate_filtered=False):
@@ -1133,8 +1238,6 @@ def _validated_run(path: Path, *, validate_filtered=False):
     if validate_filtered:
         _check_run_shape(run)
     key = map_key(config)
-    if not validate_filtered and (not key or not run.get("results")):
-        return None
     # (`is`, not `in`: hour 0 and cover row 0 are variants, and 0 == False in Python)
     variant = any(
         config.get(k) is not None and config.get(k) is not False and config.get(k) not in ([], "") for k in VARIANT_KEYS
@@ -1238,9 +1341,7 @@ def run_rows(drivers: dict) -> list[dict]:
                 "model": model,
                 "model_requested": requested if requested != model else None,
                 **shares(results),
-                "fallbacks": sum(r.get("fallbacks") or 0 for r in results),
-                "hard_brakes": sum(r.get("hard_brakes") or 0 for r in results),
-                "safety_brakes": sum(r.get("safety_brakes") or 0 for r in results),
+                **drive_totals(results),
                 "driving_s": round(sum(r.get("time_s") or 0 for r in results), 1),
                 "km": summary.get("km"),
                 "cost_usd": round(summary.get("cost_usd") or 0, 6),
@@ -1485,7 +1586,12 @@ def validate_all() -> list[str]:
             _build_challenge_row(sub_path, report, tape, submitter, drivers)
         except _ARTIFACT_ERRORS as err:
             errors.append(_format_validation_error(path, err))
-    for path in committed_runs():
+    try:
+        runs = committed_runs()
+    except _ARTIFACT_ERRORS as err:
+        errors.append(_format_validation_error(RUNS, err))
+        return errors
+    for path in runs:
         try:
             _validated_run(path, validate_filtered=True)
         except _ARTIFACT_ERRORS as err:

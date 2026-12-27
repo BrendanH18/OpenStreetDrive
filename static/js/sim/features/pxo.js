@@ -84,7 +84,7 @@ export default {
         };
     },
   },
-  handlesPedestrian: (snap) => !!snap.pxo,
+  handlesPedestrian: (snap) => !!snap.pxo?.pedestrian_ids?.includes(snap.pedestrian?.id),
   clause: {
     at: "afterClosure",
     run: (snap) =>

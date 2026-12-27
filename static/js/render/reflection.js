@@ -330,7 +330,7 @@ export function wetReflective(material, gloss = 1) {
           float ndv = clamp( dot( normalize( normal ), normalize( vViewPosition ) ), 0.0, 1.0 );
           float fres = 0.03 + 0.97 * pow( 1.0 - ndv, 5.0 );
           float k = border * reflStrength * ${gloss.toFixed(2)} * clamp( fres * ( 0.55 + 0.9 * puddle ) + 0.12 * puddle, 0.0, 0.92 );
-          outgoingLight = mix( outgoingLight, refl, k );
+          outgoingLight = mix( outgoingLight, refl, clamp( k, 0.0, 1.0 ) );
         }
         #include <opaque_fragment>`,
       );

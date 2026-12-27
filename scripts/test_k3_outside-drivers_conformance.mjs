@@ -1,11 +1,8 @@
-// Offline driver conformance (scripts/driver_conformance.mjs): each check against a driver built to
-// break it, the made-up decisions, fixtures, the source scan and the command line.
-import assert from "./safe_assert.mjs";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fails, node } from "./check_support.mjs";
 import {
   CHECKS,
   checkOffers,
@@ -53,19 +50,30 @@ assert.throws(() => syntheticOffers({ count: 0 }), /whole number above 0/);
 
 // A well-behaved driver passes every check, with no warning.
 const clean = await runConformance(good);
-assert.equal(clean.format, CONFORMANCE_FORMAT);
-assert.equal(clean.ok, true);
+assertFields(clean, { format: CONFORMANCE_FORMAT, ok: true });
 assert.equal(clean.failed + clean.warnings, 0, conformanceText(clean));
 assert.equal(clean.passed, CHECKS.length);
 assert.equal(clean.driver.id, "probe");
-assert.equal(clean.deadline_ms, 1500);
-assert.equal(clean.decisions, 15);
+assertFields(clean, { deadline_ms: 1500, decisions: 15 });
 
-// valid-choice: an id that was not offered, and a bad motion
+// The driver may reuse an answer, including its nested metadata, for the next decision.
+const pair = { offers: checkOffers(["a", "b"].map((id) => ({ eligible: [{ id, sim: {} }] }))) };
+const reuse = (first) => {
+  const answer = { meta: {} };
+  return (_snap, [{ id }]) => {
+    answer.motion = "drive";
+    answer.candidateId = id;
+    answer.meta.cost_usd = 0;
+    if (id === "a") first?.(answer);
+    return answer;
+  };
+};
+await expectStatus(reuse(), "valid-choice", /^pass: 2 decisions/, pair);
 await expectStatus(
-  async () => ({ motion: "drive", candidateId: "warp" }),
+  reuse((answer) => (answer.candidateId = "warp")),
   "valid-choice",
   /^fail: on a drive decision: The manoeuvre "warp" was not offered/,
+  pair,
 );
 await expectStatus(async (_s, e) => ({ motion: "go", candidateId: e[0].id }), "valid-choice", /^fail: .*motion "go"/);
 // chooses: a driver that always defers
@@ -125,28 +133,18 @@ await expectStatus(
 );
 await expectStatus(good, "no-mutation", /^pass/);
 // serialisable: what a recording would lose
-await expectStatus(
-  async (s, e) => ({ ...clearProgress(s, e), note: undefined }),
-  "serialisable",
-  /^fail: result.note changes when the answer is saved/,
-);
-await expectStatus(
-  async (s, e) => ({ ...clearProgress(s, e), meta: { latency_ms: Number.NaN } }),
-  "serialisable",
-  /^fail: result.meta.latency_ms changes/,
-);
+for (const note of [undefined, Number.NaN, () => {}, new Map([["k", 1]]), new Set([1])]) {
+  await expectStatus(
+    (s, e) => ({ ...clearProgress(s, e), meta: { note } }),
+    "serialisable",
+    /^fail: result\.meta\.note changes when the answer is saved/,
+  );
+}
+await expectStatus((s, e) => ({ ...clearProgress(s, e), meta: { __proto__: null, n: 1 } }), "serialisable", /^pass/);
 await expectStatus(
   async (s, e) => ({ ...clearProgress(s, e), big: 1n }),
   "serialisable",
   /^fail: an answer cannot be written as JSON/,
-);
-// deterministic: a coin flip between two manoeuvres
-let flip = 0;
-await expectStatus(
-  async (_s, e) => ({ motion: "drive", candidateId: e[flip++ % 2 ? 0 : e.length - 1].id }),
-  "deterministic",
-  /^warn: decision 1 \(drive\) gave .* then .*repeat runs will differ/,
-  { offers: offers.slice(0, 1) },
 );
 // deadline: a driver that never answers is cut off at its own timeoutMs
 const never = driver(() => new Promise(() => {}), { timeoutMs: 20 });
@@ -181,9 +179,10 @@ await expectStatus(
 );
 // meta
 await expectStatus(
-  async (s, e) => ({ ...clearProgress(s, e), meta: { cost_usd: -2 } }),
+  reuse((answer) => (answer.meta.cost_usd = -2)),
   "meta",
-  /^fail: meta.cost_usd is -2/,
+  /^fail: meta\.cost_usd is -2/,
+  pair,
 );
 await expectStatus(
   async (s, e) => ({ ...clearProgress(s, e), meta: { live_call: "yes" } }),
@@ -218,12 +217,6 @@ assert.equal(globalThis.fetch === realFetch, true);
 await expectStatus(async () => null, "settings", /^warn: timeoutMs is 60000/, {}, { timeoutMs: 60_000 });
 await expectStatus(good, "settings", /^pass: timeoutMs default \(1500\), questionDriven false/);
 
-// A definition that does not load fails that check and skips the rest, without throwing.
-const broken = await runConformance({ id: "Rules", label: "x", create() {} });
-assert.equal(broken.driver, null);
-assert.equal(broken.ok, false);
-assert.equal(broken.checks[0].status, "fail");
-assert.equal(broken.skipped, CHECKS.length - 1);
 const stale = { decide: async () => null };
 await expectStatus(
   { id: "shared", label: "Shared", create: () => stale },
@@ -246,8 +239,7 @@ assert.throws(
 assert.throws(() => selectChecks({ only: ["meta"], skip: ["meta"] }), /both selected and skipped: meta/);
 const noMeta = driver(async (s, e) => clearProgress(s, e));
 const warned = await runConformance(noMeta);
-assert.equal(warned.ok, true);
-assert.equal(warned.warnings, 1);
+assertFields(warned, { ok: true, warnings: 1 });
 assert.equal((await runConformance(noMeta, { strict: true })).ok, false);
 assert.match(conformanceText(warned), / {2}WARN meta: no answer reported meta\n/);
 assert.match(conformanceText(warned), /15 passed, 0 failed, 1 warnings\.$/);
@@ -260,8 +252,13 @@ assert.match(markdown, /\| source: secret \| FAIL \| line 3: a\\\|b \|/);
 assert.match(markdown, /Failed: \d+ passed, 1 failed/);
 
 // Fixtures from a file.
+const empty = { eligible: [] };
+const noCandidates = /at least one offer with an eligible candidate/;
+assert.throws(() => checkOffers([empty]), noCandidates);
+await assert.rejects(runConformance(good, { offers: [empty], only: ["abort"] }), noCandidates);
 const custom = checkOffers({
   offers: [
+    empty,
     {
       eligible: [
         { id: "a", sim: { progress_m: 1 } },
@@ -270,8 +267,16 @@ const custom = checkOffers({
     },
   ],
 });
-assert.equal(custom[0].kind, "mixed-flagged");
-assert.equal((await runConformance(good, { offers: custom })).decisions, 1);
+assert.equal(custom[1].kind, "mixed-flagged");
+await expectStatus(good, "valid-choice", /^pass: 1\b/, { offers: custom });
+// Only the first answer differs between the two passes. The second overwrites it with "b".
+let flip = 0;
+await expectStatus(
+  reuse((answer) => (answer.candidateId = flip++ ? "b" : "a")),
+  "deterministic",
+  /^warn: decision 1 \(mixed-flagged\) gave a\/drive\/ok then b\/drive\/ok.*repeat runs will differ/,
+  { offers: [custom[1], pair.offers[1]] },
+);
 for (const [value, text] of [
   [{}, /nonempty "offers" array/],
   [[{ eligible: {} }], /offers\[0\].eligible must be an array/],
@@ -327,16 +332,24 @@ try {
   assert.equal(kinds('headers: { authorization: "Bearer abcdefghijklmnopqrstuvwxyz012345" }'), "secret:fail:1");
 
   // The command line.
-  const script = fileURLToPath(new URL("./driver_conformance.mjs", import.meta.url));
-  const node = (file, ...args) => {
-    const result = spawnSync(process.execPath, ["--experimental-default-type=module", file, ...args], {
-      encoding: "utf8",
-      timeout: 20_000,
-    });
-    if (result.error) throw result.error;
-    return result;
+  const run = (...args) => node("driver_conformance.mjs", ...args);
+  const probePath = join(dir, "probe.mjs");
+  const writeProbe = (id, create) =>
+    writeFileSync(probePath, `export default { id: "${id}", label: "Probe", create: ${create} };`);
+  const probe = (status, ...args) => {
+    const result = run("--agent", probePath, "--json", ...args);
+    assert.equal(result.status, status, result.stderr || result.stdout);
+    return JSON.parse(result.stdout);
   };
-  const run = (...args) => node(script, ...args);
+  // A load failure must survive filtering, with the original error even when create() failed.
+  writeProbe("Rules", () => undefined);
+  const loadError = probe(1, "--only", "settings");
+  assert.equal(loadError.failed, 1);
+  assert.match(loadError.checks[0].detail, /driver id needs .*lowercase/);
+  writeProbe("probe", "() => { throw new Error('factory stopped'); }");
+  assert.match(probe(1).checks[0].detail, /factory stopped/);
+  writeProbe("probe", "() => ({ decide() { return Promise.reject(0); } })");
+  assert.match(probe(1, "--only", "errors", "--strict").checks[0].detail, /first on a drive decision: 0/);
   const goodPath = join(dir, "good.mjs");
   const goodSource = `export default { id: "good-one", label: "Good", create: () => ({ async decide(_s, eligible) {
     const clear = eligible.filter((c) => !c.flagged);
@@ -360,8 +373,7 @@ try {
   const failed = run("--agent", badPath, "--json", "--summary", summaryPath, "--seed", "9", "--count", "3");
   assert.equal(failed.status, 1);
   const report = JSON.parse(failed.stdout);
-  assert.equal(report.format, CONFORMANCE_FORMAT);
-  assert.equal(report.decisions, 6);
+  assertFields(report, { format: CONFORMANCE_FORMAT, decisions: 6 });
   assert.equal(report.checks.find((check) => check.name === "valid-choice").status, "fail");
   assert.equal(report.source[0].kind, "node-import");
   assert.match(readFileSync(summaryPath, "utf8"), /### Driver conformance: bad-one/);
@@ -373,17 +385,35 @@ try {
     JSON.parse(run("--agent", goodPath, "--json", "--skip", "meta,abort").stdout).checks.length,
     CHECKS.length - 2,
   );
-  // (a warning alone passes, and fails under --strict)
+  // A summary alias must be refused before the agent has a chance to run.
+  const fixtures = join(dir, "fixtures.json");
   const nodeOnly = join(dir, "node-only.mjs");
-  writeFileSync(nodeOnly, `import "node:os";\n${goodSource}`);
-  assert.equal(run("--agent", nodeOnly).status, 0);
+  const imported = join(dir, "imported");
+  writeFileSync(
+    nodeOnly,
+    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(imported)}, "");\n${goodSource}`,
+  );
+  writeFileSync(fixtures, JSON.stringify({ offers: custom }));
+  const withFixtures = ["--agent", nodeOnly, "--fixtures", fixtures];
+  for (const input of [nodeOnly, fixtures]) {
+    const before = readFileSync(input);
+    const alias = `${input}.md`;
+    linkSync(input, alias);
+    fails(run(...withFixtures, "--summary", alias), /--summary and --(agent|fixtures) need different files/);
+    assert.ok(readFileSync(input).equals(before));
+    assert.equal(existsSync(imported), false);
+  }
+  // A warning alone passes, and fails under --strict.
+  const mixed = run(...withFixtures, "--json");
+  assert.equal(mixed.status, 0, mixed.stderr);
+  assert.equal(JSON.parse(mixed.stdout).decisions, 2);
+  assert.equal(existsSync(imported), true);
   const strict = run("--agent", nodeOnly, "--strict");
   assert.equal(strict.status, 1);
   assert.match(strict.stdout, /WARN source line 1 \(node-import\)/);
   assert.match(strict.stdout, /\(strict: warnings fail\)/);
-  const fixtures = join(dir, "fixtures.json");
-  writeFileSync(fixtures, JSON.stringify({ offers: [{ eligible: [{ id: "only", sim: { progress_m: 1 } }] }] }));
-  assert.equal(JSON.parse(run("--agent", goodPath, "--json", "--fixtures", fixtures).stdout).decisions, 1);
+  writeFileSync(fixtures, JSON.stringify([empty]));
+  fails(run(...withFixtures, "--only", "valid-choice"), noCandidates);
   const slowPath = join(dir, "slow.mjs");
   writeFileSync(
     slowPath,
@@ -400,18 +430,11 @@ try {
     [["--agent", goodPath, "--deadline", "0"], /--deadline must be a decimal whole number/],
     [["--agent", goodPath, "--bogus"], /Unknown option --bogus/],
   ]) {
-    const result = run(...args);
-    assert.equal(result.status, 1, args.join(" "));
-    assert.match(result.stderr, text);
+    fails(run(...args), text);
   }
 
   // check_driver.mjs --validate now reports the same checks.
-  const validate = node(
-    fileURLToPath(new URL("./check_driver.mjs", import.meta.url)),
-    "--agent",
-    badPath,
-    "--validate",
-  );
+  const validate = node("check_driver.mjs", "--agent", badPath, "--validate");
   assert.equal(validate.status, 0, validate.stderr);
   const validated = JSON.parse(validate.stdout);
   assert.equal(validated.id, "bad-one");
@@ -422,5 +445,4 @@ try {
   rmSync(dir, { recursive: true, force: true });
   rmSync(outside, { force: true });
 }
-console.log("Driver conformance: every check catches its fault, and the reports, fixtures, source scan and CLI agree.");
 process.exit(0);

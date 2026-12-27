@@ -43,7 +43,7 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
-from jev.preload import STATIC_IMPORT, ModuleGraph, page_modules, resolve
+from jev.preload import STATIC_IMPORT, FileStamp, ModuleGraph, file_stamp, page_modules, resolve
 
 PREFIX = "b"  # the bundle's folder at the site root: /b/<hash>/app.js
 NAME = "app.js"
@@ -503,13 +503,7 @@ class Bundle:
         self._check_names()
         self.order = list(modules)
         parts = [_RUNTIME]
-        self._first_line = {}
-        line = _RUNTIME.count("\n")
-        for url in self.order:
-            block = self._block(url)
-            self._first_line[url] = line + 1  # (after the block's header line)
-            parts.append(block)
-            line += block.count("\n")
+        parts.extend(self._block(url) for url in self.order)
         parts.append("export { __r, __a };\n//# sourceMappingURL=%s.map\n" % NAME)
         self.code = "".join(parts).encode()
         named = hashlib.sha256(self.code)  # (and its shims, which a browser keeps under the same name)
@@ -657,9 +651,18 @@ class Bundle:
                 picked = ", ".join(f"{name}: __i{at}.{name}" for name in members)
                 head.append(f"const __i{at} = {self._run(source)}, {item['all']} = {{ {picked} }};")
         if names and in_cycle:
-            ours = ", ".join(name for _, name in names)
-            setters = ", ".join(f"{json.dumps(theirs)}: (v) => ({name} = v)" for theirs, name in names)
-            head.append(f"let {ours}; __l({json.dumps(source[1:])}, {{ {setters} }});")
+            aliases: dict[str, list[str]] = {}
+            for theirs, name in names:
+                aliases.setdefault(theirs, []).append(name)
+            ours = [name for _, name in names]
+            value = "v"
+            while value in ours:
+                value += "_"
+            setters = ", ".join(
+                f"{json.dumps(theirs)}: ({value}) => ({' = '.join(local)} = {value})"
+                for theirs, local in aliases.items()
+            )
+            head.append(f"let {', '.join(ours)}; __l({json.dumps(source[1:])}, {{ {setters} }});")
         elif names:
             taken = ", ".join(theirs if theirs == ours else f"{json.dumps(theirs)}: {ours}" for theirs, ours in names)
             head.append(f"const {{ {taken} }} = {self._run(source)};")
@@ -763,13 +766,12 @@ def _vlq(value: int) -> str:
             return out
 
 
-def _state(file: str | Path) -> tuple[int, int] | None:
-    """When a file last changed and its size, or None when it is gone."""
+def _state(file: str | Path) -> FileStamp | None:
+    """File identity, change and modification times and size, or None when it is gone."""
     try:
-        info = os.stat(file)
+        return file_stamp(os.stat(file))
     except OSError:
         return None
-    return info.st_mtime_ns, info.st_size
 
 
 class Bundler:
@@ -781,8 +783,8 @@ class Bundler:
         self.graph = ModuleGraph(root)
         self.root = Path(root)
         self.pages = pages
-        self._files: dict[str, tuple[tuple[int, int], Module, dict[str, list[str]]]] = {}
-        self._seen: dict[str, tuple[int, int] | None] = {}  # every file the bundle was made from, as it was
+        self._files: dict[str, tuple[FileStamp | None, Module, dict[str, list[str]]]] = {}
+        self._seen: dict[str, FileStamp | None] = {}  # every file the bundle was made from, as it was
         self._bundle: Bundle | None = None
         self._recent: dict[str, Bundle] = {}
         self._lock = threading.Lock()

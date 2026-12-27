@@ -27954,22 +27954,18 @@ class BatchedMesh extends Mesh {
 		this._mergedDrawStarts = source._mergedDrawStarts.slice();
 		this._mergedDrawInstanceCounts = source._mergedDrawInstanceCounts.slice();
 
-		this._indirectTexture = source._indirectTexture.clone();
-		this._indirectTexture.image.data = this._indirectTexture.image.data.slice();
+		// Texture.clone shares the source. Each batch writes its own instance data.
+		function copyDataTexture( texture ) {
 
-		this._matricesTexture = source._matricesTexture.clone();
-		this._matricesTexture.image.data = this._matricesTexture.image.data.slice();
-
-		if ( source._colorsTexture !== null ) {
-
-			this._colorsTexture = source._colorsTexture.clone();
-			this._colorsTexture.image.data = this._colorsTexture.image.data.slice();
-
-		} else {
-
-			this._colorsTexture = null;
+			const copy = texture.clone();
+			copy.source = new TextureSource( { ...texture.image, data: texture.image.data.slice() } );
+			return copy;
 
 		}
+
+		this._indirectTexture = copyDataTexture( source._indirectTexture );
+		this._matricesTexture = copyDataTexture( source._matricesTexture );
+		this._colorsTexture = source._colorsTexture === null ? null : copyDataTexture( source._colorsTexture );
 
 		return this;
 

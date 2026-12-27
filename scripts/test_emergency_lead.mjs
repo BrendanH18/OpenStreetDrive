@@ -1,90 +1,24 @@
 // Drive-on authorization belongs to the physical emergency-yield audit, not the stop plan.
-// node --experimental-default-type=module scripts/test_emergency_lead.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { auditEmergency } = await import("../static/js/sim/emergency-audit.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Route } = await import("../static/js/map/route.js");
-const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates } = await import("../static/js/brain/candidates.js");
+import { MapData } from "../static/js/map/mapdata.js";
+import { auditEmergency } from "../static/js/sim/emergency-audit.js";
+import { World } from "../static/js/sim/world.js";
+import { Route } from "../static/js/map/route.js";
+import { NpcFleet } from "../static/js/sim/npc.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { sampleCandidates } from "../static/js/brain/candidates.js";
+import { emergencyJunction } from "./junction_fixtures.mjs";
 
 function setup(right, atLine = false, speed = 0) {
-  const street = {
-    id: "street",
-    from: "a",
-    to: "b",
-    pts: [
-      [0, 0],
-      [120, 0],
-    ],
-    length: 120,
-    cls: "residential",
-    lanes: 1,
-    lane_offsets: [0],
-    lane_width: 3.5,
-    asphalt: [-5, 5],
-    parking: [0, 0],
-    limit: 13.9,
-  };
-  const edges = [
-    street,
-    {
-      ...street,
-      id: "exit",
-      from: "b",
-      to: "c",
-      pts: [
-        [120, 0],
-        [200, 0],
-      ],
-      length: 80,
-    },
-    {
-      ...street,
-      id: "right",
-      from: "b",
-      to: "d",
-      pts: [
-        [120, 0],
-        [120, -100],
-      ],
-      length: 100,
-    },
-  ];
-  const map = new MapData({
-    extent: [-10, -110, 210, 10],
-    nodes: [
-      { id: "a", x: 0, y: 0 },
-      { id: "b", x: 120, y: 0 },
-      { id: "c", x: 200, y: 0 },
-      { id: "d", x: 120, y: -100 },
-    ],
-    edges,
-    lanes: edges.map((e) => ({ edge: e.id, idx: 0, pts: e.pts })),
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
+  const { pack, route } = emergencyJunction();
+  const map = new MapData(pack);
   const world = new World(map, { parked: 0, pedestrians: 0, weather: "snow" });
   Object.assign(world.ego, { x: 100, y: -right, v: speed });
   if (atLine) {
     const front = world.ego.spec.length - world.ego.spec.rearOverhang;
     world.map.edges.get("street").control = { type: "stop", id: "line", s_line: 100 + front + 0.368, all_way: false };
   }
-  world.route = new Route(
-    {
-      id: "straight",
-      polyline: [
-        [0, 0],
-        [200, 0],
-      ],
-      edges: ["street", "exit"],
-      turns: [],
-    },
-    world.map,
-  );
+  world.route = new Route(route, world.map);
   const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
   const ev = fleet.emergency.dispatch({ relation: "behind", kind: "fire_truck", distance: 60 });
   assert.equal(ev?.kind, "fire_truck");

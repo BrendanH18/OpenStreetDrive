@@ -30,7 +30,7 @@ export function texelBytes(texture) {
   return type * (FORMAT_CHANNELS[texture.format] ?? 4);
 }
 
-function imageSize(texture) {
+export function imageSize(texture) {
   const image = texture.image ?? texture.source?.data;
   if (!image) return [0, 0, 1];
   if (Array.isArray(image)) return [image[0]?.width ?? 0, image[0]?.height ?? 0, image.length]; // a cube
@@ -43,27 +43,52 @@ export function textureBytes(texture) {
   return Math.round(w * h * layers * texelBytes(texture) * (mipmapped ? MIP_CHAIN : 1));
 }
 
-// A render target's colour attachments (one per sample when multisampled) and its depth buffer.
-export function targetBytes(target) {
+// Without multisampled render-to-texture Three allocates a depth buffer on the resolve framebuffer too.
+export function targetBytes(target, renderer = null) {
   if (!target) return 0;
   const { width = 0, height = 0 } = target;
-  const samples = Math.max(1, target.samples || 0);
+  const samples = Math.min(target.samples ?? 0, renderer?.capabilities?.maxSamples ?? Infinity);
   let bytes = 0;
   for (const texture of target.textures ?? [target.texture]) {
     if (!texture) continue;
     const colour = width * height * texelBytes(texture);
-    bytes += colour * (texture.generateMipmaps ? MIP_CHAIN : 1);
-    if (samples > 1) bytes += colour * samples; // (the multisampled renderbuffer it resolves from)
+    bytes += colour * ((texture.generateMipmaps ? MIP_CHAIN : 1) + samples);
   }
-  if (target.depthBuffer !== false) bytes += width * height * 4 * samples;
+  if (target.depthBuffer !== false) {
+    const renderToTexture =
+      samples > 0 &&
+      renderer?.extensions?.has("WEBGL_multisampled_render_to_texture") &&
+      !(renderer.properties?.has(target) && renderer.properties.get(target).__useRenderToTexture === false);
+    bytes += width * height * 4 * (renderToTexture ? samples : samples + 1);
+  }
   return Math.round(bytes);
 }
 
-function geometryBytes(geometry) {
-  let bytes = attributeBytes(geometry.index);
-  for (const attribute of Object.values(geometry.attributes)) bytes += attributeBytes(attribute);
-  for (const list of Object.values(geometry.morphAttributes ?? {}))
-    for (const attribute of list) bytes += attributeBytes(attribute);
+function indexBytes(index, seen) {
+  if (!index || seen.has(index)) return 0;
+  seen.add(index);
+  return attributeBytes(index);
+}
+
+function bufferBytes(object, geometries, indices) {
+  let bytes = 0;
+  const geometry = object.geometry;
+  if (geometry && !geometries.has(geometry)) {
+    geometries.add(geometry);
+    bytes += indexBytes(geometry.index, indices);
+    for (const attribute of Object.values(geometry.attributes)) bytes += attributeBytes(attribute);
+    for (const list of Object.values(geometry.morphAttributes ?? {}))
+      for (const attribute of list) bytes += attributeBytes(attribute);
+  }
+  if (object.isInstancedMesh) bytes += attributeBytes(object.instanceMatrix) + attributeBytes(object.instanceColor);
+  // A fixed BatchLOD keeps a LoneMesh's other indices after a detail switch. Only sent ones have GPU buffers.
+  if (object.isLOD && object.fixed && object.prepared) {
+    for (const { parts } of object.objects)
+      for (const { batch } of parts) {
+        if (!batch.indices) continue;
+        for (const index of batch.indices) if (index?.sentBytes) bytes += indexBytes(index, indices);
+      }
+  }
   return bytes;
 }
 
@@ -74,7 +99,7 @@ function ownerName(object) {
 }
 
 // `labels` (optional): an unnamed texture's first user, as "owner slot" ("Sign faces map").
-function materialTextures(material, out, labels = null, owner = "") {
+export function materialTextures(material, out = new Set(), labels = null, owner = "") {
   const add = (texture, slot) => {
     out.add(texture);
     if (labels && !texture.name && !labels.has(texture)) labels.set(texture, `${owner} ${slot}`.trim());
@@ -85,21 +110,21 @@ function materialTextures(material, out, labels = null, owner = "") {
     if (value?.isTexture) add(value, slot);
     else if (Array.isArray(value)) for (const item of value) if (item?.isTexture) add(item, slot);
   }
+  return out;
 }
 
-// `targets`: render targets kept outside the scene (the view's post-processing and mirror).
+// `view`: include retained batch lists and render targets, using the renderer's multisample mode.
+// `targets`: an explicit list of render targets in place of the view's.
 // `largest`: how many of the biggest textures to list by size (name, dimensions, bytes).
-export function estimateGPUMemory(scene, { targets = [], largest = 0 } = {}) {
+export function estimateGPUMemory(scene, { view = null, targets = view ? viewTargets(view) : [], largest = 0 } = {}) {
   const geometries = new Set(),
+    indices = new Set(),
     textures = new Set(),
     shadowTargets = new Set(),
     labels = largest > 0 ? new Map() : null;
-  let instanceBytes = 0;
+  let geometry = 0;
   scene.traverse((object) => {
-    if (object.geometry) geometries.add(object.geometry);
-    if (object.isInstancedMesh) {
-      instanceBytes += attributeBytes(object.instanceMatrix) + attributeBytes(object.instanceColor);
-    }
+    geometry += bufferBytes(object, geometries, indices);
     if (object.isBatchedMesh) {
       for (const texture of [object._matricesTexture, object._indirectTexture, object._colorsTexture])
         if (texture) textures.add(texture);
@@ -111,8 +136,7 @@ export function estimateGPUMemory(scene, { targets = [], largest = 0 } = {}) {
   });
   if (scene.background?.isTexture) textures.add(scene.background);
   if (scene.environment?.isTexture) textures.add(scene.environment);
-  let geometry = instanceBytes;
-  for (const g of geometries) geometry += geometryBytes(g);
+  for (const texture of view?.frameScene?.lists?.ring ?? []) if (texture) textures.add(texture);
   const renderTargets = new Set(targets.filter(Boolean));
   // (a render target's texture is counted with the target, not again as a texture)
   const attached = new Set();
@@ -131,9 +155,9 @@ export function estimateGPUMemory(scene, { targets = [], largest = 0 } = {}) {
     }
   }
   let target = 0;
-  for (const t of renderTargets) target += targetBytes(t);
+  for (const t of renderTargets) target += targetBytes(t, view?.renderer);
   let shadow = 0;
-  for (const t of shadowTargets) shadow += targetBytes(t);
+  for (const t of shadowTargets) shadow += targetBytes(t, view?.renderer);
   return {
     geometry_bytes: geometry,
     texture_bytes: texture,
@@ -150,8 +174,10 @@ export function estimateGPUMemory(scene, { targets = [], largest = 0 } = {}) {
 export function viewTargets(view) {
   const post = view.post;
   const targets = [view.reflection?.rt, view.environmentTarget];
+  if (view.mirrors) targets.push(view.mirrors.centre?.target, view.mirrors.left?.target);
   if (post) {
     targets.push(post.sceneRT, post.displayRT, post.blendRT, post.depthRT);
+    if (post.ao) targets.push(post.ao.gtaoRenderTarget, post.ao.pdRenderTarget);
     const bloom = post.bloom;
     if (bloom) targets.push(bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical);
     if (post.smaa) targets.push(post.smaa._edgesRT, post.smaa._weightsRT);
@@ -178,6 +204,7 @@ export function formatBytes(bytes) {
 // add up to the scene's own geometry and material textures. `top`: how many rows to return (0: all).
 export function memoryByRoot(scene, { top = 0 } = {}) {
   const seenGeometry = new Set(),
+    seenIndices = new Set(),
     seenTextures = new Set();
   const rows = [];
   for (const root of scene.children) {
@@ -186,12 +213,7 @@ export function memoryByRoot(scene, { top = 0 } = {}) {
     const textures = new Set();
     root.traverse((object) => {
       if (object.isMesh) meshes++;
-      if (object.geometry && !seenGeometry.has(object.geometry)) {
-        seenGeometry.add(object.geometry);
-        geometry += geometryBytes(object.geometry);
-      }
-      if (object.isInstancedMesh)
-        geometry += attributeBytes(object.instanceMatrix) + attributeBytes(object.instanceColor);
+      geometry += bufferBytes(object, seenGeometry, seenIndices);
       if (object.isBatchedMesh)
         for (const texture of [object._matricesTexture, object._indirectTexture, object._colorsTexture])
           if (texture) textures.add(texture);

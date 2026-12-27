@@ -2,7 +2,7 @@
 // with a line on what it is and, where it can't drive yet, what it is waiting for. The list itself stays
 // the setting, so the lab goes on filling it and reading it.
 
-import { agentDefinitions } from "../brain/registry.js";
+import { agentDefinition } from "../brain/registry.js";
 import { choiceGroup } from "./choice-group.js";
 
 const LINES = {
@@ -21,9 +21,8 @@ export function agentLine(definition) {
 export function showAgents(panel) {
   const select = panel?.querySelector("select[aria-label='Active agent']");
   if (!select) return null;
-  const find = (option) => agentDefinitions().find((definition) => definition.id === option.value);
   return choiceGroup(select, {
     kind: "choices choice-lines agent-choices",
-    describe: (option) => agentLine(find(option)),
+    describe: (option) => agentLine(agentDefinition(option.value)),
   });
 }

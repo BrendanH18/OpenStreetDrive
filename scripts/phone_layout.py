@@ -26,15 +26,26 @@ from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from screen_shots import DRIVE, FRAME, PROGRESS, ROOT, STILL, TIMEOUT_MS, broken_shader, click, serve
+from screen_shots import (
+    DRIVE,
+    FAILED,
+    FRAME,
+    PROGRESS,
+    ROOT,
+    STILL,
+    TIMEOUT_MS,
+    broken_shader,
+    click,
+    positive_int,
+    serve,
+    shot_size,
+    stop_server,
+)
 
 SIZES = ((390, 844), (844, 390), (360, 640), (820, 1180))
 DRIVING = "/?drive=manual&seed=1&quality=low&touch=1"
 
 SETTLE = "() => new Promise(done => setTimeout(done, 450))"
-FAILED = """async () => { const app = window.__jev;
-  dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW' })); app.advance(9, 20);
-  dispatchEvent(new KeyboardEvent('keyup', { key: 'w', code: 'KeyW' })); await app.finishDrive('finished'); }"""
 
 
 def lab(script):
@@ -66,13 +77,19 @@ EVALUATE = """async () => {
   [...list.options].forEach((option, i) => { option.selected = i < 4; });
   list.dispatchEvent(new Event('change', { bubbles: true }));
   await wait(300); $('#arena-run').click();
-  for (let i = 0; i < 300 && document.querySelectorAll('#arena-results .result-button').length < 8; i++) await wait(300);
+  const count = () => document.querySelectorAll('#arena-results .result-button').length;
+  for (let i = 0; i < 300 && count() < 8; i++) await wait(300);
+  if (count() !== 8) throw Error(`Expected 8 Arena results, found ${count()}`);
   await wait(500); $('#arena-table-wrap').scrollIntoView(); }"""
 BENCH_RUN = """async () => {
   const wait = ms => new Promise(done => setTimeout(done, ms));
-  for (let i = 0; i < 50 && document.querySelector('#bench-newest').hidden; i++) await wait(200);
-  document.querySelector('#bench-newest').click();
-  for (let i = 0; i < 50 && !document.querySelector('#results tbody tr'); i++) await wait(200);
+  const newest = document.querySelector('#bench-newest');
+  for (let i = 0; i < 50 && newest.hidden; i++) await wait(200);
+  if (newest.hidden) throw Error('No saved benchmark run available');
+  newest.click();
+  const result = () => document.querySelector('#results tbody td:is(.pass, .failed)');
+  for (let i = 0; i < 50 && !result(); i++) await wait(200);
+  if (!result()) throw Error('No benchmark results loaded');
   document.querySelector('.bench-table-tools').scrollIntoView(); }"""
 
 
@@ -307,7 +324,6 @@ def look(url, name, screen, sizes, text, shots):
 
 
 def contact_sheet(shots, name, sizes):
-    """All of a screen's sizes side by side in one picture, at a third of their pixels."""
     from playwright.sync_api import sync_playwright
 
     pictures = [shots / f"{name}-{w}x{h}.jpg" for w, h in sizes]
@@ -328,18 +344,20 @@ def contact_sheet(shots, name, sizes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--only", default="", help="comma-separated screens, or their beginnings")
-    parser.add_argument("--size", action="append", default=[], metavar="WxH", help="a size of your own (repeatable)")
+    parser.add_argument(
+        "--size", type=shot_size, action="append", metavar="WxH", help="a size of your own (repeatable)"
+    )
     parser.add_argument("--text", type=int, default=100, help="the text size setting, 100 to 200 percent")
     parser.add_argument("--shots", type=Path, help="save a photo of every screen and size here")
     parser.add_argument("--sheet", action="store_true", help="also put each screen's sizes together in NAME.jpg")
-    parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    parser.add_argument("--jobs", type=positive_int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--report", action="store_true", help="print the findings and succeed")
     parser.add_argument("--tree", type=Path, default=ROOT, help="serve another checkout of the app")
     parser.add_argument("--json", type=Path, help="write the findings here")
     args = parser.parse_args()
     wanted = [name for name in args.only.split(",") if name]
     screens = {k: v for k, v in SCREENS.items() if not wanted or any(k.startswith(name) for name in wanted)}
-    sizes = [tuple(int(n) for n in size.split("x")) for size in args.size] or SIZES
+    sizes = args.size or SIZES
     if not screens:
         parser.error("no screen has that name: " + ", ".join(SCREENS))
     if args.shots:
@@ -361,10 +379,10 @@ def main():
                 for error in errors:
                     print(f"{name}: error: {error}", flush=True)
                 failed = failed or bool(errors)
-                if args.sheet and args.shots:
+                if args.sheet and args.shots and len(lines) == len(sizes):
                     contact_sheet(args.shots, name, sizes)
     finally:
-        process.terminate()
+        stop_server(process)
     if args.json:
         args.json.write_text(json.dumps(rows, indent=1))
     return 1 if failed and not args.report else 0

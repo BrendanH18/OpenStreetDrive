@@ -1,6 +1,3 @@
-// The library's pictures (ui/challenge-art.js): every registered drive has a scene of its own, drawn as sound
-// SVG that a browser will show as an image.
-// node --experimental-default-type=module scripts/test_challenge_art.mjs
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
 
@@ -42,9 +39,15 @@ test("a drive without a scene still gets a street, and pictures are drawn once",
   const plain = { id: "a-new-one", hazard: "not-drawn-yet", weather: "dry", time: "afternoon" };
   assert.equal(hasScene(plain), false);
   assert.match(challengeArt(plain), /^<svg /);
-  assert.ok(challengeArtUrl(drives[0]).startsWith("data:image/svg+xml"));
-  const [first, again] = [1, 2].map(() => challengeArtUrl(drives[0]));
-  assert.equal(first, again);
+  const first = challengeArtUrl(plain);
+  assert.ok(first.startsWith("data:image/svg+xml"));
+  const again = {
+    ...plain,
+    get weather() {
+      throw new Error("redrew the cached picture");
+    },
+  };
+  assert.equal(challengeArtUrl(again), first);
 });
 
 test("the picture's light follows the drive's time of day", () => {

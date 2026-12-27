@@ -1,6 +1,5 @@
 // Rain s1-6: comfortable stopping and coasting both miss the line; a safe firmer stop is needed.
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
+import assert, { assertFields } from "./safe_assert.mjs";
 const { kitsilano } = await import("./progress_helpers.mjs");
 const { World } = await import("../static/js/sim/world.js");
 const { Route } = await import("../static/js/map/route.js");
@@ -37,8 +36,7 @@ const next = map.successors(edge.id).find((id) => map.classifyTurn(map.turnAngle
 world.route = new Route(routeFromLanes(map, [lane, map.lane(next, 0)], start, 80), map);
 const snap = buildSnapshot(world);
 const choice = snap.intersection.amber;
-assert.equal(choice.stop, true);
-assert.equal(choice.firm, true);
+assertFields(choice, { stop: true, firm: true });
 assert.ok(choice.stop_decel > comfort().decel && choice.stop_decel <= comfort().hardDecel);
 const tailgater = { id: "behind", gap_m: 7, headway_s: 0.9, gentle_mps2: 3 };
 const clause = tailgaters.clause.run({ ...snap, tailgater });
@@ -66,13 +64,9 @@ trafficWorld.t = world.t - 8;
 Object.assign(trafficWorld.ego, { x: -1000, y: -1000 });
 const trafficFleet = new NpcFleet(trafficWorld, { count: 0, bikes: 0 });
 trafficFleet.nextPull = trafficFleet.nextPark = Infinity;
-const p = lane.pts[0],
-  car = new Vehicle(p[0], p[1], 0, 7.41);
 trafficWorld.placeOnLane(lane, start);
+const car = new Vehicle(trafficWorld.ego.x, trafficWorld.ego.y, trafficWorld.ego.psi, 7.41);
 Object.assign(car, {
-  x: trafficWorld.ego.x,
-  y: trafficWorld.ego.y,
-  psi: trafficWorld.ego.psi,
   id: "amber_traffic",
   v0: 8.3,
   stopMem: new StopMemory(),
@@ -96,11 +90,13 @@ const tooClose = world.ego.clone();
 tooClose.v = 7.41;
 const close = observeAmber(tooClose, "fresh", "yellow", 2, inter, "yellow", world.t - 8);
 assert.equal(close.stop, false);
-// Do not ask for firmer braking on a local ice patch.
-const icy = world.ego.clone();
-icy.v = 7.41;
-ROAD.gripAt = () => 0.1;
-assert.equal(observeAmber(icy, "ice", "yellow", 22.41, inter, "yellow", world.t - 8).stop, false);
+// A small patch under either axle vetoes the firm stop. A patch behind the car does not.
+for (const patch of [-1, 0, car.spec.wheelbase]) {
+  const probe = new Vehicle(0, 0, Math.PI / 2, 7.41);
+  ROAD.gripAt = (x, y) => (Math.hypot(x, y - patch) < 0.1 ? 0.1 : ROAD.mu);
+  const decision = observeAmber(probe, "ice", "yellow", 22.41, inter, "yellow", world.t - 8);
+  assert.equal(decision.stop, patch === -1, `ice at y=${patch}`);
+  assert.equal(!!decision.firm, patch === -1);
+}
 ROAD.gripAt = null;
-console.log("✓ wet-road amber dilemmas choose a safe firmer stop while too-close entries still clear");
 process.exit(0);

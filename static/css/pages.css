@@ -1,10 +1,13 @@
 /* The pages beside the game (/results, /arena, /bench and the viewer check): one frame, header, type
    scale and set of controls. Each page's own sheet comes after this one. Colours are app.css tokens. */
-html:has(body.page), body.page { overflow: auto; height: auto; min-height: 100%; }
-body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
+html:has(body.page) { overflow: auto; height: auto; min-height: 100%; }
+body.page { overflow: visible; height: auto; min-height: 100%; font-size: 14px; line-height: 1.55; background: var(--bg); }
 .page main { max-width: 1180px; margin: 0 auto; padding: 0 28px 96px; }
 .page a { color: var(--accent); text-decoration: none; }
 .page a:hover { text-decoration: underline; text-underline-offset: 4px; }
+@media (scripting: none) {
+  #arena-status, #results-status, #results-standing, #published-replay, #recorded-decisions { display: none; }
+}
 
 /* Header: the way back to the game, then the pages, with the one you are on marked. */
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; min-height: 68px; margin-bottom: 40px; border-bottom: 1px solid var(--border); }
@@ -27,7 +30,6 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
 /* Controls. The accent fill belongs to the one main action of a page. */
 .page :is(.toggle, .chip-button, select) { min-height: 34px; padding-block: 5px; border-radius: var(--radius-md); font-size: 13px; }
 .page :is(.toggle, .chip-button) { display: inline-flex; align-items: center; justify-content: center; padding-inline: 12px; color: var(--text); text-decoration: none; }
-/* (the hover rule in app.css resets the arrow, so it is drawn again) */
 .page select:hover { background: linear-gradient(45deg, transparent 50%, var(--text-soft) 50%) calc(100% - 13px) 52% / 4px 4px no-repeat, linear-gradient(135deg, var(--text-soft) 50%, transparent 50%) calc(100% - 9px) 52% / 4px 4px no-repeat, var(--fill-strong); }
 .page .chip-button:disabled, .page .toggle:disabled { opacity: 0.45; cursor: not-allowed; }
 .page :is(input[type="search"], input[type="text"], input[type="number"], input:not([type]), textarea) { min-height: 34px; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
@@ -42,6 +44,9 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
 .page :is(.primary-action, .quiet-action):active { transform: scale(0.98); }
 .page :is(.primary-action, .quiet-action):disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 .page .play-mark { width: 0; height: 0; border-block: 6px solid transparent; border-inline-start: 10px solid currentColor; }
+:is(#arena-progress, #bench-progress)::-webkit-progress-bar { background: var(--fill-strong); }
+:is(#arena-progress, #bench-progress)::-webkit-progress-value { background: var(--accent); }
+:is(#arena-progress, #bench-progress)::-moz-progress-bar { background: var(--accent); }
 .segmented { display: inline-flex; padding: 3px; border-radius: var(--radius-md); background: var(--fill); }
 .page .segmented button { min-height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--text-soft); background: none; cursor: pointer; }
 .page .segmented button:hover { color: var(--text); }
@@ -123,6 +128,10 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
   .standing-chart .drive-strip { gap: 1px; }
 }
 
+.table-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+[aria-sort="ascending"] > .table-sort::after { content: " ▲"; }
+[aria-sort="descending"] > .table-sort::after { content: " ▼"; }
+
 /* A wide table on a small screen: a card for each row, its title first and every figure under its column's
    name (ui/stacked-table.js). The heads that sort become a strip of buttons over the cards. */
 .stacked-note { display: none; }
@@ -162,9 +171,6 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
 @media (max-width: 380px) {
   .page-nav { margin-inline: -6px; }
   .page .page-nav a { padding: 0 6px; font-size: 13px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .page *, .page *::before, .page *::after { transition: none !important; }
 }
 /* Forced colours drop backgrounds: the marks and bars keep a system colour of their own. */
 @media (forced-colors: active) {

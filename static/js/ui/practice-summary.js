@@ -1,7 +1,7 @@
 // "Your practice at a glance" in the challenge library (ui/lab.js): totals, the next milestone, this
 // week, breakdowns by skill, weather and time of day, what to retry or refresh, and you against the
 // published drivers over the whole set. Drawn from lab/practice-stats.js and lab/versus-set.js.
-import { copyText, h } from "../common.js";
+import { actionButton, copyText, h } from "../common.js";
 import {
   BREAKDOWNS,
   citiesCompleted,
@@ -202,32 +202,20 @@ export function practiceSummary({
     h(
       "div",
       { class: "practice-summary-actions" },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: async () => {
-            const text = progressSummaryText({ challenges, records, tests, testsPassed, times, now });
-            status.textContent = (await copyText(text)) ? "Summary copied." : "Could not copy the summary.";
-          },
-        },
-        "Copy summary",
-      ),
+      actionButton("Copy summary", async () => {
+        const text = progressSummaryText({ challenges, records, tests, testsPassed, times, now });
+        status.textContent = (await copyText(text)) ? "Summary copied." : "Could not copy the summary.";
+      }),
       // (every challenge with your status beside each published driver's verdict)
       versus.length
-        ? h(
-            "button",
-            {
-              type: "button",
-              class: "chip-button practice-versus-csv",
-              onclick: () => {
-                const table = versusSetCsv(versusSetRows(challenges, records, verdicts), versusSetDrivers(verdicts));
-                downloadCsv("jev-you-against-the-published-drivers.csv", table.headers, table.rows);
-                status.textContent = "Comparison exported as CSV.";
-              },
-            },
+        ? actionButton(
             "Export you against them (CSV)",
+            () => {
+              const table = versusSetCsv(versusSetRows(challenges, records, verdicts), versusSetDrivers(verdicts));
+              downloadCsv("jev-you-against-the-published-drivers.csv", table.headers, table.rows);
+              status.textContent = "Comparison exported as CSV.";
+            },
+            "chip-button practice-versus-csv",
           )
         : null,
       status,

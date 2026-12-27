@@ -1,5 +1,3 @@
-// Road, sidewalk, building, rail and bridge looks (render/roads.js, buildings.js, rail.js,
-// bridges.js) on the bundled Kitsilano and Saskatoon maps.
 import assert from "node:assert/strict";
 import { KITSILANO, SASKATOON, THREE, loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 
@@ -49,8 +47,6 @@ for (const added of [
   "vCrossing",
   "ponding",
   "roadWet",
-  "SNOW_TRACK",
-  "roadSnowTrack",
   "shoulderSnow",
   "snowColor = SNOW_TINT",
 ])
@@ -58,8 +54,9 @@ for (const added of [
 // the snow track hook sits in the snow cover, after the drifts are worked out
 const drift = road.fragmentShader.indexOf("snowCover = clamp(uSnow");
 const track = road.fragmentShader.indexOf("snowCover * SNOW_TRACK");
+const definition = road.fragmentShader.search(/^\s*#define SNOW_TRACK roadSnowTrack\( snowN, roadStreak \)\s*$/m);
 assert.ok(drift > 0 && track > drift, "traffic wears tracks into the drifted snow");
-assert.ok(road.fragmentShader.indexOf("#define SNOW_TRACK") < track);
+assert.ok(definition >= 0 && definition < track, "the asphalt defines its wear function before applying it");
 // (a surface without the hook keeps its snow as it was)
 const plain = patched(snowable(new THREE.MeshStandardMaterial(), "grass"));
 assert.ok(plain.fragmentShader.includes("#ifdef SNOW_TRACK") && !plain.fragmentShader.includes("#define SNOW_TRACK"));
@@ -71,9 +68,16 @@ let near = 0,
   far = 0;
 for (let i = 0; i < walk.count; i++) walk.getX(i) < 0.01 ? near++ : walk.getX(i) > 0.99 && far++;
 assert.ok(near > 0 && near === far, "each sidewalk runs 0 to 1 across");
-const sidewalk = patched(walks[0].material).fragmentShader;
-for (const added of ["slab", "stain", "walkPuddle", "roadSnowTrack", "tReflect", "uSnow"])
+const walkShader = patched(walks[0].material);
+const sidewalk = walkShader.fragmentShader;
+for (const added of ["slab", "roadSnowTrack", "tReflect", "uSnow"])
   assert.ok(sidewalk.includes(added), `sidewalk shader has ${added}`);
+assert.ok(walkShader.uniforms.macroMap.value.isTexture && walkShader.uniforms.walkWet);
+assert.match(walkShader.vertexShader, /vWalk = aWalk/);
+assert.match(sidewalk, /walkN = texture2D\( macroMap, vGroundXZ \* 0\.11 \)/);
+assert.match(sidewalk, /stainCell = floor\( vGroundXZ \/ 0\.9 \)/);
+assert.match(sidewalk, /walkPuddle = walkWet \*/);
+assert.doesNotMatch(walkShader.vertexShader + sidewalk, /walkMacro|vWalkXZ/);
 
 // --- tactile plates at signal crosswalks ---
 const tactile = roads.group.children.filter(
@@ -241,28 +245,18 @@ assert.ok(letdowns >= kits.driveways.length * 0.8, `letdowns at ${letdowns} of $
 {
   const { buildSnowbanks } = await import("../static/js/render/snowbanks.js");
   const { setMultiDraw } = await import("../static/js/render/batching.js");
-  const edges = new Map([
-    [
-      "east",
-      {
-        pts: [
-          [-134, 11],
-          [134, 11],
-        ],
-        cum: [0, 268],
-      },
-    ],
-    [
-      "west",
-      {
-        pts: [
-          [134, 46],
-          [-134, 46],
-        ],
-        cum: [0, 268],
-      },
-    ],
-  ]);
+  const edges = new Map();
+  for (const [name, x, y] of [
+    ["east", -134, 11],
+    ["west", 134, 46],
+  ])
+    edges.set(name, {
+      pts: [
+        [x, y],
+        [-x, y],
+      ],
+      cum: [0, 268],
+    });
   const runs = [...edges.keys()].flatMap((edge) =>
     [-1, 1].map((side) => ({
       edge,
@@ -283,7 +277,17 @@ assert.ok(letdowns >= kits.driveways.length * 0.8, `letdowns at ${letdowns} of $
   assert.equal(vertices.size, position.count);
   const triangles = new Set();
   const indices = original.geometry.index.array;
-  for (let i = 0; i < indices.length; i += 3) triangles.add(indices.subarray(i, i + 3).join(","));
+  const far = original.geometry.userData.far();
+  assert.ok(far.length > 0 && far.length < indices.length);
+  for (let i = 0; i < normal.count; i++) assert.ok(normal.getY(i) > 0, "the shadow bias points out of both banks");
+  const face = new THREE.Triangle(),
+    direction = new THREE.Vector3();
+  for (const ix of [indices, far])
+    for (let i = 0; i < ix.length; i += 3) {
+      face.setFromAttributeAndIndices(position, ix[i], ix[i + 1], ix[i + 2]);
+      assert.ok(face.getNormal(direction).y > 0, "both kerbs face up in near and far detail");
+      if (ix === indices) triangles.add(ix.subarray(i, i + 3).join(","));
+    }
   assert.equal(triangles.size, 4 * 264 * 12);
   for (const size of [50, 100, 200])
     for (const multi of [false, true]) {
@@ -319,31 +323,33 @@ assert.ok(letdowns >= kits.driveways.length * 0.8, `letdowns at ${letdowns} of $
 // --- buildings ---
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 const { buildingOptions } = await import("./render_inspect.mjs");
+const { IndexedGeoBuilder, Room } = await import("../static/js/render/geo.js");
+const rectangle = (x0, y0, x1, y1) => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+];
+const details = (group) => group.children.filter((m) => m.material.userData.surface === "roof" && !m.material.map);
+const shapes = buildingShapes(kits);
+const mappedCount = shapes.length;
 const buildings = B.buildBuildings(kits, buildingOptions(kits));
 const counts = buildings.userData.counts;
 assert.ok(counts.balconies > 50, `balconies: ${counts.balconies}`);
-assert.ok(counts.signs === counts.awnings && counts.signs > 0, `fascia signs: ${counts.signs}`);
 assert.ok(counts.solar > 10, `solar roofs: ${counts.solar}`);
 assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
 // New entrances and masonry stay in the opaque detail draw. Exercise a
 // rotated wall whose first bay begins before its first vertex.
 {
-  const { IndexedGeoBuilder } = await import("../static/js/render/geo.js");
-  const { pairedEntrance, masonryWindows } = await import("../static/js/render/frontage.js");
+  const { pairedEntrance, streetDoor, masonryWindows } = await import("../static/js/render/frontage.js");
   assert.equal(CITY_STYLES.montreal.frontage, "paired");
   assert.equal(CITY_STYLES.winnipeg.frontage, "masonry");
   assert.equal(counts.pairedEntrances + counts.masonryWindows, 0);
   const wall = { p: [0, -1], tx: 0, ty: 1, nx: 1, ny: 0, l: 8, u0: -1, streetDistance: 7 };
   const clear = new B.FootprintIndex([]);
-  const blocked = new B.FootprintIndex([
-    [
-      [0.1, -1],
-      [2, -1],
-      [2, 7],
-      [0.1, 7],
-    ],
-  ]);
-  const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false });
+  const blocked = new B.FootprintIndex([rectangle(0.1, -1, 2, 7)]);
+  const room = new Room();
+  const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false, room });
   const entry = solid();
   const path = (point) => point;
   assert.equal(pairedEntrance(entry, [wall], blocked, 42, 3, path), null);
@@ -372,41 +378,42 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
   const laid = pairedEntrance(solid(), [{ ...wall, origin: 0.4 }], clear, 42, 3, path);
   assert.equal(laid.entrance.at, 4.9);
   assert.ok(Math.abs(laid.y - 3.9) < 1e-9);
-  const blockedEnd = new B.FootprintIndex([
-    [
-      [0.08, 2.7],
-      [1.1, 2.7],
-      [1.1, 2.95],
-      [0.08, 2.95],
-    ],
-  ]);
+  const blockedEnd = new B.FootprintIndex([rectangle(0.08, 2.7, 1.1, 2.95)]);
   assert.equal(pairedEntrance(solid(), [wall], blockedEnd, 42, 3, path).y, 4.5, "allow the full width of the lintel");
   assert.equal(
     pairedEntrance(solid(), [wall], clear, 42, 3, (p) => (p.y < 3 ? null : p)).y,
     4.5,
     "use another bay if its path is clear",
   );
-  const fence = new B.FootprintIndex([
-    [
-      [1.9, -2],
-      [2.1, -2],
-      [2.1, 2],
-      [1.9, 2],
-    ],
-  ]);
+  const fence = new B.FootprintIndex([rectangle(1.9, -2, 2.1, 2)]);
   const walk = { cx: 3, cy: 0, ux: 1, uy: 0, hl: 3, hw: 1.12 };
   assert.ok(fence.overlaps(walk), "a thin obstacle cuts a long path between its ends");
   assert.ok(!fence.overlaps({ ...walk, cy: 3.2 }));
   // In Three coordinates x measures relief, y height and -z the facade's u.
-  const { position: doors, color: paints } = entry.toGeometry().attributes;
-  const pane = new Map();
-  for (let i = 0; i < doors.count; i++)
-    if (Math.abs(doors.getX(i) - 0.038) < 1e-5) pane.set(doors.getY(i), paints.getX(i));
-  assert.equal(pane.size, 2);
-  assert.ok(
-    pane.get(Math.max(...pane.keys())) > pane.get(Math.min(...pane.keys())) * 4,
-    "sky gradient on transom glass",
-  );
+  const glazing = ({ position, color }, depth, bottom, top, panes) => {
+    const lower = new Map(),
+      upper = new Map();
+    for (let i = 0; i < position.count; i++) {
+      if (Math.abs(position.getX(i) - depth) > 1e-5) continue;
+      const height = position.getY(i);
+      const light = color.getX(i) + color.getY(i) + color.getZ(i);
+      if (Math.abs(height - bottom) < 1e-5) lower.set(position.getZ(i), light);
+      if (Math.abs(height - top) < 1e-5) upper.set(position.getZ(i), light);
+    }
+    assert.equal(lower.size, 2 * panes);
+    assert.equal(upper.size, lower.size);
+    for (const [z, value] of lower)
+      assert.ok(Math.abs(upper.get(z) / value - 5) < 1e-5, `sky gradient from ${bottom} m`);
+  };
+  const pair = entry.toGeometry().attributes;
+  glazing(pair, 0.061, 1.1, 1.93, 4);
+  glazing(pair, 0.038, 2.25, 2.48, 2);
+  const single = solid();
+  assert.ok(streetDoor(single, [wall], clear, 42, 3, path));
+  const glass = single.toGeometry().attributes;
+  glazing(glass, 0.035, 1.12, 1.98, 1);
+  glazing(glass, 0.03, 2.2, 2.46, 1);
+  const doors = pair.position;
   const knobs = new Set();
   for (let i = 0; i < doors.count; i++) {
     assert.ok(doors.getX(i) >= 0 && doors.getX(i) <= 0.121);
@@ -455,6 +462,20 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
   assert.ok(winnipeg.masonryWindows > 0);
   assert.equal(montreal.masonryWindows + winnipeg.pairedEntrances, 0);
 }
+function checkChase(fringe, { cx, cy }) {
+  const existing = { kind: "building", x: cx + 0.5, y: cy };
+  const original = [existing];
+  const world = { query: () => original };
+  const bounds = [cx - 1, cy - 1, cx + 1, cy + 1];
+  const obstacles = chaseIndex(world, fringe).query(bounds);
+  assert.ok(obstacles.includes(existing), "the camera still sees physical obstacles");
+  assert.ok(
+    obstacles.some((o) => o.kind === "building" && o.x === cx && o.y === cy),
+    "the camera sees the new lot",
+  );
+  const physical = world.query(bounds);
+  assert.ok(physical.length === 1 && physical[0] === existing, "only the camera sees the lot");
+}
 // A shop needs a whole wall bay and space out to the tip of its hanging
 // sign. Check the three actual streets, including side roads and party walls.
 {
@@ -466,7 +487,7 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
   ]) {
     const { frontage } = CITY_STYLES[city];
     const mapped = buildingShapes(map);
-    const originalCount = mapped.length;
+    const originalCount = map === kits ? mappedCount : mapped.length;
     const { lots, water } = outskirtsOf(map);
     const sites = new B.FootprintIndex(reservedSites(map, mapped));
     sites.add(buildingSites(streetHouses(map, lots, sites, water)));
@@ -478,15 +499,10 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
     const built = street.userData.counts;
     assert.equal(built.streetShops, shops.length);
     assert.equal(built.markets, markets.length);
-    const camera = chaseIndex({ query: () => [] }, street.userData.fringe);
     for (const { i, r, pts } of shops.concat(markets)) {
       assert.ok(!occupied.overlaps(r), `${i} clear of mapped land and neighbouring lots`);
       assert.ok(Math.hypot(r.hl, r.hw) < 9, "within the chase camera search margin");
-      const { cx, cy } = r;
-      assert.ok(
-        camera.query([cx, cy, cx, cy]).some((o) => o.kind === "building" && o.x === cx && o.y === cy),
-        i,
-      );
+      checkChase(street.userData.fringe, r);
       assert.ok(
         pts.every(([x, y]) => !water(x, y) && map.roadDistance(x, y).distance > 5),
         i,
@@ -508,10 +524,12 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
       }
     }
     const signs = new Set();
-    let shopfronts = 0;
+    let shopfronts = 0,
+      displaysTotal = 0;
     for (const b of mapped.concat(shops)) {
-      if (b.kind !== "block" || b.h < 3.5) continue;
-      const displays = B.shopAwnings(map, b.pts, b.i, { sites, water }, b.shopRow ? b.r : null);
+      if (b.kind !== "block") continue;
+      const displays = B.shopAwnings(map, b.pts, b.i, b.h >= 3.5 ? { sites, water } : null, b.shopRow ? b.r : null);
+      displaysTotal += displays.length;
       for (const { x, y, ux, uy, nx, ny, half, sign } of displays) {
         if (sign === undefined) continue;
         shopfronts++;
@@ -528,7 +546,8 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
     assert.equal(buildingShapes(map).length, originalCount, "display lots stay out of driving geometry");
     if (city === "toronto") assert.ok(signs.size >= 3, "different businesses along the Spadina block");
     assert.equal(built.shopfronts, shopfronts);
-    assert.equal(built.signs, built.awnings);
+    assert.equal(built.signs, displaysTotal);
+    assert.ok(built.awnings >= shopfronts && built.awnings < built.signs, `${city} has covered and uncovered shops`);
     const lights = street.children.filter((m) => m.material.map === shopTexture());
     assert.ok(shopfronts > 0 && lights.length > 0);
     assert.equal(new Set(lights.map((m) => m.material)).size, 1, "one shared print and porch-light material");
@@ -543,7 +562,6 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
 // A clipped hedge varies its upper edge without leaving the original
 // collision rectangle. The foot gets less skylight than its upper surface.
 {
-  const { IndexedGeoBuilder } = await import("../static/js/render/geo.js");
   const b = new IndexedGeoBuilder({ colors: true });
   B.clippedHedge(
     b,
@@ -567,23 +585,73 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
   assert.ok(tops.size >= 3);
   assert.ok(normal.array.every(Number.isFinite));
 }
-// a lobby door lines up with a bay of the facade texture
-for (const { pts, kind } of buildingShapes(kits).slice(0, 400)) {
-  if (kind !== "block") continue;
-  const door = B.lobbyDoor(kits, pts);
-  if (!door) continue;
-  const wall = B.streetWalls(kits, pts).find((w) => w.tx === door.ux && w.ty === door.uy);
-  const u = wall.u0 + (door.x - wall.p[0]) * wall.tx + (door.y - wall.p[1]) * wall.ty;
-  const off = (((u - 1.5) % 3) + 3) % 3;
-  assert.ok(
-    off < 1e-6 || off > 3 - 1e-6 || Math.abs(u - wall.u0 - 1.5) < 1e-6 || Math.abs(wall.u0 + wall.l - 1.5 - u) < 1e-6,
-  );
+// A matching tangent alone could pick a parallel wall or leave a detail floating in front of it.
+function checkBay(walls, { x, y, ux, uy }, lobby = false) {
+  for (const { p, tx, ty, l, u0 } of walls) {
+    if (Math.abs(tx - ux) > 1e-9 || Math.abs(ty - uy) > 1e-9) continue;
+    const dx = x - p[0],
+      dy = y - p[1],
+      s = dx * tx + dy * ty;
+    if (Math.abs(dx * ty - dy * tx) > 1e-6 || s < 1.5 - 1e-6 || s > l - 1.5 + 1e-6) continue;
+    const u = u0 + s - 1.5;
+    const atEnd = Math.abs(s - 1.5) < 1e-6 || Math.abs(l - s - 1.5) < 1e-6;
+    assert.ok(Math.abs(u - 3 * Math.round(u / 3)) < 1e-6 || (lobby && atEnd), "aligned to a facade bay");
+    return;
+  }
+  assert.fail(`no street wall at ${x}, ${y}`);
 }
-// antennas stand on about one house ridge in eight
-let antennas = 0;
-for (let k = 0; k < 1000; k++)
-  if ((await import("../static/js/render/geo.js")).hash01(k, 150) < B.ANTENNA_SHARE) antennas++;
-assert.ok(antennas > 80 && antennas < 170);
+// The second parallel wall is longer and gets the lobby.
+{
+  const pts = [
+    [0, 0],
+    [9, 0],
+    [9, 2],
+    [24, 2],
+    [24, 10],
+    [0, 10],
+  ];
+  const map = { nearestLane: (x, y) => (y < 0 ? { point: [x, -8] } : null) };
+  const walls = B.streetWalls(map, pts);
+  const door = B.lobbyDoor(map, pts);
+  assert.equal(door.y, 2);
+  checkBay(walls, door, true);
+  const balconies = B.balconies(map, pts, 0, 18, "brick");
+  assert.deepEqual([...new Set(balconies.map((b) => b.y))].sort(), [0, 2]);
+  for (const balcony of balconies) checkBay(walls, balcony);
+}
+let lobbies = 0,
+  balconies = 0;
+for (const { pts, i, h, kind } of shapes) {
+  if (kind !== "block") continue;
+  const walls = B.streetWalls(kits, pts);
+  const door = B.lobbyDoor(kits, pts);
+  if (door) {
+    checkBay(walls, door, true);
+    lobbies++;
+  }
+  for (const b of B.balconies(kits, pts, i, h, B.facadeStyle(kind, i, h))) {
+    assert.ok(b.z >= 3 && b.z + B.BALCONY.rail < h + 0.01, "balconies sit between the first floor and the roof");
+    checkBay(walls, b);
+    balconies++;
+  }
+}
+assert.ok(lobbies > 0 && balconies > 50);
+// Count actual masts, once per roof, at the top of their 2.2 m posts.
+{
+  const houses = Array.from({ length: 512 }, (_, i) => ({ h: 8, pts: rectangle(20 * i + 4, 6, 20 * i + 16, 14) }));
+  const street = B.buildBuildings({ pack: { buildings: houses } });
+  const peaks = street.userData.shapes.map((shape) => B.wallTop(shape).section?.top);
+  const roofs = new Set();
+  for (const { geometry } of details(street)) {
+    const { position } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const roof = Math.floor(position.getX(i) / 20);
+      if (Math.abs(position.getY(i) - peaks[roof] - 2.2) < 1e-5) roofs.add(roof);
+    }
+  }
+  const share = roofs.size / peaks.filter(Boolean).length;
+  assert.ok(share > 0.08 && share < 0.17, `${roofs.size} roofs have antennas`);
+}
 assert.ok(new Set(buildings.children.map((m) => m.material)).size <= 9, "the new details add three materials");
 const glow = buildings.children.find((m) => m.material.customProgramCacheKey() === "building-glow-v1");
 assert.ok(glow, "porch lamps and signs share the glow material");
@@ -602,8 +670,7 @@ assert.equal(B.solarSlope({ ux: 0, uy: 1, hl: 6 }, 0), 0, "a ridge running north
 let sunny = 0;
 for (let k = 0; k < 400; k++) if (B.solarSlope({ ux: 1, uy: 0, hl: 6 }, k)) sunny++;
 assert.ok(sunny > 30 && sunny < 100, `about one roof in seven: ${sunny}/400`);
-// balconies: on street walls, above the ground floor, aligned with the 3 m bays
-const shapes = buildingShapes(kits);
+// Housing beyond the map's edge stays out of the driving geometry.
 {
   const { lots, water, near: protectedStreet } = outskirtsOf(kits);
   const index = new B.FootprintIndex(reservedSites(kits, shapes));
@@ -611,12 +678,7 @@ const shapes = buildingShapes(kits);
   assert.ok(protectedStreet(-806, 3, 3), "West 8th extends past the building extract");
   assert.ok(homes.some((h) => Math.abs(h.cx + 806) < 18 && Math.abs(h.cy) < 35));
   assert.equal(counts.streetHouses, homes.length);
-  const worldObstacles = { query: () => [] };
-  const cameraObstacles = chaseIndex(worldObstacles, buildings.userData.fringe);
-  const lot = homes[0];
-  const bounds = [lot.cx - 1, lot.cy - 1, lot.cx + 1, lot.cy + 1];
-  assert.ok(cameraObstacles.query(bounds).some((o) => o.kind === "building" && o.x === lot.cx && o.y === lot.cy));
-  assert.equal(worldObstacles.query(bounds).length, 0, "the visual extension does not change collision geometry");
+  checkChase(buildings.userData.fringe, homes[0]);
   for (const [map, lots] of [
     [kits, homes],
     [
@@ -645,7 +707,7 @@ const shapes = buildingShapes(kits);
         !index.near(h.cx, h.cy, 9) && h.pts.every(([x, y]) => !water(x, y) && kits.roadDistance(x, y).distance >= 5),
     ),
   );
-  assert.equal(buildingShapes(kits).length, shapes.length, "the driving map has no generated housing");
+  assert.equal(buildingShapes(kits).length, mappedCount, "the driving map has no generated housing");
   index.add(buildingSites(homes));
   // (from the houses as drawn: one with a flat roof has a stoop of its own, or a door at the sidewalk)
   const paths = buildings.userData.shapes.map((b) => gardenWalk(kits, b.boxes, index)).filter(Boolean);
@@ -683,33 +745,41 @@ const shapes = buildingShapes(kits);
     }
   }
 }
-let checked = 0;
-for (const { pts, i, h, kind } of shapes) {
-  if (kind !== "block") continue;
-  const style = B.facadeStyle(kind, i, h);
-  for (const b of B.balconies(kits, pts, i, h, style)) {
-    assert.ok(b.z >= 3 && b.z + B.BALCONY.rail < h + 0.01, "balconies sit between the first floor and the roof");
-    const walls = B.streetWalls(kits, pts);
-    const wall = walls.find((w) => Math.abs(w.tx - b.ux) < 1e-9 && Math.abs(w.ty - b.uy) < 1e-9);
-    assert.ok(wall, "a balcony hangs on a street wall");
-    const u = wall.u0 + (b.x - wall.p[0]) * wall.tx + (b.y - wall.p[1]) * wall.ty;
-    assert.ok(
-      Math.abs((((u - 1.5) % 3) + 3) % 3) < 1e-6 || Math.abs((((u - 1.5) % 3) + 3) % 3) - 3 > -1e-6,
-      "on a bay",
-    );
-    checked++;
-  }
-}
-assert.ok(checked > 50);
 // tall buildings carry aircraft warning lamps; Kitsilano has one, Saskatoon many
 const sask = B.buildBuildings(saskatoon);
 const generic = sask.userData.counts;
 assert.equal(generic.shopfronts + generic.markets + generic.streetShops, 0, "no commercial profile by default");
 assert.ok(sask.userData.counts.beacons >= 12, `beacons: ${sask.userData.counts.beacons}`);
 const beacon = sask.children.find((m) => m.material.customProgramCacheKey() === "aircraft-beacon-v1");
-const beaconShader = patched(beacon.material).fragmentShader;
-assert.match(beaconShader, /beaconTime/, "the lamps flash");
-assert.match(beaconShader, /beaconNight/, "only after dark");
+const beaconShader = patched(beacon.material);
+assert.match(beaconShader.vertexShader, /flat varying float vBeaconPhase;[\s\S]*vBeaconPhase = aBeaconPhase;/);
+assert.match(beaconShader.fragmentShader, /flat varying float vBeaconPhase;/);
+assert.match(beaconShader.fragmentShader, /fract\( beaconTime \* 0\.5 \+ vBeaconPhase \)/, "the lamps flash");
+assert.match(beaconShader.fragmentShader, /\* beaconNight;/, "only after dark");
+// Two roofs share a 60 m square, while the third straddles its edge.
+{
+  const centres = [12, 34, 60];
+  const towers = centres.map((x) => ({ h: 50, pts: rectangle(x - 5, 10, x + 5, 20) }));
+  const group = B.buildBuildings({ pack: { buildings: towers } });
+  const phases = centres.map(() => new Set());
+  for (const { geometry } of group.children) {
+    const { position, aBeaconPhase } = geometry.attributes;
+    if (!aBeaconPhase) continue;
+    assert.equal(aBeaconPhase.count, position.count);
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i);
+      const roof = centres.findIndex((cx) => Math.abs(x - cx) < 5);
+      assert.ok(roof >= 0);
+      phases[roof].add(aBeaconPhase.getX(i));
+    }
+  }
+  assert.deepEqual(
+    phases.map((set) => set.size),
+    [1, 1, 1],
+    "lamps on each roof flash together",
+  );
+  assert.equal(new Set(phases.flatMap((s) => [...s])).size, centres.length, "neighbouring roofs flash separately");
+}
 // shader patches on walls and roofs
 const wallMesh = buildings.children.find((m) => m.material.customProgramCacheKey().endsWith("-block"));
 const wall = patched(wallMesh.material).fragmentShader;
@@ -720,10 +790,9 @@ assert.ok(!wall.includes("#include <map_fragment>"), "the facade map chunk is re
 const flat = buildings.children.find((m) => m.material.customProgramCacheKey().includes("roof-ponding"));
 assert.ok(flat, "flat roofs take the ponding hook");
 assert.match(patched(flat.material).fragmentShader, /pond = pondWet/);
-const detail = buildings.children.filter((m) => m.material.userData.surface === "roof" && !m.material.map);
 const canvas = new THREE.Color(0xefe9dc);
 let creamTriangles = 0;
-for (const m of detail) {
+for (const m of details(buildings)) {
   const c = m.geometry.getAttribute("color");
   const index = m.geometry.index;
   for (let corner = 0; corner < (index?.count ?? c.count); corner += 3) {

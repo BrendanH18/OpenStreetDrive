@@ -1,43 +1,19 @@
 // A stood-down emergency vehicle returns to its lane and ordinary driving, with its age advancing.
-// node --experimental-default-type=module scripts/test_emergency_stand_down.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle, FIRE_TRUCK } = await import("../static/js/sim/vehicle.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { EV_STAND_DOWN_S } = await import("../static/js/sim/emergency.js");
-const edge = {
+import { oneWay } from "./straight_roads.mjs";
+import { World } from "../static/js/sim/world.js";
+import { Vehicle, FIRE_TRUCK } from "../static/js/sim/vehicle.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { EV_STAND_DOWN_S } from "../static/js/sim/emergency.js";
+
+const { map } = oneWay({
   id: "main",
-  from: "a",
-  to: "b",
-  pts: [
-    [0, 0],
-    [400, 0],
-  ],
-  length: 400,
-  lanes: 1,
+  halfHeight: 40,
   lane_width: 3.5,
-  lane_offsets: [0],
   asphalt: [-5, 5],
   parking: [0, 0],
-  cls: "residential",
   limit: 11,
-  oneway: true,
-};
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-20, -40, 420, 40],
-  edges: [edge],
-  lanes: [{ edge: edge.id, idx: 0, pts: edge.pts }],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 400, y: 0 },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
 });
 for (const weather of ["dry", "rain", "snow"]) {
   const world = new World(map, { parked: 0, pedestrians: 0, weather, followingDistance: true });

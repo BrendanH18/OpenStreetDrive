@@ -1,15 +1,10 @@
-// Someone part-way across, up against a car that stopped across their way for them, walks round it.
-// Kitsilano city dry seed 1 (s1-1) timed out with a model driving: the car, turning right, braked for
-// someone stepping onto the walk and stopped with its body across it. They waited for the car to move and
-// the car waited for them to clear the walk, so both stood there for the rest of the drive. Now, after
-// ROUND_ACROSS_S, they go round its nearer end and the car drives on. Standing across a walk for less than
-// that (a queue moving up), a car is only waited for (scripts/test_pedestrian_stopped_car.mjs).
-// node --experimental-default-type=module scripts/test_pedestrian_standoff.mjs
+// Kitsilano dry s1-1. A car stopped across the walk and the pedestrian waited for each other
+// indefinitely.
 import assert from "./safe_assert.mjs";
-globalThis.document = { querySelector: () => null };
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { Crowd, Pedestrian, crosswalkConflict } = await import("../static/js/sim/pedestrians.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
+import { crossingWalker } from "./drive_setup.mjs";
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { Crowd, crosswalkConflict } from "../static/js/sim/pedestrians.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
 
 const PATH = [
   [-20, 0],
@@ -25,19 +20,7 @@ function standoff(npc) {
   const car = Object.assign(new Vehicle(0, 0, 0, 0), { id: "stopped" }),
     far = new Vehicle(300, 300, 0, 0);
   const cross = { node: null, from: [1.13, -4.4], to: [1.13, 13.8] };
-  const ped = new Pedestrian({
-    id: "walker",
-    x: 1.13,
-    y: -4.4,
-    psi: Math.PI / 2,
-    speed: 1.37,
-    v: 0,
-    phase: 0,
-    waiting: 0,
-    path: [{ p: cross.to, cross }],
-    crossing: cross,
-    home: true,
-  });
+  const ped = crossingWalker(cross, { speed: 1.37 });
   const crowd = Object.create(Crowd.prototype);
   Object.assign(crowd, { list: [ped], world: { t: 0, ego: npc ? far : car, npcs: npc ? [car] : [] } });
   let touched = false,

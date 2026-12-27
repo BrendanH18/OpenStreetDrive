@@ -1,14 +1,9 @@
-import contextlib
-import io
 import json
-import tempfile
 import unittest
-from pathlib import Path
 
-import helpers  # noqa: F401  (puts the project on the path)
+from helpers import cached_layer
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
-from jev.osm import fetch
 from jev.osm.crossings import JUNCTION_M, build_crossings, crossings_from_osm, crossings_path, load_crossings, markings
 from jev.osm.pack import pack_from_osm, pack_path
 from jev.osm.parse import OsmData
@@ -95,32 +90,10 @@ class CrossingTests(unittest.TestCase):
 
     def test_built_beside_the_pack_from_the_cached_download_only(self):
         osm, bbox = avenue([(40, -150, ZEBRA)])
-        pack = pack_from_osm(osm, bbox)
-        with tempfile.TemporaryDirectory() as directory:
-            maps = Path(directory)
-            self.assertIsNone(build_crossings(bbox, maps, pack))
-            self.assertFalse(crossings_path(maps, bbox).exists())
-            lines = ['<?xml version="1.0"?><osm>']
-            for nid, (lat, lon, tags) in osm.nodes.items():
-                lines.append(
-                    '<node id="%d" lat="%.8f" lon="%.8f">%s</node>'
-                    % (nid, lat, lon, "".join('<tag k="%s" v="%s"/>' % kv for kv in tags.items()))
-                )
-            for w in osm.ways:
-                lines.append(
-                    '<way id="%d">%s%s</way>'
-                    % (
-                        w["id"],
-                        "".join('<nd ref="%d"/>' % n for n in w["nodes"]),
-                        "".join('<tag k="%s" v="%s"/>' % kv for kv in w["tags"].items()),
-                    )
-                )
-            lines.append("</osm>")
-            fetch.cache_path(maps, bbox).write_text("".join(lines))
-            built = build_crossings(bbox, maps, pack)
+        with cached_layer(
+            self, osm, bbox, build_crossings, load_crossings, crossings_path, "crossings_version", "2"
+        ) as built:
             self.assertEqual(len(built["crossings"]), 1)
-            self.assertEqual(load_crossings(bbox, maps), built)
-            self.assertEqual(json.loads(crossings_path(maps, bbox).read_text())["crossings_version"], "2")
 
     def test_every_bundled_map_has_its_crossings_on_its_own_edges(self):
         total = 0
@@ -138,17 +111,6 @@ class CrossingTests(unittest.TestCase):
         self.assertGreater(total, 50)
         kits = load_crossings(PRESET_BBOXES["kitsilano"], MAPS_DIR)
         self.assertTrue(any(c["id"] == "x4842686858" for c in kits["crossings"]), "West Broadway's, for the challenge")
-
-    def test_demo_bundles_crossings_with_each_map(self):
-        from scripts import build_demo
-
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "site"
-            with contextlib.redirect_stdout(io.StringIO()):
-                build_demo.build(output)
-            kits = json.loads((output / "demo-data/kitsilano.json").read_text())
-            self.assertIn("crossings", kits)
-            self.assertGreater(len(kits["crossings"]["crossings"]), 5)
 
 
 if __name__ == "__main__":

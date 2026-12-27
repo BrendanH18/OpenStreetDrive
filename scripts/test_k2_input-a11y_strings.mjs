@@ -1,8 +1,3 @@
-// Localisation-ready strings (static/js/ui/strings.js) and the spoken readouts built from them
-// (announcer.js): placeholders, plurals, number formatting, pseudo-localisation, the status and
-// incident readouts, and a catalog check that every key the UI modules use exists, every key is
-// used and every call passes the placeholders its message needs.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_strings.mjs
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,6 +10,8 @@ const { MESSAGES, formatNumber, placeholders, pseudoLocalise, setLocale, setPseu
   "../static/js/ui/strings.js"
 );
 const { compassPoint, incidentsReadout, statusReadout } = await import("../static/js/ui/announcer.js");
+const { compassPoint: displayPoint } = await import("../static/js/ui/guidance.js");
+const { incidentFeedback } = await import("../static/js/ui/drive-assists.js");
 
 setLocale("en-CA");
 // Placeholders and unknown keys.
@@ -31,8 +28,8 @@ assert.equal(formatNumber(1500), "1,500");
 setLocale("de-DE");
 assert.equal(formatNumber(1500.5), "1.500,5");
 assert.equal(t("caption.siren", { distance: 1200 }), "Siren, 1.200 m");
-setLocale("not a locale!");
-assert.equal(formatNumber(2), "2", "a malformed locale keeps the last good one");
+assert.equal(setLocale("not a locale!"), "de-DE");
+assert.equal(formatNumber(1500.5), "1.500,5", "a malformed locale keeps the last good one");
 setLocale("en-CA");
 assert.equal(formatNumber(NaN), "");
 // Pseudo-localisation: accents, brackets, about 30% longer, placeholders intact.
@@ -49,71 +46,83 @@ assert.equal(
   statusReadout({ speedMps: 15, limitMps: 50 / 3.6, driver: "MANUAL", street: "W 4th Ave", heading: Math.PI / 2 }),
   "54 kilometres per hour, limit 50, over the limit. Manual driving. On W 4th Ave. Heading north.",
 );
-assert.equal(compassPoint(0), "east");
-assert.equal(compassPoint(Math.PI), "west");
-assert.equal(compassPoint(-Math.PI / 2), "south");
-assert.equal(compassPoint((3 * Math.PI) / 4), "north-west");
-assert.equal(compassPoint(2 * Math.PI + 0.1), "east");
+const compass = {
+  E: "east",
+  NE: "north-east",
+  N: "north",
+  NW: "north-west",
+  W: "west",
+  SW: "south-west",
+  S: "south",
+  SE: "south-east",
+};
+const points = Object.keys(compass);
+assert.equal(compassPoint(Math.PI / 8), "east");
+for (const [i, point] of points.entries()) {
+  const tie = ((2 * i + 1) * Math.PI) / 8;
+  for (const wrap of [-2 * Math.PI, 0, 2 * Math.PI]) {
+    const heading = tie + wrap;
+    assert.equal(compassPoint((i * Math.PI) / 4 + wrap), compass[point]);
+    assert.equal(displayPoint(heading - 1e-8), point);
+    assert.equal(displayPoint(heading + 1e-8), points[(i + 1) % 8]);
+    for (const angle of [heading - 1e-8, heading, heading + 1e-8])
+      assert.equal(compassPoint(angle), compass[displayPoint(angle)], String(angle));
+  }
+}
+assert.equal(displayPoint(NaN), "");
 assert.equal(compassPoint(NaN), "");
 assert.equal(statusReadout({ heading: NaN }), "No driving status yet.");
 // The incidents readout (a second K).
 assert.equal(incidentsReadout({}), "No incidents this drive.");
 assert.equal(
-  incidentsReadout({ collisions: 1, red_lights_run: 2, stop_signs_run: 0, failed_to_yield: 1, off_road_s: 4.4 }, 3),
-  "This drive: 1 collision, 3 kerb strikes, 2 red lights run, 1 failure to yield, 4 seconds off the road.",
+  incidentsReadout({ collisions: 1, red_lights_run: 2, stop_signs_run: 1, failed_to_yield: 1, off_road_s: 4.4 }, 3),
+  "This drive: 1 collision, 3 kerb strikes, 2 red lights run, 1 missed stop, 1 failure to yield, 4 seconds off the road.",
 );
 assert.equal(
-  incidentsReadout({ off_road_s: 0.4 }),
+  incidentsReadout({ stop_signs_run: 0, off_road_s: 0.4 }),
   "No incidents this drive.",
   "under a second off the road is not read",
 );
 
-// The catalog check: every literal t("…") key exists with the placeholders it is given, every
-// template prefix t(`prefix.${…}`) has keys, and every key is reachable.
+// Expand only the possible keys of each t() call. In particular, an incident cannot use any
+// arbitrary caption, and a string elsewhere in the UI is not a translation request.
+const family = (prefix, names) => names.map((name) => `${prefix}.${name}`);
+const sides = ["left", "right"];
+const dynamic = {
+  compass: points.map((point) => `compass.${point.toLowerCase()}`),
+  device: family("device", ["keyboard", "gamepad", "wheel", "touch", "tilt"]),
+  turn: family("turn", ["left", "right", "slight left", "slight right", "sharp_left", "sharp_right", "uturn"]),
+  "guide.signal": family("guide.signal", sides),
+  "caption.indicator": family("caption.indicator", sides),
+  caption: ["collision", "kerb_strike"].map((type) => `caption.${incidentFeedback({ type }).caption}`),
+  "announcer.js:key": family("count", ["collisions", "redLights", "stops", "yields"]),
+  "captions.js:key": ["caption.siren", "caption.siren.approaching", "caption.siren.leaving"],
+  "captions.js:own": family("caption", ["gong", "crossing", "tram", "bike", "doorOpen", "air", "goose", "bump"]),
+};
 const uiDir = fileURLToPath(new URL("../static/js/ui/", import.meta.url));
-const sources = readdirSync(uiDir)
-  .filter((f) => f.endsWith(".js"))
-  .map((f) => [f, readFileSync(uiDir + f, "utf8")]);
-const literal = new Set();
-const prefixes = new Set();
-for (const [file, text] of sources) {
-  for (const m of text.matchAll(/\bt\(\s*"([\w.]+)"\s*(?:,\s*\{([^}]*)\})?/g)) {
-    const key = m[1];
-    assert.ok(Object.hasOwn(MESSAGES, key), `${file} uses ${key}, which the catalog lacks`);
-    literal.add(key);
-    if (m[2] != null) {
-      const given = m[2]
-        .split(",")
-        .map((p) => p.trim().split(":")[0].trim())
-        .filter(Boolean)
-        .sort();
-      for (const name of placeholders(key)) assert.ok(given.includes(name), `${file}: ${key} needs {${name}}`);
-    }
-  }
-  // (a key built in a template: t(`turn.${dir}`), or one arm of a ternary: t(on ? `a.${x}` : "b"))
-  for (const m of text.matchAll(/`([a-z]+\.[\w.]*)\$\{/g)) prefixes.add(m[1]);
-  // (a key kept in a table and passed to t() later, as the incident counts are)
-  for (const m of text.matchAll(/"([a-z]+\.[\w.]+)"/g))
-    if (Object.hasOwn(MESSAGES, m[1]) && file !== "strings.js") literal.add(m[1]);
-  // (a ternary of two literal keys: t(on ? "a" : "b"))
-  for (const m of text.matchAll(/\bt\([^()]*\?\s*"([\w.]+)"\s*:\s*"([\w.]+)"/g)) {
-    for (const key of [m[1], m[2]]) {
-      assert.ok(Object.hasOwn(MESSAGES, key), `${file} uses ${key}, which the catalog lacks`);
-      literal.add(key);
+const used = new Set();
+const calls = /\bt\(\s*((?:[^,()`]|`[^`]+`)+?)\s*(?:,\s*(?:\{([^}]*)\}|(\w+)))?\s*,?\s*\)/g;
+for (const file of readdirSync(uiDir)) {
+  if (!file.endsWith(".js") || file === "strings.js") continue;
+  const text = readFileSync(uiDir + file, "utf8");
+  for (const [, expression, fields = "", variable] of text.matchAll(calls)) {
+    // A missing argument supplies no names. Only a variable argument has unknown names.
+    const given = fields.split(",").map((part) => part.split(":")[0].trim());
+    for (const arg of expression.split("?").at(-1).split(":")) {
+      const value = arg.trim();
+      const prefix = value.match(/^`([\w.]+)\.\$\{/)?.[1];
+      const keys = value.startsWith('"') ? [value.slice(1, -1)] : dynamic[prefix ?? `${file}:${value}`];
+      assert.ok(keys, `${file}: enumerate the keys of ${value}`);
+      for (const key of keys) {
+        assert.ok(Object.hasOwn(MESSAGES, key), `${file} uses ${key}, which the catalog lacks`);
+        used.add(key);
+        if (!variable)
+          for (const name of placeholders(key)) assert.ok(given.includes(name), `${file}: ${key} needs {${name}}`);
+      }
     }
   }
 }
-for (const prefix of prefixes)
-  assert.ok(
-    Object.keys(MESSAGES).some((key) => key.startsWith(prefix)),
-    `no catalog key starts with the template prefix ${prefix}`,
-  );
-// (keys built from parts elsewhere: `caption.${feedback.caption}` from incidentFeedback's names)
-const unused = Object.keys(MESSAGES).filter(
-  (key) => !literal.has(key) && ![...prefixes].some((prefix) => prefix && key.startsWith(prefix)),
-);
-assert.deepEqual(unused, [], `catalog keys nothing uses: ${unused.join(", ")}`);
-assert.ok(literal.size >= 30, `the UI reads at least 30 catalog keys (${literal.size})`);
+assert.deepEqual([...used].sort(), Object.keys(MESSAGES).sort(), "exact catalog of reachable keys");
 
 console.log(
   `Strings, plurals, numbers, pseudo-localisation, readouts and the ${Object.keys(MESSAGES).length}-key catalog check passed.`,

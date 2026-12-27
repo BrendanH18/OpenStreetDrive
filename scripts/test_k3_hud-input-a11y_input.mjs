@@ -1,6 +1,3 @@
-// Manual driving aids and the new keys (ui/manual-assists.js, ui/input.js, ui/gamepad.js), without
-// a browser.
-// node --experimental-default-type=module scripts/test_k3_hud-input-a11y_input.mjs
 import { PAD_ACTION_LABELS, assignButton, validateButtonActions } from "../static/js/ui/gamepad.js";
 import { Input, SHORTCUT_KEYS } from "../static/js/ui/input.js";
 import {
@@ -12,14 +9,9 @@ import {
   limitThrottle,
   speedSteer,
 } from "../static/js/ui/manual-assists.js";
-import assert from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
 globalThis.window = new EventTarget();
@@ -153,14 +145,10 @@ test("with no assist set the controls are exactly what was asked for", () => {
   assert.equal(input.assist, null);
   key("keydown", "w");
   key("keydown", "a");
-  assert.equal(input.throttle, 1);
-  assert.equal(input.left, 1);
-  assert.equal(input.rawThrottle, 1);
-  assert.equal(input.anyDriving, true);
+  assertFields(input, { throttle: 1, left: 1, rawThrottle: 1, anyDriving: true });
   key("keyup", "w");
   key("keyup", "a");
-  assert.equal(input.throttle, 0);
-  assert.equal(input.anyDriving, false);
+  assertFields(input, { throttle: 0, anyDriving: false });
   assert.equal(input.setAssist({ pedals: () => ({}) }), false); // (not a whole assist: refused)
   assert.equal(input.assist, null);
 });
@@ -181,9 +169,7 @@ test("an assist shapes what the car receives, and the raw request still shows wh
   state.limiter = false;
   state.speed = 10;
   assists.cruise.set(14);
-  assert.equal(input.throttle, 1);
-  assert.equal(input.rawThrottle, 0);
-  assert.equal(input.anyDriving, false);
+  assertFields(input, { throttle: 1, rawThrottle: 0, anyDriving: false });
   // (the brake pedal cancels cruise and reaches the car whole)
   key("keydown", "s");
   assert.equal(input.brake, 1);
@@ -205,5 +191,4 @@ test("a pad button can be given cruise control, focus mode, the last notice and 
   assert.equal(validateButtonActions({ ...changed, [button]: "warp" }).errors.length > 0, true);
 });
 
-console.log(`${passed} checks passed`);
 process.exit(0);

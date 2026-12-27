@@ -145,7 +145,6 @@ export class DriveRecorder {
       state,
       shared,
       night: context.world.visibility.night,
-      events: context.world.events.map((e) => ({ ...e })),
     };
     this.frames.push(frame);
     this.at = t;
@@ -214,8 +213,6 @@ export class DriveRecorder {
       rerouting: false,
       epoch: epoch + 1,
     });
-    // (a route round a closed road still to come is asked for again: sim/road-closures.js)
-    if (target.autopilot.detourRouting) target.autopilot.detourRouting = null;
     target.world.paused = true;
     target.world.visibility.setNight(frame.night);
     target.setDrive(state.drive);

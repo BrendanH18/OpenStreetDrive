@@ -2,6 +2,9 @@
 // shapes tint. Plain pixels, so it needs no canvas, no Three.js and no document: a worker paints it while the page
 // fetches the map (paint/pictures.js, render/paint-worker.js), or the yards paint it in steps.
 
+import { atlasHash as hash, atlasSequence as sequence, smoothstep as smooth } from "./noise.js";
+
+export { hash };
 export const CELL = 128,
   ATLAS = 512;
 // [column, row, columns] of each picture, rows counted from the bottom.
@@ -22,15 +25,6 @@ export const PICTURES = {
   daisy: [3, 3, 1],
 };
 
-export const hash = (x, y, seed) => {
-  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-const smooth = (a, b, x) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 const noise = (x, y, seed) => {
   const i = Math.floor(x),
     j = Math.floor(y),
@@ -40,16 +34,10 @@ const noise = (x, y, seed) => {
   const b = hash(i, j + 1, seed) * (1 - u) + hash(i + 1, j + 1, seed) * u;
   return a * (1 - v) + b * v;
 };
-// A repeatable sequence for laying out leaves and petals.
-function sequence(seed) {
-  let n = 0;
-  return () => hash(++n, seed, 977);
-}
 
 // The atlas as plain pixels, greys that the shapes tint, so it needs no canvas. In steps (slices.js).
 export function* atlasSteps() {
   const data = new Uint8ClampedArray(ATLAS * ATLAS * 4);
-  const at = (name) => PICTURES[name];
   const put = (px, py, red, green, blue, a) => {
     const i = (py * ATLAS + px) * 4;
     const k = a / 255;
@@ -59,7 +47,7 @@ export function* atlasSteps() {
     data[i + 3] = Math.max(data[i + 3], a);
   };
   const solid = (name, fn) => {
-    const [col, row, cols] = at(name);
+    const [col, row, cols] = PICTURES[name];
     for (let y = 0; y < CELL; y++)
       for (let x = 0; x < CELL * cols; x++) {
         const v = fn(x, y);
@@ -69,7 +57,7 @@ export function* atlasSteps() {
   };
   // An ellipse (a leaf or petal) with a vein of shade, kept inside its own picture.
   const leaf = (name, cx, cy, angle, long, wide, color, shade = 0.25) => {
-    const [col, row] = at(name);
+    const [col, row] = PICTURES[name];
     const c = Math.cos(angle),
       s = Math.sin(angle);
     const r = Math.ceil(long + 1);
@@ -222,7 +210,7 @@ export function* atlasSteps() {
   yield;
   // Fence pictures are 1 m wide and repeat across it.
   const openwork = (name, fn) => {
-    const [col, row] = at(name);
+    const [col, row] = PICTURES[name];
     for (let y = 0; y < CELL; y++)
       for (let x = 0; x < CELL; x++) {
         const [v, a] = fn(x, y);

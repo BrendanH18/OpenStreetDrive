@@ -83,21 +83,34 @@ const BEFORE_S = 5,
 export const SCENE_REACH_M = 48;
 // After a challenge springs its situation, how long to look for the closest you came to its actors.
 const UNFOLDS_S = 12;
+const CLEAN_GAP_M = 20;
 
 const box = (body, kind) => {
   const { center, heading, halfLength, halfWidth } = body.obb();
   return { id: body.id ?? null, kind, x: center[0], y: center[1], psi: heading, half: [halfLength, halfWidth] };
 };
 const near = (a, b, reach) => Math.abs(a.x - b.x) < reach && Math.abs(a.y - b.y) < reach;
-const kindOf = (npc) => npc.spec?.kind ?? npc.kind ?? "car";
+const actorBox = (npc) => box(npc, npc.spec?.kind ?? npc.kind ?? "car");
 
-function bodies({ world }) {
+// These actors are placed at setup. Their road encounter starts later and ends before
+// the reversing car joins ordinary traffic. Read the recorded phase, even on a manual drive.
+function stagedActors({ challenge, geese, driveways }) {
+  if (challenge?.gaggleId) {
+    const group = geese?.gaggles.find((g) => g.id === challenge.gaggleId);
+    return group?.phase === "crossing" ? group.geese : [];
+  }
+  if (challenge?.reverserId) {
+    const car = driveways?.cars.find((c) => c.id === challenge.reverserId);
+    return car?.phase === "out" || car?.phase === "pause" ? [car] : [];
+  }
+  return null;
+}
+
+function movingBodies(world, staged = null) {
   const ego = world.ego;
+  const moving = staged ? world.npcs.concat(staged) : world.npcs;
   return [
-    ...world.parked.list
-      .filter((c) => near(c, ego, SCENE_REACH_M + 6))
-      .map((c) => ({ ...box(c, kindOf(c)), parked: true })),
-    ...world.npcs.filter((n) => near(n, ego, SCENE_REACH_M + 6)).map((n) => box(n, kindOf(n))),
+    ...moving.filter((n) => near(n, ego, SCENE_REACH_M + 6)).map(actorBox),
     ...world.crowd.list.filter((p) => near(p, ego, SCENE_REACH_M)).map((p) => box(p, "person")),
   ];
 }
@@ -127,82 +140,116 @@ export function gapBetween(a, b) {
   return Math.min(...points(a).map((p) => reach(p, b)), ...points(b).map((p) => reach(p, a)));
 }
 
-// When a clean challenge drive met its situation, in seconds of the drive: the closest the car came to one of
-// the challenge's own actors soon after they were set off, or two seconds after when it has none. Null when
-// the recording does not hold that moment.
+// Find the closest approach during the recorded encounter. Ordinary triggers have a short
+// search window and a two-second fallback. A staged encounter must show its own actors.
 export function situationTime(frames) {
-  const start = frames.findIndex((frame) => frame.state.world.challenge?.triggered);
-  if (start < 1) return null;
-  const t0 = frames[start].t;
-  let best = null;
-  for (const { t, state } of frames.slice(start)) {
-    if (t > t0 + UNFOLDS_S) break;
-    const actors = bodies(state).filter((b) => !b.parked && String(b.id).startsWith("challenge"));
+  let at = null,
+    until = Infinity,
+    closest = Infinity;
+  for (const frame of frames) {
+    if (frame.t > until) break;
+    const { state } = frame;
+    const staged = stagedActors(state.world);
+    if (staged ? !staged.length : !state.world.challenge?.triggered) continue;
+    if (frame === frames[0]) return null; // the recording may have lost the start
+    if (!staged && at === null) {
+      until = frame.t + UNFOLDS_S;
+      at = state.drive.elapsed + 2;
+    }
+    const actors = staged
+      ? staged.map(actorBox)
+      : movingBodies(state.world).filter((b) => String(b.id).startsWith("challenge"));
     const ego = box(state.world.ego, "car");
-    const gap = Math.min(...actors.map((actor) => gapBetween(ego, actor)));
-    if (finite(gap) && (!best || gap < best.gap)) best = { gap, at_s: state.drive.elapsed };
+    for (const actor of actors) {
+      const gap = gapBetween(ego, actor);
+      if (gap < closest && (!staged || gap < CLEAN_GAP_M)) {
+        closest = gap;
+        at = state.drive.elapsed;
+      }
+    }
   }
-  return best?.at_s ?? frames[start].state.drive.elapsed + 2;
+  return at;
+}
+
+const elapsed = (frame) => frame.state.drive.elapsed;
+
+function checkpointNear(frames, at) {
+  const distance = (frame) => Math.abs(elapsed(frame) - at);
+  const nearest = frames.reduce((best, frame) => (distance(frame) < distance(best) ? frame : best));
+  return distance(nearest) <= 0.6 ? nearest : null;
 }
 
 // The moment as data: the car, its way there and what came next, and everyone near it. Null when this
 // session's recording does not hold it.
 export function momentScene(recorder, report, moment) {
-  if (!moment || reportIncidentTarget(recorder, report) === null) return null;
+  if (!moment || reportIncidentTarget(recorder, report, moment.incident ?? undefined) === null) return null;
   const { frames } = recorder;
-  const elapsed = (frame) => frame.state.drive.elapsed;
   let at = moment.incident?.at_s ?? null;
   if (moment.kind === "end") at = elapsed(frames.at(-1));
   if (moment.kind === "clean") at = situationTime(frames);
-  if (at === null || at < elapsed(frames[0]) - 0.6 || at > elapsed(frames.at(-1)) + 0.6) return null;
-  const index = frames.reduce((best, frame, i) => {
-    return Math.abs(elapsed(frame) - at) < Math.abs(elapsed(frames[best]) - at) ? i : best;
-  }, 0);
-  const { state, night } = frames[index];
+  const checkpoint = at === null ? null : checkpointNear(frames, at);
+  if (!checkpoint) return null;
+  const { world } = checkpoint.state;
   const place = (body) => [body.x, body.y];
   const span = (from, to) => frames.filter((frame) => elapsed(frame) >= from - 1e-6 && elapsed(frame) <= to + 1e-6);
   const middle = (frame) => frame.state.world.ego.center;
-  const you = box(state.world.ego, "car");
-  const others = bodies(state).map((other) => ({ ...other, gap: gapBetween(you, other) }));
+  const you = box(world.ego, "car");
+  const staged = stagedActors(world);
+  const others = [
+    ...world.parked.list
+      .filter((c) => near(c, world.ego, SCENE_REACH_M + 6))
+      .map((c) => ({ ...actorBox(c), parked: true })),
+    ...movingBodies(world, staged),
+  ].map((other) => ({ ...other, gap: gapBetween(you, other) }));
   // (the one it was about: the closest that moves or was hit, when it is close enough to matter)
-  const closest = others.filter((o) => !o.parked || o.gap < 0.4).sort((a, b) => a.gap - b.gap)[0];
-  const about = closest && closest.gap < (moment.kind === "clean" ? 20 : 8) ? closest : null;
+  const clean = moment.kind === "clean";
+  const subjects = others.filter((o) =>
+    clean && staged ? staged.some((a) => a.id === o.id) : !o.parked || o.gap < 0.4,
+  );
+  const closest = subjects.sort((a, b) => a.gap - b.gap)[0];
+  const about = closest && closest.gap < (clean ? CLEAN_GAP_M : 8) ? closest : null;
   const trail = [];
   if (about?.id != null)
     for (const frame of span(at - BEFORE_S, at)) {
-      const { npcs, crowd } = frame.state.world;
-      const same = [...npcs, ...crowd.list].find((body) => body.id === about.id);
+      const w = frame.state.world;
+      const same = [...w.npcs, ...w.crowd.list, ...(stagedActors(w) ?? [])].find((body) => body.id === about.id);
       if (same) trail.push(same.center ?? place(same));
     }
   return {
     at_s: at,
     you,
-    braking: state.world.ego.a < -1.5,
-    speed: Math.abs(state.world.ego.v),
+    braking: world.ego.a < -1.5,
+    speed: Math.abs(world.ego.v),
     hit: moment.incident?.type === failureIncidentType("collision"),
     before: span(at - BEFORE_S, at).map(middle),
     after: span(at, at + AFTER_S).map(middle),
     others: others.map((other) => ({ ...other, about: other === about })),
     trail,
-    night,
-    weather: state.world.weather,
+    night: checkpoint.night,
+    weather: world.weather,
   };
 }
 
-// The whole drive from above: the route, and where along it each timed event happened. Null without the
-// recording of this session (a saved report keeps no route).
+// The last planned route and the car's recorded positions near timed events. The odometer also
+// counts reversing and driving on earlier routes, so it cannot locate a missing checkpoint.
 export function routeScene(recorder, report) {
   if (reportIncidentTarget(recorder, report) === null) return null;
   // (the route is put away once the car has arrived)
-  const world = recorder.frames.findLast((frame) => frame.state.world.route?.pts?.length > 1)?.state.world;
+  const { frames } = recorder;
+  const world = frames.findLast((frame) => frame.state.world.route?.pts?.length > 1)?.state.world;
   if (!world) return null;
+  const last = frames.at(-1);
+  const marks = (report.incidents ?? []).flatMap((incident, i) => {
+    if (!eventful(incident) || reportIncidentTarget(recorder, report, incident) === null) return [];
+    const checkpoint = checkpointNear(frames, incident.at_s);
+    return checkpoint ? [{ number: i + 1, position: checkpoint.state.world.ego.center }] : [];
+  });
   return {
     route: world.route.pts,
-    end: world.ego.center,
+    end: last.state.world.ego.center,
     arrived: report.status === "arrived",
-    marks: (report.incidents ?? []).filter(eventful).map(({ type, at_m, at_s }) => ({ type, at_m, at_s })),
-    cum: world.route.cum,
-    night: recorder.frames.at(-1).night,
-    weather: world.weather,
+    marks,
+    night: last.night,
+    weather: last.state.world.weather,
   };
 }

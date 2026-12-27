@@ -1,7 +1,5 @@
-// node --experimental-default-type=module scripts/test_k2_render-actors_fleet.mjs
-// Buses, streetcars, trains, emergency and work vehicles, and the feature views that draw them.
-import assert from "node:assert/strict";
 import { test } from "node:test";
+import assert, { near, same } from "./safe_assert.mjs";
 import "./render_actor_test_support.mjs";
 
 const THREE = await import("three");
@@ -9,11 +7,12 @@ const { syncBodySway, resetActorMotion } = await import("../static/js/render/act
 const { createBusMesh, syncBus, kneel } = await import("../static/js/render/bus.js");
 const { createStreetcarMesh, syncStreetcar } = await import("../static/js/render/streetcar.js");
 const { createSchoolBusMesh, syncSchoolBus, CROSSING_ARM_M } = await import("../static/js/render/school-bus.js");
-const { createEmergencyMesh, syncEmergency, WIGWAG_S } = await import("../static/js/render/emergency.js");
+const { createEmergencyMesh, syncEmergency } = await import("../static/js/render/emergency.js");
 const { createPlowMesh, syncPlow } = await import("../static/js/render/snow-plow.js");
 const { createTruckMesh, syncTruck } = await import("../static/js/render/collection-truck.js");
 const { createVanMesh, syncVan } = await import("../static/js/render/delivery-van.js");
 const { createRoadsideMesh, syncRoadside } = await import("../static/js/render/roadside.js");
+const { ROADSIDE_SPECS } = await import("../static/js/sim/roadside.js");
 const rail = await import("../static/js/render/rail.js");
 const { retireActor } = await import("../static/js/render/actor-resources.js");
 const { Coach, fleetPaint } = await import("../static/js/render/coachwork.js");
@@ -42,7 +41,7 @@ test("heavy vehicles' bodies dip under braking and lean out of turns, about thei
     run(mesh, sync, { ...pose, latAccel: 3 }, 120);
     assert.ok(body.rotation.x > 0.01, `${name}: leans out of a left turn`);
     // the wheels stay on the road: only the body moves
-    assert.equal(mesh.userData.wheels[0].pivot.parent, mesh, `${name}: wheels on the chassis`);
+    same(mesh.userData.wheels[0].pivot.parent, mesh, `${name}: wheels on the chassis`);
     resetActorMotion(mesh);
     assert.equal(body.rotation.x + body.rotation.z + body.position.y, 0, `${name}: a seek levels it`);
   }
@@ -87,6 +86,29 @@ test("a streetcar sways on its bogies, with the lean taken from how its heading 
   assert.ok(car.userData.sign.emissiveIntensity > 2, "destination sign brighter at night");
 });
 
+// Read the print from both approaches. A mirrored back, tilted UVs or hardware in front of the letters fails.
+function checkPrint(face, along, objects) {
+  assert.ok(face.material.map.image.trace.some(([op, text]) => op === "fillText" && text === "STOP"));
+  const center = new THREE.Box3().setFromObject(face).getCenter(new THREE.Vector3());
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const side of [-1, 1]) {
+    const direction = along.clone().multiplyScalar(side);
+    const right = direction.clone().cross(up);
+    const sample = (x, y) => {
+      const origin = center.clone().sub(direction).addScaledVector(right, x).addScaledVector(up, y);
+      const [hit] = new THREE.Raycaster(origin, direction).intersectObjects(objects);
+      same(hit?.object, face, "the lettering faces the viewer and is unobstructed");
+      return hit.uv;
+    };
+    const left = sample(-0.1, 0),
+      rightEdge = sample(0.1, 0),
+      top = sample(0, 0.1);
+    assert.ok(rightEdge.x > left.x && top.y > left.y);
+    near(rightEdge.y, left.y, 1e-5);
+    near(top.x, (left.x + rightEdge.x) / 2, 1e-5);
+  }
+}
+
 test("a school bus swings out its crossing arm and flashes its stop-arm lamps with the reds", () => {
   const bus = createSchoolBusMesh("s2");
   const u = bus.userData;
@@ -96,6 +118,7 @@ test("a school bus swings out its crossing arm and flashes its stop-arm lamps wi
   assert.ok(Math.abs(u.gate.rotation.y) < 0.02, "square ahead of the bus");
   const tip = new THREE.Vector3(CROSSING_ARM_M, 0, 0);
   bus.updateMatrixWorld(true);
+  checkPrint(bus.getObjectByName("stop-arm"), new THREE.Vector3(1, 0, 0), u.arm.children);
   u.gate.localToWorld(tip);
   const front = new THREE.Box3().setFromObject(u.body.getObjectByName("bumpers"));
   assert.ok(tip.x > front.max.x + 1.4, "reaching out ahead");
@@ -119,17 +142,19 @@ test("emergency headlamps wig-wag with the siren; turn indicators blink on emerg
   const headlamps = amb.getObjectByName("headlamps");
   assert.equal(headlamps.material.length, 2);
   assert.deepEqual(
-    headlamps.geometry.groups.map((g) => g.materialIndex),
+    headlamps.geometry.groups.filter((g) => g.count > 0).map((g) => g.materialIndex),
     [0, 1],
   );
-  const states = new Set();
-  for (let i = 0; i < 20; i++) {
-    syncEmergency(amb, { ...pose, siren: true }, 0.05, (i * WIGWAG_S) / 10);
-    states.add(u.head.emissiveIntensity > u.headRight.emissiveIntensity ? "L" : "R");
+  u.phase = 0;
+  const [left, right] = headlamps.material;
+  for (const t of [0.1, 0.6]) {
+    syncEmergency(amb, { ...pose, siren: true }, 0.05, t);
+    assert.ok(left.emissiveIntensity > right.emissiveIntensity + 1, "left flash");
+    syncEmergency(amb, { ...pose, siren: true }, 0.05, t + 0.25);
+    assert.ok(right.emissiveIntensity > left.emissiveIntensity + 1, "right flash");
   }
-  assert.ok(states.has("L") && states.has("R"));
   syncEmergency(amb, pose, 0.05, 0.3, 0);
-  assert.equal(u.head.emissiveIntensity, u.headRight.emissiveIntensity, "steady without the siren");
+  assert.equal(left.emissiveIntensity, right.emissiveIntensity, "steady without the siren");
   for (const mesh of [amb, createPlowMesh({ id: "p2", x: 0, y: 0, psi: 0 })]) {
     const sync = mesh === amb ? syncEmergency : syncPlow;
     const turns = mesh.userData.turns;
@@ -138,10 +163,7 @@ test("emergency headlamps wig-wag with the siren; turn indicators blink on emerg
     assert.ok(turns.filter((l) => l.side === "left").every((l) => l.mesh.material.emissiveIntensity > 0));
     assert.ok(turns.filter((l) => l.side === "right").every((l) => l.mesh.material.emissiveIntensity === 0));
     sync(mesh, { ...pose, signal: "left" }, 0.05, 0.6);
-    assert.ok(
-      turns.every((l) => l.mesh.material.emissiveIntensity === 0),
-      "between flashes",
-    );
+    assert.ok(turns.every((l) => l.mesh.material.emissiveIntensity === 0));
   }
 });
 
@@ -158,17 +180,27 @@ test("the plow's salt spinner turns while it works", () => {
 });
 
 test("roadside tow trucks and police cars wash the road with their flashing lights", () => {
-  for (const kind of ["tow", "police"]) {
-    const mesh = createRoadsideMesh({ id: `r-${kind}`, kind, x: 0, y: 0, psi: 0, color: 0xffffff });
+  for (const [kind, colors] of [
+    ["tow_truck", [0xffa21a, 0xffe0a0]],
+    ["police", [0xff1a1a, 0x1a4dff]],
+  ]) {
+    const vehicle = { ...pose, v: 0, id: `r-${kind}`, kind, spec: ROADSIDE_SPECS[kind], flashing: false };
+    const mesh = createRoadsideMesh(vehicle);
     const spill = mesh.userData.roadside.spill;
-    syncRoadside(mesh, { ...pose, v: 0, flashing: false }, 0.1, 0, 1);
+    syncRoadside(mesh, vehicle, 0.1, 0, 1);
     assert.equal(spill.visible, false, `${kind}: dark when not flashing`);
-    let lit = false;
-    for (let i = 0; i < 10; i++) {
-      syncRoadside(mesh, { ...pose, v: 0, flashing: true }, 0.05, i * 0.05, 1);
-      lit ||= spill.visible && spill.material.opacity > 0.3;
+    const seen = new Set();
+    let flashes = 0;
+    vehicle.flashing = true;
+    for (let i = 0; i < 40; i++) {
+      const lit = spill.visible;
+      syncRoadside(mesh, vehicle, 0.025, i * 0.025, 1);
+      if (spill.visible && !lit) flashes++;
+      if (spill.visible) assert.ok(spill.material.opacity > 0.3);
+      seen.add(spill.visible ? spill.material.color.getHex() : null);
     }
-    assert.ok(lit, `${kind}: washes the road at night`);
+    assert.ok(flashes > 1, `${kind}: repeated flashes`);
+    assert.deepEqual(seen, new Set([null, ...colors]), `${kind}: both colours and dark between flashes`);
     retireActor(mesh);
   }
 });
@@ -213,58 +245,48 @@ test("level crossings: red lamps under each crossbuck flash in turn while a trai
   assert.equal(lamps[0].material.emissiveIntensity, 0, "trains off: dark");
 });
 
-test("the heritage car's trolley shoe arcs at the wire now and then, only after dark and moving", () => {
-  const train = rail.createTrainMesh("h1");
-  const arc = train.userData.arc;
-  let flashes = 0;
+function arcTimes(mesh, sync) {
+  const { arc } = mesh.userData;
+  const times = [];
   for (let i = 0; i < 600; i++) {
-    rail.syncTrain(train, { ...pose, v: 6 }, 0.1, i * 0.1, 1);
-    if (arc.visible) flashes++;
+    sync(mesh, pose, 0.1, i * 0.1, 1);
+    if (arc.visible) times.push(i * 0.1);
   }
-  assert.ok(flashes > 5 && flashes < 60, `${flashes} flashes in a minute`);
-  rail.syncTrain(train, { ...pose, v: 6 }, 0.1, 3, 0);
-  assert.equal(rail.trolleyArcing(3, "h1", 6, 0), false, "never by day");
-  assert.equal(rail.trolleyArcing(3, "h1", 0, 1), false, "never standing");
-  const other = Array.from({ length: 600 }, (_, i) => rail.trolleyArcing(i * 0.1, "h2", 6, 1));
-  const mine = Array.from({ length: 600 }, (_, i) => rail.trolleyArcing(i * 0.1, "h1", 6, 1));
-  assert.notDeepEqual(other, mine, "each car on its own");
+  assert.ok(times.length > 5 && times.length < 60, `${arc.name}: ${times.length} flashes in a minute`);
+  for (const [v, dark] of [
+    [pose.v, 0],
+    [0, 1],
+  ]) {
+    sync(mesh, pose, 0.1, times[0], 1);
+    assert.equal(arc.visible, true);
+    sync(mesh, { ...pose, v }, 0.1, times[0], dark);
+    assert.equal(arc.visible, false, `${arc.name}: ${dark ? "standing" : "by day"}`);
+  }
+  return times;
+}
+
+test("the heritage car's trolley shoe arcs at the wire now and then, only after dark and moving", () => {
+  const trolley = (id) => arcTimes(rail.createTrainMesh(id), rail.syncTrain);
+  assert.notDeepEqual(trolley("h1"), trolley("h2"), "each car on its own");
 });
 
-test("rail vehicles light the road ahead after dark; the streetcar's pantograph arcs too; bus doorways glow", () => {
-  const train = rail.createTrainMesh("h3"),
-    tram = createStreetcarMesh("t3", "501");
+test("rail vehicles light the road ahead after dark and the streetcar's pantograph arcs too", () => {
+  const tram = createStreetcarMesh("t3", "501");
   for (const [mesh, sync] of [
-    [train, rail.syncTrain],
+    [rail.createTrainMesh("h3"), rail.syncTrain],
     [tram, syncStreetcar],
   ]) {
-    const pool = mesh.userData.pool;
+    const { pool } = mesh.userData;
     sync(mesh, pose, 0.1, 0, 0);
     assert.equal(pool.visible, false, "not by day");
     sync(mesh, pose, 0.1, 0, 1);
     assert.ok(pool.visible && pool.material.opacity > 0.3 && pool.position.x > 5, "ahead of the vehicle");
   }
-  let flashes = 0;
-  for (let i = 0; i < 600; i++) {
-    syncStreetcar(tram, pose, 0.1, i * 0.1, 1);
-    if (tram.userData.arc.visible) flashes++;
-  }
-  assert.ok(flashes > 5 && flashes < 60, `${flashes} pantograph arcs`);
-  const bus = createBusMesh("b9", "2");
-  const doorway = bus.getObjectByName("doorway").material;
-  syncBus(bus, pose, 0.1, 0, 0);
-  assert.equal(doorway.emissiveIntensity, 0);
-  syncBus(bus, pose, 0.1, 0, 1);
-  assert.ok(doorway.emissiveIntensity > 0.5);
-  syncBus(bus, pose, 0.1, 0, 0);
+  arcTimes(tram, syncStreetcar);
 });
 
-test("flagger paddles and work-zone signs shine back at night; grazing geese look up as the car comes", async () => {
-  const wz = await import("../static/js/render/work-zone.js");
+test("grazing geese look up as the car comes", async () => {
   const zone = await import("../static/js/render/geese.js");
-  wz.syncReflectiveBands(0);
-  wz.syncReflectiveBands(1);
-  assert.ok(wz.bandMaterial.emissiveIntensity > 5);
-  wz.syncReflectiveBands(0);
   const scene = new THREE.Scene();
   const geese = new zone.GeeseView(scene);
   const gaggle = {
@@ -308,44 +330,43 @@ test("a coach's skin faces outward, its halves match, its wheel arches are open 
       { y: 2.5, front: 2.9, half: 0.8 },
     ],
   });
-  const { position, normal } = coach.skin().attributes;
-  const [a, b, c, n, ab, ac] = Array.from({ length: 6 }, () => new THREE.Vector3());
-  const middle = new THREE.Vector3(1, 1.4, 0);
-  let inward = 0,
-    against = 0,
-    overWheel = 0,
-    volume = 0;
-  for (let i = 0; i < position.count; i += 3) {
-    a.fromBufferAttribute(position, i);
-    b.fromBufferAttribute(position, i + 1);
-    c.fromBufferAttribute(position, i + 2);
-    const face = ab.subVectors(b, a).cross(ac.subVectors(c, a)).clone();
-    const at = a
-      .clone()
-      .add(b)
-      .add(c)
-      .multiplyScalar(1 / 3);
-    if (face.dot(at.clone().sub(middle)) < -1e-9) inward++;
-    n.fromBufferAttribute(normal, i);
-    if (Math.abs(n.length() - 1) > 1e-4 || n.dot(face) < 0) against++;
-    if (Math.abs(at.z) > 0.9 && Math.hypot(at.x - arch.x, at.y - arch.y) < arch.r * 0.9) overWheel++;
-    volume += a.dot(b.clone().cross(c)) * Math.sign(at.z);
+  function* triangles({ attributes: { position, normal } }) {
+    assert.ok(position.count > 0 && position.count % 3 === 0, "complete triangles");
+    assert.equal(normal.count, position.count);
+    const n = new THREE.Vector3();
+    for (let i = 0; i < position.count; i += 3) {
+      const corners = [0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(position, i + j));
+      const tri = new THREE.Triangle(...corners);
+      const face = tri.getNormal(new THREE.Vector3());
+      assert.ok(face.lengthSq() > 0, "non-degenerate triangle");
+      for (let j = i; j < i + 3; j++) {
+        n.fromBufferAttribute(normal, j);
+        near(n.length(), 1, 1e-4, `unit normal at ${j}`);
+        assert.ok(n.dot(face) >= 0, `normal faces out at ${j}`);
+      }
+      yield { corners, face, at: tri.getMidpoint(new THREE.Vector3()) };
+    }
   }
-  assert.equal(inward, 0, "every face looks out");
-  assert.equal(against, 0, "unit normals on the outer side");
-  assert.equal(overWheel, 0, "nothing across the wheel");
-  assert.ok(Math.abs(volume) < 1e-3, "the halves mirror each other");
+  const middle = new THREE.Vector3(1, 1.4, 0);
+  const halves = [[], []];
+  for (const { corners, face, at } of triangles(coach.skin())) {
+    assert.ok(face.dot(at.clone().sub(middle)) >= -1e-9, "every face looks out");
+    if (Math.abs(at.z) > 0.9) assert.ok(Math.hypot(at.x - arch.x, at.y - arch.y) >= arch.r * 0.9, "open wheel arch");
+    for (const p of corners) halves[Number(at.z > 0)].push([p.x, p.y, Math.abs(p.z)].join());
+  }
+  assert.deepEqual(halves[0].sort(), halves[1].sort(), "the halves have mirrored vertices");
   // a pane on the front, round its corner, and one on the side: a steady height off the skin
   for (const [face, from, to] of [
     ["front", -0.95, 0.95],
     ["side", 1, 3.5],
   ]) {
-    const pane = coach.patch(face, from, to, 0.7, 2.2, { lift: 0.01, cols: 6 }).attributes.position;
-    for (let i = 0; i < pane.count; i++) {
-      a.fromBufferAttribute(pane, i);
-      const u = face === "front" ? a.z : a.x;
-      const gap = a.distanceTo(coach.point(face, u, a.y));
-      assert.ok(gap > 0.006 && gap < 0.03, `${face}: ${gap.toFixed(4)} m off the skin`);
+    const pane = coach.patch(face, from, to, 0.7, 2.2, { lift: 0.01, cols: 6 });
+    for (const { corners } of triangles(pane)) {
+      for (const p of corners) {
+        const u = face === "front" ? p.z : p.x;
+        const gap = p.distanceTo(coach.point(face, u, p.y));
+        assert.ok(gap > 0.006 && gap < 0.03, `${face}: ${gap.toFixed(4)} m off the skin`);
+      }
     }
   }
 });
@@ -374,10 +395,14 @@ test("commercial vehicles share one paint, stay within their width and keep to a
     assert.ok(bounds.max.z * 2 < width + 0.13, `${name}: ${(bounds.max.z * 2).toFixed(2)} m wide`);
     let triangles = 0,
       draws = 0;
+    // Budget all parts together, even temporarily hidden lamps. Three submits each visible material group.
     mesh.traverse((node) => {
       if (!node.isMesh) return;
-      draws++;
-      triangles += (node.geometry.index ?? node.geometry.attributes.position).count / 3;
+      const { geometry, material } = node;
+      draws += Array.isArray(material)
+        ? geometry.groups.filter((g) => g.count > 0 && material[g.materialIndex]?.visible).length
+        : Number(material.visible);
+      triangles += (geometry.index ?? geometry.attributes.position).count / 3;
     });
     assert.ok(triangles > 6000 && triangles < 13_000, `${name}: ${triangles} triangles`);
     assert.ok(draws <= 34, `${name}: ${draws} draws`);

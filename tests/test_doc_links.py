@@ -1,16 +1,12 @@
 """Check repository docs and pin the link checker's interpretation of GitHub headings."""
 
 import unittest
-import contextlib
-import io
 import json
 import subprocess
 import sys
-import tempfile
-from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 from scripts import build_demo, demo_doc_links as docs
 
 
@@ -43,6 +39,13 @@ also [missing](two.md) -->
 [keep](actual.md)
 """
         self.assertEqual(list(docs.links(text)), [docs.Link(11, "actual.md")])
+
+    def test_code_and_comments_cannot_start_one_another(self):
+        for literal, line in (("```md\n<!--\n```", 4), ("    <!--", 2), ("`<!--`", 2), ("<!--\n```\n-->", 4)):
+            with self.subTest(literal=literal):
+                text = f"{literal}\n[missing](lost.md)\n# Still visible"
+                self.assertEqual(list(docs.links(text)), [docs.Link(line, "lost.md")])
+                self.assertEqual(docs.anchors(text), {"still-visible"})
 
     def test_link_destinations_keep_path_syntax(self):
         text = (
@@ -121,72 +124,83 @@ New chapter
 
 class RepositoryLinkChecks(unittest.TestCase):
     def test_repository_resolution_and_diagnostics(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "docs").mkdir()
-            (root / "docs/README.md").write_text("# Inside\n", encoding="utf-8")
-            (root / "docs/target.md").write_text("\ufeff# Actual anchor\n", encoding="utf-8")
-            (root / "docs/sample.html").write_text("<span id='MixedCase'></span>", encoding="utf-8")
-            (root / "docs/code.js").write_text("one\ntwo\nthree", encoding="utf-8")
-            src = root / "README.md"
-            src.write_text(
-                "[good](docs/target.md?tab=docs#actual-anchor)\n"
-                "[directory](docs/#inside)\n"
-                "[good](docs/sample.html#MixedCase)\n"
-                "[good](docs/code.js#L1-L3)\n"
-                "[case](docs/Target.md)\n"
-                "[anchor](docs/target.md#actal-anchor)\n"
-                "[bounds](docs/code.js#L2-L4)\n"
-                "[reversed](docs/code.js#L3-L2)\n"
-                "[bad encoding](docs/%zz.md)\n"
-                "[invalid UTF8](docs/%fe.md)\n"
-                "[control](docs/%00.md)\n"
-                "[backslash](docs/%5C.md)\n"
-                "[encoded slash](%2Fdocs/target.md)\n"
-                "[outside](../unrelated.md)\n"
-                "[no file](unknown.md)\n"
-                "[bad hash](docs/sample.html#mixedcase)\n"
-                "[external](https://example.invalid/docs/)\n"
-                "[live app](/bench)\n",
-                encoding="utf-8",
-            )
-            found = docs.check(root)
-            self.assertEqual([item.line for item in found], list(range(5, 17)))
-            self.assertEqual(found[0].suggestion, "target.md")
-            self.assertEqual(found[1].suggestion, "#actual-anchor")
-            self.assertEqual(found[8].reason, "encoded absolute path")
-            self.assertEqual(found[9].reason, "link leaves the repository")
-            self.assertEqual(found[10].reason, "no such file")
+        root = helpers.temp_dir(self)
+        (root / "docs").mkdir()
+        (root / "docs/README.md").write_text("# Inside\n", encoding="utf-8")
+        (root / "docs/target.md").write_text("\ufeff# Actual anchor\n", encoding="utf-8")
+        (root / "docs/sample.html").write_text("<span id='MixedCase'></span>", encoding="utf-8")
+        (root / "docs/code.js").write_text("one\ntwo\nthree", encoding="utf-8")
+        src = root / "README.md"
+        src.write_text(
+            "[good](docs/target.md?tab=docs#actual-anchor)\n"
+            "[directory](docs/#inside)\n"
+            "[good](docs/sample.html#MixedCase)\n"
+            "[good](docs/code.js#L1-L3)\n"
+            "[case](docs/Target.md)\n"
+            "[anchor](docs/target.md#actal-anchor)\n"
+            "[bounds](docs/code.js#L2-L4)\n"
+            "[reversed](docs/code.js#L3-L2)\n"
+            "[bad encoding](docs/%zz.md)\n"
+            "[invalid UTF8](docs/%fe.md)\n"
+            "[control](docs/%00.md)\n"
+            "[backslash](docs/%5C.md)\n"
+            "[encoded slash](%2Fdocs/target.md)\n"
+            "[outside](../unrelated.md)\n"
+            "[no file](unknown.md)\n"
+            "[bad hash](docs/sample.html#mixedcase)\n"
+            "[external](https://example.invalid/docs/)\n"
+            "[live app](/bench)\n",
+            encoding="utf-8",
+        )
+        found = docs.check(root)
+        self.assertEqual([item.line for item in found], list(range(5, 17)))
+        self.assertEqual(found[0].suggestion, "target.md")
+        self.assertEqual(found[1].suggestion, "#actual-anchor")
+        self.assertEqual(found[8].reason, "encoded absolute path")
+        self.assertEqual(found[9].reason, "link leaves the repository")
+        self.assertEqual(found[10].reason, "no such file")
 
     def test_discovers_root_and_issue_template_docs(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / ".github/ISSUE_TEMPLATE").mkdir(parents=True)
-            for name in ("CHANGELOG.md", ".github/ISSUE_TEMPLATE/report.md"):
-                (root / name).write_text("[missing](unknown.md)", encoding="utf-8")
-            self.assertEqual(
-                [item.file for item in docs.check(root)], [".github/ISSUE_TEMPLATE/report.md", "CHANGELOG.md"]
-            )
+        root = helpers.temp_dir(self)
+        (root / ".github/ISSUE_TEMPLATE").mkdir(parents=True)
+        for name in ("CHANGELOG.md", ".github/ISSUE_TEMPLATE/report.md"):
+            (root / name).write_text("[missing](unknown.md)", encoding="utf-8")
+        self.assertEqual([item.file for item in docs.check(root)], [".github/ISSUE_TEMPLATE/report.md", "CHANGELOG.md"])
 
-    def test_cli_annotations_escape_the_fields_and_return_failure(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "notes,release.md"
-            source.write_text("[broken](not%20available.md)\n", encoding="utf-8")
-            output = io.StringIO()
-            with patch.object(build_demo, "ROOT", root), contextlib.redirect_stdout(output):
-                self.assertEqual(build_demo.main(["--format", "github", "--check-docs", str(source)]), 1)
-            self.assertIn("::error file=notes%2Crelease.md,line=1::", output.getvalue())
-            self.assertIn("not%2520available.md", output.getvalue())
+    def test_cli_annotation_escapes_the_missing_clickable_image_on_its_own_line(self):
+        root = helpers.temp_dir(self)
+        source = root / "notes,release.md"
+        (root / "view.jpg").touch()
+        text = """[
+![street](not%20available.jpg)
+](https://example.org)
+[![view](view.jpg)][photo]
+[photo]: view.jpg
+"""
+        source.write_text(text, encoding="utf-8")
+        self.assertCountEqual(
+            docs.links(text),
+            [
+                docs.Link(1, "https://example.org"),
+                docs.Link(2, "not%20available.jpg"),
+                docs.Link(4, "view.jpg"),
+                docs.Link(5, "view.jpg"),
+            ],
+        )
+        with patch.object(build_demo, "ROOT", root):
+            code, out, _ = helpers.run(build_demo.main, "--format", "github", "--check-docs", str(source))
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("::error"), 1)
+        self.assertIn("::error file=notes%2Crelease.md,line=2::", out)
+        self.assertIn("not%2520available.jpg", out)
 
     def test_unreadable_document_does_not_hide_other_failures(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "bad.md").write_bytes(b"\xff")
-            (root / "other.md").write_text("[missing](unknown.md)", encoding="utf-8")
-            findings = docs.check(root)
-            self.assertIn("could not read document", findings[0].reason)
-            self.assertEqual(findings[1].reason, "no such file")
+        root = helpers.temp_dir(self)
+        (root / "bad.md").write_bytes(b"\xff")
+        (root / "other.md").write_text("[missing](unknown.md)", encoding="utf-8")
+        findings = docs.check(root)
+        self.assertIn("could not read document", findings[0].reason)
+        self.assertEqual(findings[1].reason, "no such file")
 
     def test_cli_can_check_one_file_and_emit_json(self):
         cli = [sys.executable, str(docs.ROOT / "scripts/build_demo.py")]

@@ -144,8 +144,8 @@ def _json_safe(value, depth=0):
 
 
 class SpendGuard:
-    """Per-process budget and rate limit for live calls. One guard is shared by Jev and every
-    configured LLM endpoint (jev/llm.py), so JEV_FSD_BUDGET_USD and JEV_FSD_RPM cap them together.
+    """Live models share the server's JEV_FSD_BUDGET_USD budget and, by default, JEV_FSD_RPM.
+    An endpoint's own rpm replaces the shared rate limit. Zero disables that endpoint's rate limit.
     `record` takes any result with `input_tokens` and `cost_usd` (and optionally `output_tokens`)."""
 
     def __init__(self, budget_usd: float = 2.0, rpm: int = 120):

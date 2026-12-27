@@ -506,12 +506,6 @@ export function buildSurroundings(map) {
     const wn = new Float32Array(wpos.length);
     for (let i = 1; i < wn.length; i += 3) wn[i] = 1;
     wgeo.setAttribute("normal", new THREE.BufferAttribute(wn, 3));
-    const wuv = new Float32Array((wpos.length / 3) * 2);
-    for (let i = 0, j = 0; i < wpos.length; i += 3, j += 2) {
-      wuv[j] = wpos[i] / 60;
-      wuv[j + 1] = wpos[i + 2] / 60;
-    }
-    wgeo.setAttribute("uv", new THREE.BufferAttribute(wuv, 2));
     // The open sea: rippled, moving water that mirrors the sky (water.js), lighter and greener over
     // the sandy shallows off the beaches (aShore: how far a vertex is from land, out to SEA_SHALLOWS_M).
     const shore = new Float32Array(wpos.length / 3);
@@ -660,7 +654,6 @@ export function buildSurroundings(map) {
         sx: 22 + hash01(k, 6) * 16,
         sy: h,
         sz: 22 + hash01(k, 7) * 16,
-        rot: 0,
         color: glassy
           ? [0x5d7a86, 0x6f8793, 0x4d6470, 0x7d949c][Math.floor(hash01(k, 8) * 4)]
           : [0xd8d4cc, 0xb8b2a6, 0x9aa0a6, 0xc9bfae][Math.floor(hash01(k, 9) * 4)],
@@ -681,7 +674,6 @@ export function buildSurroundings(map) {
       forest.push({
         x: px,
         y: py,
-        z: s * 1.2,
         sx: s,
         sy: s * 1.9,
         sz: s,
@@ -703,7 +695,7 @@ export function buildSurroundings(map) {
   const radius = 1 / distant.boundingBox.max.y;
   distant.scale(radius, radius, radius);
   rootedCrown(distant, -0.9);
-  const cone = new THREE.ConeGeometry(1, 1, 7).translate(0, 0, 0);
+  const cone = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
   // Houses, apartment blocks and downtown towers: one facade material, the pattern per instance.
   const buildings = [...houses, ...blocks, ...towers];
   scatter(

@@ -25,10 +25,11 @@
 // With the option off nothing here is built, stepped or drawn from a random stream: no geese, and
 // `world.obstaclesNear`, sensing and traffic see nothing new.
 
-import { CAR, comfort } from "./vehicle.js";
+import { CAR, Vehicle, comfort } from "./vehicle.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { rng } from "../common.js";
-import { obbOverlap } from "./collision.js";
+import { boxGap, obbOverlap, pointBoxDist } from "./collision.js";
+import { releaseSlot, reserveAvailableSlots } from "./parking.js";
 import { GUTTER, CURB, streetOf } from "../map/streets.js";
 
 // An adult Canada goose and a gosling, as obstacles (beak to tail, across the body).
@@ -219,6 +220,18 @@ export function onRoadway(g, o) {
   return o.u > g.geo.uIn - OFF_M && o.u < g.geo.uOut + OFF_M;
 }
 
+function parkedAcross(parked, corridor, bays) {
+  return (
+    bays.some((b) => b.occupant || b.reserved) ||
+    parked.near(...corridor.center, corridor.halfLength + 6).some((v) => obbOverlap(corridor, v.obb()))
+  );
+}
+
+function releaseBays(g) {
+  for (const bay of g.bays) releaseSlot(bay, g);
+  g.bays.length = 0;
+}
+
 export class Geese {
   constructor(world, { enabled = false, seed = 1 } = {}) {
     this.world = world;
@@ -260,11 +273,29 @@ export class Geese {
   place({ edge, s, sigma, tilt = 0 }, geese, { trigger = null, routeS = null, id = null, keep = false } = {}) {
     const geo = crossingGeometry(this.world.map, edge, s, sigma, tilt);
     if (!geo) return null;
+    const corridor = {
+      center: geo.mid,
+      heading: geo.heading,
+      halfLength: (geo.uOut - geo.uIn) / 2 + CORRIDOR_PAD_M,
+      halfWidth: CORRIDOR_M,
+    };
+    // Keep a car from taking either kerb while the file is in the road.
+    const parked = this.world.parked,
+      reach = corridor.halfLength + 6;
+    const bays = parked.slots.filter(
+      (b) =>
+        Math.abs(b.x - geo.mid[0]) < reach &&
+        Math.abs(b.y - geo.mid[1]) < reach &&
+        obbOverlap(corridor, new Vehicle(b.x, b.y, b.psi).obb()),
+    );
+    if (parkedAcross(parked, corridor, bays)) return null;
     this.made++;
     const gid = id || `gaggle_${this.made}`;
     const g = {
       id: gid,
       geo,
+      corridor,
+      bays,
       phase: trigger === null ? "coming" : "waiting",
       trigger,
       routeS,
@@ -362,10 +393,10 @@ export class Geese {
     const p = route.project(ego.x, ego.y, route.hint ?? 0);
     if (!p) return null;
     const front = p.s + ego.spec.length - ego.spec.rearOverhang;
+    const starts = route.laneEdgeStarts();
     const options = [];
     for (let i = 0; i < route.edges.length; i++) {
-      const start = route.edgeStarts[i];
-      if (start > front + AHEAD_M[1]) break;
+      if (starts[i] > front + AHEAD_M[1]) break;
       const id = route.edges[i],
         e = map.edges.get(id);
       if (!e) continue;
@@ -397,9 +428,11 @@ export class Geese {
   goodSite(e, s) {
     if (s < SITE_END_M || s > e.length - SITE_END_M) return false;
     if (e.control && Math.abs((e.control.s_line ?? e.length) - s) < SITE_CONTROL_M) return false;
-    for (const c of this.world.map.crosswalks || [])
-      if (c.edge === e.id && Math.abs(c.s - s) < SITE_CROSSWALK_M) return false;
-    return true;
+    // The crowd groups both directions' marked crossings, including enabled PXOs, on one edge.
+    const street = this.world.crowd.streetOf(e);
+    if (!street?.crosswalks) return true;
+    const along = ((street.edge.from === e.from ? s : e.length - s) * street.edge.cum.at(-1)) / e.length;
+    return !street.crosswalks.some((c) => Math.abs(c.s - along) < SITE_CROSSWALK_M);
   }
 
   step(dt) {
@@ -424,6 +457,7 @@ export class Geese {
   retire(g) {
     const i = this.gaggles.indexOf(g);
     if (i >= 0) this.gaggles.splice(i, 1);
+    releaseBays(g);
     if (this.random)
       this.next = Math.max(this.next, this.world.t + NEXT_S[0] + this.random() * (NEXT_S[1] - NEXT_S[0]));
   }
@@ -443,6 +477,7 @@ export class Geese {
     const world = this.world,
       geo = g.geo,
       [mx, my] = geo.mid;
+    if (parkedAcross(world.parked, g.corridor, g.bays)) return false;
     const vehicles = [world.ego, ...world.npcs];
     for (const o of vehicles) {
       if (o.parked || Math.abs(o.x - mx) > 100 || Math.abs(o.y - my) > 100) continue;
@@ -489,7 +524,14 @@ export class Geese {
       b = o.obb(),
       reach = 0.5;
     const ahead = { ...b, center: [b.center[0] + Math.cos(o.psi) * reach, b.center[1] + Math.sin(o.psi) * reach] };
-    for (const v of [world.ego, ...world.npcs, ...(world.contraflow?.riders || []), ...(world.driveways?.cars || [])]) {
+    const vehicles = [
+      world.ego,
+      ...world.npcs,
+      ...(world.contraflow?.riders || []),
+      ...(world.driveways?.cars || []),
+      ...world.parked.near(o.x, o.y, 6),
+    ];
+    for (const v of vehicles) {
       if (Math.abs(v.x - o.x) > 12 || Math.abs(v.y - o.y) > 12) continue;
       if (obbOverlap(ahead, v.obb(), 0.25)) return true;
     }
@@ -517,9 +559,15 @@ export class Geese {
     }
     if (g.phase === "look") {
       g.waited += dt;
-      if (g.waited >= LOOK_S && this.roadClear(g)) g.phase = "crossing";
+      if (g.waited >= LOOK_S && this.roadClear(g)) {
+        reserveAvailableSlots(world.map, g.bays, g);
+        g.phase = "crossing";
+      }
     }
-    if (g.phase === "crossing" && last.u > geo.uOut + OFF_M) g.phase = "across";
+    if (g.phase === "crossing" && last.u > geo.uOut + OFF_M) {
+      releaseBays(g);
+      g.phase = "across";
+    }
     for (let i = 0; i < g.geese.length; i++) {
       const o = g.geese[i];
       if (o.frozen > 0) {
@@ -607,7 +655,7 @@ export function geeseCrossing(world, _p, frontS, lane) {
   if (!c) return null;
   const g = c.gaggle,
     crossing = c.kind === "crossing",
-    wait = crossing && c.hold > frontS - 1;
+    wait = crossing && c.gap_m >= 0;
   const stopS = wait ? Math.max(c.hold, frontS) : null;
   const road = g.geese.filter((o) => onRoadway(g, o));
   // (the side they come from, as the car sees it: they walk from its right when their way runs to its left)
@@ -649,16 +697,19 @@ export function auditGeese(world) {
     for (const o of g.geese) {
       const box = o.obb();
       if (!call.hit && obbOverlap(egoBox, box)) {
+        const hit = world.events.find((ev) => ev.type === "collision" && ev.kind === o.kind && ev.with === o.id);
         call.hit = true;
         count({
           type: "wildlife_conflict",
           with: o.id,
           gaggle: g.id,
           reason: "hit",
-          speed_mps: Math.round(Math.abs(ego.v) * 10) / 10,
+          speed_mps: hit ? Math.abs(hit.ego_v) : Math.round(Math.abs(ego.v) * 10) / 10,
         });
       }
-      if (!call.close && onRoadway(g, o) && Math.abs(ego.v) > CRAWL_MPS && gapTo(egoBox, box) < NEAR_M) {
+      if (call.close || !onRoadway(g, o) || Math.abs(ego.v) <= CRAWL_MPS) continue;
+      const clearance = gapTo(egoBox, box);
+      if (clearance < NEAR_M) {
         call.close = true;
         count({
           type: "wildlife_conflict",
@@ -666,41 +717,16 @@ export function auditGeese(world) {
           gaggle: g.id,
           reason: "too_close",
           speed_mps: Math.round(Math.abs(ego.v) * 10) / 10,
-          clearance_m: Math.round(gapTo(egoBox, box) * 100) / 100,
+          clearance_m: Math.round(clearance * 100) / 100,
         });
       }
     }
   }
 }
 
-// The gap between two boxes (0 when they touch): by their corners, near enough for small bodies.
+// Include both centre samples as well as the corners.
 function gapTo(a, b) {
-  if (obbOverlap(a, b)) return 0;
-  const corners = (x) => {
-    const c = Math.cos(x.heading),
-      s = Math.sin(x.heading);
-    return [
-      [1, 1],
-      [1, -1],
-      [-1, -1],
-      [-1, 1],
-      [0, 0],
-    ].map(([p, q]) => [
-      x.center[0] + p * x.halfLength * c - q * x.halfWidth * s,
-      x.center[1] + p * x.halfLength * s + q * x.halfWidth * c,
-    ]);
-  };
-  const toBox = (p, x) => {
-    const c = Math.cos(x.heading),
-      s = Math.sin(x.heading),
-      dx = p[0] - x.center[0],
-      dy = p[1] - x.center[1];
-    return Math.hypot(
-      Math.max(0, Math.abs(dx * c + dy * s) - x.halfLength),
-      Math.max(0, Math.abs(-dx * s + dy * c) - x.halfWidth),
-    );
-  };
-  return Math.min(...corners(a).map((p) => toBox(p, b)), ...corners(b).map((p) => toBox(p, a)));
+  return Math.min(boxGap(a, b), pointBoxDist(a.center, b), pointBoxDist(b.center, a));
 }
 
 // What the HUD says about geese ahead, or null: from the autopilot's sensing, or, driving by hand, a

@@ -1,29 +1,18 @@
-// The feature registry (static/js/sim/features/index.js, docs/feature-interface.md): every record is
-// whole and every hook sits at a slot the core runs; the core calls every slot and no longer names a
-// registered feature; the World builds each feature from its option, with its "seen" flag and audit
-// calls; metrics and failures appear only once a feature has met the car, each at its old place; the
-// model wording and the LLM prompt keep every line where it was; and a record at a slot the core never
-// runs is refused.
-// node --experimental-default-type=module scripts/test_feature_registry.mjs
-import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+// Validate the feature registry against actual hook slots and preserve prompt order.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-globalThis.document = { querySelector: () => null };
-const R = await import("../static/js/sim/features/index.js");
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { failures } = await import("../static/js/bench/metrics.js");
-const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
+import { fails, node, tempTree } from "./check_support.mjs";
+import { load } from "./drive_lab_maps.mjs";
+import { mask, parseModule } from "./import_graph.mjs";
+import { test } from "./named_checks.mjs";
+import * as R from "../static/js/sim/features/index.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet } from "../static/js/sim/npc.js";
+import { failures } from "../static/js/bench/metrics.js";
+import { SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
 
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 const source = (path) => fs.readFileSync(new URL(`../static/js/${path}`, import.meta.url), "utf8");
 const CORE = [
   "sim/world.js",
@@ -105,354 +94,212 @@ test("every record is whole, its option and flags its own, and every hook at a s
   );
 });
 
-test("the core runs every slot, and names no registered feature", () => {
+test("the core looks up each data slot", () => {
+  // test_feature_exit checks actual hook-list requests and dispatch on a stepped World.
+  for (const [path, name, slots] of [
+    ["main.js", "announceFeatureNotices", R.SLOTS.notice],
+    ["bench/metrics.js", "featureMetrics", R.SLOTS.metric],
+    ["bench/metrics.js", "featureFailures", R.SLOTS.metric],
+    ["brain/llm-prompt.js", "promptLines", R.SLOTS.prompt],
+  ]) {
+    const { code, strings } = mask(source(path));
+    const call = new RegExp(`\\b${name}\\s*\\(\\s*(?:\\w+\\s*,\\s*)*["']`, "g");
+    const found = new Set(Array.from(code.matchAll(call), (m) => strings.get(m.index + m[0].length - 1)));
+    for (const slot of slots) assert.ok(found.has(slot), `${path} looks up ${name} at ${slot}`);
+  }
+});
+
+test("the core imports no feature module", () => {
+  const modules = new Set(
+    `contraflow sun-glare traffic-calming red-light-runner collection-truck driveway-reversers potholes geese
+     road-closures puddles black-ice snowbanks ball-chase parkers traffic-officer tailgaters double-parked
+     crossing-guard pxo roadside turn-restrictions high-beams red-turn-signs night-flash left-on-red amber
+     bus-lanes rail streetcar school-bus bus transit-runs hidden-hazards hidden-traffic blind-spot parallel-park
+     emergency emergency-traffic emergency-audit emergency-yield work-zone outage`
+      .split(/\s+/)
+      .map((name) => `/js/sim/${name}.js`),
+  );
+  const forbidden = (path, text) => {
+    const found = [];
+    for (const { specifier, names, kind } of parseModule(text).imports) {
+      const target = new URL(specifier, `file:///js/${path}`).pathname;
+      if (
+        path === "brain/candidates.js" &&
+        target === "/js/sim/potholes.js" &&
+        kind === "static" &&
+        names.length === 1 &&
+        names[0] === "wheelPoints"
+      )
+        continue;
+      if (modules.has(target) || /^\/js\/sim\/features\/(?!index\.js$|hook-lists\.js$)/.test(target))
+        found.push(target);
+    }
+    return found;
+  };
+  for (const path of CORE) assert.deepEqual(forbidden(path, source(path)), [], path);
+});
+
+test("the core names no registered feature", () => {
   const pedestrianCore = "sim/pedestrians.js";
-  const core = [...CORE, pedestrianCore].map(source).join("\n");
   const coach = source("sim/drive-score.js");
   for (const field of ["flaggerStops", "workZoneSpeeding", "world.workZones", "scrambleReds", "darkSignals"]) {
     assert.ok(!coach.includes(field), `the coaching core no longer owns ${field}`);
   }
-  const dispatches = {
-    perceptionLine: source("render/perception.js"),
-    perceptionFocus: source("render/perception.js"),
-    controlDirection: source("sim/features/index.js"),
-    junctionPlan: source("sim/features/index.js"),
-    specialSignalPhase: source("sim/features/index.js"),
-    priorityLevel: source("sim/priority.js"),
-    controlReplace: source("sim/features/index.js"),
-    alternateSignal: source("sim/features/index.js"),
-    signalDecision: source("sim/features/index.js"),
-    clearingLimit: source("sim/features/index.js"),
-    stopAtLineDrive: source("sim/features/index.js"),
-    routeLaneIndex: source("map/route.js"),
-    routeLaneMerges: source("map/route.js"),
-    trafficPathPolicy: source("sim/features/index.js"),
-    extraRedTurn: source("sim/features/index.js"),
-    phaseBansRedTurns: source("sim/features/index.js"),
-    detour: [core, source("sim/features/index.js")].join("\n"),
-    coachCorridor: source("sim/feature-coach.js"),
-    coachCorridorFrame: source("sim/feature-coach.js"),
-    checkpoint: source("lab/recorder.js"),
-    checkpointShare: source("lab/recorder.js"),
-    checkpointRestore: source("lab/recorder.js"),
-    decisionFields: source("sim/features/index.js"),
-    passBlockReason: source("sim/features/cyclist-pass.js"),
-    busSpawnLane: source("sim/features/buses.js"),
-    routeOptions: source("sim/features/index.js"),
-    requestReroute: source("brain/brain.js"),
-    evKerb: source("sim/emergency-audit.js"),
-    evQueueHold: source("sim/emergency-audit.js"),
-    evStop: source("sim/emergency-yield.js"),
-    pullOverDetour: source("sim/features/emergency.js"),
-    emergencyHold: source("sim/emergency-traffic.js"),
-    parkingObstructed: source("sim/parallel-park.js"),
-    signalLamp: source("sim/features/index.js"),
-    eventBadge: source("sim/features/index.js"),
-    manualArrival: source("sim/features/index.js"),
-  };
-  for (const [name, slots] of Object.entries(R.SLOTS)) {
-    if (["metric", "prompt", "notice"].includes(name)) continue;
-    for (const slot of slots) {
-      const call =
-        slot === "end"
-          ? new RegExp(`hook(?:s|Entries)\\("${name}"\\)`)
-          : new RegExp(`hook(?:s|Entries)\\("${name}", "${slot}"\\)`);
-      assert.ok(call.test(dispatches[name] ?? core), `the core runs ${name} at ${slot}`);
-    }
+  // Use the registry to catch direct references to future features too.
+  const fields = new Set();
+  for (const { key, property = key, seen, calls, metric, buildFleet } of R.FEATURES) {
+    fields.add(`this.${property}`);
+    fields.add(`world.${property}`);
+    if (buildFleet) fields.add(`this.${key}`);
+    if (seen) fields.add(seen);
+    if (calls) fields.add(calls);
+    if (metric) fields.add(metric.name);
   }
-  for (const slot of R.SLOTS.notice)
-    assert.ok(source("main.js").includes(`announceFeatureNotices("${slot}"`), `HUD notices at ${slot}`);
-  for (const slot of R.SLOTS.metric) {
-    assert.ok(source("bench/metrics.js").includes(`featureMetrics(world, v, "${slot}")`), `metrics at ${slot}`);
-    assert.ok(source("bench/metrics.js").includes(`featureFailures(m, "${slot}")`), `failures at ${slot}`);
-  }
-  for (const slot of R.SLOTS.prompt)
-    assert.ok(source("brain/llm-prompt.js").includes(`\${promptLines("${slot}")}`), `prompt lines at ${slot}`);
-  // (their modules, their snapshot fields and their candidates belong to the records now, and traffic's
-  // moves inside its lane reach each other only through what the hooks return, never by name)
+  for (const name of Object.keys(R.FEATURE_SNAPSHOT_FIELDS)) fields.add(`snap.${name}`);
+  for (const id of [...R.PRIORITY_IDS, ...Object.keys(R.FEATURE_FLAG_TEXT)]) fields.add(JSON.stringify(id));
+
+  // Also check conditional snapshot fields and choices outside the priority list.
+  const sensed = [
+    "bus_lane",
+    "amber_clear",
+    "sun_glare",
+    "red_light_runner",
+    "reversing_vehicle",
+    "ball_in_road",
+    "parking_ahead",
+    "pothole",
+    "geese_crossing",
+    "road_closed",
+    "puddle_splash",
+    "puddles_ahead",
+    "black_ice",
+    "ice_caution",
+    "ice_limit_mps",
+    "snowbank",
+    "traffic_officer",
+    "tailgater",
+    "pxo",
+    "turn_restriction",
+  ];
+  for (const name of sensed) fields.add(`snap.${name}`);
+  for (const id of [
+    "wait_for_runner",
+    "yield_to_contraflow_cyclist",
+    "slow_for_ball",
+    "wait_for_parker",
+    "yield_to_reversing",
+    "slow_for_ice",
+    "wait_for_oncoming_narrowing",
+    "wait_for_geese",
+    "stop_for_closure",
+    "let_tailgater_pass",
+    "ease_off_for_tailgater",
+    "wait_for_officer",
+    "go_on_officer_wave",
+    "passes_officer_stop",
+    "wait_behind_van",
+    "stop_for_crossing_guard",
+    "stop_for_turn_restriction",
+    "pull_over",
+    "stop_before_tracks",
+    "stop_for_streetcar",
+    "stop_for_school_bus",
+    "yield_to_bus",
+    "wait_to_park",
+    "not parked",
+  ])
+    fields.add(JSON.stringify(id));
+
+  // Keep checking private state and helper names from before these features moved out of the core.
+  for (const name of [
+    "enters_ahead_of_red_light_runner",
+    ".collection",
+    ".collect?",
+    ".contra ",
+    "cfShift",
+    ".parker",
+    ".balls",
+    "intoNarrowing",
+    "phShift",
+    "pdShift",
+    "laneFx",
+    "vIce",
+    "sbShift",
+    "officerHeld",
+    ".tailgate",
+    ".tgPeek",
+    ".doubleParked",
+    "no_turn_on_red",
+    "isEmergency",
+    "snap?.emergency",
+    "emergency_vehicle",
+    "fails_to_yield_to_emergency",
+    "evCounted",
+    "evJunction",
+    "evYield",
+    "yieldEv",
+    "evShift",
+    "evRejoin",
+    ".evs",
+    "siren",
+    "EV_BOX_M",
+    "AUDIT_EV_",
+    "FOLLOW_M",
+    "heldInQueue",
+    "queueHold",
+    "evQueueHold",
+    "evKerb",
+    "evStop",
+    "pullOverDetour",
+    "dispatchEmergency",
+    "emergencyStep",
+    "auditEmergency",
+    "crosses_in_front_of_train",
+    "no_room_past_tracks",
+    "trainYields",
+    "onTracks",
+    "isTrain",
+    "railOwed",
+    "passes_streetcar_doors",
+    "streetcarYields",
+    "isStreetcar",
+    "streetcarOwed",
+    "transit?.tram",
+    "transit.tram",
+    "passes_stopped_school_bus",
+    "schoolYields",
+    "isSchoolBus",
+    "schoolOwed",
+    "n.school",
+    "redsOn",
+    "fails_to_yield_to_bus",
+    "busYields",
+    "isBus",
+    "busYield",
+    "n.transit",
+    "busZones",
+    "night_flash",
+    "world.stepOuts",
+    "this.stepOuts",
+    "blindSpot(",
+    "blindApproach(",
+    "hiddenVehicle(",
+    "standingNear(",
+    "STEP_OUT_",
+    "world.park.",
+    "world.park?",
+    "world.parking",
+    "parkHold",
+    "parkedIn",
+    "parkAtGoal",
+    "parkTried",
+    "parkWait",
+    "kerbContact",
+  ])
+    fields.add(name);
   for (const path of CORE) {
     const text = source(path);
-    for (const name of [
-      'contraflow.js"',
-      'sun-glare.js"',
-      'traffic-calming.js"',
-      'red-light-runner.js"',
-      'collection-truck.js"',
-      'sim/driveway-reversers.js"',
-      './driveway-reversers.js"',
-      'sim/potholes.js"',
-      'sim/geese.js"',
-      'sim/road-closures.js"',
-      'sim/puddles.js"',
-      'sim/black-ice.js"',
-      'sim/snowbanks.js"',
-      'sim/ball-chase.js"',
-      'sim/parkers.js"',
-      './potholes.js"',
-      './geese.js"',
-      './road-closures.js"',
-      './puddles.js"',
-      './black-ice.js"',
-      './snowbanks.js"',
-      './ball-chase.js"',
-      './parkers.js"',
-      'sim/traffic-officer.js"',
-      'tailgaters.js"',
-      'double-parked.js"',
-      './traffic-officer.js"',
-      'crossing-guard.js"',
-      'pxo.js"',
-      'roadside.js"',
-      'turn-restrictions.js"',
-      'high-beams.js"',
-      'red-turn-signs.js"',
-      'night-flash.js"',
-      'left-on-red.js"',
-      'amber.js"',
-      'bus-lanes.js"',
-      'rail.js"',
-      'streetcar.js"',
-      'school-bus.js"',
-      '/bus.js"',
-      'transit-runs.js"',
-      'hidden-hazards.js"',
-      'hidden-traffic.js"',
-      'blind-spot.js"',
-      'parallel-park.js"',
-    ]) {
-      const imports = text
-        .split("\n")
-        .filter((l) => l.startsWith("import") && l.includes(name) && !l.includes("{ wheelPoints }"));
-      assert.equal(imports.length, 0, `${path} imports ${name}`);
-    }
-    for (const field of [
-      "world.nightFlash",
-      "this.nightFlash",
-      "world.leftOnRed",
-      "this.leftOnRed",
-      "world.amberLights",
-      "this.amberLights",
-      "world.busLanes",
-      "this.busLanes",
-      "snap.bus_lane",
-      "snap.amber_clear",
-      "amber_lights_run",
-      "bus_lane_driving",
-      "snap.contraflow_cyclist",
-      "snap.sun_glare",
-      "snap.traffic_calming",
-      "world.calming",
-      "this.calming",
-      "hump_hits",
-      "snap.red_light_runner",
-      "world.redRunners",
-      "this.redRunners",
-      "fresh_green_conflicts",
-      '"wait_for_runner"',
-      "enters_ahead_of_red_light_runner",
-      "world.sunGlare",
-      "this.sunGlare",
-      "glare_speeding_seconds",
-      "crew_close_passes",
-      "collectionSeen",
-      ".collection",
-      ".collect?",
-      ".contra ",
-      "world.contraflow",
-      "this.contraflow",
-      "cfShift",
-      "contraflow_conflicts",
-      '"yield_to_contraflow_cyclist"',
-      "snap.reversing_vehicle",
-      "snap.ball_in_road",
-      "snap.parking_ahead",
-      '"slow_for_ball"',
-      '"wait_for_parker"',
-      ".parker",
-      ".balls",
-      '"yield_to_reversing"',
-      "world.driveways",
-      "this.driveways",
-      "snap.pothole",
-      "snap.geese_crossing",
-      "snap.road_closed",
-      "snap.puddle_splash",
-      "snap.puddles_ahead",
-      "snap.black_ice",
-      "snap.ice_caution",
-      "snap.ice_limit_mps",
-      '"slow_for_ice"',
-      "snap.snowbank",
-      '"wait_for_oncoming_narrowing"',
-      "intoNarrowing",
-      '"ease_round_pothole"',
-      '"ease_round_puddle"',
-      '"wait_for_geese"',
-      '"stop_for_closure"',
-      "world.roadClosures",
-      "world.geese",
-      "this.geese",
-      "this.roadClosures",
-      "this.potholes",
-      "world.puddles",
-      "this.puddles",
-      "phShift",
-      "pdShift",
-      "laneFx",
-      "world.ice",
-      "this.ice",
-      "vIce",
-      "iceSeen",
-      "world.snowbanks",
-      "this.snowbanks",
-      "sbShift",
-      "snowbanksSeen",
-      "officerHeld",
-      "officersSeen",
-      "snap.traffic_officer",
-      "snap.tailgater",
-      "world.tailgaters",
-      ".tailgate",
-      ".tgPeek",
-      "brake_checks",
-      '"let_tailgater_pass"',
-      '"ease_off_for_tailgater"',
-      '"brakes_hard_with_tailgater"',
-      "officer_violations",
-      '"wait_for_officer"',
-      '"go_on_officer_wave"',
-      '"passes_officer_stop"',
-      "snap.double_parked",
-      ".doubleParked",
-      '"wait_behind_van"',
-      '"no_room_to_go_round"',
-      "snap.crossing_guard",
-      "world.crossingGuards",
-      "this.crossingGuards",
-      "guard_violations",
-      '"stop_for_crossing_guard"',
-      '"passes_crossing_guard"',
-      "snap.pxo",
-      "world.pxo",
-      "this.pxo",
-      "pxo_early_goes",
-      "snap.roadside_stop",
-      "world.roadside",
-      "this.roadside",
-      "world.followingDistance",
-      "this.followingDistance",
-      '"following_distance"',
-      "snap.turn_restriction",
-      "world.restrictions",
-      "this.restrictions",
-      "illegal_turns",
-      '"stop_for_turn_restriction"',
-      "world.highBeams",
-      "this.highBeams",
-      "glare_seconds",
-      "world.redTurnSigns",
-      "this.redTurnSigns",
-      "no_turn_on_red",
-      'emergency.js"',
-      'emergency-traffic.js"',
-      'emergency-audit.js"',
-      'emergency-yield.js"',
-      "isEmergency",
-      "snap.emergency",
-      "snap?.emergency",
-      "emergency_vehicle",
-      '"pull_over"',
-      "fails_to_yield_to_emergency",
-      "evCalls",
-      "evCounted",
-      "evJunction",
-      "evYield",
-      "yieldEv",
-      "evShift",
-      "evRejoin",
-      ".evs",
-      "siren",
-      "EV_BOX_M",
-      "AUDIT_EV_",
-      "FOLLOW_M",
-      "heldInQueue",
-      "queueHold",
-      "evQueueHold",
-      "evKerb",
-      "evStop",
-      "pullOverDetour",
-      "dispatchEmergency",
-      "emergencyStep",
-      "auditEmergency",
-      "snap.level_crossing",
-      '"stop_before_tracks"',
-      "crosses_in_front_of_train",
-      "no_room_past_tracks",
-      "trainCalls",
-      "trainYields",
-      "onTracks",
-      "isTrain",
-      "this.trains",
-      "railOwed",
-      "snap.streetcar",
-      '"stop_for_streetcar"',
-      "passes_streetcar_doors",
-      "streetcarCalls",
-      "streetcarYields",
-      "isStreetcar",
-      "this.streetcars",
-      "streetcarOwed",
-      "transit?.tram",
-      "transit.tram",
-      "snap.school_bus",
-      '"stop_for_school_bus"',
-      "passes_stopped_school_bus",
-      "schoolCalls",
-      "schoolYields",
-      "isSchoolBus",
-      "this.schoolBuses",
-      "schoolOwed",
-      "n.school",
-      "redsOn",
-      "snap.bus",
-      '"yield_to_bus"',
-      "fails_to_yield_to_bus",
-      "busCalls",
-      "busYields",
-      "isBus",
-      "this.buses",
-      "busYield",
-      "n.transit",
-      "busZones",
-      "night_flash",
-      "world.hazards",
-      "this.hazards",
-      "world.stepOuts",
-      "this.stepOuts",
-      "snap.blind_spot",
-      "blindSpot(",
-      "blindApproach(",
-      "hiddenVehicle(",
-      "standingNear(",
-      "STEP_OUT_",
-      "world.park.",
-      "world.park?",
-      "world.parking",
-      "parkHold",
-      "parkedIn",
-      "parkAtGoal",
-      "parkTried",
-      "parkWait",
-      "kerbContact",
-      "snap.parking",
-      '"park"',
-      '"wait_to_park"',
-      '"pull_out"',
-      '"passes_parking_space"',
-      '"not parked"',
-    ]) {
-      assert.ok(!text.includes(field), `${path} names ${field}`);
-    }
+    for (const field of fields) assert.ok(!text.includes(field), `${path} names ${field}`);
   }
   for (const path of [...CORE, pedestrianCore]) {
     const text = source(path);
@@ -512,68 +359,29 @@ test("registered HUD notices keep their order, clear on absence, and own event b
 });
 
 test("the World builds each feature from its option, with its seen flag and its audit's calls", () => {
-  const root = new URL("../data/maps/", import.meta.url);
-  const pack = JSON.parse(fs.readFileSync(new URL("bb9df59633e0.v6.pack.json", root)));
-  pack.parks = JSON.parse(fs.readFileSync(new URL("bb9df59633e0.parks.v1.json", root)));
-  pack.driveways = JSON.parse(fs.readFileSync(new URL("bb9df59633e0.driveways.v1.json", root)));
-  pack.contraflow = JSON.parse(fs.readFileSync(new URL("bb9df59633e0.contraflow.v1.json", root)));
-  const map = new MapData(pack);
-  const off = new World(map, { seed: 3, parked: 0, pedestrians: 0 });
+  const map = load("montreal");
+  const base = { seed: 3, parked: 0, pedestrians: 0 };
+  const off = new World(map, base);
   const on = new World(map, {
-    seed: 3,
-    parked: 0,
-    pedestrians: 0,
-    guards: true,
-    highBeams: true,
-    restrictions: true,
-    redTurnSigns: true,
-    followingDistance: true,
-    sunGlare: true,
-    calming: true,
-    contraflow: true,
-    redRunners: true,
-    driveways: true,
-    balls: true,
-    potholes: true,
-    geese: true,
-    ice: true,
-    snowbanks: true,
-    puddles: true,
-    parkers: true,
-    officers: true,
-    tailgaters: true,
-    roadClosures: true,
+    ...base,
+    ...Object.fromEntries(R.FEATURES.filter((f) => !f.buildFleet).map((f) => [f.key, f.defaultCount ? 1 : true])),
     vans: 2,
-    scrambles: true,
-    workZones: 1,
-    closures: 1,
-    passCyclists: true,
-    outages: 1,
-    nightFlash: true,
-    leftOnRed: true,
-    amberLights: true,
-    busLanes: true,
-    hazards: true,
     stepOuts: 1,
-    park: true,
   });
   assert.equal(on.stepOuts.count, 1, "hidden hazards read the step-outs option beside their own");
   assert.equal(off.stepOuts.count, 0);
+  assert.equal(off.roadside.count, 0);
+  assert.equal(on.roadside.count, 1);
+  const enabled = (state) => {
+    if (typeof state === "boolean") return state;
+    return state?.enabled ?? (Number.isFinite(state?.count) ? state.count > 0 : undefined);
+  };
   for (const f of R.FEATURES) {
     const property = f.property ?? f.key;
     if (!f.buildFleet) {
-      const offState = off[property],
-        onState = on[property];
-      assert.equal(
-        typeof offState === "boolean" ? offState : (offState?.enabled ?? offState?.count > 0),
-        false,
-        `${f.key} off by default`,
-      );
-      assert.equal(
-        typeof onState === "boolean" ? onState : (onState?.enabled ?? onState?.count > 0),
-        f.key === "geese" ? !!map.parkSpans?.length : !["pxo", "roadside"].includes(f.key),
-        `${f.key} on with its option`,
-      );
+      assert.equal(enabled(off[property]), false, `${f.key} off by default`);
+      const expected = f.key === "geese" ? !!map.parkSpans?.length : f.key !== "pxo";
+      assert.equal(enabled(on[property]), expected, `${f.key} requested in Montreal`);
     }
     for (const w of [off, on]) {
       if (f.seen) assert.equal(w[f.seen], false);
@@ -590,8 +398,7 @@ test("the World builds each feature from its option, with its seen flag and its 
   assert.equal(offFleet.streetcars.target, 0);
   assert.equal(offFleet.schoolBuses.target, 0);
   assert.equal(offFleet.buses.target, 0);
-  assert.equal(off.buses, false);
-  assert.equal(off.onTracks, null);
+  assertFields(off, { buses: false, onTracks: null });
   assert.ok(off.crewPassed instanceof Set);
   // (off, nothing is placed and no random stream is made)
   assert.equal(off.contraflow.random, null);
@@ -614,6 +421,9 @@ test("the World builds each feature from its option, with its seen flag and its 
   const [reverser] = on.driveways.cars;
   assert.ok(on.obstaclesNear(reverser.x, reverser.y, 10).includes(reverser));
   assert.ok(!off.obstaclesNear(reverser.x, reverser.y, 10).some((o) => o.reverser));
+  const ottawa = load("ottawa");
+  assert.equal(new World(ottawa, base).pxo, false);
+  assert.equal(new World(ottawa, { ...base, pxo: true }).pxo, true, "Ontario crossovers enabled in Ottawa");
 });
 
 test("metrics and failures appear only once a feature has met the car, each at its old place", () => {
@@ -919,55 +729,61 @@ test("feature examiner failures can identify a flagger stop independently of gen
 });
 
 test("the registry comparison requires both complete captures and flags non-timing changes", () => {
-  const root = fs.mkdtempSync(join(tmpdir(), "registry-parity-"));
-  try {
-    const before = join(root, "before"),
-      after = join(root, "after");
-    fs.mkdirSync(before);
-    fs.mkdirSync(after);
-    const compare = () =>
-      spawnSync(process.execPath, ["scripts/registry_parity.mjs", "compare", before, after], {
-        encoding: "utf8",
-      });
-    const write = (dir, file, value) => fs.writeFileSync(join(dir, file), JSON.stringify(value));
-    let check = compare();
-    assert.equal(check.status, 1);
-    assert.match(check.stderr, /Missing a required baseline capture/);
-    for (const file of [
-      "bare-dry.json",
-      "city-dry.json",
-      "arena-rules.json",
-      "arena-cautious.json",
-      "system-prompt.json",
-    ]) {
-      write(before, file, { results: [{ time_s: 2, latency_ms: 30, events: [{ type: "stop" }] }] });
-      write(after, file, { results: [{ time_s: 2, latency_ms: 10, events: [{ type: "stop" }] }] });
-    }
-    check = compare();
-    assert.equal(check.status, 0, check.stderr);
-    assert.match(check.stdout, /arena-rules.json: identical/);
-    const benchmark = { manifest: { source_commit: "earlier", source_dirty: false, suite: { kind: "bench" } } };
-    write(before, "city-dry.json", { ...benchmark, name: "earlier-run", saved_at: "earlier" });
-    write(after, "city-dry.json", {
-      name: "later-run",
-      saved_at: "later",
-      manifest: { ...benchmark.manifest, source_commit: "later", source_dirty: true },
-    });
-    check = compare();
-    assert.equal(check.status, 0, check.stderr);
-    write(after, "city-snow.json", {});
-    check = compare();
-    assert.equal(check.status, 1);
-    assert.match(check.stderr, /Run sets differ/);
-    fs.unlinkSync(join(after, "city-snow.json"));
-    write(after, "arena-rules.json", { results: [{ time_s: 3, events: [{ type: "go" }] }] });
-    check = compare();
-    assert.equal(check.status, 1);
-    assert.match(check.stderr, /results.0.events.0.type: expected "stop", actual "go"/);
-    assert.match(check.stderr, /results.0.time_s: expected 2, actual 3/);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+  const before = tempTree(),
+    after = tempTree();
+  const compare = (...args) => node("registry_parity.mjs", "compare", before, after, ...args);
+  const write = (dir, file, value) => fs.writeFileSync(join(dir, file), JSON.stringify(value));
+  const bench = {
+    config: { map: "kitsilano", weather: "dry" },
+    summary: { scenarios: 1 },
+    results: [{ id: "s1-1", pass: true }],
+  };
+  const drive = {
+    challenge: "stop",
+    pass: true,
+    time_s: 2,
+    decisions_trace: [{ at_s: 0 }],
+    events: [{ type: "stop" }],
+  };
+  const captures = {
+    "bare-dry.json": bench,
+    "city-dry.json": { ...bench, config: { ...bench.config, features: "city" } },
+    "arena-rules.json": [{ ...drive, brain: "rules" }],
+    "arena-cautious.json": [{ ...drive, brain: "cautious" }],
+    "system-prompt.json": { guarded: "Choose a legal move.", open: "Choose a move." },
+  };
+  fails(compare(), /Missing a required baseline capture/);
+  for (const [file, capture] of Object.entries(captures)) {
+    for (const dir of [before, after]) write(dir, file, capture);
   }
+  write(after, "bare-dry.json", { ...bench, results: [] });
+  fails(compare("--strict"), /bare-dry.json: expected/);
+  write(after, "bare-dry.json", bench);
+  const city = captures["city-dry.json"];
+  for (const [dir, name, latency_ms] of [
+    [before, "earlier", 30],
+    [after, "later", 10],
+  ])
+    write(dir, "city-dry.json", {
+      ...city,
+      name,
+      saved_at: name,
+      latency_ms,
+      manifest: { source_commit: name, source_dirty: dir === after, suite: { kind: "bench" } },
+    });
+  fails(compare("--expect", "city-snow.json"), /city-snow\.json/);
+  write(after, "city-snow.json", {});
+  fails(compare(), /Added after: city-snow\.json/);
+  write(before, "city-snow.json", {});
+  const check = compare("--expect", "city-snow.json");
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /arena-rules.json: identical/);
+  fs.unlinkSync(join(after, "arena-rules.json"));
+  fails(compare(), /Missing after: arena-rules\.json/);
+  write(after, "arena-rules.json", [{ ...drive, brain: "rules", time_s: 3, events: [{ type: "go" }] }]);
+  const changed = compare();
+  fails(changed, /0\.events\.0\.type: expected "stop", actual "go"/);
+  assert.match(changed.stderr, /0\.time_s: expected 2, actual 3/);
 });
 
 test("every record loads in a fresh process, through the registry as the core loads it", () => {
@@ -977,7 +793,7 @@ test("every record loads in a fresh process, through the registry as the core lo
     .filter((f) => f.endsWith(".js") && f !== "index.js" && f !== "hook-lists.js")) {
     // (fixed code; the two modules come in as arguments)
     const code =
-      'globalThis.document = { querySelector: () => null }; await import(process.argv[1]); const r = await import(process.argv[2]); if (!r.default?.key) throw new Error("no record");';
+      'await import(process.argv[1]); const r = await import(process.argv[2]); if (!r.default?.key) throw new Error("no record");';
     execFileSync(
       process.execPath,
       [
@@ -1006,8 +822,7 @@ test("standalone feature simulations can load before the registry", () => {
     ["parallel-park", "stepParking"],
   ]) {
     const entry = new URL(`../static/js/sim/${module}.js`, import.meta.url);
-    const code = `globalThis.document = { querySelector: () => null };
-      const module = await import(process.argv[1]);
+    const code = `const module = await import(process.argv[1]);
       if (typeof module.${className} !== "function") throw new Error("${className} did not load");`;
     execFileSync(process.execPath, [
       "--experimental-default-type=module",
@@ -1018,5 +833,3 @@ test("standalone feature simulations can load before the registry", () => {
     ]);
   }
 });
-
-console.log(`${checks} feature registry checks passed`);

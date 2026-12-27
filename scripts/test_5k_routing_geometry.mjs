@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { browserDrives, browserRoute, routeFromLanes } from "../static/js/demo/routing.js";
 import { buildingShapes, minRect } from "../static/js/map/building-scenery.js";
 import { onJunctionFill } from "../static/js/map/junctions.js";
@@ -29,6 +29,7 @@ const a = {
   to: "2",
   pts: east,
   length: 100,
+  oneway: true,
   lanes: 1,
   lane_offsets: [0],
   asphalt: [-2, 2],
@@ -36,17 +37,22 @@ const a = {
   name: "East",
 };
 const b = { ...a, id: "b", from: "2", to: "3", pts: north, name: "North", limit: 8 };
-const map = new MapData({
-  edges: [a, b],
-  lanes: [a, b].map((edge) => ({ edge: edge.id, idx: 0, pts: edge.pts })),
-  nodes: [
-    { id: "1", x: 0, y: 0 },
-    { id: "2", x: 100, y: 0 },
-    { id: "3", x: 100, y: 100 },
-  ],
-  stops: [],
-  intersections: [],
-});
+function streetMap(edges, restrictions = []) {
+  const points = new Map();
+  for (const edge of edges) {
+    points.set(edge.from, edge.pts[0]);
+    points.set(edge.to, edge.pts.at(-1));
+  }
+  return new MapData({
+    edges,
+    lanes: edges.map(({ id, pts }) => ({ edge: id, idx: 0, pts })),
+    nodes: Array.from(points, ([id, [x, y]]) => ({ id, x, y })),
+    stops: [],
+    intersections: [],
+    restrictions: { restrictions },
+  });
+}
+const map = streetMap([a, b]);
 const from = { x: 10, y: 0 };
 const to = { x: 100, y: 70 };
 const chain = [map.lane("a", 0), map.lane("b", 0)];
@@ -98,9 +104,7 @@ for (const [lanes, start, end, pattern] of [
   assert.throws(() => routeFromLanes(map, lanes, start, end), pattern);
 
 assert.equal(routeData.edges.join(","), "a,b");
-assert.equal(routeData.turns[0].dir, "left");
-assert.equal(routeData.turns[0].at_m, 90);
-assert.equal(routeData.turns[0].street, "North");
+assertFields(routeData.turns[0], { dir: "left", at_m: 90, street: "North" });
 assert.equal(routeData.polyline[0][0], 10);
 assert.equal(routeData.polyline.at(-1)[1], 70);
 assert.equal(browserRoute(map, from, to, { avoid: ["a"] }).edges.join(","), "a,b");
@@ -118,6 +122,28 @@ const disconnected = {
   lane: () => undefined,
 };
 assert.equal(browserRoute(disconnected, from, to), null);
+
+// Reach an earlier point on the same one-way street by returning around the block.
+const se = [100, -100];
+const sw = [0, -100];
+const square = [
+  a,
+  { ...a, id: "b", from: "2", to: "3", pts: [east[1], se], name: "South" },
+  { ...a, id: "c", from: "3", to: "4", pts: [se, sw], name: "West" },
+  { ...a, id: "d", from: "4", to: "1", pts: [sw, east[0]], name: "North" },
+];
+const block = streetMap(square, [{ from: "d", to: ["a"], kind: "no_right_turn" }]);
+const start = { x: 75, y: 0 };
+const goal = { x: 25, y: 0 };
+const loop = browserRoute(block, start, goal);
+assert.equal(loop.edges.join(), "a,b,c,d,a");
+assert.equal(loop.polyline[0].join(), "75,0");
+assert.equal(loop.polyline.at(-1).join(), "25,0");
+assert.equal(new Route(loop, block).edgeStarts.at(-2) + loop.goal_s, 350, "before rounding the corners");
+for (const options of [{ restrictions: true }, { avoid: ["c"] }, { avoid: ["a"] }])
+  assert.equal(browserRoute(block, start, goal, options), null);
+assert.equal(browserRoute(streetMap(square.slice(0, -1)), start, goal), null);
+assert.equal(browserRoute(block, start, { x: 77, y: 0 }), null);
 
 for (const [data, pattern] of [
   [null, /Route data must be an object/],
@@ -185,7 +211,11 @@ assert.equal(headingAt(east, cum, NaN), NaN);
 assert.equal(headingAt(east, [0], 0), NaN);
 assert.equal(projectPoint(east, [0], [10, 0]), null);
 assert.equal(projectPoint(east, cum, [10, Infinity]), null);
-assert.equal(projectPoint(east, cum, [10, 1], 1.25).distance, 1);
+const line = Array.from({ length: 8 }, (_, i) => [i * 10, 0]);
+const lengths = cumulative(line);
+const projection = projectPoint(line, lengths, [5, 1]);
+assert.equal(projection.distance, 1);
+assert.deepEqual(projectPoint(line, lengths, [5, 1], 6.25), projection);
 assert.equal(projectPoint([east[0]], [0], [3, 4]).distance, 5);
 assert.equal(projectPoint([east[0]], [0], [3, 4]).lateral, 0);
 assert.equal(projectPoint(east, cum, [20, -2]).lateral, 2);
@@ -235,5 +265,4 @@ const buildings = buildingShapes({
 });
 assert.equal(buildings.length, 1);
 assert.equal(buildings[0].i, 4);
-console.log("Browser route, projection and scenery edge cases passed");
 process.exit(0);

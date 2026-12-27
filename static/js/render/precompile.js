@@ -208,17 +208,15 @@ export class ProgramPrimer {
   constructor(renderer) {
     this.renderer = renderer;
     this.done = new WeakSet();
-    this.count = 0; // how many programs there were when all were done, and the newest of them
-    this.newest = null;
-    this.fence = null; // { sync, after: the newest program then, frame, at: when }
+    this.fence = null; // { sync, after: the programs sent so far, frame, at: when }
     this.frame = 0;
     this.asked = 0; // when a question was last asked
   }
 
-  // Whether every program there is has been asked.
+  // Three can move a new program into a released one's slot without changing the length or last entry.
   get finished() {
-    const programs = this.renderer.info?.programs;
-    return !programs?.length || (programs.length === this.count && programs.at(-1) === this.newest);
+    for (const program of this.renderer.info?.programs ?? []) if (!this.done.has(program)) return false;
+    return true;
   }
 
   // Asks every program, in slices, while nothing is drawn yet: `drawn` says when something is, and then the rest are
@@ -238,24 +236,16 @@ export class ProgramPrimer {
   update(budgetMs = 2) {
     if (this.finished) return true;
     const { programs } = this.renderer.info;
-    if (!this.caughtUp(programs.at(-1))) return false;
+    if (!this.caughtUp(programs)) return false;
     const until = performance.now() + budgetMs;
-    let waiting = false;
     for (const program of programs) {
-      if (this.done.has(program)) continue;
-      if (!program.isReady()) {
-        waiting = true;
-        continue;
-      }
+      if (this.done.has(program) || !program.isReady()) continue;
       const now = performance.now();
       if (now >= until) return false;
       this.asked = now;
       program.getUniforms();
       this.done.add(program);
     }
-    if (waiting) return true;
-    this.count = programs.length;
-    this.newest = programs.at(-1);
     return true;
   }
 
@@ -271,7 +261,7 @@ export class ProgramPrimer {
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!sync) return; // (the graphics are lost)
     gl.flush();
-    this.fence = { sync, after: this.renderer.info.programs.at(-1), frame: this.frame, at: performance.now() };
+    this.fence = { sync, after: new WeakSet(this.renderer.info.programs), frame: this.frame, at: performance.now() };
   }
 
   // Whether the programs can say for themselves that they have linked.
@@ -279,8 +269,8 @@ export class ProgramPrimer {
     return this.renderer.extensions.has("KHR_parallel_shader_compile");
   }
 
-  // Whether a question about the programs up to `newest` would be answered at once.
-  caughtUp(newest) {
+  // Whether a question about the current programs would be answered at once.
+  caughtUp(programs) {
     if (this.tells) return true;
     if (!this.fence) return false;
     const gl = this.renderer.getContext(),
@@ -288,7 +278,7 @@ export class ProgramPrimer {
     if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
     gl.deleteSync(sync);
     this.fence = null;
-    if (after !== newest) return false;
+    for (const program of programs) if (!after.has(program)) return false;
     const now = performance.now();
     return frame === this.frame || (now - at < LAG_MS && now - this.asked > PATIENCE_MS);
   }

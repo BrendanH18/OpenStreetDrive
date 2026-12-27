@@ -2,7 +2,7 @@
 // They are hidden from the car 43 m back and in view from 20 m, and walk once the car is 43 m away.
 import { pointAt, headingAt } from "../../map/mapdata.js";
 import { Visibility } from "../../sim/visibility.js";
-import { laneScenario, pick, placeCrossingPedestrian, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import { laneScenario, pick } from "./shared/kit.js";
 
 export const challenge = {
   id: "blind-crossing",
@@ -65,9 +65,4 @@ export const scenario = (map, challenge) =>
     };
   });
 
-export function install(world, _fleet, challenge, scenario, at) {
-  placeCrossingPedestrian(world, challenge, scenario, at);
-}
-
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, { release: (world, _fleet, state) => releasePedestrian(world, state) });
+export { installCrossing as install, stepCrossing as step } from "./shared/kit.js";

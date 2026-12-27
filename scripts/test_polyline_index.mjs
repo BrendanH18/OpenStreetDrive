@@ -1,6 +1,4 @@
-// The fast searches of a polyline give the answers of the plain one, to the last bit: projectPoint
-// (map/mapdata.js), a PolylineIndex (map/polyline-index.js), and the parked cars measured once along a
-// driver's path (sim/parked-beside.js). Seeded traffic depends on every bit of them.
+// Indexed polyline searches must match the linear scans bit for bit.
 import assert from "./safe_assert.mjs";
 import { cumulative, headingAt, pointAt, projectPoint } from "../static/js/map/mapdata.js";
 import { PolylineIndex, polylineIndex } from "../static/js/map/polyline-index.js";
@@ -122,13 +120,15 @@ for (let k = 0; k < 6000; k++) {
     if (!same(index.found(), whole)) differ.seeded++;
     index.findFrom(p[0], p[1], hint);
     if (!same(index.found(), hinted)) differ.indexHinted++;
-    // The stretch of a path a driver looks along: what projects into it is found among its segments alone.
+    // Compare with just the allowed segments, even when a closer one lies outside the window.
     const from = random() * cum.at(-1),
       to = from + 60;
     const first = index.segmentAt(from - 1e-6, Math.floor(random() * index.segments)),
       last = index.segmentAt(to + 1e-6, first) + 1;
     index.find(p[0], p[1], first, last);
-    if (whole.s > from && whole.s <= to && !same(index.found(), whole)) differ.window++;
+    const allowed = plain(pts.slice(first, last + 1), cum.slice(first, last + 1), p);
+    allowed.index += first;
+    if (!same(index.found(), allowed)) differ.window++;
     // Within a distance: what is nearer is found as ever, and nothing is reported that is surely further away.
     const reach = whole.distance * (0.5 + random());
     index.findWithin(p[0], p[1], reach * reach);
@@ -167,7 +167,6 @@ console.log(
   assert.equal(projectPoint([[3, 4]], [0], [0, 0]).distance, 5);
   assert.equal(projectPoint([], [], [0, 0]), null);
   assert.equal(projectPoint(pts, cum, [Number.NaN, 0]), null);
-  console.log("✓ a line keeps its index until its points or lengths are replaced");
 }
 
 // The parked cars beside a path: each measured once, and again when it, the path or the set changes.

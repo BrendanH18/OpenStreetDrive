@@ -1,7 +1,3 @@
-// The arena helpers added in the second-thousand batch (lab-arena): table facets, head-to-head and
-// failure summaries, evaluation plans, setting an evaluation up again, totals, the attempt summary and
-// the baseline CSV columns. Pure functions of saved results, checked without a server or a DOM.
-// node --experimental-default-type=module scripts/test_k2_lab-arena_arena.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -60,21 +56,35 @@ const attempt = (brain, challenge, pass, extra = {}) => ({
 
 const run = {
   results: [
-    attempt("rules", "four-way-stop", true),
-    attempt("cautious", "four-way-stop", false),
-    attempt("rules", "right-on-red", true, { map: "calgary" }),
+    attempt("rules", "four-way-stop", true, { time_s: 20, hard_brakes: 3, cost_usd: 0.25 }),
+    attempt("cautious", "four-way-stop", false, { time_s: 60, hard_brakes: 4, cost_usd: 0.125 }),
+    attempt("rules", "right-on-red", true, { map: "calgary", time_s: 36, hard_brakes: 0, cost_usd: 0.5 }),
     attempt("cautious", "right-on-red", true, { map: "calgary" }),
-    attempt("rules", "flagger", false, { map: "ottawa", failures: ["red light", "collision"], red_lights: 1 }),
+    attempt("rules", "flagger", false, {
+      map: "ottawa",
+      failures: ["red light", "collision"],
+      red_lights: 1,
+      time_s: 70,
+    }),
     attempt("cautious", "flagger", false, { map: "ottawa", stopped: true, failures: [] }),
   ],
 };
 
 test("Split verdicts are drives where one agent passed and another, not stopped, did not", () => {
-  assert.deepEqual([...splitDrives(run.results)], ["four-way-stop|guarded"]);
-  const facet = filterArenaFacets(run.results, { split: true });
+  const rows = [
+    ...run.results,
+    attempt("jev", "right-on-red", false, { map: "calgary", stopped: true }),
+    attempt("jev", "four-way-stop", false, { stopped: true }),
+  ];
+  assert.deepEqual([...splitDrives(rows)], ["four-way-stop|guarded"]);
+  const facet = filterArenaFacets(rows, { split: true });
   assert.deepEqual(
     facet.map((r) => `${r.brain}:${r.challenge}`),
     ["rules:four-way-stop", "cautious:four-way-stop"],
+  );
+  assert.deepEqual(
+    filterArenaFacets(rows, { failure: "collision" }).map((r) => `${r.brain}:${r.challenge}`),
+    ["cautious:four-way-stop", "rules:flagger"],
   );
   // the same drive on another track is a separate drive
   const tracks = [attempt("rules", "a", true), attempt("jev", "a", false, { track: "open" })];
@@ -84,11 +94,6 @@ test("Split verdicts are drives where one agent passed and another, not stopped,
 test("The map, failure and changed facets narrow the table and round-trip through the address", () => {
   assert.deepEqual(resultMaps(run.results), ["toronto", "calgary", "ottawa"]);
   assert.equal(filterArenaFacets(run.results, { map: "calgary" }).length, 2);
-  // a stopped attempt carries no failure verdict
-  assert.deepEqual(
-    filterArenaFacets(run.results, { failure: "collision" }).map((r) => `${r.brain}:${r.challenge}`),
-    ["cautious:four-way-stop", "rules:flagger"],
-  );
   const changed = new Set([run.results[2]]);
   assert.deepEqual(filterArenaFacets(run.results, { changed }), [run.results[2]]);
   const params = new URLSearchParams("q=x");
@@ -175,11 +180,15 @@ test("Remembered arena choices keep the subset and individually chosen drives", 
 test("Tallies, totals, event counts and the attempt summary describe what was run", () => {
   const label = (id) => id.toUpperCase();
   assert.equal(agentTallies(run.results, label), "RULES 2/3 · CAUTIOUS 1/3");
-  const totals = tableTotals(run.results, incidentCount);
-  assert.deepEqual(
-    [totals.attempts, totals.passed, totals.finished, totals.incidents, totals.hard_brakes, totals.mean_time_s],
-    [6, 3, 5, 4, 6, 30],
-  );
+  assert.deepEqual(tableTotals(run.results, incidentCount), {
+    attempts: 6,
+    passed: 3,
+    finished: 5,
+    incidents: 4,
+    hard_brakes: 10,
+    mean_time_s: 41,
+    cost_usd: 0.875,
+  });
   assert.equal(tableTotals([], incidentCount).mean_time_s, null);
   assert.deepEqual(timelineTypeCounts([{ type: "red_light" }, { type: "collision" }, { type: "red_light" }]), [
     ["collision", 1],
@@ -203,7 +212,7 @@ test("Tallies, totals, event counts and the attempt summary describe what was ru
     [
       "RULES on «flagger» (rules / flagger)",
       "Outcome: fail: red light, collision",
-      "Time: 30 s · incidents: 2 · hard brakes: 1",
+      "Time: 70 s · incidents: 2 · hard brakes: 1",
       "Conditions: ottawa · seed 22042 · dry · afternoon · sedan",
       "Clock: lockstep · track: guarded",
       "Versions: challenge v2 · map pack 6 · engine drive-lab-4",
@@ -213,7 +222,7 @@ test("Tallies, totals, event counts and the attempt summary describe what was ru
 });
 
 test("With a baseline, the CSV ends with the matched attempt's outcome and deltas", () => {
-  const before = new Map([[run.results[0], { ...run.results[0], pass: false, time_s: 32.5, collisions: 2 }]]);
+  const before = new Map([[run.results[0], { ...run.results[0], pass: false, time_s: 22.5, collisions: 2 }]]);
   const extra = baselineCsvColumns((r) => before.get(r), incidentCount);
   const csv = arenaCsv(run.results.slice(0, 2), [["Agent", (r) => r.brain]], extra);
   assert.deepEqual(csv.headers.slice(-5), [
@@ -223,7 +232,7 @@ test("With a baseline, the CSV ends with the matched attempt's outcome and delta
     "Time delta s",
     "Incident delta",
   ]);
-  assert.deepEqual(csv.rows[0].slice(-4), ["fail", 32.5, -2.5, -2]);
+  assert.deepEqual(csv.rows[0].slice(-4), ["fail", 22.5, -2.5, -2]);
   assert.deepEqual(csv.rows[1].slice(-4), [null, null, null, null]);
 });
 
@@ -261,8 +270,8 @@ test("The page draws the tiles of the drivers every visit has, as their definiti
 test("The summary export has one row per agent with its passes, incidents and failures", () => {
   const rows = summaryCsvRows(run.results, (id) => id.toUpperCase(), incidentCount);
   assert.equal(SUMMARY_CSV_HEADERS.length, rows[0].length);
-  assert.deepEqual(rows[0], ["RULES", "rules", 3, 2, 0.667, 2, 3, 30, 0, "collision · red light"]);
-  assert.deepEqual(rows[1].slice(0, 6), ["CAUTIOUS", "cautious", 3, 1, 0.333, 2]);
+  assert.deepEqual(rows[0], ["RULES", "rules", 3, 2, 0.667, 2, 4, 28, 0.75, "collision · red light"]);
+  assert.deepEqual(rows[1], ["CAUTIOUS", "cautious", 3, 1, 0.333, 2, 6, 30, 0.125, "collision"]);
 });
 
 test("The run description names when, who, how many drives, the clock and the track", () => {
@@ -282,18 +291,30 @@ test("Open-track flags by check and the decision filter pick out what to inspect
   assert.deepEqual(flaggedByCheck({}), []);
   const trace = [
     { id: 1, source: "model", chosen_id: "a", candidates: [{ id: "a", eligible: true, reject: "red_light" }] },
-    { id: 2, source: "rules_fallback", error: "timeout", chosen_id: "b" },
-    { id: 3, source: "model", chosen_id: "c", candidates: [{ id: "c", eligible: true }] },
+    { id: 2, source: "rules_fallback", chosen_id: "b" },
+    { id: 3, source: "model", error: "invalid vector", chosen_id: "c" },
+    {
+      id: 4,
+      chosen_id: "b",
+      candidates: [
+        { id: "a", eligible: true, reject: "red_light" },
+        { id: "b", eligible: true },
+      ],
+    },
+    { id: 5, chosen_id: "c", candidates: [{ id: "c", eligible: false, reject: "collision" }] },
   ];
   assert.deepEqual(
     filterDecisions(trace, "fallback").map((d) => d.id),
-    [2],
+    [2, 3],
   );
   assert.deepEqual(
     filterDecisions(trace, "flagged").map((d) => d.id),
     [1],
   );
-  assert.equal(filterDecisions(trace, "").length, 3);
+  assert.deepEqual(
+    filterDecisions(trace, "").map((d) => d.id),
+    [1, 2, 3, 4, 5],
+  );
 });
 
 test("Against a baseline, outcomes are counted as now passing, now failing or unchanged", () => {
@@ -301,14 +322,17 @@ test("Against a baseline, outcomes are counted as now passing, now failing or un
     fail = { pass: false };
   const changes = baselineChanges([
     { r: pass, before: fail },
+    { r: pass, before: fail },
     { r: fail, before: pass },
     { r: pass, before: pass },
+    { r: fail, before: fail },
     { r: pass, before: null },
+    { r: pass, before: { pass: false, stopped: true } },
     { r: { pass: false, stopped: true }, before: pass },
   ]);
-  assert.deepEqual(changes, { improved: 1, regressed: 1, same: 1 });
-  assert.equal(baselineChangesText(changes), "1 now passes, 1 now fails, 1 unchanged.");
-  assert.equal(baselineChangesText({ improved: 2, regressed: 0, same: 0 }), "2 now pass, 0 now fail, 0 unchanged.");
+  assert.deepEqual(changes, { improved: 2, regressed: 1, same: 2 });
+  assert.equal(baselineChangesText(changes), "2 now pass, 1 now fails, 2 unchanged.");
+  assert.equal(baselineChangesText({ improved: 1, regressed: 0, same: 0 }), "1 now passes, 0 now fail, 0 unchanged.");
   assert.equal(baselineChangesText({ improved: 0, regressed: 0, same: 0 }), "");
   assert.equal(sharedDrives(run, { results: [attempt("x", "flagger", true), attempt("y", "other", true)] }), 1);
   assert.equal(sharedDrives(run, null), 0);

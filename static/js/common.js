@@ -99,7 +99,12 @@ export function h(tag, attrs = {}, ...children) {
   }
   return node;
 }
+export const actionButton = (label, onclick, kind = "chip-button") =>
+  h("button", { type: "button", class: kind, onclick }, label);
 export const $ = (sel, root = document) => root.querySelector(sel);
+export const setText = (node, text) => {
+  if (node && node.textContent !== text) node.textContent = text;
+};
 
 export function percentile(values, p) {
   if (!values.length) return null;
@@ -130,11 +135,7 @@ export function rng(seed) {
   random.setState = (value) => {
     a = value >>> 0;
   };
-  random.clone = () => {
-    const next = rng(0);
-    next.setState(a);
-    return next;
-  };
+  random.clone = () => rng(a);
   return random;
 }
 

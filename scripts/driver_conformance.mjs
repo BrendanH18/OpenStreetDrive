@@ -6,12 +6,13 @@
 //   ... --list | --json | --only a,b | --skip a,b | --strict | --summary FILE | --fixtures FILE
 //
 // A pass here does not say the driver drives well: scripts/check_driver.mjs drives it (docs/agents.md).
-import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkChoice, seededRandom } from "../static/js/agents/kit.js";
-import { commaList, isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
+import { editDistance as distance } from "../static/js/spelling.js";
+import { checkFiles, commaList, isMain, parseOptions, showHelp, wholeNumber } from "./cli_tools.mjs";
 import { checkedLocalDefinition } from "./local_recording.mjs";
 
 export const CONFORMANCE_FORMAT = "jev-driver-conformance/1";
@@ -120,7 +121,7 @@ export function syntheticOffers({ seed = 1, count = 12 } = {}) {
 export function checkOffers(value) {
   const offers = Array.isArray(value) ? value : value?.offers;
   if (!Array.isArray(offers) || !offers.length) throw new Error('Fixtures need a nonempty "offers" array.');
-  return offers.map((offer, i) => {
+  const checked = offers.map((offer, i) => {
     const where = `offers[${i}]`;
     if (offer === null || typeof offer !== "object") throw new Error(`${where} must be an object.`);
     if (!Array.isArray(offer.eligible)) throw new Error(`${where}.eligible must be an array of candidates.`);
@@ -141,6 +142,14 @@ export function checkOffers(value) {
           : "drive";
     return { kind, snap: offer.snap ?? {}, eligible: offer.eligible, request: offer.request ?? {} };
   });
+  drivingOffers(checked);
+  return checked;
+}
+
+function drivingOffers(offers) {
+  const driving = offers.filter((offer) => offer.eligible.length);
+  if (!driving.length) throw new Error("Fixtures need at least one offer with an eligible candidate.");
+  return driving;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -170,14 +179,14 @@ async function ask(instance, offer, { deadline, signal, frozen = false } = {}) {
   };
   let timer;
   const started = performance.now();
-  const outcome = { result: undefined, error: null, late: false, ms: 0, fetches: 0, eligible };
+  const outcome = { result: undefined, error: null, late: false, ms: 0, fetches: 0 };
   try {
     const late = new Promise((done) => {
       timer = setTimeout(() => done({ late: true }), deadline);
     });
     const answered = (async () => instance.decide(snap, eligible, request, used))().then(
       (result) => ({ result }),
-      (error) => ({ error }),
+      (error) => ({ error: error || new Error(error === "" ? '""' : String(error)) }),
     );
     const settled = await Promise.race([answered, late]);
     if (settled.late) {
@@ -199,14 +208,12 @@ const message = (error) => String(error?.message ?? error);
 const pass = (detail) => ({ status: "pass", detail });
 const warn = (detail) => ({ status: "warn", detail });
 const fail = (detail) => ({ status: "fail", detail });
-const driving = (offers) => offers.filter((offer) => offer.eligible.length);
 
-async function askAll(context, options = {}) {
+// Inspect each answer before the driver can reuse its result object on the next decision.
+async function* askEach(context, options = {}) {
   const instance = context.definition.create();
-  const outcomes = [];
-  for (const offer of driving(context.offers))
-    outcomes.push({ offer, ...(await ask(instance, offer, { deadline: context.deadline, ...options })) });
-  return outcomes;
+  for (const offer of context.driving)
+    yield { offer, ...(await ask(instance, offer, { deadline: context.deadline, ...options })) };
 }
 
 // The first place two JSON-like values differ, as a path, or null.
@@ -214,6 +221,7 @@ function firstDifference(a, b, path = "result") {
   if (Object.is(a, b)) return null;
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return path;
   if (Array.isArray(a) !== Array.isArray(b)) return path;
+  if (!Array.isArray(a) && ![Object.prototype, null].includes(Object.getPrototypeOf(a))) return path;
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (Object.hasOwn(a, key) !== Object.hasOwn(b, key)) return `${path}.${key}`;
     const inner = firstDifference(a[key], b[key], `${path}.${key}`);
@@ -245,22 +253,21 @@ export const CHECKS = [
     name: "valid-choice",
     about: "every answer is null or names an offered manoeuvre with a known motion",
     run: async (context) => {
-      const outcomes = await askAll(context);
-      for (const { offer, result, error, late } of outcomes) {
+      for await (const { offer, result, error, late } of askEach(context)) {
         if (error || late || result === null || result === undefined) continue;
         const problem = checkChoice(result, offer.eligible);
         if (problem) return fail(`on a ${offer.kind} decision: ${problem}`);
       }
-      return pass(`${outcomes.length} decisions answered within the contract`);
+      return pass(`${context.driving.length} decisions answered within the contract`);
     },
   },
   {
     name: "chooses",
     about: "the driver makes at least one choice itself instead of leaving every decision to Rules",
     run: async (context) => {
-      const outcomes = await askAll(context);
-      const own = outcomes.filter(({ result }) => result && typeof result.candidateId === "string").length;
-      const detail = `${own} of ${outcomes.length} decisions were the driver's own`;
+      let own = 0;
+      for await (const { result } of askEach(context)) if (typeof result?.candidateId === "string") own++;
+      const detail = `${own} of ${context.driving.length} decisions were the driver's own`;
       return own ? pass(detail) : warn(`${detail}: every drive would be Rules' driving`);
     },
   },
@@ -268,12 +275,10 @@ export const CHECKS = [
     name: "errors",
     about: "decide() does not throw on an ordinary decision (each throw is a Rules fallback in a drive)",
     run: async (context) => {
-      const thrown = (await askAll(context)).filter(({ error }) => error && !isAbort(error));
-      return thrown.length
-        ? warn(
-            `${thrown.length} decisions threw, first on a ${thrown[0].offer.kind} decision: ${message(thrown[0].error)}`,
-          )
-        : pass("no decision threw");
+      const thrown = [];
+      for await (const { offer, error } of askEach(context))
+        if (error && !isAbort(error)) thrown.push(`on a ${offer.kind} decision: ${message(error)}`);
+      return thrown.length ? warn(`${thrown.length} decisions threw, first ${thrown[0]}`) : pass("no decision threw");
     },
   },
   {
@@ -311,7 +316,7 @@ export const CHECKS = [
     name: "no-mutation",
     about: "the driver does not write to the snapshot, the candidates or the request it is handed",
     run: async (context) => {
-      for (const { offer, error } of await askAll(context, { frozen: true })) {
+      for await (const { offer, error } of askEach(context, { frozen: true })) {
         if (error instanceof TypeError && /read.only|not extensible|Cannot (?:add|delete|define)/i.test(error.message))
           return fail(`wrote to its inputs on a ${offer.kind} decision: ${error.message}`);
       }
@@ -322,7 +327,7 @@ export const CHECKS = [
     name: "serialisable",
     about: "each answer survives JSON, as a recording stores it (no functions, undefined, BigInt or NaN)",
     run: async (context) => {
-      for (const { offer, result } of await askAll(context)) {
+      for await (const { offer, result } of askEach(context)) {
         if (result === null || result === undefined) continue;
         let copy;
         try {
@@ -340,12 +345,16 @@ export const CHECKS = [
     name: "deterministic",
     about: "two fresh instances give the same answers to the same decisions",
     run: async (context) => {
-      const [first, second] = [await askAll(context), await askAll(context)];
+      const keys = () =>
+        Array.fromAsync(
+          askEach(context),
+          ({ result, error }) => `${result?.candidateId ?? null}/${result?.motion ?? null}/${error ? "error" : "ok"}`,
+        );
+      const [first, second] = [await keys(), await keys()];
       for (const [i, a] of first.entries()) {
         const b = second[i];
-        const key = (o) => `${o.result?.candidateId ?? null}/${o.result?.motion ?? null}/${o.error ? "error" : "ok"}`;
-        if (key(a) !== key(b))
-          return warn(`decision ${i + 1} (${a.offer.kind}) gave ${key(a)} then ${key(b)}; repeat runs will differ`);
+        if (a !== b)
+          return warn(`decision ${i + 1} (${context.driving[i].kind}) gave ${a} then ${b}; repeat runs will differ`);
       }
       return pass("both instances agreed on every decision");
     },
@@ -354,7 +363,7 @@ export const CHECKS = [
     name: "deadline",
     about: "each decision is answered within the driver's deadline",
     run: async (context) => {
-      const outcomes = await askAll(context);
+      const outcomes = await Array.fromAsync(askEach(context));
       // (a driver that blocks keeps the timer from firing, so its measured time counts too)
       const late = outcomes.filter((o) => o.late || o.ms > context.deadline);
       const slowest = Math.max(0, ...outcomes.map((o) => o.ms));
@@ -371,7 +380,7 @@ export const CHECKS = [
     run: async (context) => {
       const controller = new AbortController();
       controller.abort();
-      const [offer] = driving(context.offers);
+      const [offer] = context.driving;
       const { error, late, ms } = await ask(context.definition.create(), offer, {
         deadline: context.deadline,
         signal: controller.signal,
@@ -386,7 +395,7 @@ export const CHECKS = [
     about: "reported latency, tokens and cost are finite numbers of at least 0, and live_call is a boolean",
     run: async (context) => {
       let reported = 0;
-      for (const { offer, result } of await askAll(context)) {
+      for await (const { offer, result } of askEach(context)) {
         const meta = result?.meta;
         if (meta === undefined || meta === null) continue;
         if (typeof meta !== "object") return fail(`meta is ${typeof meta}, not an object`);
@@ -412,7 +421,7 @@ export const CHECKS = [
         return real();
       };
       try {
-        await askAll(context);
+        await Array.fromAsync(askEach(context));
       } finally {
         Math.random = real;
       }
@@ -423,10 +432,13 @@ export const CHECKS = [
     name: "network",
     about: "whether decide() calls fetch, which an offline check cannot answer and a drive must count",
     run: async (context) => {
-      const outcomes = await askAll(context);
-      const calls = outcomes.reduce((sum, o) => sum + o.fetches, 0);
+      let calls = 0;
+      let unmarked = false;
+      for await (const { fetches, result } of askEach(context)) {
+        calls += fetches;
+        if (fetches && result && result.meta?.live_call !== true) unmarked = true;
+      }
       if (!calls) return pass("no request made");
-      const unmarked = outcomes.some((o) => o.fetches && o.result && o.result.meta?.live_call !== true);
       return unmarked
         ? fail(`${calls} requests made, and an answer after one did not set meta.live_call: true`)
         : warn(`${calls} requests made (refused here); drive it with check_driver.mjs to test the remote side`);
@@ -453,16 +465,6 @@ export const CHECKS = [
 const CHECK_NAMES = CHECKS.map((check) => check.name);
 
 function nearestName(word, names) {
-  const distance = (a, b) => {
-    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-    for (let i = 1; i <= a.length; i++) {
-      const next = [i];
-      for (let j = 1; j <= b.length; j++)
-        next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      row = next;
-    }
-    return row[b.length];
-  };
   const [best] = names.map((name) => [distance(word, name), name]).sort((a, b) => a[0] - b[0]);
   return best && best[0] <= Math.max(2, Math.floor(word.length / 3)) ? best[1] : null;
 }
@@ -482,22 +484,25 @@ export function selectChecks({ only, skip } = {}) {
 // driver: a check that cannot run reports a failure.
 export async function runConformance(raw, { only, skip, offers, deadline, strict = false, source = [] } = {}) {
   const selected = selectChecks({ only, skip });
+  const decisions = offers ?? syntheticOffers();
+  const driving = drivingOffers(decisions);
+  const checks = [];
   let definition = null;
   let instance = null;
-  let loadError = null;
   try {
     definition = checkedLocalDefinition(raw);
     instance = definition.create();
   } catch (error) {
-    loadError = message(error);
+    checks.push({ name: "definition", ...fail(message(error)) });
   }
   const own = Number.isFinite(instance?.timeoutMs) && instance.timeoutMs > 0 ? instance.timeoutMs : DEFAULT_DEADLINE_MS;
-  const context = { raw, definition, offers: offers ?? syntheticOffers(), deadline: deadline ?? own };
-  const checks = [];
+  const context = { raw, definition, offers: decisions, driving, deadline: deadline ?? own };
   for (const check of selected) {
     let outcome;
-    if (loadError && check.name !== "definition") outcome = { status: "skip", detail: "the definition did not load" };
-    else {
+    if (!instance) {
+      if (check.name === "definition") continue;
+      outcome = { status: "skip", detail: "the definition did not load" };
+    } else {
       try {
         outcome = await check.run(context);
       } catch (error) {
@@ -513,7 +518,7 @@ export async function runConformance(raw, { only, skip, offers, deadline, strict
   const warnings = count("warn") + sourceWarns;
   return {
     format: CONFORMANCE_FORMAT,
-    driver: definition
+    driver: instance
       ? {
           id: definition.id,
           label: definition.label,
@@ -641,10 +646,7 @@ async function main(argv) {
     ["agent", "only", "skip", "summary", "fixtures", "deadline", "seed", "count"],
     ["list", "strict", "json", "no-source"],
   );
-  if (help) {
-    console.log(usage);
-    return 0;
-  }
+  if (help) return showHelp(usage);
   if (args.list) {
     for (const check of CHECKS) console.log(`${check.name.padEnd(15)} ${check.about}`);
     return 0;
@@ -652,6 +654,9 @@ async function main(argv) {
   if (!args.agent) throw new Error("--agent must name a local driver module. Use --help for usage.");
   if (!statSync(args.agent, { throwIfNoEntry: false })?.isFile())
     throw new Error(`--agent must name a readable module file: ${args.agent}`);
+  const agent = realpathSync.native(args.agent);
+  if (args.summary)
+    checkFiles({ agent, fixtures: args.fixtures }, { summary: args.summary }, { allowRepeatedInputs: true });
   if (args.fixtures && (args.seed !== undefined || args.count !== undefined))
     throw new Error("--fixtures replaces the made-up decisions: drop --seed and --count.");
   const only = commaList("only", args.only) ?? undefined;
@@ -669,11 +674,11 @@ async function main(argv) {
       });
   let raw;
   try {
-    ({ default: raw } = await import(pathToFileURL(resolve(args.agent)).href));
+    ({ default: raw } = await import(pathToFileURL(agent).href));
   } catch (error) {
     throw new Error(`Cannot load ${args.agent}: ${message(error)}`, { cause: error });
   }
-  const source = args["no-source"] ? [] : sourceFindings(readFileSync(args.agent, "utf8"), { path: args.agent });
+  const source = args["no-source"] ? [] : sourceFindings(readFileSync(agent, "utf8"), { path: agent });
   const report = await runConformance(raw, { only, skip, offers, deadline, strict: Boolean(args.strict), source });
   if (args.summary) appendFileSync(args.summary, `${conformanceMarkdown(report)}\n`);
   console.log(args.json ? JSON.stringify(report, null, 2) : conformanceText(report));

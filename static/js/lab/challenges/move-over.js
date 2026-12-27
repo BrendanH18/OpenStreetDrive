@@ -10,7 +10,7 @@
 import { CAR, TOW_TRUCK } from "../../sim/vehicle.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { SLOW_FAST_MPS, SLOW_MPS, curbOffset, endsOf } from "../../sim/roadside.js";
-import { frontWithin, laneScenario, pick, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import { frontWithin, laneScenario, pick, preferStreet, releasePedestrian, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "move-over",
@@ -26,7 +26,7 @@ export const challenge = {
   description:
     "A tow operator is working beside a stopped vehicle with amber lights flashing on Princess Street. You're in the lane beside the work.",
   lesson:
-    "Reduce speed before you reach the people working at the kerb. In this BC drive, the reduced speed is 40 km/h where the posted limit is under 80. Check the neighbouring lane and move over if it's safe.",
+    "Reduce speed before you reach the people working at the kerb. In this drive, the reduced speed is 40 km/h where the posted limit is under 80. Check the neighbouring lane and move over if it's safe.",
 };
 
 const TOW_CLEAR_M = 25,
@@ -70,9 +70,7 @@ function roadsideSites(map, street) {
     sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
     roadsideSiteCache.set(map, sites);
   }
-  const sites = roadsideSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(roadsideSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>

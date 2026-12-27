@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -21,6 +21,7 @@ import { checkoutGitEnvironment } from "./run_manifest.mjs";
 const env = checkoutGitEnvironment();
 const fixture = realpathSync(mkdtempSync(join(tmpdir(), "jev-repeat-preflight-")));
 const worktree = join(fixture, "repo");
+const template = `docs/validation/arena-open-repeats-${activeSuite.version}.json`;
 const otherRepo = join(fixture, "other-repo");
 const output = join(fixture, "repeat outputs' fixture");
 const gitEnv = { ...env, GIT_WORK_TREE: otherRepo, GIT_DIR: join(otherRepo, ".git") };
@@ -60,7 +61,7 @@ try {
   mkdirSync(worktree);
   mkdirSync(otherRepo);
   mkdirSync(output);
-  for (const path of ["scripts", "static/js", "data/suites", "docs/validation/arena-open-repeats-v5.json"])
+  for (const path of ["scripts", "static/js", "data/suites", template])
     cpSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), join(worktree, path), { recursive: true });
   git(worktree, "init", "-q");
   git(worktree, "add", ".");
@@ -106,8 +107,8 @@ try {
   assert.equal(preview.status, 0, preview.stderr);
   const previewJson = JSON.parse(preview.stdout);
   assert.equal(previewJson.plan_written, false);
-  assert.equal(previewJson.plan_path, planPath);
-  assert.equal(previewJson.total_drives, 372);
+  assert.equal(previewJson.plan.suite_version, activeSuite.version);
+  assertFields(previewJson, { plan_path: planPath, total_drives: 372 });
   assert.equal(previewJson.recordings.length, 6);
   const previewCommand = previewJson.recordings[0].argv;
   assert.equal(previewCommand[previewCommand.indexOf("--port") + 1], "9444");
@@ -117,6 +118,7 @@ try {
   const prepared = preflight();
   assert.equal(prepared.status, 0, prepared.stderr);
   const plan = readArtifactJson(planPath);
+  assert.equal(plan.suite_version, activeSuite.version);
   assert.equal(plan.source_commit, git(worktree, "rev-parse", "HEAD"));
   assert.equal(plan.engine, `node ${process.version}`);
   assert.equal(plan.engine_version, process.versions.v8);
@@ -131,8 +133,7 @@ try {
   const shown = run("./compare_repeats.mjs", "--plan", planPath, "--show-plan");
   assert.equal(shown.status, 0, shown.stderr);
   const comparison = JSON.parse(shown.stdout);
-  assert.equal(comparison.suite_version, activeSuite.version);
-  assert.equal(comparison.total_drives, 372);
+  assertFields(comparison, { suite_version: activeSuite.version, total_drives: 372 });
 
   const listed = run(
     "./arena_node.mjs",
@@ -191,14 +192,10 @@ try {
   assert.equal(empty.code, 0);
   assert.equal(empty.data.repeats.length, 6);
   assert.ok(empty.data.repeats.every(({ tape, report }) => tape.state === "missing" && report.state === "missing"));
-  assert.equal(empty.data.compare, null);
-  assert.equal(empty.data.collected_cost_usd, null);
+  assertFields(empty.data, { compare: null, collected_cost_usd: null });
   assert.equal(status("--check").code, 1);
   fails(run("./repeat_workspace.mjs", "--plan", planPath, "--driver", "rules"), /does not include driver/);
-  fails(
-    run("./repeat_workspace.mjs", "--plan", join(worktree, "docs/validation/arena-open-repeats-v5.json")),
-    /must be pinned/,
-  );
+  fails(run("./repeat_workspace.mjs", "--plan", join(worktree, template)), /must be pinned/);
 
   const fixtureRun = (slot, count = 62, tapeOnly = false, modify = () => {}) => {
     const { tape, report, driver, repeat } = slot;
@@ -246,7 +243,9 @@ try {
         recorded_at: `2026-11-30T00:0${repeat}:00Z`,
       },
       results: Object.fromEntries(results.map((row) => [row.challenge, row])),
-      drives: Object.fromEntries(results.map((row) => [row.challenge, { answer: [{ response }] }])),
+      drives: Object.fromEntries(
+        results.map((row) => [row.challenge, { answer: [{ response: structuredClone(response) }] }]),
+      ),
     };
     const summary = {
       suite_version: version,
@@ -300,57 +299,28 @@ try {
 
   const diagnostic = (modify, part, message) => {
     fixtureRun(slots[0], 62, false, modify);
-    assert.match(status("--verify", "--driver", "jev").data.repeats[0][part].detail, message);
+    const file = status("--verify", "--driver", "jev").data.repeats[0][part];
+    assert.equal(file.state, "invalid");
+    assert.match(file.detail, message);
   };
-  diagnostic(
-    (recording) => {
-      recording.header.manifest.driver = "jev-other";
-    },
-    "tape",
-    /driver differs/,
-  );
-  diagnostic(
-    (recording) => {
-      recording.header.manifest.track = "guarded";
-    },
-    "tape",
-    /track differs/,
-  );
-  diagnostic(
-    (recording) => {
-      recording.header.manifest.source_dirty = true;
-    },
-    "tape",
-    /pinned clean checkout/,
-  );
-  diagnostic(
-    (recording) => {
-      recording.header.manifest.engine_version = "0";
-    },
-    "tape",
-    /Node or V8/,
-  );
-  diagnostic(
-    (recording) => {
-      delete recording.header.maps.kitsilano;
-    },
-    "tape",
-    /map/,
-  );
-  diagnostic(
-    (_recording, summary) => {
-      summary.results[0].pass = true;
-    },
-    "report",
-    /verdict for .* differs/,
-  );
-  diagnostic(
-    (_recording, summary) => {
-      summary.results[0].failures = [];
-    },
-    "report",
-    /failures for .* differs/,
-  );
+  for (const args of [
+    [(tape) => (tape.header.manifest.driver = "jev-other"), "tape", /driver differs/],
+    [(tape) => (tape.header.manifest.track = "guarded"), "tape", /track differs/],
+    [(tape) => (tape.header.manifest.source_dirty = true), "tape", /pinned clean checkout/],
+    [(tape) => (tape.header.manifest.engine_version = "0"), "tape", /Node or V8/],
+    [(tape) => delete tape.header.maps.kitsilano, "tape", /map/],
+    [
+      (tape, report) => {
+        tape.header.manifest.prompt_hash = "a".repeat(16);
+        report.manifest.prompt_hash = "b".repeat(16);
+      },
+      "report",
+      /manifest prompt_hash differs from the recording/,
+    ],
+    [(_, report) => (report.results[0].pass = true), "report", /verdict for .* differs/],
+    [(_, report) => (report.results[0].failures = []), "report", /failures for .* differs/],
+  ])
+    diagnostic(...args);
   fixtureRun(slots[0], 62, false, (recording, summary) => {
     const first = summary.results[0];
     first.pass = true;
@@ -362,71 +332,37 @@ try {
   assert.equal(badVerdicts.data.compare, null);
   assert.match(badVerdicts.data.repeats[0].tape.detail, /inconsistent verdict/);
   assert.match(badVerdicts.data.repeats[0].report.detail, /inconsistent verdict/);
-  diagnostic(
-    (_recording, summary) => {
-      summary.results[0].time_s += 0.5;
-    },
-    "report",
-    /time_s for .* differs/,
-  );
-  diagnostic(
-    (_recording, summary) => {
-      delete summary.results[0].safety_brakes;
-    },
-    "report",
-    /safety_brakes for .* differs/,
-  );
-  diagnostic(
-    (_recording, summary) => {
-      summary.results[0].comparison_score_inputs.distance_m++;
-    },
-    "report",
-    /comparison_score_inputs for .* differs/,
-  );
-  diagnostic(
-    (recording) => {
-      recording.header.manifest.cost_usd = 0;
-    },
-    "tape",
-    /manifest cost differs/,
-  );
-  diagnostic(
-    (_recording, summary) => {
-      summary.summary.passed = 0;
-    },
-    "report",
-    /summary totals disagree/,
-  );
-
-  diagnostic(
-    (_recording, summary) => {
-      summary.summary.flagged_choices = 1;
-    },
-    "report",
-    /summary totals disagree/,
-  );
-  diagnostic(
-    (recording) => {
-      const first = Object.values(recording.drives)[0].answer[0];
-      first.response.meta.model = "wrong-model";
-    },
-    "tape",
-    /model and provider settings/,
-  );
-  diagnostic(
-    (_recording, summary) => {
-      summary.results[0].suite_version = "v1";
-    },
-    "report",
-    /suite version for .* differs from the report/,
-  );
-  diagnostic(
-    (recording) => {
-      Object.values(recording.results)[0].simulation_error = "test step failure";
-    },
-    "tape",
-    /ended with a simulation error/,
-  );
+  for (const args of [
+    [(_, report) => (report.results[0].time_s += 0.5), "report", /time_s for .* differs/],
+    [(_, report) => delete report.results[0].safety_brakes, "report", /safety_brakes for .* differs/],
+    [
+      (_, report) => report.results[0].comparison_score_inputs.distance_m++,
+      "report",
+      /comparison_score_inputs for .* differs/,
+    ],
+    [(tape) => (tape.header.manifest.cost_usd = 0), "tape", /manifest cost differs/],
+    [(_, report) => (report.summary.passed = 0), "report", /summary totals disagree/],
+    [(_, report) => (report.summary.flagged_choices = 1), "report", /summary totals disagree/],
+    [
+      (tape) => {
+        for (const drive of Object.values(tape.drives)) drive.answer[0].response.meta.model = "wrong-model";
+      },
+      "tape",
+      /model and provider settings/,
+    ],
+    [
+      (tape) => (Object.values(tape.drives).at(-1).answer[0].response.meta.model = "wrong-model"),
+      "tape",
+      /exactly one model version/,
+    ],
+    [(_, report) => (report.results[0].suite_version = "v1"), "report", /suite version for .* differs from the report/],
+    [
+      (tape) => (Object.values(tape.results)[0].simulation_error = "test step failure"),
+      "tape",
+      /ended with a simulation error/,
+    ],
+  ])
+    diagnostic(...args);
   rmSync(slots[5].tape);
   for (const slot of slots) fixtureRun(slot);
   copyFileSync(slots[0].tape, slots[1].tape);
@@ -434,8 +370,7 @@ try {
   const duplicate = status("--check");
   assert.equal(duplicate.code, 1);
   assert.match(duplicate.data.repeats[1].tape.detail, /duplicate recording/);
-  assert.equal(duplicate.data.collected_cost_usd, 0.31);
-  assert.equal(duplicate.data.compare, null);
+  assertFields(duplicate.data, { collected_cost_usd: 0.31, compare: null });
   fixtureRun(slots[1]);
   fixtureRun(slots[3], 62, false, (recording) => {
     for (const drive of Object.values(recording.drives))
@@ -466,7 +401,6 @@ try {
   assert.equal(readArtifactJson(finalReport).drivers.length, 2);
   assert.equal(status().data.comparison.state, "present");
   assert.equal(status("--check").data.compare, null);
-  console.log("Offline repeat planning and collection checks passed.");
 } finally {
   rmSync(fixture, { recursive: true, force: true });
 }

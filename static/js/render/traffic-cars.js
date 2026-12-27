@@ -16,8 +16,15 @@ export const TRAFFIC_DETAIL_M = 150;
 const DETAIL_PARTS = new Set(["plates", "brightwork"]);
 // A bicycle past the same distance leaves out its spokes and hubs, cranks and mudguards (a few pixels
 // at most), and its rider stops casting a shadow of their own.
-const BIKE_DETAIL_PARTS = new Set(["hub-and-spokes", "mudguards-and-rack"]);
+const BIKE_DETAIL_PARTS = new Set(["hub-and-spokes", "mudguards-and-rack", "front-mudguard"]);
 const bikeDetail = (part) => BIKE_DETAIL_PARTS.has(part.name) || part.parent?.name === "crankset";
+
+// Each batch releases its own buffers. Source geometries and materials stay with the factory.
+function retireBatch(batch) {
+  if (!batch) return;
+  batch.removeFromParent();
+  batch.dispose();
+}
 
 // Swap a moving car's body, windows, trim and wheels for the shapes of a parked car's middle level (on a
 // lighter preset, past FAR_DETAIL's `traffic`), or put its own back. Its lamps and their glows stay as they
@@ -83,7 +90,10 @@ export class TrafficCarBatches {
     car.updateMatrixWorld();
     for (const part of body.children)
       if (part.isMesh && part.material !== tail && !part.material.transparent) this.addPart(cell, part);
-    for (const { wheel } of wheels) this.addPart(cell, wheel);
+    for (const { wheel, caliper } of wheels) {
+      this.addPart(cell, wheel);
+      if (caliper) this.addPart(cell, caliper);
+    }
     for (const arm of car.userData.wipers ?? []) this.addPart(cell, arm);
   }
 
@@ -112,7 +122,7 @@ export class TrafficCarBatches {
       const { parts } = bucket;
       const count = parts.length;
       if (!bucket.present) {
-        this.retire(bucket.batch);
+        retireBatch(bucket.batch);
         this.buckets.delete(key);
         continue;
       }
@@ -125,7 +135,7 @@ export class TrafficCarBatches {
       } else {
         const first = parts[0];
         if (!bucket.batch || bucket.batch.instanceMatrix.count < count) {
-          this.retire(bucket.batch);
+          retireBatch(bucket.batch);
           const capacity = Math.max(count, (bucket.batch?.instanceMatrix.count ?? 0) * 2);
           const batch = new THREE.InstancedMesh(first.geometry, first.material, capacity);
           batch.name = "moving-traffic-batch";
@@ -154,10 +164,7 @@ export class TrafficCarBatches {
   }
 
   retire(batch) {
-    if (!batch) return;
-    batch.removeFromParent();
-    // The source car factory owns the shared geometry and materials.
-    batch.dispose();
+    retireBatch(batch);
   }
 }
 
@@ -187,8 +194,6 @@ export class BrakeGlows {
     const { brake, glare } = car.userData;
     for (const sprite of glare ?? []) if (sprite.material.opacity > 0.02) this.sprites.push(sprite);
     if (!Array.isArray(brake) || !brake.length) return; // (a truck's brake lamps are a material: their glows are with its glare)
-    // (marked, so a check can tell the cars whose glows the batch draws)
-    car.userData.brakesBatched = true;
     for (const sprite of brake) {
       const mask = this.masks.get(sprite);
       if (mask !== undefined) {
@@ -204,7 +209,7 @@ export class BrakeGlows {
 
   prepare(count) {
     if (this.mesh && count <= this.mesh.instanceMatrix.count) return this.mesh;
-    const capacity = Math.max(16, count * 2, (this.mesh?.instanceMatrix.count ?? 0) * 2);
+    const capacity = Math.max(16, count * 2);
     const geometry = new THREE.PlaneGeometry(1, 1);
     geometry.setAttribute(
       "signalColor",
@@ -233,7 +238,6 @@ export class BrakeGlows {
   flush() {
     const count = this.sprites.length;
     if (!count && !this.mesh) return;
-    const rebuilt = !this.mesh || count > this.mesh.instanceMatrix.count;
     const mesh = this.prepare(count);
     const colors = mesh.geometry.getAttribute("signalColor"),
       strengths = mesh.geometry.getAttribute("signalStrength");
@@ -241,7 +245,7 @@ export class BrakeGlows {
       tints = colors.array,
       f = Math.fround;
     // (only what moved or changed brightness since the last frame is uploaded)
-    let moved = rebuilt || count !== mesh.count,
+    let moved = count !== mesh.count,
       tinted = moved;
     for (let i = 0; i < count; i++) {
       const sprite = this.sprites[i];
@@ -305,7 +309,7 @@ function bikeParts(bike) {
 // the body style or where the car is: one BatchedMesh per material (and shadow setting) holds each
 // part's shape, and each frame places one instance per visible part at that part's animated pose.
 // BatchedMesh culls every instance against each camera, so the batch itself is never culled whole.
-// Wheels split into tire and rim shapes. Rear lamps share one batch too: each car's glow (its
+// Wheels with several materials split by group. Rear lamps share one batch too: each car's glow (its
 // lamps' emissive intensity, which follows its brakes and lights) rides in its instance colour's
 // alpha. Each car's contact-shadow decal joins a batch of decals of its size (they are ground
 // shading drawn in one render order, so their order among themselves does not matter). Car paint
@@ -320,7 +324,6 @@ class MultiDrawTraffic {
     this.pieces = new WeakMap();
     this.glow = new THREE.Vector4();
     this.flushes = 0;
-    this.shapes = new Map(); // canonical decal planes by size
     this.masks = new WeakMap(); // batched part -> its own layer mask
   }
 
@@ -332,7 +335,6 @@ class MultiDrawTraffic {
       if (!part.isMesh || part.material.transparent) continue;
       // (the plates' draw also holds the unlit lamps' lenses, so a lighter preset's far body keeps it)
       if ((far && DETAIL_PARTS.has(part.name)) || (car.userData.farBody && part.name === "brightwork")) {
-        this.restore(part);
         this.hide(part); // drawn by neither the batch nor itself this frame
         continue;
       }
@@ -340,18 +342,19 @@ class MultiDrawTraffic {
       else if (part.material.userData.batchTint) this.addTinted(part);
       else this.addPart(part, part.material, part.geometry);
     }
-    for (const { wheel } of wheels) {
-      const materials = [wheel.material].flat();
-      if (materials.length === 1) {
-        this.addPart(wheel, materials[0], wheel.geometry);
-        continue;
+    for (const { wheel, caliper } of wheels) {
+      const { material, geometry } = wheel;
+      if (!Array.isArray(material)) this.addPart(wheel, material, geometry);
+      else if (material.length === 1) this.addPart(wheel, material[0], geometry);
+      else {
+        let pieces = this.pieces.get(geometry);
+        if (!pieces) {
+          pieces = splitGroups(geometry);
+          this.pieces.set(geometry, pieces);
+        }
+        geometry.groups.forEach((group, k) => this.addPart(wheel, material[group.materialIndex ?? k], pieces[k]));
       }
-      let pieces = this.pieces.get(wheel.geometry);
-      if (!pieces) {
-        pieces = splitGroups(wheel.geometry);
-        this.pieces.set(wheel.geometry, pieces);
-      }
-      wheel.geometry.groups.forEach((group, k) => this.addPart(wheel, materials[group.materialIndex ?? k], pieces[k]));
+      if (caliper) this.addPart(caliper, caliper.material, caliper.geometry);
     }
     // (the driven car's wiper blades sweep on their own mounts, outside the body's own parts)
     for (const arm of car.userData.wipers ?? []) this.addPart(arm, arm.material, arm.geometry);
@@ -363,11 +366,10 @@ class MultiDrawTraffic {
   addBlob(blob, far) {
     if (!blob?.isMesh) return;
     if (far) {
-      this.restore(blob);
       this.hide(blob);
       return;
     }
-    this.addPart(blob, blob.material, this.canonical(blob.geometry), `blob:${blob.material.id}:${blob.renderOrder}`);
+    this.addPart(blob, blob.material, blob.geometry, `blob:${blob.material.id}:${blob.renderOrder}`);
   }
 
   addBike(bike) {
@@ -378,7 +380,6 @@ class MultiDrawTraffic {
     for (const part of bikeParts(bike)) {
       if (part.material.transparent) continue;
       if (far && bikeDetail(part)) {
-        this.restore(part);
         this.hide(part); // drawn by neither the batch nor itself this frame
         continue;
       }
@@ -409,18 +410,6 @@ class MultiDrawTraffic {
       entry.colors = [];
     }
     if (this.addPart(part, null, part.geometry, key)) this.entries.get(key).colors.push(source.color);
-  }
-
-  // Cars build their own contact-shadow plane; planes of the same size share one batch shape.
-  canonical(geometry) {
-    if (!geometry.parameters) return geometry;
-    const key = `${geometry.type}:${JSON.stringify(geometry.parameters)}`;
-    let shape = this.shapes.get(key);
-    if (!shape) {
-      shape = geometry;
-      this.shapes.set(key, shape);
-    }
-    return shape;
   }
 
   // Rear lamps batch by colour and glow colour; the glow strength is per instance.
@@ -506,7 +495,6 @@ class MultiDrawTraffic {
     next.layers.mask = entry.layers;
     next.castShadow = entry.castShadow;
     next.receiveShadow = entry.receiveShadow;
-    next.sortObjects = false;
     next.frustumCulled = false; // its instances move; each is culled on its own
     next.userData.geometryIds = new Map(shapes.map((shape, i) => [shape, next.addGeometry(views[i])]));
     // (its first upload sends whole buffers; the ranges each shape marked would otherwise stay and
@@ -518,7 +506,7 @@ class MultiDrawTraffic {
     const first = next.userData.geometryIds.values().next().value;
     for (let i = 0; i < capacity; i++) next.setVisibleAt(next.addInstance(first), false);
     next.userData.shown = 0;
-    this.retire(entry.batch);
+    retireBatch(entry.batch);
     this.scene.add(next);
     entry.batch = next;
     return next;
@@ -553,7 +541,7 @@ class MultiDrawTraffic {
           entry.batch.visible = false; // (until a car draws with it again, no camera visits it)
         }
         if (++entry.idle > IDLE_FLUSHES) {
-          this.retire(entry.batch);
+          retireBatch(entry.batch);
           if (entry.owned) entry.material.dispose();
           this.entries.delete(key);
         }
@@ -586,13 +574,6 @@ class MultiDrawTraffic {
       if (entry.glows) entry.glows.length = 0;
       if (entry.colors) entry.colors.length = 0;
     }
-  }
-
-  retire(batch) {
-    if (!batch) return;
-    batch.removeFromParent();
-    // The source car factory owns the materials; the batch owns its copied geometry.
-    batch.dispose();
   }
 }
 

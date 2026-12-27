@@ -5,17 +5,7 @@
 // into a street at least 60 m long, at a junction where the approach from the right (heading within
 // 20 deg of a quarter turn left of it, its line at least 40 m along) goes straight on and the
 // opposite approach (its line at least 60 m along) can turn left, both with all-way stops too.
-import { wrapAngle } from "../../map/mapdata.js";
-import {
-  ONCOMING_TRIGGER_M,
-  allWayCars,
-  laneScenario,
-  pick,
-  reach,
-  releaseAllWay,
-  stepAuthored,
-  straightOn,
-} from "./shared/kit.js";
+import { allWayApproach, allWayCars, laneScenario, pick, straightOn } from "./shared/kit.js";
 
 export const challenge = {
   id: "four-way-stop",
@@ -38,24 +28,10 @@ function allWaySites(map) {
   if (allWaySiteCache.has(map)) return allWaySiteCache.get(map);
   const sites = [],
     allWay = (id) => map.edges.get(id).control?.type === "stop" && map.edges.get(id).control.all_way;
-  const exit = (id, dir, min = 0) =>
-    map.successors(id).find((o) => map.classifyTurn(map.turnAngle(id, o)) === dir && map.edges.get(o).length > min);
   for (const edge of map.edges.values()) {
-    if (!allWay(edge.id) || edge.length < 90 || edge.control.s_line < 75) continue;
-    const straight = exit(edge.id, "straight", 60),
-      others = (map.inn.get(edge.to) || []).filter((id) => id !== edge.id && allWay(id));
-    const at = (turn, min) =>
-      others.find(
-        (id) =>
-          Math.abs(wrapAngle(map.headingIn(id) - map.headingIn(edge.id) - turn)) < 0.35 &&
-          map.edges.get(id).control.s_line >= min,
-      );
-    const fromRight = at(Math.PI / 2, 40),
-      opposite = at(Math.PI, 60);
-    const across = fromRight && exit(fromRight, "straight"),
-      left = opposite && exit(opposite, "left");
-    if (straight && across && left)
-      sites.push({ lane: map.lane(edge.id, edge.lanes - 1), straight, fromRight, across, opposite, left });
+    if (!allWay(edge.id)) continue;
+    const site = allWayApproach(map, edge, (map.inn.get(edge.to) || []).filter(allWay));
+    if (site) sites.push(site);
   }
   sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
   allWaySiteCache.set(map, sites);
@@ -73,10 +49,4 @@ export const scenario = (map, challenge) =>
     };
   });
 
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, {
-    trigger: reach(ONCOMING_TRIGGER_M),
-    release: (world, fleet, state) => {
-      state.allWayIds = releaseAllWay(world, fleet, state.allWay);
-    },
-  });
+export { stepAllWay as step } from "./shared/kit.js";

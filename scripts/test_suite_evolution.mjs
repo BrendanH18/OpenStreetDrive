@@ -1,23 +1,18 @@
-import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { SUITES } from "./canonical_suite.mjs";
+import { testCli } from "./check_support.mjs";
 import { checkoutGitEnvironment } from "./run_manifest.mjs";
 import { reviewArtifact } from "./suite_artifact_matrix.mjs";
 import { preflightSuite, suiteTransition } from "./suite_evolution.mjs";
 
 const write = (path, value) => writeFileSync(path, JSON.stringify(value));
-const script = fileURLToPath(new URL("./suite_evolution.mjs", import.meta.url));
-const run = (args) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", script, ...args], {
-    encoding: "utf8",
-    timeout: 10_000,
-  });
+const run = (args) => testCli("suite_evolution.mjs", args, { timeout: 10_000 });
 const { v1, v2 } = SUITES;
 const changedHash = "aaaaaaaaaaaaaaaa";
 
@@ -110,6 +105,10 @@ function benchReport({ definition = v2, label = definition.version } = {}) {
 const statuses = (row) => row.compatibility.map(({ status }) => status);
 // One status per numbered definition in the registry.
 const everySuite = (status) => Object.keys(SUITES).map(() => status);
+// v1 through v5 share the v2 inputs. v6 changes map and route fingerprints.
+const v2Inputs = Object.keys(SUITES).map((version) =>
+  ["v1", "v2", "v3", "v4", "v5"].includes(version) ? "matches" : "differs",
+);
 const aTape = (report) => ({
   format: "jev-model-recording/1",
   header: {
@@ -216,7 +215,11 @@ test("matches authored Arena membership and flags a tape result stored under ano
     Object.entries(v2.arena.drives).map(([id, drive]) => [id, { ...drive, challenge: id, suite_version: v2.version }]),
   );
   const arena = { format: "jev-local-recording/1", header: { manifest, suite_version: v2.version }, results };
-  assert.deepEqual(statuses(reviewArtifact(arena, SUITES)), everySuite("matches"));
+  assert.deepEqual(statuses(reviewArtifact(arena, SUITES)), v2Inputs);
+  const wrongPack = structuredClone(arena);
+  wrongPack.results["door-zone"].pack = "7";
+  wrongPack.header.manifest.maps.kitsilano.pack_version = "6";
+  assert.deepEqual(reviewArtifact(wrongPack, SUITES).manifest_issues, ["results.pack"]);
   const altered = structuredClone(arena);
   altered.results["door-zone"].seed++;
   assert.deepEqual(reviewArtifact(altered, SUITES).compatibility[0].fields, ["results.door-zone.authored"]);
@@ -226,37 +229,57 @@ test("matches authored Arena membership and flags a tape result stored under ano
   assert.deepEqual(reviewArtifact(arena, SUITES).manifest_issues, ["header.arena.ids"]);
 });
 
-test("checks held-out aggregate manifest metadata without accessing route identities or tape results", () => {
-  const report = benchReport();
+function heldoutReport(label) {
+  const report = benchReport({ label });
   const { seeds, count, route_sha } = v2.bench.heldout;
-  const total = seeds.length * count;
-  Object.assign(report.config, { heldout: true, seeds, seed: seeds[0], count: total });
-  const hidden = new Proxy(Array(total).fill("private-route-id"), {
+  Object.assign(report.config, { heldout: true, seeds, seed: seeds[0], count: seeds.length * count });
+  report.manifest.suite.route_sha = route_sha;
+  return report;
+}
+
+function hideResults(artifact) {
+  Object.defineProperty(artifact, "results", {
+    enumerable: false,
+    get() {
+      assert.fail("held-out result access");
+    },
+  });
+}
+
+test("checks held-out aggregate manifest metadata without accessing route identities or tape results", () => {
+  const filtered = benchReport();
+  filtered.manifest.suite.generated_ids = v2.bench.ids.with(-1, "s102-2");
+  for (const artifact of [filtered, aTape(filtered)]) {
+    hideResults(artifact);
+    const review = reviewArtifact(artifact, SUITES);
+    assert.equal(review.scope, "manifest-only");
+    assert.deepEqual(review.manifest_issues, ["manifest.suite.config.heldout"]);
+    assert.deepEqual(statuses(review), everySuite("unavailable"));
+  }
+  const report = heldoutReport();
+  const suite = report.manifest.suite;
+  const hidden = new Proxy(Array(report.config.count).fill("private-route-id"), {
     get(value, property) {
       assert.equal(property, "length");
       return value.length;
     },
   });
-  Object.assign(report.manifest.suite, { ids: hidden, generated_ids: hidden, route_sha });
+  Object.assign(suite, { ids: hidden, generated_ids: hidden });
   const tape = aTape(report);
-  for (const artifact of [tape, report])
-    Object.defineProperty(artifact, "results", {
-      get() {
-        assert.fail("held-out result access");
-      },
-    });
-  const review = reviewArtifact(tape, SUITES);
-  assert.equal(review.kind, "held-out");
-  assert.equal(review.scope, "manifest-only");
-  assert.deepEqual(statuses(review), everySuite("matches"));
-  assert.deepEqual(statuses(reviewArtifact(report, SUITES)), everySuite("matches"));
-  tape.header.manifest.suite.ids = ["private-route-id"];
+  for (const artifact of [tape, report]) {
+    hideResults(artifact);
+    const review = reviewArtifact(artifact, SUITES);
+    assertFields(review, { kind: "held-out", scope: "manifest-only" });
+    assert.deepEqual(statuses(review), v2Inputs);
+    assert.deepEqual(review.compatibility.find((item) => item.version === "v6").fields, ["map_sha", "route_sha"]);
+  }
+  suite.ids = ["private-route-id"];
   const mismatch = reviewArtifact(tape, SUITES);
   assert.deepEqual(mismatch.compatibility[0].fields, ["ids.length", "manifest.suite.generated_ids"]);
   assert.doesNotMatch(JSON.stringify(mismatch), /private-route-id/);
 });
 
-test("artifact CLI handles gzip and returns failure for genuine label drift", (context) => {
+test("artifact CLI checks gzip, suite labels and held-out selections", (context) => {
   const root = mkdtempSync(join(tmpdir(), "jev-suite-review-"));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const report = join(root, "report.json");
@@ -284,7 +307,7 @@ test("preflights drafts and detects drift between Git, definitions and the activ
   git("config", "user.name", "Suite Test");
   git("config", "user.email", "test@example.com");
   const commit = (message) => {
-    git("commit", "-qm", message, "--allow-empty");
+    git("-c", "commit.gpgsign=false", "commit", "-qm", message, "--allow-empty");
     return git("rev-parse", "HEAD");
   };
   const former = { ...v1, defined_from: commit("former source") };

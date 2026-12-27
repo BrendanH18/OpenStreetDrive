@@ -16,7 +16,8 @@ import { animationTime, flashPhase, onMotionReset } from "./actor-motion.js";
 
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { box } from "./coachwork.js";
+import { mergeParts as merge } from "./vehicle-parts.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { addLightBars, flashLights, shared, wheel } from "./emergency.js";
 import { createPersonMesh, gripAt, syncPerson } from "./people.js";
@@ -28,12 +29,6 @@ const CONE_EVERY_M = 3;
 const PADDLE_OFFSET_M = 0.3; // equally far forward and to the worker’s right
 const ENTRY_TAPER_M = 12; // the cones angle across the closed lane over this much, before the work
 const EXIT_TAPER_M = 6; // and back over this much after it
-const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
-const merge = (parts) =>
-  mergeGeometries(
-    parts.map((p) => p.toNonIndexed()),
-    false,
-  );
 export const coneMaterial = snowable(new THREE.MeshStandardMaterial({ color: ORANGE, roughness: 0.6 }), "car");
 export const bandMaterial = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, emissive: 0x30302a, roughness: 0.4 });
 // Retroreflective bands on cones and barrels (work zones, lane and road closures share them) shine
@@ -98,6 +93,17 @@ function octagon(ctx, c, r) {
   ctx.closePath();
 }
 
+export function diamond(ctx, n, inset, color) {
+  ctx.beginPath();
+  ctx.moveTo(n / 2, inset);
+  ctx.lineTo(n - inset, n / 2);
+  ctx.lineTo(n / 2, n - inset);
+  ctx.lineTo(inset, n / 2);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
 // The paddle's faces: a red STOP octagon, and an orange SLOW diamond on a black octagon.
 const stopFace = () =>
   texture("stop", (ctx, n) => {
@@ -118,14 +124,7 @@ const slowFace = () =>
     octagon(ctx, n / 2, n / 2 - 2);
     ctx.fillStyle = "#1a1a1a";
     ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(n / 2, 10);
-    ctx.lineTo(n - 10, n / 2);
-    ctx.lineTo(n / 2, n - 10);
-    ctx.lineTo(10, n / 2);
-    ctx.closePath();
-    ctx.fillStyle = "#ff7a1a";
-    ctx.fill();
+    diamond(ctx, n, 10, "#ff7a1a");
     ctx.fillStyle = "#111111";
     ctx.font = `bold ${n * 0.22}px sans-serif`;
     ctx.textAlign = "center";
@@ -135,22 +134,8 @@ const slowFace = () =>
 // "Flagger ahead": an orange diamond with a flagger holding up a paddle.
 const flaggerSign = () =>
   texture("flagger-ahead", (ctx, n) => {
-    ctx.beginPath();
-    ctx.moveTo(n / 2, 4);
-    ctx.lineTo(n - 4, n / 2);
-    ctx.lineTo(n / 2, n - 4);
-    ctx.lineTo(4, n / 2);
-    ctx.closePath();
-    ctx.fillStyle = "#111111";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(n / 2, 14);
-    ctx.lineTo(n - 14, n / 2);
-    ctx.lineTo(n / 2, n - 14);
-    ctx.lineTo(14, n / 2);
-    ctx.closePath();
-    ctx.fillStyle = "#ff7a1a";
-    ctx.fill();
+    diamond(ctx, n, 4, "#111111");
+    diamond(ctx, n, 14, "#ff7a1a");
     ctx.strokeStyle = ctx.fillStyle = "#111111";
     ctx.lineWidth = n * 0.035;
     ctx.lineCap = "round";
@@ -214,7 +199,6 @@ export function crewTruck() {
     m.castShadow = true;
     m.receiveShadow = true;
     g.add(m);
-    return m;
   };
   add(
     merge([box(1.9, 1.75, w - 0.1, xf - 1.65, 0.75 + 1.75 / 2, 0), box(0.8, 0.7, w - 0.2, xf - 0.35, 0.75 + 0.35, 0)]),
@@ -235,7 +219,6 @@ export function crewTruck() {
   add(box(xf - xr - 0.3, 0.3, w - 0.3, (xr + xf) / 2, 0.55, 0), shared.trim, "chassis");
   // the arrow board: a black panel of lamps behind the body, its chevron flashing
   add(box(0.12, 1.1, 2.0, xr - 0.15, 2.35, 0), shared.trim, "arrow-board");
-  const arrow = new THREE.Group();
   const lampMaterial = new THREE.MeshStandardMaterial({
     color: 0xffb020,
     emissive: 0xffa000,
@@ -261,8 +244,7 @@ export function crewTruck() {
   }
   const lamps = new THREE.Mesh(merge(chevron), lampMaterial);
   lamps.name = "arrow-board-lamps";
-  arrow.add(lamps);
-  g.add(arrow);
+  g.add(lamps);
   const lenses = addLightBars(
     g,
     [{ x: xf - 1.65, y: 0.75 + 1.75 + 0.07, z: 0, len: 0.28, span: w - 0.5 }],
@@ -310,31 +292,18 @@ function paddleMesh() {
   return g;
 }
 
-function signMesh() {
+export function signMesh(material = signFace("flagger-ahead", flaggerSign), size = 0.9) {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6).translate(0, 1.15, 0), postMaterial));
   const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.9, 0.9).rotateY(Math.PI / 2).translate(0.05, 2.3, 0),
-    signFace("flagger-ahead", flaggerSign),
+    new THREE.PlaneGeometry(size, size).rotateY(Math.PI / 2).translate(0.05, 2.3, 0),
+    material,
   );
   g.add(face);
   return g;
 }
 
-export function createWorkZoneMesh(zone, map) {
-  const e = map.edges.get(zone.closed),
-    g = new THREE.Group();
-  g.name = `work-zone-${zone.id}`;
-  const lane = e.lane_offsets?.[0] ?? e.lane_width / 2,
-    edge = Math.min(e.asphalt[1], lane + e.lane_width / 2),
-    inner = 0.35;
-  // cones: angled across the closed lane before the work, lining it past the work, and back after it
-  const spots = [];
-  for (let d = 0; d <= ENTRY_TAPER_M; d += CONE_EVERY_M)
-    spots.push(place(e, zone.r - ENTRY_TAPER_M + d, edge - 0.3 - ((edge - 0.3 - inner) * d) / ENTRY_TAPER_M));
-  for (let s = zone.r + CONE_EVERY_M; s < zone.f; s += CONE_EVERY_M) spots.push(place(e, s, inner));
-  for (let d = 0; d <= EXIT_TAPER_M; d += CONE_EVERY_M)
-    spots.push(place(e, zone.f + d, inner + ((edge - 0.3 - inner) * d) / EXIT_TAPER_M));
+export function addCones(g, spots) {
   const { body, band } = cone(),
     bodies = new THREE.InstancedMesh(body, coneMaterial, spots.length),
     bands = new THREE.InstancedMesh(band, bandMaterial, spots.length);
@@ -348,31 +317,61 @@ export function createWorkZoneMesh(zone, map) {
   bodies.name = "cones";
   bands.name = "cone-bands";
   g.add(bodies, bands);
+}
+
+export function addCrew(g, e, zone, weather, truckOffset, posts) {
   // the truck at the start of the work, its back to the traffic coming into the closed lane
   const truck = crewTruck(),
-    at = place(e, zone.r + 3.2, lane + 0.3);
+    at = place(e, zone.r + 3.2, truckOffset);
   truck.g.position.set(at.x, 0, -at.y);
   truck.g.rotation.y = at.psi;
   g.add(truck.g);
-  // two workers past it, one with a shovel
   const people = [];
-  for (const [k, ds, lat, turn] of [
-    [1, 13, lane - 0.2, 2.2],
-    [2, 18, lane + 0.9, -1.4],
-  ]) {
+  for (const [k, ds, lat, turn] of posts) {
     const p = place(e, zone.r + ds, lat),
-      mesh = createPersonMesh(`${zone.id}:${k}`, { worker: true, hardHat: true });
+      mesh = createPersonMesh(`${zone.id}:${k}`, { worker: true, hardHat: true, weather });
     g.add(mesh);
     people.push({ mesh, pose: { x: p.x, y: p.y, psi: p.psi + turn, v: 0, phase: 0, frozen: 0 } });
   }
+  return { lenses: truck.lenses, arrow: truck.lampMaterial, people };
+}
+
+export function syncCrew(crew, zone, t, camera, weather) {
+  flashLights(crew.lenses, true, t, 0.17);
+  crew.arrow.emissiveIntensity = flashPhase(t, 1) < 0.55 ? 6 : 0;
+  const view = camera || { position: { x: zone.x, z: -zone.y } };
+  for (const p of crew.people) syncPerson(p.mesh, p.pose, view, weather, t);
+  return view;
+}
+
+export function createWorkZoneMesh(zone, map, weather) {
+  const e = map.edges.get(zone.closed),
+    g = new THREE.Group();
+  g.name = `work-zone-${zone.id}`;
+  const lane = e.lane_offsets?.[0] ?? e.lane_width / 2,
+    edge = Math.min(e.asphalt[1], lane + e.lane_width / 2),
+    inner = 0.35;
+  // cones: angled across the closed lane before the work, lining it past the work, and back after it
+  const spots = [];
+  for (let d = 0; d <= ENTRY_TAPER_M; d += CONE_EVERY_M)
+    spots.push(place(e, zone.r - ENTRY_TAPER_M + d, edge - 0.3 - ((edge - 0.3 - inner) * d) / ENTRY_TAPER_M));
+  for (let s = zone.r + CONE_EVERY_M; s < zone.f; s += CONE_EVERY_M) spots.push(place(e, s, inner));
+  for (let d = 0; d <= EXIT_TAPER_M; d += CONE_EVERY_M)
+    spots.push(place(e, zone.f + d, inner + ((edge - 0.3 - inner) * d) / EXIT_TAPER_M));
+  addCones(g, spots);
+  const crew = addCrew(g, e, zone, weather, lane + 0.3, [
+    [1, 13, lane - 0.2, 2.2],
+    [2, 18, lane + 0.9, -1.4],
+  ]);
   // the flaggers, facing the traffic they hold, each with a paddle in the hand nearer the street (their
   // right)
   const flaggers = {};
   for (const side of ["closed", "open"]) {
     const [x, y] = zone.flaggers[side],
       psi = side === "closed" ? zone.heading + Math.PI : zone.heading;
-    const mesh = createPersonMesh(`${zone.id}:flagger:${side}`, { worker: true, hardHat: true }),
+    const mesh = createPersonMesh(`${zone.id}:flagger:${side}`, { worker: true, hardHat: true, weather }),
       pole = paddleMesh();
+    mesh.userData.carries = false; // the right hand holds the paddle
     pole.position.set(
       x + (Math.cos(psi) + Math.sin(psi)) * PADDLE_OFFSET_M,
       0,
@@ -391,7 +390,7 @@ export function createWorkZoneMesh(zone, map) {
     s.rotation.y = psi;
     g.add(s);
   }
-  g.userData.workZone = { lenses: truck.lenses, arrow: truck.lampMaterial, people, flaggers };
+  g.userData.workZone = { ...crew, flaggers };
   // (a rewind shows each flagger's paddle as it is, without turning it round from the last frame's face)
   onMotionReset(g, "workZone", () => {
     for (const flagger of Object.values(flaggers)) flagger.turn = null;
@@ -401,22 +400,19 @@ export function createWorkZoneMesh(zone, map) {
 
 // Turn each flagger's paddle toward what it shows (half a turn in 0.4 s), flash the truck's lights and
 // arrow board, and pose the people (culled by `camera` when given).
-export function syncWorkZone(mesh, zone, t = 0, camera = null, dt = 0) {
+export function syncWorkZone(mesh, zone, t = 0, camera = null, dt = 0, weather = null) {
   const u = mesh?.userData.workZone;
   if (!u) return;
-  flashLights(u.lenses, true, t, 0.17);
-  u.arrow.emissiveIntensity = flashPhase(t, 1) < 0.55 ? 6 : 0;
+  const view = syncCrew(u, zone, t, camera, weather);
   const jumped = u.lastT != null && (t < u.lastT || t - u.lastT > 1);
   u.lastT = t;
-  const view = camera || { position: { x: zone.x, z: -zone.y } };
-  for (const p of u.people) syncPerson(p.mesh, p.pose, view);
   for (const [side, f] of Object.entries(u.flaggers)) {
     const want = paddle(zone, side) === "slow" ? Math.PI : 0;
     if (jumped || f.turn == null) f.turn = want;
     const maxTurn = (Math.PI * animationTime(dt)) / 0.4;
     f.turn += Math.max(-maxTurn, Math.min(maxTurn, want - f.turn));
     f.pole.rotation.y = f.psi + f.turn;
-    syncPerson(f.mesh, f.pose, view);
+    syncPerson(f.mesh, f.pose, view, weather, t);
     // The pole is in world metres. The grip is local to the scaled worker.
     if (f.arm) {
       const reach = PADDLE_OFFSET_M / f.mesh.scale.x;
@@ -434,13 +430,13 @@ export const view = {
     create(car, world) {
       const zone = world.workZones.zones.find((z) => z.closure === car);
       if (!zone) return null;
-      const mesh = createWorkZoneMesh(zone, world.map);
-      syncWorkZone(mesh, zone);
+      const mesh = createWorkZoneMesh(zone, world.map, world.weather);
+      syncWorkZone(mesh, zone, world.t, null, 0, world.weather);
       return mesh;
     },
     sync(world, meshOf, { dt, t, camera, lightsOn }) {
       syncReflectiveBands(lightsOn);
-      for (const z of world.workZones.zones) syncWorkZone(meshOf(z.closure), z, t, camera, dt);
+      for (const z of world.workZones.zones) syncWorkZone(meshOf(z.closure), z, t, camera, dt, world.weather);
     },
   },
 };

@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { execFile, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -139,8 +139,7 @@ try {
   shifted.steps[1].decision = { choice: "lane" };
   const { summary, stateOverTolerance } = compareTraces(trace, shifted, { tolerance: 10, summary: true });
   assert.equal(stateOverTolerance.path, "traffic.0.id");
-  assert.equal(summary.unmatchedTrafficTicks, 1);
-  assert.equal(summary.divergentDecisionTicks, 1);
+  assertFields(summary, { unmatchedTrafficTicks: 1, divergentDecisionTicks: 1 });
   const finalOnly = { ...trace, result: { ...trace.result, pass: false } };
   assert.equal(compareTraces(trace, finalOnly, { window: 0 }).window.centerTick, 1);
   assert.throws(() => compareTraces(trace, { ...trace, steps: [trace.steps[0], null] }), /right at tick 1/);
@@ -219,15 +218,19 @@ try {
   );
   assert.equal(flags.status, 0, flags.stderr);
   const checkReport = join(dir, "check-report.json.gz");
-  const failed = checkRunner("--jobs=1", "--fail-fast", "--json", checkReport, second, second);
-  // Repeated paths are still one check. A later file in a separate run demonstrates fail-fast.
-  assert.equal(failed.status, 1);
-  assert.equal(readJson(checkReport).checks[0].code, 9);
   const later = write("z.js", "process.exit(0)");
-  const fast = checkRunner("--jobs=1", "--fail-fast", "--json", checkReport, second, later);
-  assert.equal(fast.status, 1);
-  assert.deepEqual(readJson(checkReport).skipped, [later]);
-  assert.equal(readJson(checkReport).checks[0].output.trim(), "test failure");
+  for (const [next, expectedSkipped] of [
+    [second, []],
+    [later, [later]],
+  ]) {
+    const failed = checkRunner("--jobs=1", "--fail-fast", "--json", checkReport, second, next);
+    assert.equal(failed.status, 1, failed.stderr);
+    const { checks, skipped } = readJson(checkReport);
+    assert.equal(checks.length, 1);
+    assert.equal(checks[0].code, 9);
+    assert.equal(checks[0].output.trim(), "test failure");
+    assert.deepEqual(skipped, expectedSkipped);
+  }
   rejects(checkRunner("--json", first, first), /different files/);
 
   const shard = (...args) => run("ci_shard.mjs", "--shards=6", ...args);
@@ -291,4 +294,3 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
-console.log("Benchmark CLI, trace comparison, soak controls and Node check reports passed.");

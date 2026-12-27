@@ -13,7 +13,7 @@ import { StopMemory } from "../../sim/signals.js";
 import { curbOffset } from "../../sim/roadside.js";
 import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { frontWithin, laneScenario, parkCar, pick, preferStreet, stepAuthored, thawCars } from "./shared/kit.js";
 
 export const challenge = {
   id: "parallel-park",
@@ -65,9 +65,7 @@ function parkingSites(map, street) {
     sites.sort((x, y) => String(x.space.edge).localeCompare(String(y.space.edge)));
     parkSiteCache.set(map, sites);
   }
-  const sites = parkSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(parkSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>
@@ -96,19 +94,7 @@ function placeParking(world, fleet, { edge, a, b }, seed) {
     for (let rear = b; rear + CAR.length <= hi; rear += step) if (rear >= lo) rears.push(rear);
   }
   for (const [i, rear] of [...new Set(rears)].sort((x, y) => x - y).entries()) {
-    const s = rear + CAR.rearOverhang,
-      p = pointAt(e.pts, e.cum, s),
-      h = headingAt(e.pts, e.cum, s);
-    const car = new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0);
-    Object.assign(car, {
-      id: `challenge_parked_${i + 1}`,
-      color: colors[i % colors.length],
-      style: [0, 3, 1, 5, 2, 4][i % 6],
-      curb: "right",
-      edge,
-      stay: true,
-    });
-    world.parked.add(car);
+    parkCar(world, e, rear + CAR.rearOverhang, lat, i + 1, colors[i % colors.length], [0, 3, 1, 5, 2, 4][i % 6]);
   }
   const lane = map.lane(edge, e.lanes - 1),
     k = lane.length / e.length,
@@ -139,10 +125,5 @@ export const step = (world, fleet) =>
   stepAuthored(world, fleet, {
     trigger: frontWithin(PARK_TRIGGER_M),
     // (the car behind sets off up the street)
-    release: (_world, fleet, state) => {
-      for (const id of state.followerIds || []) {
-        const car = fleet.vehicles.find((v) => v.id === id);
-        if (car) car.frozen = 0;
-      }
-    },
+    release: (_world, fleet, state) => thawCars(fleet, state.followerIds),
   });

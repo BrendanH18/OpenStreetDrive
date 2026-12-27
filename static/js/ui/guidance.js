@@ -4,8 +4,16 @@
 
 import { formatClock } from "../sim/world-clock.js";
 import { formatDistance } from "./readouts.js";
+import { setSpeedIn, steadySpeed } from "./units.js";
 
 const KMH = 3.6;
+
+// With single-character shortcuts off, only Space and named keys reach the driving controls.
+export function usableBindings(bindings, shortcuts) {
+  if (shortcuts) return bindings;
+  const usable = (key) => key === " " || [...key].length !== 1;
+  return Object.fromEntries(Object.entries(bindings).map(([action, keys]) => [action, keys.filter(usable)]));
+}
 
 // Seconds left on the route. The estimate blends the car's speed with most of the posted limit and never
 // assumes walking pace, so a car waiting at a light still gets a sensible figure; null without a route.
@@ -38,6 +46,16 @@ export function ordinal(n) {
   return `${n}${suffix}`;
 }
 
+export const TURN_ACTIONS = {
+  left: "Turn left",
+  right: "Turn right",
+  "slight left": "Bear left",
+  "slight right": "Bear right",
+  sharp_left: "Turn sharply left",
+  sharp_right: "Turn sharply right",
+  uturn: "Make a U-turn",
+};
+
 export function roundaboutAction(exit) {
   const which = ordinal(Number(exit));
   return which ? `At the roundabout, take the ${which} exit` : "Enter the roundabout";
@@ -63,19 +81,13 @@ export function speedingLevel(speedMps, limitMps, graceMps = 0) {
   return (speed - limitMps) * KMH > 10 ? "well-over" : "over";
 }
 
-// The whole km/h the cluster shows. It keeps the shown figure until the speed moves 0.7 km/h past it,
-// so a car holding 49.5 km/h does not flicker between 49 and 50.
+// Fixed metric readouts for callers that always display km/h.
 export function steadyKmh(speedMps, shown = null) {
-  if (!Number.isFinite(speedMps)) return null;
-  const kmh = Math.abs(speedMps) * KMH;
-  if (Number.isInteger(shown) && Math.abs(kmh - shown) < 0.7) return shown;
-  return Math.round(kmh);
+  return steadySpeed(speedMps, shown, "kmh");
 }
 
-// The autopilot's set speed in km/h, rounded to 5, or null when it is not driving to a target.
 export function setSpeedKmh(targetMps) {
-  if (!Number.isFinite(targetMps) || targetMps <= 0.5) return null;
-  return Math.max(5, Math.round((targetMps * KMH) / 5) * 5);
+  return setSpeedIn(targetMps, "kmh");
 }
 
 // A posted limit that changed from one known value to another, as { from, to } in km/h, else null.

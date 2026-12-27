@@ -306,15 +306,13 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.law.kind === "park")
         return c.law.mode === "out"
           ? "clear, pulls out of the parking space into the lane"
           : "clear, parks the car in the space";
       if (c.id === "wait_to_park" && snap.parking)
-        return snap.parking.stop_in_m > 0.3
-          ? `clear, stops ${Math.max(0, r1(snap.parking.stop_in_m - c.sim.progress_m))} m short of where the car reverses into the space`
-          : "clear, holds still where the car reverses into the space";
+        return stopOutcome(c, snap.parking.stop_in_m, "where the car reverses into the space");
       return null;
     },
   },

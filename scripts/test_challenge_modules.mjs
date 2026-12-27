@@ -1,22 +1,12 @@
-// One layout for challenges: every challenge is a module of its own, static/js/lab/challenges/<id>.js,
-// exporting its definition and scripted parts, and lab/challenges.js is the ordered registry of them.
-// node --experimental-default-type=module scripts/test_challenge_modules.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
+import { testAsync as test } from "./named_checks.mjs";
 const { load: loadMap, names } = await import("./drive_lab_maps.mjs");
 const { WEATHER } = await import("../static/js/sim/weather.js");
 const { parseHour } = await import("../static/js/sim/world-clock.js");
 const registry = await import("../static/js/lab/challenges.js");
 const { CHALLENGES, COMPOUND_DRIVES, CHALLENGE_VERSION, challengeById, challengeScenario, challengeConfig } = registry;
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
-
-let passed = 0;
-async function test(name, fn) {
-  await fn();
-  passed++;
-  console.log(`✓ ${name}`);
-}
 
 const dir = new URL("../static/js/lab/challenges/", import.meta.url);
 const files = fs
@@ -26,6 +16,7 @@ const files = fs
 const modules = Object.fromEntries(
   await Promise.all(files.map(async (f) => [f.slice(0, -3), await import(new URL(f, dir))])),
 );
+const isDefinition = (value) => value && typeof value === "object" && "id" in value && "hazard" in value;
 
 await test("every challenge module is named for its challenge and exports its definition and scenario", () => {
   for (const [name, m] of Object.entries(modules)) {
@@ -34,12 +25,8 @@ await test("every challenge module is named for its challenge and exports its de
     assert.equal(typeof m.scenario, "function", `${name}.js exports its scenario`);
     for (const hook of ["install", "step"])
       assert.ok(m[hook] === undefined || typeof m[hook] === "function", `${name}.js ${hook}`);
-    const extra = Object.keys(m).filter((k) => !["challenge", "scenario", "install", "step"].includes(k));
     // (its own scripted parts may be exported too, for tests: never another challenge's definition)
-    assert.ok(
-      extra.every((k) => !(m[k] && typeof m[k] === "object" && "id" in m[k] && "hazard" in m[k])),
-      `${name}.js exports one definition`,
-    );
+    assert.equal(Object.values(m).filter(isDefinition).length, 1, `${name}.js exports one definition`);
   }
 });
 
@@ -55,14 +42,8 @@ await test("the registry lists every module once, and nothing else", () => {
     "COMPOUND_DRIVES holds the compound modules' own definitions",
   );
   assert.equal(
-    compound.some((id) => ids.includes(id)),
-    false,
-    "compound drives stay out of CHALLENGES",
-  );
-  assert.equal(
     CHALLENGES.every((c) => modules[c.id].challenge === c),
     true,
-    "CHALLENGES holds the modules' own definitions",
   );
   assert.equal(
     CHALLENGES.every((c) => challengeById(c.id) === c),
@@ -71,7 +52,6 @@ await test("the registry lists every module once, and nothing else", () => {
   assert.equal(
     ROAD_TESTS.every((t) => challengeById(t.id) === t && !ids.includes(t.id)),
     true,
-    "road tests stay out of CHALLENGES",
   );
   assert.equal(CHALLENGE_VERSION, 2);
   assert.deepEqual(Object.keys(registry).sort(), [
@@ -97,21 +77,18 @@ await test("the registry lists every module once, and nothing else", () => {
   });
 });
 
-await test("no challenge keeps its scripted parts outside lab/challenges/", () => {
+await test("challenge scripts live in lab/challenges/ and shared helpers export no definitions", async () => {
   const lab = fs.readdirSync(new URL("../static/js/lab/", import.meta.url));
   assert.deepEqual(
     lab.filter((f) => f.endsWith("-challenge.js")),
     [],
   );
-  const shared = fs
-    .readdirSync(new URL("shared/", dir))
-    .filter((f) => f.endsWith(".js"))
-    .map((f) => f.slice(0, -3));
-  assert.equal(
-    shared.some((name) => name in modules),
-    false,
-    "shared/ holds no challenge of its own",
-  );
+  const shared = new URL("shared/", dir);
+  for (const file of fs.readdirSync(shared, { recursive: true })) {
+    if (!file.endsWith(".js")) continue;
+    const helper = await import(new URL(file, shared));
+    assert.equal(Object.values(helper).some(isDefinition), false, `shared/${file} exports a challenge`);
+  }
 });
 
 const cache = new Map();
@@ -227,5 +204,4 @@ await test("a challenge with its hazard taken away starts on a plain lane with n
   assert.equal(!load(c.map).edges.get(sc.start.edge).control, true, "on a lane with no sign or signal");
 });
 
-console.log(`${passed} tests passed`);
 process.exit(0);

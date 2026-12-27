@@ -1,10 +1,8 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { CAR, ROAD, Vehicle, comfort, wrapHeading } from "../static/js/sim/vehicle.js";
 import { setWeather } from "../static/js/sim/weather.js";
-
-globalThis.document = { querySelector: () => null };
-const {
+import {
   applyLaw,
   curveProfileSpeed,
   detourAt,
@@ -16,7 +14,7 @@ const {
   speedControl,
   steerToward,
   stopSpeedFor,
-} = await import("../static/js/sim/controller.js");
+} from "../static/js/sim/controller.js";
 
 const DT = 1 / 60;
 const route = {
@@ -174,12 +172,25 @@ test("curve profile rejects invalid route geometry and progress", () => {
 test("curve profiles ignore negative or unavailable samples and prefer the earliest equal limit", () => {
   const capped = { ...route, curveSpeedAt: (_s, at) => (at === 0 ? -3 : at === 3 ? NaN : at === 6 ? 5 : Infinity) };
   assert.equal(curveProfileSpeed(capped, 0).at, 6);
-  const tiny = { ...route, curveSpeedAt: () => 1e-200 };
-  assert.equal(curveProfileSpeed(tiny, 0).at, 0);
-  assert.equal(curveProfileSpeed(tiny, 0).v, 1e-200);
+  setWeather("dry");
+  const sampled = [];
+  const tie = curveProfileSpeed(
+    {
+      length: 4,
+      curveSpeedAt(_s, d) {
+        sampled.push(d);
+        return d === 0 ? 4 : 2; // 4² = 2² + 2 × 2 m/s² × 3 m
+      },
+    },
+    0,
+  );
+  assert.equal(sampled.join(","), "0,3");
+  assertFields(tie, { v: 4, at: 0 });
 });
 
-test("curve profile keeps a large usable speed even when squaring it would overflow", () => {
+test("curve profile keeps usable speeds when squaring them would underflow or overflow", () => {
+  const tiny = curveProfileSpeed({ ...route, curveSpeedAt: () => 1e-200 }, 0);
+  assertFields(tiny, { at: 0, v: 1e-200 });
   assert.equal(curveProfileSpeed({ ...route, curveSpeedAt: () => 1e200 }, 0).v, 1e200);
 });
 
@@ -318,7 +329,7 @@ test("stop reaction room makes braking begin sooner on a shared lane law", () =>
   assert.ok(commands({ ...stop, stopReaction: 1.5 }).accel < commands(stop).accel);
 });
 
-test("steer-at-stop moves the pursuit point within half the remaining stopping room", () => {
+test("steer-at-stop halves the remaining room down to one metre, only when stopping", () => {
   let last;
   const track = {
     ...route,
@@ -327,15 +338,16 @@ test("steer-at-stop moves the pursuit point within half the remaining stopping r
       return route.offsetPointAt(s, offset);
     },
   };
-  commands({ ...lane, stopAt: 12, steerAtStop: true }, 10, car(), track);
-  assert.equal(last, 11);
+  commands({ ...lane, stopAt: 14, steerAtStop: true }, 10, car(), track);
+  assert.equal(last, 12, "half the four metres remaining");
   commands({ ...lane, stopAt: 12 }, 10, car(), track);
-  assert.equal(last, 14);
-});
-
-test("steer-at-stop keeps a metre of geometric sight after the stop point", () => {
-  assert.ok(Number.isFinite(commands({ ...lane, offset: 1, stopAt: 9, steerAtStop: true }).steer));
-  assert.equal(commands({ ...lane, stopAt: 9, steerAtStop: true }).accel, -7);
+  assert.equal(last, 14, "ordinary stop");
+  const overshot = commands({ ...lane, offset: 1, stopAt: 9, steerAtStop: true }, 10, car(), track);
+  assert.equal(last, 11, "a metre ahead even past the stop");
+  assert.ok(Number.isFinite(overshot.steer) && overshot.steer < 0);
+  assert.equal(overshot.accel, -7);
+  commands({ ...lane, steerAtStop: true }, 10, car(), track);
+  assert.equal(last, 14, "no stop");
 });
 
 test("the weather quick cap and the local grip hook are separate inputs", () => {
@@ -379,19 +391,6 @@ test("firm stops may use more of the grip available than comfortable stops", () 
   assert.ok(commands({ ...stop, stopFirm: true }).accel > commands(stop).accel);
 });
 
-test("without a stop, steer-at-stop does not shorten the normal pursuit", () => {
-  let last;
-  const track = {
-    ...route,
-    offsetPointAt(s, offset) {
-      last = s;
-      return route.offsetPointAt(s, offset);
-    },
-  };
-  commands({ ...lane, steerAtStop: true }, 10, car(), track);
-  assert.equal(last, 14);
-});
-
 test("hard braking on a route still steers toward its offset line", () => {
   const braking = commands({ kind: "hard_brake", offset: 2 });
   assert.ok(braking.steer < 0);
@@ -400,8 +399,7 @@ test("hard braking on a route still steers toward its offset line", () => {
 
 test("fixed-steer laws use the proportional command without consulting route geometry", () => {
   const steer = commands({ kind: "steer", steer: 0.2, vTarget: 4 }, 10, car(), null);
-  assert.equal(steer.steer, 0.2);
-  assert.equal(steer.accel, -1.5);
+  assertFields(steer, { steer: 0.2, accel: -1.5 });
 });
 
 test("a zero speed limit from the curve profile forces the lane command to brake", () => {

@@ -1,15 +1,10 @@
-// Sound captions (static/js/ui/captions.js) and spoken guidance (narrator.js): one line per sound
-// that refreshes instead of stacking and goes once the sound stops, siren captions that say whether
-// it is coming or going, and guidance said once per turn stage, limit change, handover, pause,
-// indicator and drive end.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_captions.mjs
 import assert from "node:assert/strict";
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
 document.querySelector = () => null;
 
-const { CaptionQueue, MAX_CAPTIONS, soundCaption } = await import("../static/js/ui/captions.js");
+const { CaptionQueue, soundCaption } = await import("../static/js/ui/captions.js");
 const { Narrator, TURN_FAR_M, TURN_NEAR_M, turnInstruction } = await import("../static/js/ui/narrator.js");
 const { DriveAssists, incidentFeedback, trafficNear } = await import("../static/js/ui/drive-assists.js");
 const { setLocale } = await import("../static/js/ui/strings.js");
@@ -33,9 +28,12 @@ assert.deepEqual(
   q.list().map((c) => c.id),
   ["indicator"],
 );
-for (const id of ["a", "b", "c", "d"]) q.show(id, id, 300);
-assert.equal(q.list().length, MAX_CAPTIONS, "no more than three lines");
-assert.ok(!q.list().some((c) => c.id === "indicator"), "the oldest line goes first");
+for (const id of ["a", "b", "c", "d"]) q.show(id, id, 1200);
+assert.deepEqual(
+  q.list().map((c) => c.id),
+  ["b", "c", "d"],
+  "keep the newest three lines in order",
+);
 assert.equal(q.show("", "x", 0), false);
 assert.equal(q.show("x", "   ", 0), false);
 assert.equal(q.show("x", "x", NaN), false);
@@ -150,7 +148,7 @@ lines({ limitMps: 50 / 3.6, autopilot: false, paused: false, signal: null });
 assert.deepEqual(lines({ limitMps: 50 / 3.6 }).length, 0, "the first limit is not said");
 assert.deepEqual(
   lines({ limitMps: 30 / 3.6 }).map((l) => l.text),
-  ["Speed limit 30"],
+  ["Speed limit 30 kilometres per hour"],
 );
 const handover = lines({ limitMps: 30 / 3.6, autopilot: true });
 assert.deepEqual(
@@ -186,5 +184,4 @@ assert.deepEqual(
   "after a reset, the first frame says nothing",
 );
 
-console.log("Caption queue, sound captions, turn instructions and spoken guidance passed.");
 process.exit(0);

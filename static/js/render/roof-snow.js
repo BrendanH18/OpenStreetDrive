@@ -4,7 +4,7 @@
 // first, and hidden in any other weather.
 import * as THREE from "three";
 import { BatchBuilder, multiDrawAvailable } from "./batching.js";
-import { NEVER, detailLimits } from "./far-detail.js";
+import { KEEP_M, NEVER, detailLimits } from "./far-detail.js";
 import { IndexedGeoBuilder, hash01 } from "./geo.js";
 import { facadeLit } from "./night-lights.js";
 import { snowable } from "./weather.js";
@@ -175,7 +175,9 @@ export class RoofSnow extends THREE.Object3D {
 
   update(camera, photoMode = false, projection = 1) {
     if (!this.visible) return;
-    const [[inward, outward]] = photoMode ? [NEVER] : detailLimits([SEEN_M], this.detailScale, this.row);
+    const [[inward, outward]] = photoMode
+      ? [NEVER]
+      : detailLimits([SEEN_M], this.detailScale, this.row, KEEP_M / projection);
     for (const cell of this.cells) {
       const away = (camera.position.distanceTo(cell.center) - cell.radius) / projection;
       const shown = away < (cell.shown ? outward : inward);

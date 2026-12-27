@@ -1,6 +1,3 @@
-// HUD notices (ui/notices.js): the waiting queue, which notice comes next, the Important-only level and
-// the insights log, without a browser.
-// node --experimental-default-type=module scripts/test_k2_hud-ui_notices.mjs
 import assert from "node:assert/strict";
 import {
   LOG_MAX,
@@ -14,13 +11,8 @@ import {
   noticeShown,
   takeNext,
 } from "../static/js/ui/notices.js";
+import { test } from "./named_checks.mjs";
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 const item = (text, priority = 0, at = 0) => ({ text, kind: "", holdMs: 900, priority, at });
 
 test("a repeated waiting notice moves to the back, and a full queue drops its oldest", () => {
@@ -44,13 +36,17 @@ test("a repeated waiting notice moves to the back, and a full queue drops its ol
 });
 
 test("the next notice is the most important, newest first, and stale ones are dropped", () => {
-  const queue = [item("old", 2, 0), item("info", 0, 5000), item("safety", 2, 6000), item("stop", 1, 6500)];
+  const queue = [item("old", 2, 0), item("yield", 1, 5000), item("safety", 2, 6000), item("stop", 1, 6500)];
   const [next, rest] = takeNext(queue, 7000);
   assert.equal(next.text, "safety");
   assert.deepEqual(
     rest.map((q) => q.text),
-    ["info", "stop"],
+    ["yield", "stop"],
   );
+  const [newer, waiting] = takeNext(rest, 7000);
+  assert.equal(newer.text, "stop");
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].text, "yield");
   const [late, none] = takeNext([item("x", 0, 0)], STALE_MS + 1);
   assert.equal(late, null);
   assert.deepEqual(none, []);
@@ -74,18 +70,22 @@ test("log stamps read as minutes and seconds, with hours past the hour", () => {
   assert.equal(formatStamp(Number.NaN), "–");
 });
 
-test("the log keeps the newest notices first, merges quick repeats and caps its length", () => {
+test("the log merges quick repeats only forward in drive time and caps its length", () => {
   const log = new NoticeLog();
   assert.equal(log.add("  ", "", 0), null);
-  log.add("Weather: rain", "", 1);
-  log.add("Collision", "alert", 2);
-  log.add("Collision", "alert", 4);
-  assert.equal(log.entries.length, 2);
-  assert.deepEqual([log.entries[0].text, log.entries[0].count, log.entries[0].t], ["Collision", 2, 4]);
+  for (const t of [100, 10, 15]) log.add("Collision", "alert", t);
+  assert.deepEqual(
+    log.entries.map(({ text, count, t }) => [text, count, t]),
+    [
+      ["Collision", 2, 15],
+      ["Collision", 1, 100],
+    ],
+  );
   // (the same text after the merge window, or of another kind, is a new row)
-  log.add("Collision", "alert", 20);
-  log.add("Collision", "", 21);
-  assert.equal(log.entries.length, 4);
+  log.add("Collision", "alert", 21);
+  log.add("Collision", "", 22);
+  log.add("Weather: rain", "", 23);
+  assert.equal(log.entries.length, 5);
   for (let i = 0; i < LOG_MAX + 5; i++) log.add(`n${i}`, "", 30 + i * 10);
   assert.equal(log.entries.length, LOG_MAX);
   assert.equal(log.entries[0].text, `n${LOG_MAX + 4}`);
@@ -120,5 +120,3 @@ test("Alerts only lists just the alerts, newest first, without copying the log",
   assert.equal(logRows(log.entries, false), log.entries);
   assert.deepEqual(logRows(null, true), []);
 });
-
-console.log(`${passed} passed`);

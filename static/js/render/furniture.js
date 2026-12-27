@@ -17,6 +17,7 @@ import { CURB, GUTTER, streetOf } from "../map/streets.js";
 import { IndexedGeoBuilder, Room, hash01 } from "./geo.js";
 import { multiDrawAvailable } from "./batching.js";
 import { snowable } from "./weather.js";
+import { circleGrid } from "./spatial.js";
 import { streetOpenings } from "./street-space.js";
 import { TALL, curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
 
@@ -230,21 +231,7 @@ export function streetFurniture(map, report = null) {
   if (!map?.edges?.size) return [];
   const scenery = sceneryFor(map);
   const { streets, legs, nodeR } = scenery.roads ?? analyzeStreets(map);
-  const cell = 16,
-    grid = new Map();
-  const put = (x, y, r) => {
-    const k = `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
-    if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push([x, y, r]);
-  };
-  const clear = (x, y, r) => {
-    const gx = Math.floor(x / cell),
-      gy = Math.floor(y / cell);
-    for (let i = gx - 1; i <= gx + 1; i++)
-      for (let j = gy - 1; j <= gy + 1; j++)
-        for (const [cx, cy, cr] of grid.get(`${i},${j}`) ?? []) if (Math.hypot(x - cx, y - cy) < r + cr) return false;
-    return true;
-  };
+  const { put, clear } = circleGrid(16);
   for (const c of scenery.circles ?? []) if (Number.isFinite(c.x)) put(c.x, c.y, (c.radius ?? 0.2) + 0.5);
   for (const poly of scenery.polygons ?? [])
     for (const [x, y] of poly.pts ?? []) if (Number.isFinite(x)) put(x, y, 0.8);

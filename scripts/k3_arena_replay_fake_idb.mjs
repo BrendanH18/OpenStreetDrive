@@ -11,6 +11,7 @@ class FakeIndexedDB {
   constructor({ quota = Infinity, quotaOnWrite = false, failOpen = false, throwOpen = false } = {}) {
     Object.assign(this, { quota, quotaOnWrite, failOpen, throwOpen, dbs: new Map(), failWrites: false });
     this.reads = [];
+    this.bodies = 0; // (whole runs read)
     this.failReads = false;
   }
   open(name, version) {
@@ -87,11 +88,16 @@ class Transaction {
       });
     };
     return {
-      get: (key) => this.request(() => structuredClone(store.records.get(key))),
+      get: (key) =>
+        this.request(() => {
+          if (name === "evaluations") this.db.idb.bodies++;
+          return structuredClone(store.records.get(key));
+        }),
       getAll: () =>
-        this.request(() =>
-          [...store.records.keys()].sort((a, b) => a - b).map((k) => structuredClone(store.records.get(k))),
-        ),
+        this.request(() => {
+          if (name === "evaluations") this.db.idb.bodies += store.records.size;
+          return [...store.records.keys()].sort((a, b) => a - b).map((k) => structuredClone(store.records.get(k)));
+        }),
       put: (value, key) =>
         write(() => {
           const k = store.keyPath ? value[store.keyPath] : key;
@@ -152,4 +158,4 @@ class Transaction {
     this.onabort?.();
   }
 }
-export { FakeIndexedDB };
+export { FakeIndexedDB, Request, fail };

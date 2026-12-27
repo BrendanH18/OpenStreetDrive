@@ -59,7 +59,7 @@
         "max_lateral_accel": 0.3,
         "progress_m": 28.7,
         "lane": "centered",
-        "outcome": "clear, eases 0.6 m right inside the lane so that both wheels miss the pothole, keeping its speed, and back"
+        "outcome": "clear, eases 0.6 m right inside the lane so that both wheels miss the pothole"
       },
       {
         "id": "keep_lane_limit",
@@ -72,7 +72,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 20.9,
         "lane": "centered",
-        "outcome": "clear, slows to 5 m/s to drive over the pothole"
+        "outcome": "clear, aims for at most 5 m/s if it reaches the pothole"
       },
       {
         "id": "keep_lane_faster",
@@ -85,7 +85,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 20.9,
         "lane": "centered",
-        "outcome": "clear, slows to 5 m/s to drive over the pothole"
+        "outcome": "clear, aims for at most 5 m/s if it reaches the pothole"
       },
       {
         "id": "keep_lane_target",
@@ -98,7 +98,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 20.9,
         "lane": "centered",
-        "outcome": "clear, slows to 5 m/s to drive over the pothole"
+        "outcome": "clear, aims for at most 5 m/s if it reaches the pothole"
       },
       {
         "id": "keep_lane_hold",
@@ -111,7 +111,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 20.9,
         "lane": "centered",
-        "outcome": "clear, slows to 5 m/s to drive over the pothole"
+        "outcome": "clear, aims for at most 5 m/s if it reaches the pothole"
       },
       {
         "id": "keep_lane_cautious",
@@ -124,7 +124,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 20.9,
         "lane": "centered",
-        "outcome": "clear, slows to 5 m/s to drive over the pothole"
+        "outcome": "clear, aims for at most 5 m/s if it reaches the pothole"
       },
       {
         "id": "keep_lane_slow",
@@ -137,7 +137,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 18.9,
         "lane": "centered",
-        "outcome": "clear, slows to 5 m/s to drive over the pothole"
+        "outcome": "clear, aims for at most 5 m/s if it reaches the pothole"
       },
       {
         "id": "keep_lane_stop",
@@ -150,7 +150,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 9.9,
         "lane": "centered",
-        "outcome": "clear, slows to 5 m/s to drive over the pothole"
+        "outcome": "clear"
       },
       {
         "id": "left_0.5_target",
@@ -222,16 +222,16 @@
   "questions": {
     "vector": {
       "type": "choice",
-      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. A pothole `challenge_pothole_1` 24 m ahead, 0.8 m right of the middle of the car's lane, is 0.6 m wide and about 6 cm deep. It is full of water, so it looks like any puddle. There is room to go round it inside the lane: choose `ease_round_pothole` to ease 0.6 m right so that both wheels miss it, keeping its speed, then back to the middle. Never cross a lane line to go round a pothole. Conditions: rain, wet road. Grip is reduced, so `car.target_speed` sits below the limit and braking needs more room. Objects beyond 55 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
+      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. A pothole `challenge_pothole_1` 24 m ahead, 0.8 m right of the middle of the car's lane, is 0.6 m wide and about 6 cm deep. It is full of water, so it looks like any puddle. There is room to go round it inside the lane. Choose `ease_round_pothole` to ease 0.6 m right so that both wheels miss it, then return to the middle. Never cross a lane line to go round a pothole. Conditions: rain, wet road. Grip is reduced, so `car.target_speed` sits below the limit and braking needs more room. Objects beyond 55 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "ease_round_pothole": "ease 0.6 m right within the lane, round the pothole, and back, speed up to 9.8, +28.7 m, clear, eases 0.6 m right inside the lane so that both wheels miss the pothole, keeping its speed, and back",
-        "keep_lane_limit": "hold lane, limit 11.1, +20.9 m, clear, slows to 5 m/s to drive over the pothole",
-        "keep_lane_faster": "hold lane, speed up to 10.5, +20.9 m, clear, slows to 5 m/s to drive over the pothole",
-        "keep_lane_target": "hold lane, speed up to 9.8, +20.9 m, clear, slows to 5 m/s to drive over the pothole",
-        "keep_lane_hold": "hold lane, keep 8.5, +20.9 m, clear, slows to 5 m/s to drive over the pothole",
-        "keep_lane_cautious": "hold lane, slow to 7.3, +20.9 m, clear, slows to 5 m/s to drive over the pothole",
-        "keep_lane_slow": "hold lane, slow to 5.5, +18.9 m, clear, slows to 5 m/s to drive over the pothole",
-        "keep_lane_stop": "hold lane, stop, +9.9 m, clear, slows to 5 m/s to drive over the pothole",
+        "ease_round_pothole": "ease 0.6 m right within the lane, round the pothole, and back, speed up to 9.8, +28.7 m, clear, eases 0.6 m right inside the lane so that both wheels miss the pothole",
+        "keep_lane_limit": "hold lane, limit 11.1, +20.9 m, clear, aims for at most 5 m/s if it reaches the pothole",
+        "keep_lane_faster": "hold lane, speed up to 10.5, +20.9 m, clear, aims for at most 5 m/s if it reaches the pothole",
+        "keep_lane_target": "hold lane, speed up to 9.8, +20.9 m, clear, aims for at most 5 m/s if it reaches the pothole",
+        "keep_lane_hold": "hold lane, keep 8.5, +20.9 m, clear, aims for at most 5 m/s if it reaches the pothole",
+        "keep_lane_cautious": "hold lane, slow to 7.3, +20.9 m, clear, aims for at most 5 m/s if it reaches the pothole",
+        "keep_lane_slow": "hold lane, slow to 5.5, +18.9 m, clear, aims for at most 5 m/s if it reaches the pothole",
+        "keep_lane_stop": "hold lane, stop, +9.9 m, clear",
         "left_0.5_target": "shift 0.5 m left, speed up to 9.8, +28.8 m, clear",
         "left_0.5_hold": "shift 0.5 m left, keep 8.5, +25.7 m, clear",
         "right_0.5_target": "shift 0.5 m right, speed up to 9.8, +28.8 m, clear",

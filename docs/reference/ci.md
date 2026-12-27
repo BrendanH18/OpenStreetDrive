@@ -26,7 +26,7 @@ benchmark's fog, rain and snow legs run only on the schedule and on manual runs)
 |  |  | Deploy the demo to GitHub Pages | 1 | 20 min | demo-passed |
 | [Lint](../../.github/workflows/lint.yml) | push to main; pull request; manual run | Lint and format | 1 | 10 min | — |
 | [Published recording replay drift](../../.github/workflows/replay-drift.yml) | Tuesday at 09:34 UTC; manual run | List the published tapes | 1 | 5 min | — |
-|  |  | `replay` (report-only) | 1 | 90 min | tapes |
+|  |  | `replay` (report-only) | variable | 90 min | tapes |
 |  |  | Replay evidence | 1 | 5 min | tapes, replay |
 | [City interaction soak](../../.github/workflows/soak.yml) | Thursday at 09:43 UTC; manual run | `soak` (report-only) | 8 | 60 min | — |
 |  |  | `other-maps` (report-only) | 8 | 60 min | — |

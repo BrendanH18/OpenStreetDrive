@@ -1,6 +1,3 @@
-// Conifers (render/tree-shapes.js, render/trees.js coniferForm): spruces of drooping boughs and pines of flat
-// plates on a bare stem, within their triangle budgets, in every level of detail and both render paths, drawn from
-// each tree's key.
 import assert from "node:assert/strict";
 import { KITSILANO, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 
@@ -70,10 +67,15 @@ assert.ok(Math.max(...pine.slice(5, 9)) > 0.7, "and its plates spread above");
   for (let i = 0; i < p.count; i++) {
     const w = new THREE.Vector3(n.getX(i) / CONIFER_SLENDER, n.getY(i), n.getZ(i) / CONIFER_SLENDER).normalize();
     assert.ok(w.y > 0.3, `normal ${i} leans up (${w.y.toFixed(2)})`);
-    const r = Math.hypot(p.getX(i), p.getZ(i));
     if (p.getY(i) > 0.5) continue;
+    const x = p.getX(i),
+      z = p.getZ(i);
+    const r = Math.hypot(x, z);
     if (r < 0.35) [heart, hearts] = [heart + color.getX(i), hearts + 1];
-    if (r > 0.6) [tips, tip] = [tips + color.getX(i), tip + 1];
+    if (r > 0.6) {
+      assert.ok(w.x * x + w.z * z > 0, `tip normal ${i} points away from the stem`);
+      [tips, tip] = [tips + color.getX(i), tip + 1];
+    }
   }
   assert.ok(tips / tip > (heart / hearts) * 1.4, "tips lit, the heart in shade");
 }

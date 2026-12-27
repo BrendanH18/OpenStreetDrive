@@ -1,6 +1,6 @@
 """Edit a recorded drive in Replay Studio, export through the street renderer, then resume Rewind."""
 
-from browser_driving_view import MANUAL_FRAMES
+from browser_driving_view import MANUAL_FRAMES, checked_page, click_download
 
 # Use the real recording, but skip drawing the drive leading up to the clip.
 RECORD = """() => {
@@ -8,7 +8,7 @@ RECORD = """() => {
   const draw = view.render;
   view.render = () => {};
   try {
-    for (let frame = 0; frame < 138; frame++) advance(1 / 12, 11.99999);
+    advance(11.5, 12);
   } finally {
     view.render = draw;
   }
@@ -80,10 +80,15 @@ EXPORT = """async () => {
   }
   const image = panel.querySelector("img");
   if (panel.querySelector("canvas")) throw Error("Export preview still attached");
-  if (!image) throw Error(panel.innerText);
+  if (!image || image.src !== panel.querySelector("a")?.href) throw Error(panel.innerText);
   await image.decode();
+  // Sample the saved scene between the caption and the map credit.
+  const {naturalWidth: width, naturalHeight: height} = image;
+  const scene = new OffscreenCanvas(48, 48).getContext("2d");
+  scene.drawImage(image, width / 4, height / 4, width / 2, height / 2, 0, 0, 48, 48);
+  const colours = new Set(new Uint32Array(scene.getImageData(0, 0, 48, 48).data.buffer)).size;
   const gl = view.renderer.getContext();
-  return {width: image.naturalWidth, height: image.naturalHeight, waiting: window.waiting,
+  return {width, height, colours, waiting: window.waiting,
           time: lab.replayTime, error: gl.getError(), lost: gl.isContextLost()};
 }"""
 
@@ -123,6 +128,23 @@ def check_long_recording(page):
         studio.get_by_role("button", name="Zoom to clip").click()
         studio.get_by_role("button", name="Show full recording").click()
         assert float(cut.get_attribute("aria-valuenow")) == 349
+        # A new trim drops the previous redo. Reversing a drag at capacity keeps all 50 undos.
+        assert handle.evaluate("""editor => {
+          if (editor.redo.disabled) return false;
+          const {to} = editor.edit;
+          for (let i = 1; i <= 50; i++) {
+            editor.trim("to", to + i / 10, {});
+            if (!editor.redo.disabled) return false;
+          }
+          const drag = {};
+          editor.trim("to", to + 4, drag);
+          editor.trim("to", to + 5, drag);
+          for (let i = 50; i > 0; i--) {
+            if (editor.undo.disabled || editor.edit.to !== to + i / 10) return false;
+            editor.undo.click();
+          }
+          return editor.undo.disabled && editor.edit.to === to;
+        }""")
     finally:
         handle.evaluate("editor => editor.destroy()")
         handle.dispose()
@@ -241,9 +263,7 @@ def check_export_disconnect(page):
 def check_replay_studio(browser, url):
     page = browser.new_page(viewport={"width": 640, "height": 480}, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    try:
+    with checked_page(page):
         page.goto(url.rstrip("/") + "/?showcase=crossing&time=afternoon&quality=low", wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         check_long_recording(page)
@@ -264,19 +284,28 @@ def check_replay_studio(browser, url):
         # A reversed trim is a no-op. Splitting disables the focused button, so keyboard
         # shortcuts must still reach the editor after it moves focus.
         end = studio.get_by_role("slider", name="Clip end")
-        box = end.bounding_box()
-        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-        page.mouse.move(x, y)
-        page.mouse.down()
-        page.mouse.move(x - 32, y)
-        page.mouse.move(x, y)
-        page.mouse.up()
-        assert studio.get_by_role("button", name="Undo edit").is_disabled()
+        undo = studio.get_by_role("button", name="Undo edit")
+        initial = float(end.get_attribute("aria-valuenow"))
+
+        def reverse_trim():
+            assert undo.is_disabled()
+            box = end.bounding_box()
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x - 32, y)
+            assert float(end.get_attribute("aria-valuenow")) < initial and undo.is_enabled()
+            page.mouse.move(x, y)
+            page.mouse.up()
+            assert float(end.get_attribute("aria-valuenow")) == initial and undo.is_disabled()
+
+        reverse_trim()
         studio.get_by_role("slider", name="Recording time").press("Shift+ArrowLeft")
         studio.get_by_role("button", name="Split").press("Enter")
         assert shots.count() == 2
         page.keyboard.press("Control+z")
         assert shots.count() == 1
+        reverse_trim()
         page.keyboard.press("Control+Shift+z")
         assert shots.count() == 2
         studio.get_by_role("button", name="Auto cut").click()
@@ -293,7 +322,15 @@ def check_replay_studio(browser, url):
         studio.get_by_role("radio", name="Hero").click()
         studio.get_by_role("button", name="Frame and caption").click()
         studio.get_by_role("radio", name="9∶16").click()
-        studio.get_by_label("Caption", exact=True).fill("West 8th · Kitsilano")
+        caption = studio.get_by_label("Caption", exact=True)
+        caption.fill("e\u0301")
+        caption.press("Home")
+        page.keyboard.insert_text("👩🏽‍🔧" * 61)
+        assert caption.input_value() == "👩🏽‍🔧" * 59 + "e\u0301"
+        assert caption.evaluate("el => el === document.activeElement && el.selectionStart === el.value.length - 2")
+        undo.click()
+        assert caption.input_value() == ""
+        caption.fill("West 8th · Kitsilano")
         studio.get_by_role("button", name="Expand preview").click()
         assert not shots.first.is_visible()
         page.keyboard.press("Escape")
@@ -305,24 +342,22 @@ def check_replay_studio(browser, url):
         export = studio.get_by_role("button", name="Export clip")
         export.click()
         studio.get_by_role("button", name="Cancel export").click()
-        assert (
-            export.is_enabled() and studio.get_by_label("Caption", exact=True).input_value() == "West 8th · Kitsilano"
-        )
+        assert export.is_enabled() and caption.input_value() == "West 8th · Kitsilano"
         page.evaluate(DELAY_ENCODER)
         export.click()
         result = page.evaluate(EXPORT)
         print(f"Replay Studio street {result}", flush=True)
         assert not result["error"] and not result["lost"], result
         assert [result["width"], result["height"]] == [406, 720], result
+        assert result["colours"] > 100, result
         samples = result["waiting"]
         assert len(samples) == 6 and samples[-1][0] == result["time"], result
         assert all(a == b and abs(a - samples[0][0] - i / 12) < 1e-6 for i, (a, b) in enumerate(samples)), result
-        with page.expect_download() as download:
-            studio.get_by_role("link", name="Download WebP").click()
-        assert download.value.suggested_filename.endswith(".webp") and not download.value.failure()
+        download = click_download(studio.get_by_role("link", name="Download WebP"))
+        assert download.suggested_filename.endswith(".webp") and not download.failure()
         studio.get_by_role("button", name="Share clip").click()
-        assert page.evaluate("window.shared.name") == download.value.suggested_filename
-        assert page.evaluate("window.shared.size") == download.value.path().stat().st_size
+        assert page.evaluate("window.shared.name") == download.suggested_filename
+        assert page.evaluate("window.shared.size") == download.path().stat().st_size
         page.keyboard.press("Escape")
         assert export.is_visible() and studio.locator("img").count() == 0
         page.keyboard.press("Escape")
@@ -330,6 +365,3 @@ def check_replay_studio(browser, url):
         assert page.locator(".replay-studio:focus").count() == 1
         check_wheel_view(page)
         check_export_disconnect(page)
-        assert not errors, errors
-    finally:
-        page.close()

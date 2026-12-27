@@ -47,8 +47,7 @@ export function curbShifts(kind) {
 // render-only one that claims its stretch.
 export class CurbSpacing {
   constructor(anchors = []) {
-    this.grid = new PointGrid();
-    for (const { x, y } of anchors) this.claim(x, y, true);
+    this.grid = new PointGrid(anchors);
   }
 
   // Whether a tall fixture at (x, y) keeps its claim clear of every other.
@@ -56,8 +55,8 @@ export class CurbSpacing {
     return this.grid.near(x, y, 2 * CURB_CLAIM_M - 1e-9).length === 0;
   }
 
-  claim(x, y, anchor = false) {
-    this.grid.add({ x, y, anchor });
+  claim(x, y) {
+    this.grid.add({ x, y });
   }
 }
 

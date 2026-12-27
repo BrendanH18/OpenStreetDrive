@@ -28,9 +28,9 @@ export const challenge = {
   geese: true,
   street: "Clemow Avenue",
   description:
-    "A family of Canada geese is headed from one park to another across Clemow Avenue. The goslings follow the adults across the roadway.",
+    "A family of Canada geese is headed from one park to another across Clemow Avenue. The goslings walk between the adults.",
   lesson:
-    "Stop far enough back to give the flock room, including a goose that pauses in your lane. Watch for the last gosling to leave the road before moving.",
+    "Stop far enough back to give the flock room, including a goose that pauses in your lane. Wait for the last goose to leave the road before moving.",
 };
 
 export const GS_START_M = 98,

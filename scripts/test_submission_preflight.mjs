@@ -1,19 +1,18 @@
-import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { fails } from "./check_support.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
 import { readArtifactJson } from "./recording_artifacts.mjs";
 import { checkoutGitEnvironment } from "./run_manifest.mjs";
+import { submissionBundle, submissionFixture } from "./submission_test_support.mjs";
 
 const temp = mkdtempSync(join(tmpdir(), "jev-submission-preflight-"));
-const fixtureRepo = join(temp, "replay checkout");
 const script = fileURLToPath(new URL("./driver_submission.mjs", import.meta.url));
 const gitEnv = checkoutGitEnvironment();
-const git = (...args) => execFileSync("git", args, { cwd: fixtureRepo, env: gitEnv, encoding: "utf8" }).trim();
 const run = (...args) => {
   const result = spawnSync(process.execPath, ["--experimental-default-type=module", script, ...args], {
     env: { ...gitEnv, GIT_WORK_TREE: temp, GIT_DIR: join(temp, ".git") },
@@ -23,107 +22,25 @@ const run = (...args) => {
   if (result.error) throw result.error;
   return result;
 };
-const save = (name, data) => {
-  const file = join(temp, name);
-  const bytes = Buffer.from(JSON.stringify(data));
-  writeFileSync(file, name.endsWith(".gz") ? gzipSync(bytes) : bytes);
-  return file;
-};
 const parsed = (result, status = 0) => {
   assert.equal(result.status, status, result.stderr);
   return JSON.parse(result.stdout);
 };
-const fails = (result, diagnostic) => {
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, diagnostic);
-};
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 try {
-  mkdirSync(join(fixtureRepo, "scripts"), { recursive: true });
-  writeFileSync(
-    join(fixtureRepo, "scripts", "arena_node.mjs"),
-    'throw new Error("preflight must not execute the runner");\n',
-  );
-  git("init", "-q");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Fixture",
-    "-c",
-    "user.email=fixture@example.net",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "-qm",
-    "Create test checkout",
-  );
-  const source = git("rev-parse", "HEAD");
-  const fingerprint = "0123456789abcdef";
-  const arena = { set: "challenges", ids: ["door-zone", "right-on-red"], track: "open" };
-  const manifest = {
-    format: "jev-run-manifest/2",
-    source_commit: source,
-    source_dirty: false,
-    engine: `node ${process.version}`,
-    engine_version: process.versions.v8,
-    driver: "test-driver",
-    model: null,
-    track: arena.track,
-    suite_version: "custom",
-    prompt_hash: fingerprint,
-    cost_usd: 0,
-    suite: {
-      kind: "arena",
-      set: arena.set,
-      drives: Object.fromEntries(arena.ids.map((id) => [id, { map: "kitsilano", seed: 1, version: 1 }])),
-    },
-    maps: { kitsilano: { fingerprint } },
-  };
-  const report = {
-    manifest,
-    suite_version: manifest.suite_version,
-    summary: {
-      brain: manifest.driver,
-      set: arena.set,
-      engine: manifest.engine,
-      track: arena.track,
-      drives: 2,
-      passed: 1,
-      flagged_choices: 1,
-      cost_usd: 0,
-    },
-    results: arena.ids.map((challenge, i) => ({
-      challenge,
-      ...manifest.suite.drives[challenge],
-      suite_version: manifest.suite_version,
-      track: arena.track,
-      pass: i === 0,
-      failures: i === 0 ? [] : ["collision"],
-      time_s: i + 10,
-      flagged_choices: i,
-    })),
-  };
-  const recording = {
-    format: "jev-local-recording/1",
-    header: {
-      driver: manifest.driver,
-      engine: manifest.engine,
-      manifest,
-      arena,
-      suite_version: manifest.suite_version,
-      maps: { kitsilano: fingerprint },
-      behaviors: Object.fromEntries(arena.ids.map((id) => [id, { questionDriven: false, timeoutMs: null }])),
-    },
-    results: Object.fromEntries(
-      report.results.map((row) => [row.challenge, { ...row, mode: "lockstep", result_sha: fingerprint }]),
-    ),
-    drives: {
-      "door-zone": { first: [{ response: { answer: null } }] },
-      "right-on-red": { second: [{ timeout: true }, { response: { failure: { message: "example failure" } } }] },
-    },
-  };
-  const bundle = { format: "jev-submission/1", report, recording };
+  const {
+    fixtureRepo,
+    commit: source,
+    save,
+  } = submissionFixture(temp, {
+    checkout: "replay checkout",
+    gitEnv,
+    runnerError: "preflight must not execute the runner",
+    message: "Create test checkout",
+  });
+  const bundle = submissionBundle(source, { flaggedChoices: [0, 1] });
+  const { report, recording } = bundle;
   const bundlePath = save("portable.json.gz", bundle);
   const reportPath = save("report.json", report);
   const tapePath = save("tape.json.gz", recording);
@@ -131,22 +48,15 @@ try {
   const checkHere = ["--checkout", fixtureRepo, "--check", "--json"];
   const digestValue = digest(readFileSync(bundlePath));
   const preview = parsed(run("preflight", "--bundle", bundlePath, "--expect-sha256", digestValue, ...checkHere));
-  assert.equal(preview.format, "jev-submission-preflight/1");
-  assert.equal(preview.ready, true);
+  assertFields(preview, { format: "jev-submission-preflight/1", ready: true });
   assert.equal(preview.current.source_commit, source);
   assert.deepEqual(preview.issues, []);
-  assert.equal(preview.tape.answers, 3);
-  assert.equal(preview.tape.timeouts, 1);
-  assert.equal(preview.tape.driver_failures, 1);
-  assert.equal(preview.suite.declared, "custom");
-  assert.equal(preview.suite.eligible, "custom");
+  assertFields(preview.tape, { answers: 3, timeouts: 1, driver_failures: 1 });
+  assertFields(preview.suite, { declared: "custom", eligible: "custom" });
   assert.ok(preview.suite.issues.some(({ path }) => path === "set"));
   assert.equal(preview.file_sha256, digestValue);
   const separate = parsed(run("preflight", ...parts, ...checkHere));
-  assert.equal(separate.ready, true);
-  assert.equal(separate.file_sha256, undefined);
-  assert.equal(separate.drives, 2);
-  assert.equal(separate.passed, 1);
+  assertFields(separate, { ready: true, file_sha256: undefined, drives: 2, passed: 1 });
 
   const selected = parsed(run("inspect", "--bundle", bundlePath, "--json", "--drive", "right-on-red,door-zone"));
   assert.deepEqual(
@@ -154,10 +64,8 @@ try {
     ["right-on-red", "door-zone"],
   );
   assert.deepEqual(selected.drive_details[0].failures, ["collision"]);
-  assert.equal(selected.drive_details[0].tape.timeouts, 1);
-  assert.equal(selected.drive_details[0].tape.driver_failures, 1);
-  assert.equal(selected.drive_details[1].tape.responses, 1);
-  assert.equal(selected.drive_details[1].tape.timeouts, 0);
+  assertFields(selected.drive_details[0].tape, { timeouts: 1, driver_failures: 1 });
+  assertFields(selected.drive_details[1].tape, { responses: 1, timeouts: 0 });
   fails(run("inspect", "--bundle", bundlePath, "--drive", "missing"), /No drive "missing"/);
   fails(run("inspect", "--bundle", bundlePath, "--drive", "door-zone,door-zone"), /duplicate items/);
 
@@ -254,6 +162,12 @@ try {
   const runtime = parsed(run("preflight", "--bundle", wrongEngine, ...checkHere), 1);
   assert.equal(runtime.ready, false);
   assert.ok(runtime.issues.some((issue) => /Use Node v22\.0\.0/.test(issue)));
+  const missingBuild = withChanges(({ report }) => {
+    delete report.manifest.engine_version;
+  });
+  const incomplete = parsed(run("preflight", "--bundle", missingBuild, ...checkHere), 1);
+  assert.equal(incomplete.ready, false);
+  assert.deepEqual(incomplete.issues, ["The manifest names no V8 build."]);
 
   const wrongSource = withChanges(({ report }) => {
     report.manifest.source_commit = "0".repeat(40);
@@ -271,4 +185,3 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-console.log("Submission preflight, selected tape evidence, checked packing and early replay readiness passed.");

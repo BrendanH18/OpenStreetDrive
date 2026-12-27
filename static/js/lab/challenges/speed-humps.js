@@ -5,7 +5,7 @@
 // Where the street carries straight on past the next junction to another such block with a device of
 // its own, the route does too. It ends HUMP_PAST_M past the last device (short of its block's line).
 import { DEVICES } from "../../sim/traffic-calming.js";
-import { laneScenario, pick } from "./shared/kit.js";
+import { laneScenario, pick, preferStreet } from "./shared/kit.js";
 
 export const challenge = {
   id: "speed-humps",
@@ -65,11 +65,9 @@ function humpSites(map, street) {
     );
     humpSiteCache.set(map, sites);
   }
-  const sites = humpSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street),
-    pick = on.length ? on : sites;
+  const sites = preferStreet(humpSiteCache.get(map), street);
   // (two blocks with a device each, where there are)
-  return pick.some((s) => s.ahead) ? pick.filter((s) => s.ahead) : pick;
+  return sites.some((s) => s.ahead) ? sites.filter((s) => s.ahead) : sites;
 }
 
 export const scenario = (map, challenge) =>

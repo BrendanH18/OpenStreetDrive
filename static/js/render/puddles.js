@@ -13,7 +13,6 @@ import { rng } from "../common.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { wetReflective } from "./reflection.js";
 import { paintBlend } from "./road-marks.js";
-import { macroTexture } from "./textures.js";
 import { puddlesLie, splashRisk, wheelsInWater } from "../sim/puddles.js";
 import { inPothole, wheelPoints } from "../sim/potholes.js";
 
@@ -48,19 +47,17 @@ function waterMaterial() {
     side: THREE.DoubleSide,
     ...paintBlend,
   });
-  const macro = macroTexture();
   material.defines = { ...material.defines, PUDDLE_BIAS: "1.0" };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.shoreNoise = { value: macro };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float aShore;\nvarying float vShore;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvShore = aShore;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D shoreNoise;\nvarying float vShore;")
+      .replace("#include <common>", "#include <common>\nvarying float vShore;")
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-        float shore = vShore + ( texture2D( shoreNoise, vGroundXZ * 1.3 ).b - 0.5 ) * 0.14;
+        float shore = vShore + ( texture2D( puddleMap, vGroundXZ * 1.3 ).b - 0.5 ) * 0.14;
         float silt = smoothstep( 0.74, 0.92, shore );
         diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.92 + 0.12 * vShore ), vec3( 0.13, 0.115, 0.09 ), 0.45 * silt );
         diffuseColor.a *= 1.0 - smoothstep( 0.92, 1.0, shore );`,
@@ -189,14 +186,13 @@ export class PuddleView {
     for (const [id, f] of this.flinch) {
       f.t += dt;
       const mesh = people.get(id);
-      if (f.t > FLINCH_S || !mesh) {
-        if (f.t > FLINCH_S) {
-          this.flinch.delete(id);
-          if (mesh) mesh.rotation.z = 0;
-        }
+      if (f.t > FLINCH_S) {
+        this.flinch.delete(id);
+        if (mesh) mesh.rotation.z = 0;
         continue;
       }
-      const k = Math.sin(Math.PI * Math.min(1, f.t / FLINCH_S));
+      if (!mesh) continue;
+      const k = Math.sin(Math.PI * (f.t / FLINCH_S));
       // (away from the kerb: right of the street's heading)
       mesh.position.x += Math.sin(f.psi) * 0.3 * k;
       mesh.position.z += Math.cos(f.psi) * 0.3 * k;

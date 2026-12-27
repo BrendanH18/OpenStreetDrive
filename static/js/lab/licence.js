@@ -181,9 +181,11 @@ export function cleanRun(reports, byId, verdictOf) {
   let run = 0;
   for (const report of reports) {
     const drive = byId(report?.config?.challenge);
-    // (a drive you reset is yours and was not clean, though it is not saved as practice)
-    if (!drive || !practiceEligible(drive, { ...report, resets: 0 })) continue;
-    if (report.resets > 0 || !verdictOf(report)?.pass) break;
+    if (!drive) continue;
+    // Reset also marks the challenge modified. An otherwise eligible reset ends the run.
+    const reset = Number.isSafeInteger(report.resets) && report.resets > 0;
+    if (!practiceEligible(drive, reset ? { ...report, resets: 0, modified: false } : report)) continue;
+    if (reset || !verdictOf(report)?.pass) break;
     run++;
   }
   return run;

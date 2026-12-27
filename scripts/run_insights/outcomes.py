@@ -5,6 +5,10 @@ from itertools import combinations
 from math import isfinite
 
 
+def route_sort_key(route_id):
+    return (route_id is None, "" if route_id is None else str(route_id))
+
+
 def reasons(row):
     values = row.get("failures")
     if isinstance(values, list) and all(isinstance(v, str) for v in values):
@@ -116,8 +120,16 @@ def events(row):
     return None
 
 
-def event_log_capped(log):
-    return len(log) >= 50
+def arena_trace(row):
+    return isinstance(row.get("challenge"), str)
+
+
+def event_time(row, event):
+    return event.get("at_s" if arena_trace(row) else "t")
+
+
+def event_log_capped(row, log):
+    return len(log) >= (1000 if arena_trace(row) else 50)
 
 
 def reroute_cohort(row):
@@ -126,7 +138,7 @@ def reroute_cohort(row):
         return None
     if any(event["type"] == "reroute" for event in log):
         return "reroute observed"
-    return "unknown (retention limit)" if event_log_capped(log) else "none observed"
+    return "unknown (retention limit)" if event_log_capped(row, log) else "none observed"
 
 
 def event_labels(row, transform):
@@ -139,7 +151,7 @@ def first_reroute(rows):
     for row in rows:
         first = next((e for e in events(row) or [] if e["type"] == "reroute"), None)
         if first:
-            result.append({"id": row.get("id"), "time_s": first.get("t")})
+            result.append({"id": row.get("id"), "time_s": event_time(row, first)})
     return result
 
 
@@ -170,7 +182,13 @@ def duplicate_ids(rows):
 def event_timeline(rows):
     """List retained events in saved route order with a stable index within each drive."""
     return [
-        {"id": row.get("id"), "event_index": index, "type": event["type"], "time_s": event.get("t"), "event": event}
+        {
+            "id": row.get("id"),
+            "event_index": index,
+            "type": event["type"],
+            "time_s": event_time(row, event),
+            "event": event,
+        }
         for row in rows
         for index, event in enumerate(events(row) or ())
     ]
@@ -195,7 +213,7 @@ def invalid_event_times(rows):
     for row in rows:
         previous = None
         for index, event in enumerate(events(row) or ()):
-            t = event.get("t")
+            t = event_time(row, event)
             if type(t) not in (int, float) or not isfinite(t) or t < 0:
                 error = "invalid time"
             elif previous is not None and t < previous:
@@ -253,7 +271,7 @@ REPORTS = {
         "Count last event types on unfinished drives with complete event logs.",
         lambda r: counts(
             [x for x in r if arrival(x) == "unfinished"],
-            lambda x: event_labels(x, lambda es: None if event_log_capped(es) else [es[-1]["type"]] if es else []),
+            lambda x: event_labels(x, lambda es: None if event_log_capped(x, es) else [es[-1]["type"]] if es else []),
         ),
     ),
     "suite-first-reroute": ("Locate the first retained reroute in each affected drive.", first_reroute),
@@ -262,8 +280,8 @@ REPORTS = {
         lambda r: cohort(r, reroute_cohort),
     ),
     "suite-event-cap": (
-        "Identify logs reaching the runner's 50-event retention ceiling.",
-        lambda r: [x.get("id") for x in r if event_log_capped(events(x) or [])],
+        "Identify logs reaching the benchmark's 50-event or Arena's 1,000-event retention ceiling.",
+        lambda r: [x.get("id") for x in r if event_log_capped(x, events(x) or [])],
     ),
     "suite-pass-streak": ("Find the earliest longest consecutive passing sequence in saved order.", streak),
     "suite-duplicate-ids": ("Detect repeated scenario identifiers before matching runs.", duplicate_ids),

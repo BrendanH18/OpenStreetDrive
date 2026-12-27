@@ -13,19 +13,20 @@ import { compatibleSuiteVersions, replaySuiteVersion } from "../static/js/bench/
 
 // The active suite is the newest definition; earlier ones stay loadable.
 const ACTIVE = activeSuite.version;
-assert.equal(ACTIVE, "v5");
-assert.deepEqual(Object.keys(SUITES), ["v1", "v2", "v3", "v4", "v5"]);
+assert.equal(ACTIVE, "v6");
+assert.deepEqual(Object.keys(SUITES), ["v1", "v2", "v3", "v4", "v5", "v6"]);
 assert.equal(suiteDefinition("v1").version, "v1");
 assert.equal(suiteDefinition("legacy"), null);
 assert.equal(suiteDefinition("toString"), null);
 const bench = activeSuite.bench;
-const metadata = {
+const benchMetadata = ({ bench, maps }) => ({
   kind: "bench",
   config: { ...bench.config, weather: "dry" },
   ids: [...bench.ids],
   route_sha: bench.route_sha,
-  map_sha: activeSuite.maps[bench.config.map],
-};
+  map_sha: maps[bench.config.map],
+});
+const metadata = benchMetadata(activeSuite);
 const results = bench.ids.map((id) => ({ id, pass: true }));
 const paths = (value) => value.map(({ path }) => path).join(",");
 assert.equal(benchSuiteVersion(metadata, results), ACTIVE);
@@ -61,7 +62,11 @@ assert.equal(paths(issues({ track: "guarded", without: [] })), "");
 assert.equal(paths(benchSuiteIssues({ ...metadata, map_sha: "wrong" }, results)), "map_sha");
 assert.equal(paths(benchSuiteIssues({ ...metadata, route_sha: "wrong" }, results)), "route_sha");
 assert.equal(paths(benchSuiteIssues({ ...metadata, ids: [] }, results)), "ids");
-assert.equal(paths(benchSuiteIssues(metadata, results.with(0, { ...results[0], stopped: true }))), "results.ids");
+const stopped = { ...results[0], stopped: true };
+for (const attempts of [results.with(0, stopped), [...results, stopped]]) {
+  assert.equal(paths(benchSuiteIssues(metadata, attempts)), "results.ids");
+  assert.equal(benchSuiteVersion(metadata, attempts), "custom");
+}
 const heldout = bench.heldout;
 const heldoutIds = heldout.seeds.flatMap((seed) =>
   Array.from({ length: heldout.count }, (_, i) => `s${seed}-${i + 1}`),
@@ -91,13 +96,13 @@ assert.equal(
 assert.equal(paths(benchSuiteIssues({ ...heldoutMetadata, route_sha: bench.route_sha }, heldoutResults)), "route_sha");
 
 const drives = activeSuite.arena.drives;
-const authored = Object.entries(drives).map(([challenge, drive]) => ({ challenge, ...drive }));
+const driveRows = (roster) => Object.entries(roster).map(([challenge, drive]) => ({ challenge, ...drive }));
+const authored = driveRows(drives);
 const arena = { set: "all", drives, maps: activeSuite.maps };
 const id = authored[0].challenge;
 assert.equal(arenaSuiteVersion(arena, authored.toReversed()), ACTIVE);
-assert.equal(arenaSuiteVersion(arena, authored, SUITES.v1), "v1");
-assert.equal(arenaSuiteVersion(arena, authored.slice(1), SUITES.v1), "custom");
-assert.equal(benchSuiteVersion(metadata, results, SUITES.v1), "v1");
+assert.equal(arenaSuiteVersion(arena, authored, SUITES.v1), "custom");
+assert.equal(benchSuiteVersion(metadata, results, SUITES.v1), "custom");
 assert.equal(paths(arenaSuiteIssues({ ...arena, set: "challenges" }, authored)), "set");
 assert.equal(
   paths(arenaSuiteIssues({ ...arena, drives: { ...drives, extra: authored[0] } }, authored)),
@@ -119,14 +124,25 @@ assert.throws(() => {
   activeSuite.arena.drives[id].seed = -1;
 }, TypeError);
 
+function expectCustom(report, expectedIssues) {
+  const explanation = explainSuite(report);
+  assert.equal(explanation.eligible, "custom");
+  assert.equal(paths(explanation.issues), expectedIssues);
+}
+// Older no-format fixtures need no per-drive labels. An undeclared suite uses the active definition.
 const manifest = { suite: metadata, maps: { [metadata.config.map]: { fingerprint: metadata.map_sha } } };
 const artifact = { suite_version: ACTIVE, manifest, results };
 assert.equal(explainSuite(artifact).eligible, ACTIVE);
-// An artifact that declares an earlier suite is checked against that definition and keeps its
-// label; one that declares none is checked against the active definition.
-const earlier = explainSuite({ ...artifact, suite_version: "v1" });
-assert.deepEqual([earlier.declared, earlier.eligible, earlier.issues.length], ["v1", "v1", 0]);
-assert.equal(explainSuite({ ...artifact, suite_version: "v1", stopped: true }).eligible, "custom");
+expectCustom(
+  { ...artifact, results: results.with(0, { ...results[0], suite_version: "v5" }) },
+  "manifest.suite_version,results.suite_version",
+);
+const earlier = explainSuite({
+  suite_version: "v1",
+  manifest: { suite: benchMetadata(SUITES.v1), maps: { kitsilano: { fingerprint: SUITES.v1.maps.kitsilano } } },
+  results,
+});
+assert.deepEqual(earlier, { declared: "v1", eligible: "v1", issues: [] });
 assert.equal(explainSuite({ ...artifact, suite_version: "custom" }).eligible, ACTIVE);
 assert.equal(explainSuite({ ...artifact, suite_version: undefined }).eligible, ACTIVE);
 assert.equal(explainSuite({ ...artifact, suite_version: undefined }).declared, "legacy");
@@ -155,4 +171,3 @@ assert.equal(replaySuiteVersion({}, false), "legacy");
 assert.equal(replaySuiteVersion({ suite_version: "v1" }, true), "v1");
 assert.equal(compatibleSuiteVersions({}, { suite_version: "custom" }), true);
 assert.equal(compatibleSuiteVersions({ suite_version: "v1" }, { suite_version: "v2" }), false);
-console.log("Canonical benchmark and arena eligibility diagnostics passed.");

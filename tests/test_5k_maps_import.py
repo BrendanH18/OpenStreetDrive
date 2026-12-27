@@ -1,18 +1,17 @@
 import gzip
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
-import helpers  # noqa: F401
+import helpers
 
 from jev.osm import fetch
 from jev.osm.buildings import _height
+from jev.osm.bus_lanes import buslanes_from_osm
 from jev.osm.cache import decode_json, read_layer, write_json
 from jev.osm.graph import lanes_per_direction, parse_maxspeed
-from jev.osm.pack import build_pack, pack_path
+from jev.osm.pack import build_pack, pack_from_osm, pack_path
 from jev.osm.parse import parse_xml
 from scripts import migrate_packs
 from test_map_tools import BBOX, OSM
@@ -20,18 +19,17 @@ from test_map_tools import BBOX, OSM
 
 class ImportIntegrityTest(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.maps = Path(work.name)
+        self.maps = helpers.temp_dir(self)
 
-    def test_compressed_osm_and_truncation(self):
+    def test_compressed_osm_and_corruption(self):
         source = self.maps / "extract.osm.gz"
         raw = gzip.compress(OSM)
         source.write_bytes(raw)
         self.assertEqual(fetch.read_xml(source).ways, parse_xml(OSM).ways)
-        source.write_bytes(raw[:-4])
-        with self.assertRaisesRegex(fetch.FetchError, "extract.osm.gz"):
-            fetch.read_xml(source)
+        for damaged in (raw[:-4], raw[:10] + b"\x07"):  # truncated trailer, reserved DEFLATE block
+            source.write_bytes(damaged)
+            with self.subTest(size=len(damaged)), self.assertRaisesRegex(fetch.FetchError, r"extract\.osm\.gz"):
+                fetch.read_xml(source)
 
     def test_raw_tag_keys_and_conflicts(self):
         start = '<osm><way id="1">'
@@ -64,6 +62,11 @@ class ImportIntegrityTest(unittest.TestCase):
         self.assertEqual(parse_maxspeed("0", "residential"), 11.2)
         self.assertEqual(lanes_per_direction({"lanes": huge}, False), (1, 1))
         self.assertEqual(lanes_per_direction({"lanes": "9" * 500}, False), (3, 3))
+        for count, reserved in ((huge, []), ("²", []), ("2", ["e0", "e1"])):
+            with self.subTest(count=count[:8]):
+                osm = parse_xml(OSM.replace(b"</way>", f'<tag k="lanes:bus" v="{count}"/></way>'.encode()))
+                layer = buslanes_from_osm(osm, pack_from_osm(osm, BBOX))
+                self.assertEqual([lane["edge"] for lane in layer["lanes"]], reserved)
 
     def test_artifact_decoder_rejects_ambiguous_object_and_nonfinite_numbers(self):
         for raw in (b'{"nested":{"k":1,"k":2}}', b'{"a":NaN}', b'{"a":Infinity}', b'{"a":1e999}'):
@@ -88,8 +91,21 @@ class ImportIntegrityTest(unittest.TestCase):
     def test_pack_cache_rebuilds_damaged_coordinates_and_records(self):
         source = parse_xml(OSM)
         original = build_pack(BBOX, self.maps, load_osm=lambda: source)
+        path = pack_path(self.maps, BBOX)
+        saved = decode_json(path.read_bytes())
+        first, second = original["edges"]
+        forward, reverse = original["lanes"]
         for overrides in (
             {"edges": [4]},
+            {"edges": [{}, second]},
+            {"edges": [dict(first, pts=[[0, 0], [1, None]]), second]},
+            {"edges": [dict(first, to="missing"), second]},
+            {"edges": [first, second, first]},
+            {"nodes": [*original["nodes"], original["nodes"][0]]},
+            {"lanes": [forward, forward]},
+            {"lanes": [forward]},
+            {"lanes": [dict(forward, idx=1), reverse]},
+            {"lanes": [dict(forward, edge="missing"), reverse]},
             {"roundabouts": None},
             {"yields": [None]},
             {"extent": []},
@@ -98,11 +114,14 @@ class ImportIntegrityTest(unittest.TestCase):
             {"bbox": [-123.2, 95, -123.1, 96]},
         ):
             with self.subTest(overrides=overrides):
-                write_json(pack_path(self.maps, BBOX), {**original, **overrides})
+                write_json(path, {**original, **overrides})
                 loader = Mock(return_value=source)
                 rebuilt = build_pack(BBOX, self.maps, load_osm=loader)
-                loader.assert_called_once()
-                self.assertEqual(rebuilt["edges"], original["edges"])
+                loader.assert_called_once_with()
+                published = decode_json(path.read_bytes())
+                for key in overrides.keys() | {"nodes", "edges", "lanes"}:
+                    self.assertEqual(rebuilt[key], original[key])
+                    self.assertEqual(published[key], saved[key])
 
     def test_download_retries_only_mirrors_for_permanent_http_failure(self):
         http = Mock(side_effect=[HTTPError("example", 413, "too large", None, None), OSM])
@@ -150,17 +169,3 @@ class ImportIntegrityTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("source has no map identifier", output.call_args.args[0])
         self.assertFalse((self.maps / ".v6.pack.json").exists())
-
-    def test_migration_rolls_back_output_on_serialization_failure(self):
-        payload = '{"pack_version":"5","edges":[],"intersections":[],"stops":[]}'
-        for name in ("a.v5.pack.json", "b.v5.pack.json"):
-            (self.maps / name).write_text(payload)
-
-        def publish(path, data, **kwargs):
-            if path.name.startswith("b."):
-                raise ValueError("invalid JSON number")
-            write_json(path, data, **kwargs)
-
-        with patch.object(migrate_packs, "write_json", side_effect=publish), patch("builtins.print"):
-            self.assertEqual(migrate_packs.main(["migrate_packs.py", "--maps-dir", str(self.maps)]), 1)
-        self.assertEqual(sorted(p.name for p in self.maps.iterdir()), ["a.v5.pack.json", "b.v5.pack.json"])

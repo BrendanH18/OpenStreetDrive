@@ -1,28 +1,13 @@
-// Mount Pleasant city seed 2, s2-2. East 11th Avenue (e71) bends left into Guelph Street (e194) at a node
-// with no other way on, and a car stands in Guelph Street's parking lane just past the bend, on its
-// outside. A school bus's front corner swings out over it there, so a bus that has turned into East 11th
-// cannot get round and stands at the bend for good: the car, an ambulance and everything behind them
-// stood too, and the drive timed out. A school bus checks the corners its next turn commits it to, on
-// round every bend after it that leaves no other way, and goes another way while it still can; it is
-// never placed where it is already committed to such a corner. With the bend clear it still drives it.
-//
-// Waiting there to turn left into East 11th, the car stood in its own lane on Prince Edward Street
-// (e118) while an ambulance came down the middle of the road and passed it: the oncoming audit counted
-// a failure to yield. Standing still with its whole front on its own side of the street it came in on,
-// short of the turn, the car is in no oncoming vehicle's way; moving, or across the centreline, it
-// still counts.
-// node --experimental-default-type=module scripts/test_school_bus_bend.mjs
-import fs from "node:fs";
+// Mount Pleasant s2-2, East 11th into Guelph (e71 to e194). The school bus swings over a parked car
+// just beyond the bend. A moving vehicle or one over the centre line still counts as oncoming.
+import { bareMap } from "./drive_lab_maps.mjs";
 import assert from "./safe_assert.mjs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet } from "../static/js/sim/npc.js";
+import { Vehicle, CAR } from "../static/js/sim/vehicle.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
 
-const key = "7165f1c807a8";
-const map = new MapData(JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url))));
+const map = bareMap("7165f1c807a8");
 
 function setup(parkedAtBend) {
   const world = new World(map, { seed: 1, parked: 0, pedestrians: 0 });
@@ -47,7 +32,6 @@ function setup(parkedAtBend) {
   const clear = setup(false).fleet;
   const free = clear.schoolBuses.add(map.lane("e71", 0), 61, 6);
   assert.equal(clear.schoolBuses.cornerTrapped(free), false, "with the bend clear it is not");
-  console.log("✓ a school bus is not placed where it is committed to a bend it cannot get round");
 }
 
 // spawn() itself drops such a bus: offered only that spot on East 11th, it places none at the blocked
@@ -74,7 +58,6 @@ function setup(parkedAtBend) {
   assert.equal(trapped.placed, 0, "spawn kept a bus committed to the blocked bend");
   assert.equal(trapped.counted, 0);
   assert.equal(clear.placed, 1, "spawn placed no bus with the bend clear");
-  console.log("✓ spawn() drops a bus it would place committed to a blocked bend");
 }
 
 // Coming down Prince Edward Street planning the left into East 11th.
@@ -88,6 +71,7 @@ function drive(parkedAtBend) {
     stood = 0;
   for (let k = 0; k < 60 * 60; k++) {
     fleet.step(1 / 60);
+    assert.ok(fleet.vehicles.includes(bus), "the bus stays in the fleet through the junction");
     world.t += 1 / 60;
     if (parked) touched ||= obbOverlap(bus.obb(), parked.obb(), 0);
     if (bus.x > 510 && bus.y < -195) east = true;
@@ -95,18 +79,17 @@ function drive(parkedAtBend) {
     if (Math.abs(bus.v) < 0.1) stood += 1 / 60;
     if (round || bus.y < -260) break;
   }
-  return { touched, east, round, stood, way: bus.path.edges.map((e) => e.id).join(",") };
+  return { touched, east, round, stood, y: bus.y, way: bus.path.edges.map((e) => e.id).join(",") };
 }
 
 const blocked = drive(true);
 assert.equal(blocked.touched, false, "the bus never touches the car parked past the bend");
 assert.equal(blocked.east, false, `it does not turn into East 11th (${blocked.way})`);
+assert.ok(blocked.y < -260, `it clears the junction southbound on Prince Edward Street: y=${blocked.y}`);
 assert.ok(blocked.stood < 10, `it does not stand for good: ${blocked.stood.toFixed(1)} s`);
-console.log("✓ a school bus whose turn commits it to the blocked bend goes another way");
 const open = drive(false);
 assert.equal(open.east, true, `with the bend clear it turns into East 11th (${open.way})`);
 assert.equal(open.round, true, "and gets round the bend into Guelph Street");
-console.log("✓ with the bend clear it still drives it");
 
 // The oncoming audit, the car standing on Prince Edward Street short of its left turn.
 function audit({ v = 0, x = 493.75 } = {}) {
@@ -139,5 +122,4 @@ function audit({ v = 0, x = 493.75 } = {}) {
 assert.equal(audit(), 0, "standing in its own lane short of the turn, the car fails to yield to no one");
 assert.equal(audit({ v: 2 }), 1, "moving there, it still counts");
 assert.equal(audit({ x: 495.6 }), 1, "standing across the centreline, it still counts");
-console.log("✓ a car standing on its own side short of its left turn is not failing to yield to oncoming traffic");
 process.exit(0);

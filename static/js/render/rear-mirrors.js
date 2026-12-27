@@ -277,6 +277,8 @@ export class RearMirrors {
       mirror.stale = true;
       mirror.material.uniforms.drawn.value = 0;
       mirror.material.uniforms.map.value = null;
+      mirror.copy?.dispose();
+      mirror.copy = null;
     }
   }
 

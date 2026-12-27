@@ -84,8 +84,7 @@ function skillRing(skill, moved) {
   );
 }
 
-// `moved` are the ids of the skills the drive just finished added to; `heading` the heading's level;
-// `children` what the page puts beside the words (the Practice tab's button for the next drive).
+// `moved` lists the ids of skills improved on this drive. `heading` sets the heading level.
 export function licencePanel(model, { moved = [], heading = "h2", large = false } = {}, ...children) {
   return h(
     "section",

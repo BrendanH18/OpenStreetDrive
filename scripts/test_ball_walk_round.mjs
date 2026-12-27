@@ -1,67 +1,18 @@
-// A child bringing the ball back walks round a vehicle standing across their way to the kerb (Ottawa
-// city, seed 1, s1-1, McLeod Street). An ambulance on its call at 11 m/s saw the ball roll out only 21 m
-// ahead, too late to stop short of the gap, braked hard and stopped with its body beside the gap. The
-// child picked the ball up on the far side, walked back toward the gap, came up against the ambulance's
-// side and waited for it to move (sim/pedestrians.js `threat`), while it waited for the child in the
-// road: both stood there for the rest of the drive, with the driven car and a car just pulled out of the
-// kerb stuck behind. The child now walks round the nearer end of a vehicle standing across the way back
-// (sim/ball-chase.js `walkRound`). Here the standing vehicle is the driven car, stood still across the
-// child's way once they have the ball, which on the old code they waited for for ever.
-// node --experimental-default-type=module scripts/test_ball_walk_round.mjs
+// Ottawa s1-1, McLeod Street. An ambulance travelling at 11 m/s saw the ball 21 m ahead and stopped
+// across the child's return path.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { curbOffset } = await import("../static/js/sim/roadside.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
+import { ballStreet } from "./drive_setup.mjs";
+import { CAR } from "../static/js/sim/vehicle.js";
+import { stepWorld } from "../static/js/sim/step.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
 
-const root = new URL("../data/maps/", import.meta.url);
-const KITS = new MapData(JSON.parse(fs.readFileSync(new URL("623b012bc8b5.v6.pack.json", root))));
-const scenario = challengeScenario(
-  KITS,
-  CHALLENGES.find((c) => c.id === "chasing-the-ball"),
-);
-const E = KITS.edges.get(scenario.ball.edge),
-  AT = scenario.ball.at;
-const lane = KITS.lane(E.id, E.lanes - 1),
-  k = lane.length / E.length;
+const { setup, AT, lane, k } = await ballStreet("623b012bc8b5.v7.pack.json");
 
 // `across`: where the driven car's body centre stands, along the street from the gap (metres), once the
 // child has the ball; null leaves it well back.
 function run(across) {
-  setWeather("dry");
-  const world = new World(KITS, { seed: 3, parked: 0, pedestrians: 0, balls: true });
-  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
-  world.parked.nextDoor = 1e9;
-  fleet.nextPark = 1e9;
-  fleet.nextPull = 1e9;
-  world.balls.target = 0;
-  const ctx = { world, fleet, autopilot: { enabled: false, step() {} } };
-  world.placeOnLane(lane, (AT - 140) * k);
-  const lat = curbOffset(E, CAR);
-  for (const rear of [AT + 1.1, AT + 6.9, AT + 12.7, AT - 5.5, AT - 11.3, AT - 17.1, AT - 22.9]) {
-    const s = rear + CAR.rearOverhang,
-      p = pointAt(E.pts, E.cum, s),
-      h = headingAt(E.pts, E.cum, s);
-    world.parked.add(
-      Object.assign(new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0), {
-        id: `kerb_${rear}`,
-        curb: "right",
-        edge: E.id,
-        stay: true,
-      }),
-    );
-  }
-  const b = world.balls.place(
-    { edge: E.id, s: AT, lat: lat - CAR.width / 2 + 0.6, side: 1 },
-    { speed: 4.4, drift: 0, delay: 1.2, childSpeed: 2.5 },
-  );
+  const { ctx, b } = setup();
+  const { world } = ctx;
   let placed = null,
     home = null,
     touched = false,

@@ -1,72 +1,30 @@
-// Buses on their routes: where they stop, pulling in, waiting and pulling out, traffic and the car
-// yielding to a bus pulling out (BC MVA s. 169.1), what models are told, closed-loop Rules drives,
-// the audit, bus zones, and that the benchmark's traffic is unchanged without them.
-// node --experimental-default-type=module scripts/test_buses.mjs
-import assert from "node:assert/strict";
+// Check yielding to buses leaving a stop under BC MVA s. 169.1.
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt } = await import("../static/js/map/mapdata.js");
+import { test } from "./named_checks.mjs";
+import { parkingPack, resample } from "./junction_fixtures.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
+const { MapData, joinLanes } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
+const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
+const { driveForYields } = await import("./drive_checks.mjs");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { busHasRightOfWay, busStopFront, busYield, busZones, curbShift, isBus } = await import(
   "../static/js/sim/bus.js"
 );
-
 // One street, West Street, crossing North Street at the origin: one lane each way 3.2 m wide with a
 // 2.1 m parking lane, arms 200 m long. A bus route runs east along it with a stop 120 m along the
 // western arm (80 m short of the junction).
 const ARM = 200,
   HALF = 1.6;
-const ARMS = { w: 180, e: 0, n: 90, s: -90 };
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
 function junction({ limit = 11.1, stopAt = 120 } = {}) {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [];
-  for (const [arm, deg] of Object.entries(ARMS))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const [arm] of Object.entries(ARMS))
-    for (const [id, from, to] of [
-      [`${arm}_in`, arm, "c"],
-      [`${arm}_out`, "c", arm],
-    ]) {
-      const pts = [ends[from], ends[to]],
-        [rx, ry] = right(...pts);
-      edges.push({
-        id,
-        from,
-        to,
-        pts,
-        length: ARM,
-        lanes: 1,
-        lane_width: 3.2,
-        lane_offsets: [HALF],
-        asphalt: [-5.3, 5.3],
-        parking: [2.1, 2.1],
-        cls: arm === "w" || arm === "e" ? "secondary" : "residential",
-        limit,
-        oneway: false,
-        name: arm === "w" || arm === "e" ? "West Street" : "North Street",
-      });
-      lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
-    }
   const transit = {
     routes: [
       {
@@ -78,17 +36,7 @@ function junction({ limit = 11.1, stopAt = 120 } = {}) {
     ],
     stops: [{ id: "s1", name: "West St at Test", x: -ARM + stopAt, y: -6.4 }],
   };
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    transit,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
+  const map = new MapData({ ...parkingPack(ARM, { limit }), transit });
   const routeData = {
     id: "east",
     polyline: resample(joinLanes(map.lane("w_in", 0).pts, map.lane("e_out", 0).pts)),
@@ -99,17 +47,7 @@ function junction({ limit = 11.1, stopAt = 120 } = {}) {
   };
   return { map, routeData };
 }
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
-}
-const FRONT = (() => {
-  const c = new Vehicle(0, 0, 0, 0);
-  return c.spec.length - c.spec.rearOverhang;
-})();
+const FRONT = CAR.length - CAR.rearOverhang;
 const J = junction();
 
 // The car with its front at x = `front` going east at `v` along West Street, and a bus `busAt`
@@ -127,8 +65,7 @@ function setup({ front = -190, v = 0, busAt = 60, j = J, buses = true } = {}) {
   return { world, fleet, bus };
 }
 const idle = { enabled: false, step() {} };
-const step = (world, fleet, input = {}, autopilot = idle) =>
-  stepWorld({ world, fleet, autopilot, input }, 1 / 60, world.t * 1000);
+const step = (world, fleet) => stepWorld({ world, fleet, autopilot: idle, input: {} }, 1 / 60, world.t * 1000);
 // Run until the bus reaches `phase` (or `seconds` pass); returns whether it did.
 function until(world, fleet, bus, phase, seconds = 60, each = () => {}) {
   for (let k = 0; k < seconds * 60; k++) {
@@ -138,9 +75,10 @@ function until(world, fleet, bus, phase, seconds = 60, each = () => {}) {
   }
   return false;
 }
-function test(name, fn) {
-  fn();
-  console.log(`✓ ${name}`);
+function atDeparture(j = J) {
+  const { world, fleet, bus } = setup({ j });
+  assert.ok(until(world, fleet, bus, "leaving", 80), "at its stop, done");
+  return { world, fleet, bus };
 }
 
 test("a stop's bus stands 1 m past its sign, clear of the junction behind it and short of the one ahead", () => {
@@ -165,10 +103,7 @@ test("nobody parks in a bus zone when buses run, and parking is as before when t
     off = new World(J.map, { pedestrians: 0, buses: false }),
     on = new World(J.map, { pedestrians: 0, buses: true });
   const key = (w) => w.parked.list.map((c) => `${c.x.toFixed(3)},${c.y.toFixed(3)}`).join(";");
-  assert.ok(
-    key(before) === key(off) && before.parked.slots.length === off.parked.slots.length,
-    "unchanged without buses",
-  );
+  assert.ok(key(before) === key(off) && before.parked.slots.length === off.parked.slots.length);
   const inZone = (w) =>
     w.parked.slots.filter((s) => s.edge === "w_in" && s.curb === "right" && s.x > -ARM + 98 && s.x < -ARM + 124).length;
   assert.ok(inZone(off) > 0, "bays there without buses");
@@ -221,7 +156,7 @@ test("a bus signals, pulls in to the curb, waits with its doors open, signals le
 });
 
 test("traffic coming up behind lets a bus pulling out go first, and the bus waits for one that can't stop", () => {
-  const add = (_world, fleet, x, v) => {
+  const add = (fleet, x, v) => {
     const car = new Vehicle(x, -HALF, 0, v);
     Object.assign(car, {
       id: `car_${x.toFixed(0)}`,
@@ -231,76 +166,47 @@ test("traffic coming up behind lets a bus pulling out go first, and the bus wait
       frozen: 0,
       waiting: 0,
     });
-    car.path = new NpcPath(J.map, () => 0.5);
+    car.path = new NpcPath(fleet.map, () => 0.5);
     car.path.start("w_in", 0, x + ARM);
     fleet.vehicles.push(car);
     return car;
   };
-  {
-    // signalling: a car 50 m behind at 10 m/s (it can stop 2 m behind braking at 1 m/s^2) waits
-    const { world, fleet, bus } = setup();
-    assert.ok(until(world, fleet, bus, "leaving", 80), "at its stop, done");
-    const rear = bus.x - bus.spec.rearOverhang,
-      car = add(world, fleet, rear - 50 - (4.5 - 0.9), 10);
-    let passed = false,
-      minGap = Infinity;
-    assert.ok(
-      until(world, fleet, bus, "drive", 30, () => {
-        const g = bus.x - bus.spec.rearOverhang - (car.x + 4.5 - 0.9);
-        if (bus.transit.phase !== "drive") minGap = Math.min(minGap, g);
-        passed ||= g < 0;
-      }),
-      "the bus pulls out",
-    );
-    assert.ok(!passed, "the car never draws level with it");
-    assert.ok(minGap > 1, `the car stops behind it (${minGap.toFixed(1)} m)`);
-    assert.ok(world.violations.collisions === 0, "nothing touches");
-  }
-  // coming up fast, 20 m behind at 11 m/s (it would need 20.2 m braking at 3 m/s^2) and then
-  // beside it: the bus pulls out only when the car can stop behind it, and never while it is beside
-  for (const [back, v] of [
-    [20, 11],
-    [-6, 3],
+  // A distant follower sees the signal start. The other two appear just before the bus can leave.
+  for (const [back, v, delay] of [
+    [50, 10, 0],
+    [20, 11, 1.9],
+    [-6, 3, 1.9],
   ]) {
-    const { world, fleet, bus } = setup();
-    assert.ok(until(world, fleet, bus, "leaving", 80), "at its stop, done");
-    for (let k = 0; k < 60 * 1.9; k++) step(world, fleet); // (signalling for most of 2 s)
-    const car = add(world, fleet, bus.x - bus.spec.rearOverhang - back - (4.5 - 0.9), v);
+    const { world, fleet, bus } = atDeparture();
+    for (let k = 0; k < 60 * delay; k++) step(world, fleet);
+    const car = add(fleet, bus.x - bus.spec.rearOverhang - back - FRONT, v);
     // (beside it, it has eased over to pass it)
     if (back < 0) {
       car.nudge = -0.45;
       car.y = -HALF + 0.45;
     }
-    let outAt = null,
-      roomAtOut = null,
-      vAtOut = null,
-      beside = null;
-    for (let k = 0; k < 60 * 12 && outAt === null; k++) {
-      step(world, fleet);
-      if (bus.transit.phase === "out") {
-        outAt = world.t;
-        vAtOut = car.v;
-        roomAtOut = bus.x - bus.spec.rearOverhang - (car.x + 4.5 - 0.9) - 2;
-        beside =
-          car.x + 4.5 - 0.9 > bus.x - bus.spec.rearOverhang &&
-          car.x - 0.9 < bus.x + bus.spec.length - bus.spec.rearOverhang;
-      }
-    }
-    assert.ok(outAt !== null, `${back} m: it pulls out in the end`);
-    assert.ok(!beside, `${back} m: not while the car is beside it`);
+    const gap = () => bus.x - bus.spec.rearOverhang - (car.x + FRONT);
+    let minGap = Infinity;
+    const check = () => {
+      assert.ok(!obbOverlap(bus.obb(), car.obb()), `${back} m: bus and car touch during ${bus.transit.phase}`);
+      minGap = Math.min(minGap, gap());
+    };
+    check();
+    assert.ok(until(world, fleet, bus, "out", 12, check), `${back} m: it pulls out in the end`);
+    const cleared = car.x - car.spec.rearOverhang >= bus.x + bus.spec.length - bus.spec.rearOverhang;
     assert.ok(
-      roomAtOut < 0 || roomAtOut >= vAtOut ** 2 / 6 - 1e-6,
-      `${back} m: only once the car can stop behind it (${roomAtOut.toFixed(1)} m at ${vAtOut.toFixed(1)} m/s)`,
+      cleared || (gap() >= 0 && (car.v < 0.3 || gap() - 2 >= car.v ** 2 / 6 - 1e-6)),
+      `${back} m: the car must be clear or able to stop behind (${gap().toFixed(1)} m at ${car.v.toFixed(1)} m/s)`,
     );
-    assert.ok(world.violations.collisions === 0, "nothing touches");
+    assert.ok(until(world, fleet, bus, "drive", 18, check), `${back} m: it completes the merge`);
+    if (back === 50) assert.ok(minGap > 1, `the car stays behind it (${minGap.toFixed(1)} m)`);
   }
   {
     // on a road over 60 km/h, traffic need not yield: the bus waits for a gap
     const fast = junction({ limit: 19.5 });
-    const { world, fleet, bus } = setup({ j: fast });
-    assert.ok(until(world, fleet, bus, "leaving", 80), "at its stop, done");
+    const { world, fleet, bus } = atDeparture(fast);
     const rear = bus.x - bus.spec.rearOverhang,
-      car = add(world, fleet, rear - 60 - (4.5 - 0.9), 16);
+      car = add(fleet, rear - 60 - FRONT, 16);
     assert.ok(busYield(car, bus) === null, "no duty to yield over 60 km/h");
     let outBefore = false;
     for (let k = 0; k < 60 * 3; k++) {
@@ -369,25 +275,14 @@ test("a bus never takes a parking bay, and gives way to oncoming traffic turning
 
 // The car on its route, `front` along West Street (x), behind a bus at its stop that is about to
 // signal; runs Rules closed loop.
-function drive(world, fleet, seconds, each = () => {}) {
-  const autopilot = new Autopilot(world);
-  autopilot.setBrain("rules");
-  autopilot.setEnabled(true);
+function drive(world, fleet, seconds, each) {
   const out = { failed: 0 };
-  for (let k = 0; k < seconds * 60; k++) {
-    step(world, fleet, {}, autopilot);
-    for (const e of world.events) if (e.type === "failed_to_yield") out.failed++;
-    each(world, out);
-    if (!autopilot.enabled) break;
-  }
-  out.collisions = world.violations.collisions;
-  out.arrived = !autopilot.enabled;
+  out.arrived = driveForYields(world, fleet, seconds, out, each, {});
   return out;
 }
 
 test("the car sees a bus signalling ahead, is told to let it out, and models get it", () => {
-  const { world, fleet, bus } = setup({ front: -190 });
-  assert.ok(until(world, fleet, bus, "leaving", 80), "at its stop, done");
+  const { world, bus } = atDeparture();
   // (the car 20 m behind it at 7 m/s)
   const rear = bus.x - bus.spec.rearOverhang;
   Object.assign(world.ego, { x: rear - 20 - FRONT, y: -HALF, psi: 0, v: 7 });
@@ -410,12 +305,12 @@ test("the car sees a bus signalling ahead, is told to let it out, and models get
     candidates.some((c) => c.reject === "fails_to_yield_to_bus"),
     `carrying on is rejected (${candidates.map((c) => `${c.id}:${c.reject}:${c.sim.progress_m.toFixed(1)}`).join(" ")})`,
   );
-  const state = toJevState(snap, candidates, {});
+  const state = toJevState(snap, candidates);
   assert.ok(state.bus_pulling_out?.route === "9" && state.bus_pulling_out.yield === true, "the state says so");
-  assert.ok(
-    situationClauses(snap).some((l) => l.includes("yield_to_bus") && l.includes("must let it out")),
-    "the situation says to let it out",
-  );
+  assertFields(state.bus_pulling_out, { gap_m: 20, wait_in_m: 18 });
+  const rollout = { ...yieldTo, sim: { ...yieldTo.sim, progress_m: 17 } };
+  assert.match(toJevState(snap, [rollout]).candidates[0].outcome, /ends 3 m short of the bus's current position/);
+  assert.ok(situationClauses(snap).some((l) => l.includes("yield_to_bus") && l.includes("must let it out")));
   assert.ok(
     buildQuestions(
       snap,
@@ -423,12 +318,6 @@ test("the car sees a bus signalling ahead, is told to let it out, and models get
     ).questions.motion.criteria.stop.includes("bus_pulling_out"),
     "the stop criterion covers waiting for it",
   );
-  // too close to stop braking at 3 m/s^2 when it sees the signal: it carries on, and is not told to yield
-  const late = setup({ front: -190 });
-  assert.ok(until(late.world, late.fleet, late.bus, "leaving", 80), "at its stop, done");
-  Object.assign(late.world.ego, { x: late.bus.x - late.bus.spec.rearOverhang - 12 - FRONT, y: -HALF, psi: 0, v: 11 });
-  late.world.resetContactHistory();
-  assert.ok(buildSnapshot(late.world).bus === null, "too late to stop: not owed");
 });
 
 test("closed loop: Rules slows or stops behind a bus pulling out, lets it out, follows it and arrives", () => {
@@ -473,62 +362,41 @@ test("closed loop: Rules slows or stops behind a bus pulling out, lets it out, f
 });
 
 test("the audit: driving past a bus pulling out that it could have stopped for fails to yield, once", () => {
-  const { world, fleet, bus } = setup({ front: -190 });
-  assert.ok(until(world, fleet, bus, "leaving", 80), "at its stop, done");
-  // the bus keeps signalling (something holds it): the car, 45 m back at 9 m/s, drives on regardless
-  bus.transit.t = -100;
-  Object.assign(world.ego, { x: bus.x - bus.spec.rearOverhang - 45 - FRONT, y: -HALF, psi: 0, v: 9 });
-  world.resetContactHistory();
-  let failures = 0;
-  for (let k = 0; k < 60 * 8; k++) {
-    // (steering round it: a little left of its lane)
-    Object.assign(world.ego, {
-      y: -HALF + Math.min(1.2, Math.max(0, (world.ego.x - (bus.x - 25)) / 10)),
-      psi: 0,
-      v: 9,
-    });
-    step(world, fleet);
-    failures += world.events.filter((e) => e.type === "failed_to_yield" && e.to === "bus").length;
+  for (const [gap, v, hiddenFrames, expected] of [
+    [45, 9, 0, 1],
+    [10, 10, 0, 0],
+    [15, 9, 0, 1], // enough room at the audit's 3.5 m/s², short at the driver's 3 m/s²
+    [60, 9, 60, 1],
+    [20, 9, 60, 0], // 11 m left when revealed, too late to stop
+  ]) {
+    const { world, fleet, bus } = atDeparture();
+    bus.transit.t = -100; // held at the curb, still signalling
+    const key = `${bus.id}:${bus.transit.departures}`;
+    Object.assign(world.ego, { x: bus.x - bus.spec.rearOverhang - gap - FRONT, v });
+    world.resetContactHistory();
+    const sees = world.visibility.sees.bind(world.visibility);
+    if (hiddenFrames) world.visibility.sees = (a, b) => b !== bus && sees(a, b);
+    let failures = 0;
+    for (let k = 0; k < 60 * 10; k++) {
+      if (k === hiddenFrames) {
+        assert.equal(world.busCalls.size, 0, "no obligation recorded before first sight");
+        world.visibility.sees = sees;
+      }
+      Object.assign(world.ego, {
+        y: -HALF + Math.min(1.2, Math.max(0, (world.ego.x - (bus.x - 25)) / 10)),
+        psi: 0,
+        v,
+      });
+      step(world, fleet);
+      if (k === hiddenFrames) {
+        assert.equal(world.busCalls.get(key)?.owed, expected === 1, `first sight from ${gap} m after ${k} frames`);
+        if (gap === 15) assert.equal(world.busYields.get(key), false, "the driver's threshold stays at 3 m/s²");
+      }
+      failures += world.events.filter((e) => e.type === "failed_to_yield" && e.to === "bus").length;
+    }
+    assert.ok(world.ego.x > bus.x, "the car drove past the signalling bus");
+    assert.equal(failures, expected, `started ${gap} m behind, hidden for ${hiddenFrames} frames`);
   }
-  assert.ok(failures === 1, `counted once (${failures})`);
-  // one that could not have stopped when it first saw the signal is not counted
-  const late = setup({ front: -190 });
-  assert.ok(until(late.world, late.fleet, late.bus, "leaving", 80), "at its stop, done");
-  late.bus.transit.t = -100;
-  Object.assign(late.world.ego, {
-    x: late.bus.x - late.bus.spec.rearOverhang - 10 - FRONT,
-    y: -HALF + 1.2,
-    psi: 0,
-    v: 10,
-  });
-  late.world.resetContactHistory();
-  let lateFailures = 0;
-  for (let k = 0; k < 60 * 5; k++) {
-    Object.assign(late.world.ego, { y: -HALF + 1.2, psi: 0, v: 10 });
-    step(late.world, late.fleet);
-    lateFailures += late.world.events.filter((e) => e.type === "failed_to_yield" && e.to === "bus").length;
-  }
-  assert.ok(lateFailures === 0, "not counted when it could not stop");
-  // hidden when it starts to signal, then seen with room to stop: owed from when it is seen
-  const hid = setup({ front: -190 });
-  assert.ok(until(hid.world, hid.fleet, hid.bus, "leaving", 80), "at its stop, done");
-  hid.bus.transit.t = -100;
-  Object.assign(hid.world.ego, { x: hid.bus.x - hid.bus.spec.rearOverhang - 60 - FRONT, y: -HALF, psi: 0, v: 9 });
-  hid.world.resetContactHistory();
-  const sees = hid.world.visibility.sees.bind(hid.world.visibility);
-  hid.world.visibility.sees = (a, b) => (b === hid.bus && hid.world.t < hid.t0 + 1 ? false : sees(a, b));
-  hid.t0 = hid.world.t;
-  let hidFailures = 0;
-  for (let k = 0; k < 60 * 10; k++) {
-    Object.assign(hid.world.ego, {
-      y: -HALF + Math.min(1.2, Math.max(0, (hid.world.ego.x - (hid.bus.x - 25)) / 10)),
-      psi: 0,
-      v: 9,
-    });
-    step(hid.world, hid.fleet);
-    hidFailures += hid.world.events.filter((e) => e.type === "failed_to_yield" && e.to === "bus").length;
-  }
-  assert.ok(hidFailures === 1, `counted once it was seen (${hidFailures})`);
 });
 
 test("bundled maps: every bus run is on the map's streets, every stop on a run edge, and traffic without buses is unchanged", () => {
@@ -539,7 +407,7 @@ test("bundled maps: every bus run is on the map's streets, every stop on a run e
     stops = 0;
   for (const f of files) {
     const transit = JSON.parse(fs.readFileSync(new URL(f, root))),
-      pack = JSON.parse(fs.readFileSync(new URL(f.replace(".transit.v1.json", ".v6.pack.json"), root)));
+      pack = JSON.parse(fs.readFileSync(new URL(f.replace(".transit.v1.json", ".v7.pack.json"), root)));
     const edges = new Map(pack.edges.map((e) => [e.id, e]));
     for (const route of transit.routes)
       for (const run of route.runs) {
@@ -564,7 +432,7 @@ test("bundled maps: every bus run is on the map's streets, every stop on a run e
   assert.ok(runs > 100 && stops > 300, `routes and stops (${runs} runs, ${stops} stops)`);
   // Kitsilano, the benchmark's own traffic, with and without its transit: the same
   const kits = (withTransit) => {
-    const pack = JSON.parse(fs.readFileSync(new URL("623b012bc8b5.v6.pack.json", root)));
+    const pack = JSON.parse(fs.readFileSync(new URL("623b012bc8b5.v7.pack.json", root)));
     if (withTransit) pack.transit = JSON.parse(fs.readFileSync(new URL("623b012bc8b5.transit.v1.json", root)));
     setWeather("dry");
     const world = new World(new MapData(pack), { seed: 5 });
@@ -581,7 +449,7 @@ test("bundled maps: every bus run is on the map's streets, every stop on a run e
   assert.ok(a.buses === 0 && b.buses === 0, "no buses unless asked for");
   assert.ok(a.key === b.key && a.parked === b.parked, "the same traffic and parking with the transit file loaded");
   // and with buses asked for, they run
-  const pack = JSON.parse(fs.readFileSync(new URL("623b012bc8b5.v6.pack.json", root)));
+  const pack = JSON.parse(fs.readFileSync(new URL("623b012bc8b5.v7.pack.json", root)));
   pack.transit = JSON.parse(fs.readFileSync(new URL("623b012bc8b5.transit.v1.json", root)));
   const world = new World(new MapData(pack), { seed: 5, buses: true });
   const fleet = new NpcFleet(world, { count: 30, seed: 5, buses: true });

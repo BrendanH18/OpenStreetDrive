@@ -4,7 +4,7 @@
 //   node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json
 //   node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json --json tally.json
 import { fileURLToPath } from "node:url";
-import { isMain, readJson, writeArtifact } from "./cli_tools.mjs";
+import { checkFiles, isMain, readJson, writeArtifact } from "./cli_tools.mjs";
 import { scoreExport, tabulate, tallyMarkdown } from "../static/js/ui/viewer-check-score.js";
 
 const KEY = fileURLToPath(new URL("../docs/validation/graphics-2026-12-12/recognition/key.json", import.meta.url));
@@ -25,7 +25,7 @@ export function parseArguments(argv) {
     if (token === "-h" || token === "--help") return { help: true, files, options };
     if (token === "--key" || token === "--json") {
       const value = argv[++i];
-      if (!value) throw new Error(`${token} needs a path.`);
+      if (!value || value.startsWith("--") || value === "-h") throw new Error(`${token} needs a path.`);
       if (options[token.slice(2)]) throw new Error(`Specify ${token} only once.`);
       options[token.slice(2)] = value;
     } else if (token.startsWith("--")) throw new Error(`Unknown option ${token}. Use --help for usage.`);
@@ -41,8 +41,10 @@ export function tally(files, key) {
   for (const file of files) {
     const score = scoreExport(readJson(file, { maxBytes: MAX_BYTES }), key);
     score.file = file;
-    if (score.response_id && seen.has(score.response_id)) continue;
-    if (score.response_id) seen.add(score.response_id);
+    if (!score.problems.length) {
+      if (seen.has(score.response_id)) continue;
+      seen.add(score.response_id);
+    }
     scores.push(score);
   }
   return { scores, tally: tabulate(scores) };
@@ -54,7 +56,12 @@ function main(argv) {
     console.log(USAGE);
     return;
   }
-  const key = readJson(options.key || KEY, { maxBytes: 4 * MAX_BYTES });
+  const keyPath = options.key || KEY;
+  if (options.json && options.json !== "-") {
+    const answers = Object.fromEntries(files.map((file, i) => [`answer-${i + 1}`, file]));
+    checkFiles({ ...answers, key: keyPath }, { json: options.json }, { allowRepeatedInputs: true });
+  }
+  const key = readJson(keyPath, { maxBytes: 4 * MAX_BYTES });
   const result = tally(files, key);
   // (with --json - the tables go to standard error, so standard output is only the JSON)
   (options.json === "-" ? process.stderr : process.stdout).write(tallyMarkdown(result.tally));

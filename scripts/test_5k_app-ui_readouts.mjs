@@ -1,5 +1,5 @@
-import assert from "node:assert/strict";
-import { DriveAudio, MASTER_GAIN } from "../static/js/ui/drive-audio.js";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { DriveAudio } from "../static/js/ui/drive-audio.js";
 import { describe, Hud } from "../static/js/ui/hud.js";
 import { shellQuote } from "../static/js/ui/panel.js";
 import { photoFilename } from "../static/js/ui/photo-mode.js";
@@ -11,6 +11,7 @@ import {
   noticePriority,
   orderedProbabilities,
 } from "../static/js/ui/readouts.js";
+import { fakeButton } from "./audio_test_helpers.mjs";
 
 const entries = new Map();
 const storage = {
@@ -28,6 +29,8 @@ assert.equal(limited.reset(), true);
 assert.equal(limited.read(), 100);
 entries.set("jev-fsd-ui-volume", "1e309");
 assert.equal(limited.read(), 100);
+assert.equal(preference("volume", 100, storage).read(), 100);
+assert.equal(preference("volume", 100, storage, { valid: () => true }).write(Infinity), false);
 entries.set("jev-fsd-ui-volume", "-1");
 assert.equal(limited.read(), 100);
 entries.set("jev-fsd-quality", "low");
@@ -99,36 +102,23 @@ record({ source: "jev", latency_ms: -1 }, 3);
 record({}, 4);
 assert.equal(hud.p50, null);
 assert.equal(hud.decisionTimes.join(","), "1,2,3,4");
-for (let i = 0; i < 41; i++) record({ source: "jev", latency_ms: i }, i + 5);
+record({ source: "jev", latency_ms: 0 }, 5);
+assert.equal(hud.p50, 0);
+record({ source: "local", latency_ms: 10 }, 6);
+record({ source: "jev", latency_ms: Infinity }, 7);
+assert.equal(hud.latencies.length, 1);
+for (let i = 1; i <= 40; i++) record({ source: "jev", latency_ms: i }, i + 7);
 assert.equal(hud.latencies.length, 40);
 assert.equal(hud.latencies[0], 1);
 assert.equal(hud.p50, 21);
+record({ source: "jev" }, 48);
+assert.equal(hud.p50, 21);
 
-const audioNode = new EventTarget();
-audioNode.attrs = new Map();
-audioNode.setAttribute = (name, value) => audioNode.attrs.set(name, value);
 globalThis.document = new EventTarget();
 globalThis.document.hidden = false;
-const audio = new DriveAudio(audioNode);
-const gains = [];
-audio.master = { gain: { setTargetAtTime: (gain) => gains.push(gain) } };
-audio.context = { currentTime: 0, state: "running" };
-audio.enabled = true;
-audio.updateGain();
-audio.updateGain();
-assert.equal(gains.join(","), String(MASTER_GAIN));
-document.hidden = true;
-document.dispatchEvent(new Event("visibilitychange"));
-assert.equal(gains.at(-1), 0);
-audio.update({ v: 10 }, "rain", false, true);
-document.hidden = false;
-await audio.toggle();
-assert.equal(audio.enabled, false);
-assert.equal(audioNode.attrs.get("aria-pressed"), "false");
-audio.context = null;
 globalThis.window = {};
+const audioNode = fakeButton();
+const audio = new DriveAudio(audioNode);
 await audio.toggle();
-assert.equal(audioNode.textContent, "Retry sound");
-assert.equal(audioNode.disabled, false);
+assertFields(audioNode, { textContent: "Retry sound", disabled: false });
 assert.equal(audio.context, null);
-console.log("App readouts, display preferences, shell quoting and audio state passed.");

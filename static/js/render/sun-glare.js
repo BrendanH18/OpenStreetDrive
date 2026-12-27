@@ -3,6 +3,7 @@
 // haze over the whole view. Built only where the world has sun glare on (sim/sun-glare.js).
 import * as THREE from "three";
 import { egoGlare } from "../sim/sun-glare.js";
+import { animationTime } from "./actor-motion.js";
 
 const FLARE_M = 1500; // how far out along the sun's direction the flare sprites sit
 // (the haze veil sits out there too, along the view, scaled to cover it)
@@ -83,7 +84,7 @@ export class SunGlareView {
 
   // `a`: the atmosphere (render/atmosphere.js); `glare`: the driven car's glare severity (0 when
   // none), which keeps the haze up while the sun dazzles the driver even in a chase view.
-  update(camera, a, glare = 0) {
+  update(camera, a, glare = 0, dt = 0, cut = false) {
     const el = a?.elevationDeg ?? -90;
     const low = el > -0.5 && el < 22 ? Math.min(1, (el + 0.5) / 2) * Math.min(1, (22 - el) / 8) : 0;
     const clear = 1 - (a?.cloud ?? 1);
@@ -91,8 +92,9 @@ export class SunGlareView {
     this._sun.copy(a?.sun?.dir || this._fwd);
     const facing = Math.max(0, this._fwd.dot(this._sun));
     const target = low * clear * Math.max(facing ** 6, glare * 0.6);
-    // ease, so a glance does not flash
-    this.strength += (target - this.strength) * 0.15;
+    // Ease by 15% per 60 Hz frame, with no trace of the previous shot after a cut.
+    if (cut) this.strength = target;
+    else this.strength += (target - this.strength) * (1 - 0.85 ** (60 * animationTime(dt)));
     const k = this.strength,
       on = k > 0.01;
     for (const s of [this.flare, this.halo, this.haze, ...this.ghosts]) s.visible = on;
@@ -144,8 +146,8 @@ export const view = {
     run({ scene, world }) {
       return world.sunGlare.enabled ? new SunGlareView(scene) : null;
     },
-    frame: (glare, { view: sceneView, world, camera }) =>
-      glare.update(camera, sceneView.atmosphere, egoGlare(world)?.severity ?? 0),
+    frame: (glare, { view: sceneView, world, camera, drawDt, seek, cut }) =>
+      glare.update(camera, sceneView.atmosphere, egoGlare(world)?.severity ?? 0, drawDt, seek || cut),
     end: (glare) => glare.dispose(),
   },
 };

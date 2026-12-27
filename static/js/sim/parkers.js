@@ -31,7 +31,7 @@
 // only once a parker has signalled ahead of the car (`World.parkersSeen`). With the option off nothing
 // here is computed and no random number is drawn.
 
-import { rng } from "../common.js";
+import { r1, rng } from "../common.js";
 import { CAR } from "./vehicle.js";
 import { projectPoint } from "../map/mapdata.js";
 import { obbOverlap } from "./collision.js";
@@ -101,7 +101,6 @@ const LANE_HALF_M = 1.75;
 export const AUDIT_SLACK_M = 0.5;
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const r1 = (x) => Math.round(x * 10) / 10;
 const at = (f, u, w) => [f.ox + u * Math.cos(f.h) + w * Math.sin(f.h), f.oy + u * Math.sin(f.h) - w * Math.cos(f.h)];
 const rearBumper = (v) => [v.x - Math.cos(v.psi) * v.spec.rearOverhang, v.y - Math.sin(v.psi) * v.spec.rearOverhang];
 const frontBumper = (v) => {
@@ -169,9 +168,7 @@ export function parkerPlan(world, n) {
     // (and its whole S clear of what stands about it: the space's own check is the car in front and the
     // car behind, and the front swings out, on a narrow street into the cars at the other kerb)
     if (!sClear(world, plan, n.spec)) continue;
-    const q = projectPoint(path.pts, path.cum, at(plan, plan.startU, plan.startW), null);
-    if (!q || q.distance > 2) continue;
-    const toStop = q.s - path.s;
+    const toStop = plan.stopS - path.s;
     if (toStop < least || toStop > STOP_MAX_M || (best && toStop >= best.toStop)) continue;
     // (nothing in its way up to there)
     if (n.lead && n.lead.gap < toStop + 4) continue;
@@ -222,14 +219,15 @@ export function sClear(world, plan, spec) {
 // its right indicator on. `stay`: once in, it stays parked (a challenge's).
 export function commitParker(world, n, plan, { stay = false } = {}) {
   if (n.parker) return n.parker;
+  const { id, hold: planHold, slots } = plan;
   const state = world.parkers,
     spec = n.spec || CAR,
-    hold = plan.hold + HOLD_MARGIN_M,
-    rearU = plan.startU - spec.rearOverhang;
+    hold = planHold + HOLD_MARGIN_M,
+    lineU = plan.startU - spec.rearOverhang - hold;
   const parker = {
     phase: "approach",
     since: world.t,
-    id: plan.id,
+    id,
     hold,
     shift: 0,
     pause: 0,
@@ -238,7 +236,7 @@ export function commitParker(world, n, plan, { stay = false } = {}) {
     law: null,
     stay: !!stay,
     plan: {
-      id: plan.id,
+      id,
       edge: plan.edge,
       ox: plan.ox,
       oy: plan.oy,
@@ -254,15 +252,15 @@ export function commitParker(world, n, plan, { stay = false } = {}) {
       sFrom: plan.sFrom,
       sTo: plan.sTo,
       nudge: plan.nudge,
-      hold: plan.hold,
-      slots: plan.slots,
+      hold: planHold,
+      slots,
     },
     // where its rear axle stops to start, the hold line (at its lane's centre), and its rear bumper there
     start: at(plan, plan.startU, plan.startW),
-    line: at(plan, rearU - hold, plan.laneW),
-    lineU: rearU - hold,
+    line: at(plan, lineU, plan.laneW),
+    lineU,
   };
-  reserveAvailableSlots(world.map, plan.slots, n);
+  reserveAvailableSlots(world.map, slots, n);
   n.parker = parker;
   n.signal = "right";
   state.active.push(n);
@@ -422,16 +420,20 @@ const hold = (n, dt) => {
 
 // Parker `n`'s step (NpcFleet.step, for a traffic car with `n.parker`, before it drives): returns true
 // where it moved the car itself (stopped at its start, or reversing in), false where it drives on in
-// its lane (on its way up to its start, with `parkerStop` and `n.parker.shift`, or having given up).
+// its lane (on its way up to its start, or if it gave up before stepping).
 export function stepParker(world, fleet, n, dt) {
   const pk = n.parker;
   n.lcCooldown = Math.max(n.lcCooldown || 0, 1);
+  if (pk.phase !== "reverse" && world.t + dt - pk.since > MAX_S) {
+    release(world, n, true);
+    return false;
+  }
   if (pk.phase === "approach") {
     const q = projectPoint(n.path.pts, n.path.cum, pk.start, null);
     const toStop = q && q.distance < 3 ? q.s - n.path.s : -Infinity;
     pk.toStop = toStop;
-    // (past it, too long about it, off its way to it, or making way for an emergency vehicle: it gives up)
-    if (toStop < -OVERSHOOT_M || world.t - pk.since > MAX_S || n.lc || n.yieldEv) {
+    // (past it, off its way to it, or making way for an emergency vehicle: it gives up)
+    if (toStop < -OVERSHOOT_M || n.lc || n.yieldEv) {
       release(world, n, true);
       return false;
     }
@@ -441,20 +443,15 @@ export function stepParker(world, fleet, n, dt) {
     n.signal = "right";
     if (!(Math.abs(n.v) < 0.2 && toStop < STOP_NEAR_M)) return false;
     pk.phase = "stop";
-    pk.pause = 0;
-    pk.blocked = 0;
   }
   n.signal = "right";
   if (pk.phase === "stop") {
     hold(n, dt);
     const b = zoneBlocker(world, n);
-    pk.blocker = b ? (b.o.id ?? null) : null;
+    pk.blocker = b?.o.id ?? null;
     if (b?.inside) {
       pk.blocked += dt;
-      if (pk.blocked > GIVE_UP_S || world.t - pk.since > MAX_S) {
-        release(world, n, true);
-        return false;
-      }
+      if (pk.blocked > GIVE_UP_S) release(world, n, true);
       return true;
     }
     if (b) return true;
@@ -471,10 +468,10 @@ export function stepParker(world, fleet, n, dt) {
     settle(world, fleet, n);
     return true;
   }
-  const back = reversing(law) || law.phase === "start";
-  const b = back ? zoneBlocker(world, n, { standingWithin: REV_CLEAR_M }) : null;
+  const reverse = reversing(law);
+  const b = reverse || law.phase === "start" ? zoneBlocker(world, n, { standingWithin: REV_CLEAR_M }) : null;
   pk.blocker = b?.inside ? (b.o.id ?? null) : null;
-  n.reverseLamps = reversing(law);
+  n.reverseLamps = reverse;
   const near = () => {
     const f = frameOf(n, pk.plan);
     return Math.abs(f.phi) < GIVE_UP_PHI && Math.abs(f.w - pk.plan.startW) < 0.8;
@@ -488,7 +485,7 @@ export function stepParker(world, fleet, n, dt) {
     pk.stuckFor = (pk.stuckFor || 0) + dt;
     if ((pk.stuckFor > GIVE_UP_S && near()) || pk.stuckFor > STUCK_MAX_S) {
       release(world, n, true);
-      return false;
+      return true;
     }
     if ((pk.retry = (pk.retry || 0) + dt) >= RETRY_S && Math.abs(n.v) < 0.05) {
       pk.retry = 0;
@@ -500,10 +497,7 @@ export function stepParker(world, fleet, n, dt) {
     hold(n, dt);
     if (b.inside) {
       pk.blocked += dt;
-      if (pk.blocked > GIVE_UP_S && Math.abs(n.v) < 0.05 && near()) {
-        release(world, n, true);
-        return false;
-      }
+      if (pk.blocked > GIVE_UP_S && Math.abs(n.v) < 0.05 && near()) release(world, n, true);
     }
     return true;
   }
@@ -626,13 +620,7 @@ export function parkerNotice(world, snap) {
   if (!pa && !snap && world.parkers?.active.length && world.route) {
     const ego = world.ego,
       p = projectPoint(world.route.pts, world.route.cum, [ego.x, ego.y], world.route.hint);
-    const c =
-      p &&
-      parkerConflict(world, ego, world.route, p.s + ego.spec.length - ego.spec.rearOverhang, {
-        lat: p.lateral,
-        hint: p.index,
-      });
-    if (c && world.sees(ego, c.parker)) pa = { id: c.parker.id, phase: PARKER_PHASE[c.parker.parker.phase] };
+    if (p) pa = parkerSensing(world, p, p.s + ego.spec.length - ego.spec.rearOverhang);
   }
   if (!pa) return null;
   return {

@@ -1,4 +1,4 @@
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { PracticeProgressChanged, previewPracticeBackup } from "../lab/practice.js";
 import { restoreEffect, restoreEffectText } from "../lab/practice-stats.js";
 
@@ -134,15 +134,7 @@ export function practiceImport(status, onImported, nameOf) {
         "div",
         { class: "practice-backup" },
         h("button", { type: "button", class: "chip-button", onclick: apply }, "Restore this backup"),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button",
-            onclick: () => dismiss("Import cancelled. Your saved progress was kept."),
-          },
-          "Cancel import",
-        ),
+        actionButton("Cancel import", () => dismiss("Import cancelled. Your saved progress was kept.")),
       ),
     );
     panel.hidden = false;

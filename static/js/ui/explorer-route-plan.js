@@ -161,17 +161,15 @@ export class ExplorerRoutePlan {
 
   // The neighbourhood it plans in. `start()` is where the car is, or would be put down.
   setCity(city) {
-    if (this.city === city) return;
     this.reset();
     this.city = city;
     this.name.textContent = city?.label ?? "";
     this.fromField.set(null, city?.carText ?? "");
   }
 
-  open(to = null) {
+  open() {
     this.view.hidden = false;
-    if (to) this.set("to", to);
-    else if (!this.request && !this.plans.length) this.say(); // (a trip left waiting says its own piece)
+    if (!this.request && !this.plans.length) this.say();
   }
 
   reset() {

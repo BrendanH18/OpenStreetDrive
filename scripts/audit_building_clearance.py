@@ -186,11 +186,11 @@ def intrusions(pack, bridges=None):
     return sorted(worst.values(), key=lambda r: (-r["depth"], -r["area"], r["building"]))
 
 
-def summary(map_id, pack_file, rows):
-    out = {
+def summary(map_id, pack_file, stored, rows):
+    return {
         "map": map_id,
         "pack": pack_file,
-        "buildings": None,
+        "buildings": stored,
         "intruding": len(rows),
         "into_travel_lane": sum(1 for r in rows if r["travel_lane"]),
         "on_bridge": sum(1 for r in rows if r["on_bridge"]),
@@ -199,7 +199,6 @@ def summary(map_id, pack_file, rows):
         "ids": [r["building"] for r in rows],
         "rows": rows,
     }
-    return out
 
 
 def rule_summary(changed):
@@ -243,8 +242,7 @@ def main(argv=None) -> int:
         if args.cleared:
             pack = dict(pack, buildings=cleared[map_id]["buildings"])
         rows = intrusions(pack, _bridge_spans(bridges_path(MAPS_DIR, bbox)))
-        report = summary(map_id, path.name, rows)
-        report["buildings"] = stored
+        report = summary(map_id, path.name, stored, rows)
         if args.cleared:
             report["rule"] = rule_summary(cleared[map_id]["cleared"])
         maps.append(report)

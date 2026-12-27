@@ -6,14 +6,13 @@
 // kerb and back, as TR_CARS cars, TR_CAR_GAP_M apart, come down the oncoming lane at the street's
 // limit, the first from TR_ONCOMING_M past the truck's front. The truck stays until the car is past
 // it. The route ends TR_PAST_M past the truck, on its street.
-import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
-import { Vehicle, CAR, COLLECTION_TRUCK } from "../../sim/vehicle.js";
+import { projectPoint } from "../../map/mapdata.js";
+import { CAR, COLLECTION_TRUCK } from "../../sim/vehicle.js";
 import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
-import { curbOffset } from "../../sim/roadside.js";
 import { truckSites } from "../../sim/collection-truck.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { placeVanTraffic, releaseVanTraffic } from "./double-parked.js";
+import { frontWithin, laneScenario, pick, preferStreet, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "collection",
@@ -66,9 +65,7 @@ function collectionSites(map, street) {
     sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
     truckSiteCache.set(map, sites);
   }
-  const sites = truckSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(truckSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>
@@ -94,8 +91,7 @@ function placeTruck(world, fleet, { edge, rear }, seed) {
   const map = world.map,
     random = rng(seed),
     e = map.edges.get(edge),
-    lane = map.lane(edge, 0),
-    ids = [];
+    lane = map.lane(edge, 0);
   const truck = fleet.collection.add(lane, ((rear + COLLECTION_TRUCK.rearOverhang) * lane.length) / e.length, 0, [], {
     color: 0x2f6b3a,
     path: new NpcPath(map, random),
@@ -104,46 +100,14 @@ function placeTruck(world, fleet, { edge, rear }, seed) {
   truck.collect.stop = { edge, rear };
   fleet.collection.arrive(truck, { cross: true });
   for (const p of truck.collect.crew) p.held = true;
-  const lat = curbOffset(e, CAR);
-  for (let i = 0; i < TR_PARKED; i++) {
-    const s = rear - 13 + i * 6.5 + CAR.rearOverhang,
-      p = pointAt(e.pts, e.cum, s),
-      h = headingAt(e.pts, e.cum, s);
-    const car = new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0);
-    Object.assign(car, {
-      id: `challenge_parked_${i + 1}`,
-      color: [0x2b3a55, 0x8d9299, 0x9b1e1e, 0x1a1c20][i % 4],
-      style: [0, 3, 1, 5][i % 4],
-      curb: "right",
-      edge,
-      stay: true,
-    });
-    world.parked.add(car);
-  }
-  const d = truck.collect.record,
-    o = map.edges.get(d.opposite),
-    ol = map.lane(o.id, 0);
-  for (let i = 0; i < TR_CARS; i++) {
-    const s =
-      ((o.length - (d.front + TR_ONCOMING_M + i * TR_CAR_GAP_M) + (CAR.length - CAR.rearOverhang)) * ol.length) /
-      o.length;
-    const p = pointAt(ol.pts, ol.cum, s),
-      car = new Vehicle(p[0], p[1], headingAt(ol.pts, ol.cum, s), 0);
-    Object.assign(car, {
-      id: `challenge_oncoming_${i + 1}`,
-      color: [0x9b1e1e, 0xb0b5b9][i % 2],
-      v0: o.limit,
-      driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.5 + random() * 0.3, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
-      frozen: 1e6,
-      waiting: 0,
-    });
-    car.path.start(o.id, 0, s);
-    fleet.vehicles.push(car);
-    ids.push(car.id);
-  }
-  return { truckId: truck.id, vanCarIds: ids, at: pointAt(e.pts, e.cum, rear) };
+  const traffic = placeVanTraffic(world, fleet, truck.collect.record, random, {
+    rear,
+    parked: TR_PARKED,
+    count: TR_CARS,
+    distance: TR_ONCOMING_M,
+    gap: TR_CAR_GAP_M,
+  });
+  return { truckId: truck.id, ...traffic };
 }
 
 export function install(world, fleet, challenge, scenario) {
@@ -154,14 +118,7 @@ export const step = (world, fleet) =>
   stepAuthored(world, fleet, {
     trigger: frontWithin(TR_TRIGGER_M),
     release: (world, fleet, state) => {
-      // (the cars coming the other way set off down the oncoming lane)
-      for (const id of state.vanCarIds || []) {
-        const car = fleet.vehicles.find((v) => v.id === id);
-        if (car) {
-          car.frozen = 0;
-          car.v = car.v0;
-        }
-      }
+      releaseVanTraffic(world, fleet, state);
       // (the garbage crew goes to the bins, one across the street)
       for (const p of world.crowd.list) if (p.crew && p.truck === state.truckId) p.held = false;
     },

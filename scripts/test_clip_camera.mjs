@@ -1,16 +1,11 @@
-// node --experimental-default-type=module scripts/test_clip_camera.mjs
-// Exercise the actual SceneView rigs and projection, without drawing the street.
 import { test } from "node:test";
 import assert, { near, same } from "./safe_assert.mjs";
 import "./render_actor_test_support.mjs";
 import { ClipCamera, CLIP_CAMERAS } from "../static/js/ui/clip-camera.js";
 import { VEHICLE_MODELS } from "../static/js/sim/vehicle-models.js";
-import { ChaseCamera } from "../static/js/render/chase-camera.js";
-import { OrbitCamera } from "../static/js/render/orbit-camera.js";
-import { CinematicCamera } from "../static/js/render/cinematic-camera.js";
 
 const THREE = await import("three");
-const { SceneView } = await import("../static/js/render/scene.js");
+const { cameraView } = await import("./camera_test_support.mjs");
 const { createCarMesh, syncCar } = await import("../static/js/render/cars.js");
 const WIDE = 16 / 9;
 const PHONE = 390 / 844;
@@ -18,17 +13,8 @@ const moves = ["sweep", "crane", "profile", "hero"];
 const car = { x: 3, y: 0, psi: 0, v: 9, r: 0.2, ax: 1, latAccel: 2, spec: VEHICLE_MODELS[1].spec };
 
 function makeView(aspect = WIDE) {
-  const view = Object.assign(Object.create(SceneView.prototype), {
-    mode: "chase",
-    camera: new THREE.PerspectiveCamera(58, aspect, 0.3, 6000),
-    camPos: new THREE.Vector3(),
-    camLook: new THREE.Vector3(),
-    chase: new ChaseCamera(),
-    orbit: new OrbitCamera(),
-    cinematic: new CinematicCamera(),
-    sky: new THREE.Object3D(),
-    followShadow() {},
-  });
+  const view = cameraView(new THREE.PerspectiveCamera(58, aspect, 0.3, 6000));
+  view.mode = "chase";
   view.updateCamera(car, 0);
   return view;
 }

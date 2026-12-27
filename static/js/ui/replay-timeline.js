@@ -91,7 +91,6 @@ export class ReplayTimeline {
     if (t === this.at) return;
     this.at = t;
     this.head.style.left = `${this.share(t) * 100}%`;
-    this.canvas.style.setProperty("--played", `${this.share(t) * 100}%`);
     const now = momentAt(this.moments, t);
     for (const [i, mark] of [...this.marks.children].entries()) mark.classList.toggle("now", this.moments[i] === now);
   }

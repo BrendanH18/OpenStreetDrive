@@ -1,8 +1,5 @@
-// Gamepad and touch driving (static/js/ui/gamepad.js, ui/touch.js, ui/input.js): dead zones, trigger
-// and axis mapping, button press edges, the touch override and steering slide, and the analog amounts
-// reaching World.stepManual with the keyboard's all-or-nothing path unchanged.
-//   node --experimental-default-type=module scripts/test_gamepad_touch.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { button, pad } from "./gamepad_fixtures.mjs";
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -25,19 +22,6 @@ const { touchWanted, steerFromDrag, STEER_RANGE_PX } = await import("../static/j
 const { Input } = await import("../static/js/ui/input.js");
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
-const button = (value = 0, pressed = value >= 0.5) => ({ value, pressed });
-// A standard pad at rest, with overrides by button index and axes.
-function pad({
-  axes = [0, 0, 0, 0],
-  buttons = {},
-  count = 17,
-  mapping = "standard",
-  id = "Test pad (STANDARD GAMEPAD)",
-  index = 0,
-} = {}) {
-  const list = Array.from({ length: count }, (_, i) => buttons[i] ?? button(0));
-  return { id, index, mapping, connected: true, axes, buttons: list };
-}
 
 // Dead zone: drift reads 0, the rest rescales to reach ±1, and junk reads 0.
 assert.equal(deadZone(0.1), 0);
@@ -147,7 +131,7 @@ assert.equal(pickPad(undefined), null);
   assert.deepEqual(gp.poll(), { steer: 0, throttle: 0, brake: 0, hardBrake: false });
   pads = [pad({ buttons: { [BUTTON.Y]: button(1) } })];
   gp.poll();
-  assert.deepEqual(log, ["connect:Test pad (STANDARD GAMEPAD)"]);
+  assert.deepEqual(log, ["connect:Pad (STANDARD GAMEPAD)"]);
   gp.poll();
   assert.equal(log.length, 1, "a button held while the pad appeared fires nothing");
   pads = [
@@ -199,15 +183,19 @@ assert.equal(pickPad(undefined), null);
     navigate: (action) => log.push(`to ${action}`),
     acting: () => acting,
   });
-  const press = (...buttons) => {
+  const input = new Input();
+  input.addSource(gp);
+  const sample = (...buttons) => {
     held = Object.fromEntries(buttons.map((b) => [b, button(1)]));
-    const { throttle } = gp.poll();
-    held = {};
-    gp.poll();
+    return input.poll().throttle;
+  };
+  const press = (...buttons) => {
+    const throttle = sample(...buttons);
+    sample();
     return throttle;
   };
-  gp.poll();
-  gp.poll(); // (the first poll with the pad there, and the first one blocked)
+  sample();
+  sample(); // (the first poll with the pad there, and the first one blocked)
   assert.equal(press(BUTTON.RT, BUTTON.X), 0, "nothing drives in a replay");
   press(BUTTON.MENU);
   press(BUTTON.Y);
@@ -218,6 +206,29 @@ assert.equal(pickPad(undefined), null);
   acting = false;
   press(BUTTON.X, BUTTON.MENU);
   assert.equal(log.length, 6, "no action under a dialog");
+
+  acting = true;
+  log.length = 0;
+  document.hidden = false;
+  window.dispatchEvent(new Event("blur"));
+  sample(BUTTON.X, BUTTON.DOWN);
+  sample(BUTTON.X, BUTTON.Y, BUTTON.DOWN);
+  window.dispatchEvent(new Event("focus"));
+  input.poll();
+  input.poll();
+  assert.deepEqual(log, [], "a visible replay ignores presses while blurred and buttons held on return");
+  sample();
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  sample(BUTTON.Y, BUTTON.DOWN);
+  input.poll();
+  assert.deepEqual(log, [], "even without a hidden poll, the first sample back cannot act or start navigation");
+  sample();
+  press(BUTTON.DOWN, BUTTON.Y);
+  press(BUTTON.X);
+  assert.deepEqual(log, ["to next", "autopilot", "camera"], "fresh presses work again after release");
 }
 
 // Touch: the ?touch= override and the slide-to-steer mapping.
@@ -237,13 +248,9 @@ assert.equal(steerFromDrag(NaN), 0);
   const source = { state: { steer: 0, throttle: 0, brake: 0, hardBrake: false } };
   input.addSource(source);
   input.poll();
-  assert.equal(input.anyDriving, false);
-  assert.equal(input.left, 0);
-  assert.equal(input.right, 0);
-  assert.equal(input.throttle, 0);
+  assertFields(input, { anyDriving: false, left: 0, right: 0, throttle: 0 });
   input.keys.add("w");
-  assert.equal(input.throttle, 1);
-  assert.equal(input.anyDriving, true);
+  assertFields(input, { throttle: 1, anyDriving: true });
   input.keys.clear();
   source.state = { steer: -0.4, throttle: 0.3, brake: 0, hardBrake: false };
   input.poll();
@@ -285,17 +292,12 @@ assert.equal(steerFromDrag(NaN), 0);
 // World.stepManual: the keyboard's booleans and 1s drive exactly alike, and half a trigger asks for
 // half the acceleration and half the steering demand. (Only primitives go to assert.)
 {
-  const { MapData } = await import("../static/js/map/mapdata.js");
+  const { fixtureWorld } = await import("../static/tests/jev-fixtures.js");
   const { World } = await import("../static/js/sim/world.js");
-  const { readFileSync, readdirSync } = await import("node:fs");
-  // (any committed street pack will do: the smallest, which loads fastest)
-  const { statSync } = await import("node:fs");
-  const file = readdirSync("data/maps")
-    .filter((f) => f.endsWith(".pack.json"))
-    .sort((a, b) => statSync(`data/maps/${a}`).size - statSync(`data/maps/${b}`).size)[0];
-  const map = new MapData(JSON.parse(readFileSync(`data/maps/${file}`, "utf8")));
+  const { map } = fixtureWorld();
+  const freshWorld = () => new World(map, { parked: 0, pedestrians: 0 });
   const run = (controls) => {
-    const world = new World(map, { parked: 0, pedestrians: 0 });
+    const world = freshWorld();
     world.ego.v = 6;
     for (const c of controls) for (let i = 0; i < 30; i++) world.stepManual(1 / 60, c);
     return [world.ego.x, world.ego.y, world.ego.psi, world.ego.v, world.ego.delta].join(",");
@@ -308,19 +310,34 @@ assert.equal(steerFromDrag(NaN), 0);
     { hardBrake: true, brake: 1, throttle: 0 },
   ];
   assert.equal(run(keys), run(numbers), "keys and full analog amounts drive identically");
-  const world = new World(map, { parked: 0, pedestrians: 0 });
+  const world = freshWorld();
   world.ego.v = 6;
   world.stepManual(1 / 60, { throttle: 0.5 });
   const half = world.ego.v;
-  const full = new World(map, { parked: 0, pedestrians: 0 });
+  const full = freshWorld();
   full.ego.v = 6;
   full.stepManual(1 / 60, { throttle: 1 });
   assert.ok(half > 6 && half < full.ego.v, "half throttle accelerates, less than full");
-  const steerWorld = new World(map, { parked: 0, pedestrians: 0 });
+  const steerWorld = freshWorld();
   for (let i = 0; i < 120; i++) steerWorld.stepManual(1 / 60, { left: 0.5 });
-  const fullSteer = new World(map, { parked: 0, pedestrians: 0 });
+  const fullSteer = freshWorld();
   for (let i = 0; i < 120; i++) fullSteer.stepManual(1 / 60, { left: 1 });
   near(steerWorld.ego.delta / fullSteer.ego.delta, 0.5, 1e-3);
+
+  for (const brake of [false, true]) {
+    const reversing = freshWorld();
+    const { ego } = reversing;
+    ego.v = -1;
+    ego.a = 0;
+    for (let k = 0; k < 120; k++) {
+      const before = ego.v;
+      reversing.stepManual(1 / 60, { hardBrake: true, brake });
+      if (before < 0 && k < 60) assert.ok(ego.v > before && ego.v <= 0, "hard braking slows reverse to rest");
+      else assert.equal(ego.v, 0, "holding the hard brake keeps the car stopped");
+    }
+    reversing.stepManual(1 / 60, { brake: true });
+    assert.ok(ego.v < 0, "the ordinary brake alone can reverse again");
+  }
 }
 
 // Bindings must remain safe when a page pauses input or a device sends invalid samples.
@@ -414,5 +431,4 @@ assert.equal(steerFromDrag(NaN), 0);
   assert.equal(blocked.read(), 65, "denied storage is safe to read and write");
 }
 
-console.log("gamepad and touch input: ok");
 process.exit(0);

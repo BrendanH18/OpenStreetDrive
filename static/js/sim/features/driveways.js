@@ -1,11 +1,12 @@
-import { reverserNotice } from "../driveway-reversers.js";
 import { r1 } from "../../common.js";
 import {
   DrivewayReversers,
   auditReversers,
   boxGap,
+  needsReverserClearance,
   reverserBoxAt,
   reverserHidden,
+  reverserNotice,
   reverserYield,
   reversingVehicle,
 } from "../driveway-reversers.js";
@@ -14,11 +15,18 @@ const REVERSING_PHASE = {
   backing_out: "backing out toward the lane, across the sidewalk",
   backing_into_lane: "backing into the car's lane",
   stopped_in_lane: "stopped in the car's lane, about to drive off",
+  returning_to_driveway: "driving forward back into the driveway",
 };
+const returning = (rv) => rv.phase === "returning_to_driveway";
 
 // A car backing out of a driveway ahead (sim/driveway-reversers.js).
 function reversingClause(r) {
   const w = Math.max(0, Math.round(r.bumper_to_stop_m ?? 0));
+  if (returning(r)) {
+    const lead = `Car \`${r.id}\` is ${REVERSING_PHASE[r.phase]} on the ${r.side}.`;
+    if (!r.wait) return `${lead} Slow to ${r1(r.limit_mps)} m/s and leave at least ${r.min_pass_m} m of room.`;
+    return `${lead} ${w < 2 ? "Hold still" : `Stop ${w} m ahead (\`yield_to_reversing\`)`} and wait until the lane is clear.`;
+  }
   const lead = `Car \`${r.id}\` ahead, ${Math.round(r.gap_m)} m from where its way meets the car's, is ${REVERSING_PHASE[r.phase]} from a driveway on the ${r.side}${r.reverse_lights ? ", its reverse lights on" : ""}.`;
   if (r.wait)
     return `${lead} It is coming into the car's lane: give it room to finish. ${w < 2 ? "Hold still until it has driven off." : `Slow down and stop ${w} m ahead (\`yield_to_reversing\`), and stay stopped until it has driven off.`} Never squeeze past behind it.`;
@@ -85,13 +93,15 @@ export default {
   },
   perceptionLine(snap) {
     const rv = snap.reversing_vehicle;
-    const text = rv
-      ? `Car backing out ${Math.round(rv.gap_m)} m ahead: ${rv.wait ? `give it room${rv.bumper_to_stop_m > 0.5 ? `, stop in ${Math.round(rv.bumper_to_stop_m)} m` : ""}` : `slow to ${Math.round(rv.limit_mps * 3.6)} km/h`}`
-      : null;
-    return text ? { order: 21, label: "Driveway", text } : null;
+    if (!rv) return null;
+    const action = returning(rv) ? "Car returning to driveway" : "Car backing out";
+    const advice = rv.wait
+      ? `give it room${rv.bumper_to_stop_m > 0.5 ? `, stop in ${Math.round(rv.bumper_to_stop_m)} m` : ""}`
+      : `slow to ${Math.round(rv.limit_mps * 3.6)} km/h`;
+    return { order: 21, label: "Driveway", text: `${action} ${Math.round(rv.gap_m)} m ahead: ${advice}` };
   },
   perceptionRejections: {
-    passes_reversing_vehicle_too_close: "Car backing out",
+    passes_reversing_vehicle_too_close: "Car manoeuvring at driveway",
   },
   seen: "drivewaysSeen",
   calls: "drivewayCalls",
@@ -141,9 +151,10 @@ export default {
         const vr = holdSpeed(rv.bumper_to_stop_m, decel);
         if (vr < v) {
           v = vr;
-          reasons.push("car backing out of a driveway");
+          reasons.push(returning(rv) ? "car returning to a driveway" : "car backing out of a driveway");
         }
-      } else if (rv?.limit_mps != null && rv.limit_mps <= v + 0.05) reasons.push("car backing out ahead");
+      } else if (rv?.limit_mps != null && rv.limit_mps <= v + 0.05)
+        reasons.push(returning(rv) ? "car returning to a driveway" : "car backing out ahead");
       return v;
     },
   },
@@ -162,9 +173,13 @@ export default {
             ...(rv.wait ? { stopAtRoute: stopAt(rv.stop_s_route - FRONT - 0.5) } : {}),
           }),
           steer: "hold lane",
-          speed: rv.wait
-            ? "stop and give the car backing out room to finish"
-            : "slow down, ready to stop for the car backing out",
+          speed: returning(rv)
+            ? rv.wait
+              ? "stop until the car clears the lane"
+              : "slow down and give the car room to return"
+            : rv.wait
+              ? "stop and give the car backing out room to finish"
+              : "slow down, ready to stop for the car backing out",
         });
       }
     },
@@ -185,7 +200,7 @@ export default {
           if (stop !== null && s + front > stop + 1) close = true;
         },
         near(car, box, obstacle, predicted) {
-          if (clearance !== null && obstacle.reverseLamps && car.v > 1 && boxGap(box, predicted) < clearance)
+          if (clearance !== null && needsReverserClearance(obstacle) && car.v > 1 && boxGap(box, predicted) < clearance)
             close = true;
         },
         reject(c) {
@@ -201,7 +216,7 @@ export default {
         const r = snap.reversing_vehicle;
         state.reversing_vehicle = {
           id: r.id,
-          backing_out_of: `a driveway on the ${r.side}`,
+          [returning(r) ? "returning_to" : "backing_out_of"]: `a driveway on the ${r.side}`,
           reverse_lights: r.reverse_lights,
           now: REVERSING_PHASE[r.phase],
           gap_m: r1(r.gap_m),
@@ -213,22 +228,26 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
-      if (c.id === "yield_to_reversing" && snap.reversing_vehicle)
-        return snap.reversing_vehicle.wait
-          ? `clear, stops ${Math.max(0, r1(snap.reversing_vehicle.bumper_to_stop_m - c.sim.progress_m))} m short of where it waits for the car backing out`
-          : "clear, slows for the car backing out";
-      return null;
+    run(c, snap, stopOutcome) {
+      const rv = snap.reversing_vehicle;
+      if (c.id !== "yield_to_reversing" || !rv) return null;
+      const action = returning(rv) ? "returning to the driveway" : "backing out";
+      return rv.wait
+        ? stopOutcome(c, rv.bumper_to_stop_m, `the wait point for the car ${action}`)
+        : `clear, slows for the car ${action}`;
     },
   },
   clause: { at: "driveways", run: (snap) => (snap.reversing_vehicle ? reversingClause(snap.reversing_vehicle) : null) },
   motion: (snap) => snap.reversing_vehicle?.wait,
   holdStill: {
     at: "driveways",
-    run: (snap) =>
-      snap.reversing_vehicle?.wait
-        ? ", when a car backing out of a driveway is coming into the car's lane and the car has reached the point where it stops for it (`reversing_vehicle.wait_in_m` under 2)"
-        : "",
+    run(snap) {
+      const rv = snap.reversing_vehicle;
+      if (!rv?.wait) return "";
+      return returning(rv)
+        ? ", when waiting for a car to clear the lane as it returns to a driveway (`reversing_vehicle.wait_in_m` under 2)"
+        : ", when a car backing out of a driveway is coming into the car's lane and the car has reached the point where it stops for it (`reversing_vehicle.wait_in_m` under 2)";
+    },
   },
   prompt: {
     at: "driveways",

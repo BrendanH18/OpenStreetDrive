@@ -35,6 +35,7 @@ function meter(label, min) {
       "aria-valuemin": String(min * 100),
       "aria-valuemax": "100",
       "aria-valuenow": "0",
+      "aria-valuetext": min < 0 ? steerText(0) : pedalText(0),
     },
     fill,
   );

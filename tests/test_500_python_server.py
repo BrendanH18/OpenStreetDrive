@@ -1,11 +1,8 @@
 """Five-hundred batch (09, python): server replies, saved artifacts and the empty-route explanations."""
 
-from __future__ import annotations
-
 import contextlib
 import io
 import json
-import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -16,13 +13,10 @@ import helpers  # noqa: F401
 import server
 from jev.config import PRESET_BBOXES, Settings
 from jev.routing import Router
+from test_5k_server_artifacts import SNAPSHOT, setup_artifacts
 
 POSITION = {"x": 4.5, "y": 8.0, "heading": 0.2}
 ROUTE = {"from": POSITION, "to": {"x": 20, "y": 45}}
-SNAPSHOT = {
-    "state": {},
-    "questions": {"motion": {"type": "choice", "criteria": {"drive": None}, "instructions": "Choose the motion"}},
-}
 
 
 def line_pack(restrictions=None):
@@ -51,17 +45,7 @@ def line_pack(restrictions=None):
 
 class ArtifactReplyTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(
-            patch.multiple(
-                server,
-                PROJECT_ROOT=self.root,
-                RUNS_DIR=self.root / "runs",
-                RECORDINGS_DIR=self.root / "recordings",
-                SNAPSHOTS_DIR=self.root / "snapshots",
-                RESULTS_FILE=self.root / "results.json",
-            )
-        )
+        setup_artifacts(self)
 
     def test_missing_named_artifacts_are_not_found(self):
         for call in (
@@ -166,9 +150,15 @@ class RouteReplyTests(unittest.TestCase):
     def test_reason_leaves_later_routes_unchanged(self):
         router = Router(line_pack([{"id": "r1", "from": "a", "to": ["b"], "kind": "no_straight_on"}]))
         start, goal = {"x": 10.0, "y": 0.0, "heading": 0.0}, {"x": 250.0, "y": 0.0}
-        before = router.routes(start, goal)
-        router.no_route_reason(start, goal, restrictions=True, avoid=["b"])
-        self.assertEqual(router.routes(start, goal), before)
+        nearby = {"x": 240.0, "y": 0.0}
+        cached = router.routes(start, nearby)
+        blocked = {"restrictions": True, "avoid": ["b"]}
+        self.assertIn("closed streets and turn restrictions", router.no_route_reason(start, goal, **blocked))
+        self.assertIn("one-way streets or dead ends", router.no_route_reason(goal, start, **blocked))
+        expected = Router(line_pack()).routes(start, goal)
+        self.assertEqual(expected[0]["edges"], ["a", "b", "c"])
+        self.assertEqual(router.routes(start, goal), expected)
+        self.assertEqual(router.routes(start, nearby), cached)
 
     def test_empty_drive_suggestions_say_why(self):
         router = Router(line_pack())
@@ -214,7 +204,11 @@ class StatusReplyTests(unittest.TestCase):
         httpd = Mock(server_port=8322, serve_forever=Mock(side_effect=KeyboardInterrupt))
         out = io.StringIO()
         warmed = threading.Event()
-        with patch.object(server, "_warm_up", side_effect=warmed.set), contextlib.redirect_stdout(out):
+        with (
+            patch.object(server, "settings", Settings({"JEV_FSD_BBOX": "kitsilano"}, Path("/none/.env"))),
+            patch.object(server, "_warm_up", side_effect=warmed.set),
+            contextlib.redirect_stdout(out),
+        ):
             self.assertEqual(server._serve(httpd), 0)
             self.assertTrue(warmed.wait(10), "the script and the map list are read ahead")
         self.assertIn("map Kitsilano, Vancouver:", out.getvalue())

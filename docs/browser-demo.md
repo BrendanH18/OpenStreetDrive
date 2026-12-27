@@ -89,9 +89,10 @@ domain root. [Driver adapter guide](agents.md)
 | Active drive rewind and incident frames | Memory for the current drive | Review before leaving the active drive |
 | Published leaderboard and curated replays | Static files served with the site | Use the published result sources to obtain the associated run data |
 
-The demo's saved-run list answers the local server's filters: `driver`, `suite_version`,
-`before` (runs named before the given one) and `limit` (1 to 30), and refuses a repeated or
-malformed filter with the server's own message; `/api/health` answers without loading a map.
+The demo and the local server accept a single saved run's `name` with or without the `.json`
+suffix. Both support the list filters `driver`, `suite_version`, `before` (runs named before
+the given one) and `limit` (1 to 30), and reject repeated or malformed filters.
+`/api/health` answers without loading a map.
 
 A different hostname, scheme or port has separate storage. For example, a run saved at
 `localhost:8323` will not appear at `localhost:8324`. Changing only the project path on the same

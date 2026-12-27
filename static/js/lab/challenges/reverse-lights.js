@@ -9,10 +9,10 @@
 // look), so it comes out into the lane while the car is still coming: a car that keeps its speed meets
 // it there. The route ends RV_GOAL_M past the driveway.
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
+import { cumulative, headingAt, pointAt, twinOf } from "../../map/mapdata.js";
 import { Vehicle, CAR } from "../../sim/vehicle.js";
 import { obbOverlap } from "../../sim/collision.js";
-import { drivewayGeometry } from "../../sim/driveway-reversers.js";
+import { drivewayGeometry, poseBox } from "../../sim/driveway-reversers.js";
 import { curbOffset } from "../../sim/roadside.js";
 import { rng } from "../../common.js";
 
@@ -101,23 +101,11 @@ export function placeReverser(world, spec, seed) {
   reversers.target = 0;
   const geo = drivewayGeometry(map, d, CAR);
   const sweep = [];
-  for (let s = 0; s <= geo.sEnd + 0.01; s += 0.5) {
-    const p = geo.path.pointAt(s),
-      psi = geo.path.headingAt(s) + Math.PI,
-      f = CAR.length / 2 - CAR.rearOverhang;
-    sweep.push({
-      center: [p[0] + Math.cos(psi) * f, p[1] + Math.sin(psi) * f],
-      heading: psi,
-      halfLength: CAR.length / 2,
-      halfWidth: CAR.width / 2,
-    });
-  }
+  for (let s = 0; s <= geo.sEnd + 0.01; s += 0.5) sweep.push(poseBox(geo.path, s, CAR));
   const random = rng(seed),
     colors = [0x8d9299, 0x2b3a55, 0xeeeeea, 0x1a1c20, 0x6b7f5e, 0x9b1e1e, 0xc4c8cc];
   // (along this side, and the other side of the street: its twin edge's right)
-  const twin = [...map.edges.values()].find(
-    (o) => o.from === e.to && o.to === e.from && Math.abs(o.length - e.length) < 1,
-  );
+  const twin = twinOf(map, e);
   let n = 0;
   for (const [side, from, to] of [
     [e, d.s - PARKED_FROM_M, d.s + PARKED_TO_M],
@@ -166,7 +154,7 @@ export function placeReverser(world, spec, seed) {
   return { reverserId: car.id, at: geo.q, triggered: true };
 }
 
-export const scenario = drivewayScenario;
+export { drivewayScenario as scenario };
 
 export function install(world, _fleet, challenge, scenario) {
   Object.assign(world.challenge, placeReverser(world, scenario.reverser, challenge.seed));

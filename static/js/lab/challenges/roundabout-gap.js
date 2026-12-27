@@ -102,7 +102,7 @@ export function placeRoundaboutTraffic(world, fleet, spec) {
   return { ringCarIds: carIds, at: [entry.x, entry.y], triggered: true };
 }
 
-export const scenario = roundaboutScenario;
+export { roundaboutScenario as scenario };
 
 export function install(world, fleet, _challenge, scenario) {
   Object.assign(world.challenge, placeRoundaboutTraffic(world, fleet, scenario.roundabout));

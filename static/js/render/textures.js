@@ -13,7 +13,7 @@ import {
   headBoard,
   isMasonry,
 } from "../paint/facades.js";
-import { clamp255, hash, paintPixels } from "../paint/noise.js";
+import { hash, paintPixels } from "../paint/noise.js";
 import { facadeDetailAtlas, grassPixels, lawnBladeData, macroPixels } from "../paint/pictures.js";
 import {
   asphaltPixels,
@@ -99,8 +99,6 @@ function toTexture(c, { srgb = true, repeat = true, anisotropy = maxAnisotropy }
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = anisotropy;
-  t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
 
@@ -408,7 +406,6 @@ export function levelsTexture(levels) {
   t.mipmaps = levels;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = maxAnisotropy;
-  t.generateMipmaps = false;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
@@ -421,15 +418,20 @@ export const treeTexture = () => once("treeAtlas", () => levelsTexture(painted("
 // Bark: furrows running up the trunk (paint/surfaces.js).
 export const barkTexture = () => once("bark", () => toTexture(putPixels(256, painted("bark", barkPixels))));
 
+function signalLens() {
+  const size = 64,
+    c = canvas(size),
+    ctx = c.getContext("2d");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = ctx.fillStyle = "#fff";
+  return { c, ctx };
+}
+
 // Pedestrian signal faces: a walking figure and a raised hand, lit on black.
 export const walkSignalTexture = () =>
   once("walksig", () => {
-    const size = 64,
-      c = canvas(size),
-      ctx = c.getContext("2d");
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, size, size);
-    ctx.strokeStyle = ctx.fillStyle = "#fff";
+    const { c, ctx } = signalLens();
     ctx.lineWidth = 5;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -451,12 +453,7 @@ export const walkSignalTexture = () =>
 
 export const handSignalTexture = () =>
   once("handsig", () => {
-    const size = 64,
-      c = canvas(size),
-      ctx = c.getContext("2d");
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "#fff";
+    const { c, ctx } = signalLens();
     ctx.beginPath();
     ctx.roundRect(20, 28, 26, 26, 6);
     ctx.fill(); // palm
@@ -479,12 +476,7 @@ export const handSignalTexture = () =>
 // A left-turn arrow lens, lit on black (tinted green or yellow by its lamp's colour).
 export const leftArrowTexture = () =>
   once("leftarrow", () => {
-    const size = 64,
-      c = canvas(size),
-      ctx = c.getContext("2d");
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "#fff";
+    const { c, ctx } = signalLens();
     ctx.beginPath();
     ctx.moveTo(10, 32);
     ctx.lineTo(30, 14);
@@ -542,7 +534,6 @@ export const zoneSignTexture = (kind, end = false) =>
     const size = 256,
       c = canvas(size),
       ctx = c.getContext("2d");
-    ctx.clearRect(0, 0, size, size);
     const tab = (y, h, lines) => {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(40, y, 176, h);
@@ -692,7 +683,6 @@ export const utilityCoverTexture = () =>
     const c = canvas(512),
       ctx = c.getContext("2d");
     c.height = 256;
-    ctx.clearRect(0, 0, 512, 256);
     // grate: its frame, the dark drop, and bars across the way the wheels run
     ctx.fillStyle = "#4b4c4b";
     ctx.beginPath();
@@ -951,7 +941,7 @@ export const solarTexture = () =>
         if (cx === 0 || cy === 0) return [52, 58, 74]; // gaps between cells
         const bus = (x - 2) % 10 === 5 ? 18 : 0;
         const v = hash(x, y, 61) * 8;
-        return [clamp255(20 + v + bus), clamp255(30 + v + bus), clamp255(62 + v + bus)];
+        return [20 + v + bus, 30 + v + bus, 62 + v + bus];
       }),
     ),
   );

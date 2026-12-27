@@ -6,15 +6,19 @@
 //
 // Every import of a bundled file resolves to the module the page's import map gives it. Write to a new
 // folder each time: one with two bundles in it is refused. Needs Node 22.15 or later.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 
 const site = process.env.BUNDLED_SITE;
 if (!site) throw new Error("Set BUNDLED_SITE to the folder write_site wrote");
-const [hash, ...others] = readdirSync(`${site}/b`);
+const [bundle, ...others] = readdirSync(`${site}/b`, { withFileTypes: true });
 if (others.length) throw new Error(`${site}/b holds more than one bundle. Delete it and write it again.`);
-const shims = pathToFileURL(`${site}/b/${hash}/`).href;
+if (!bundle?.isDirectory() || !/^[0-9a-f]{16}$/.test(bundle.name))
+  throw new Error(`${site}/b must contain one bundle directory named by its hash.`);
+const shims = pathToFileURL(`${site}/b/${bundle.name}/`).href;
+const script = statSync(new URL("app.js", shims), { throwIfNoEntry: false });
+if (!script?.isFile() || !script.size) throw new Error(`${site}/b/${bundle.name} lacks a nonempty app.js.`);
 const files = new URL("../static/", import.meta.url).href;
 
 registerHooks({

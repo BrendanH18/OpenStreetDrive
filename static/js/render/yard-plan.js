@@ -7,6 +7,7 @@ import { junctionFills } from "../map/junctions.js";
 import { headingAt, pointAt, projectPoint } from "../map/mapdata.js";
 import { sceneryFor, trimAt } from "../map/scenery.js";
 import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
+import { inside } from "../map/waters.js";
 import { CAR } from "../sim/vehicle.js";
 import { RibbonPath } from "../map/ribbon.js";
 import { sceneryHash as hash01 } from "../map/scenery-hash.js";
@@ -14,8 +15,7 @@ import { apronSites, streetOpenings } from "./street-space.js";
 import { BLOCKED, BUILT, GroundGrid, KEEP, Nearby, OwnerGrid, PAVED, SIM, STOP, USED, WALK } from "./yard-grid.js";
 import { LOW_EDGE, yardStyle } from "./yard-styles.js";
 
-// The pieces a yard is made of: half length along the street, half width, and height, in metres. No
-// piece is taller than YARD_TOP_M.
+// Half length along the street, half width and height of each piece, in metres.
 export const PIECES = {
   picket: { hl: 1, hw: 0.07, top: 0.95 },
   iron: { hl: 1, hw: 0.05, top: 1 },
@@ -224,8 +224,7 @@ export class YardPlanner {
     this.furniture = furniture;
     this.grid = new GroundGrid();
     this.owner = new OwnerGrid(1);
-    this.low = new GroundGrid(this.grid.cell * LOW_CELLS);
-    this.seen = new GroundGrid(this.grid.cell * LOW_CELLS); // the squares of it a driver looks across (sightSteps)
+    this.low = new GroundGrid(this.grid.cell * LOW_CELLS); // low pieces only, including across sight lines
     this.drives = new GroundGrid();
     this.front = new GroundGrid(); // the ground before the front line (backsAlong)
     this.slabs = new Map(); // the stretches of each street's pavement, by the ids of its edges
@@ -275,8 +274,9 @@ export class YardPlanner {
       this.openAlong(side);
       yield;
     }
-    if (this.style.verge) yield* this.verges();
     yield* this.sweep();
+    // Verge beds check each plant themselves before adding it.
+    if (this.style.verge) yield* this.verges();
     const { pieces, ground, cars, lots, counts, entrances } = this;
     return { pieces, ground, cars, lots, counts, entrances };
   }
@@ -290,7 +290,8 @@ export class YardPlanner {
     const pieces = this.pieces.length,
       ground = this.ground.length;
     if (this.style.backs) yield* this.backs();
-    yield* this.sweep(pieces);
+    // The median rear depth can leave one end of a yard over water.
+    yield* this.sweep(pieces, this.water);
     return { pieces: this.pieces.slice(pieces), ground: this.ground.slice(ground), counts: this.counts };
   }
 
@@ -471,7 +472,7 @@ export class YardPlanner {
 
   // One of those lines, from a to b, which stand on the stretches of pavement `from` and `to`.
   look(ax, ay, bx, by, from = null, to = null) {
-    const { grid, low, seen } = this;
+    const { grid, low } = this;
     const n = Math.ceil(Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2) / LOOK_STEP);
     // (it can only meet open ground between the two)
     const first = from ? Math.floor(n * shareOn(from, ax, ay, bx - ax, by - ay)) + 1 : 1,
@@ -486,13 +487,12 @@ export class YardPlanner {
     for (let k = first; k <= last; k++) {
       const i = Math.floor(ax + dx * k),
         j = Math.floor(ay + dy * k);
-      // (a square seen already is seen all over: one look at the coarser grid settles most points)
+      // (a whole square already restricted to low pieces needs no further check)
       const si = i >> LOW_SHIFT,
         sj = j >> LOW_SHIFT;
-      if (seen.get(si, sj) || grid.get(i, j) & PAVED) continue;
+      if (low.get(si, sj) || grid.get(i, j) & PAVED) continue;
       if (!clear && this.walled(ax, ay, dx, dy, n)) return;
       clear = true;
-      seen.span(sj, si, si, 1);
       low.span(sj, si, si, 1);
     }
   }
@@ -529,11 +529,7 @@ export class YardPlanner {
         side.open = new Float32Array(n);
         side.who = new Int32Array(n).fill(-2); // a shape, -1 for none within reach, -2 for no yard here
         for (let k = 0; k < n; k++) {
-          const f = side.frame(k);
-          const ux = sign * f.nx,
-            uy = sign * f.ny;
-          const x0 = f.x + f.nx * side.base,
-            y0 = f.y + f.ny * side.base;
+          const { x: x0, y: y0, ux, uy } = this.ray(side, k);
           if (x0 < left - past || x0 > right + past || y0 < bottom - past || y0 > top + past) continue;
           if (grid.at(x0 + ux * 0.7, y0 + uy * 0.7) & (PAVED | STOP) || this.afloat(side, k, 1)) continue;
           let d = 0.6,
@@ -612,14 +608,14 @@ export class YardPlanner {
     const near = this.walls.at(x, y);
     for (let k = 0; k < near.length; k++) {
       const { pts, box } = near[k];
-      if (x > box[0] && x < box[2] && y > box[1] && y < box[3] && inPolygon(x, y, pts)) return true;
+      if (x > box[0] && x < box[2] && y > box[1] && y < box[3] && inside(pts, x, y)) return true;
     }
     return false;
   }
 
   // Whether a piece stands clear by the map's own outlines: the grid is half a metre coarse, and a straight
   // panel cuts a corner on a bend.
-  stands({ kind, x, y, h, sx, size }) {
+  stands({ kind, x, y, h, sx, size }, water = null) {
     const ux = Math.cos(h),
       uy = Math.sin(h);
     const hl = PIECES[kind].hl * sx,
@@ -630,8 +626,9 @@ export class YardPlanner {
     const near = this.grid.under(x, y, ux, uy, hl + 0.4, hw + 0.4);
     for (let a = -1; a <= 1; a++)
       for (let b = -1; b <= 1; b++) {
-        if (near & PAVED && b && this.across(x + ux * a * hl - uy * b * hw, y + uy * a * hl + ux * b * hw) >= SIDEWALK)
-          return false;
+        const px = x + ux * a * hl - uy * b * hw,
+          py = y + uy * a * hl + ux * b * hw;
+        if (water?.(px, py) || (near & PAVED && b && this.across(px, py) >= SIDEWALK)) return false;
         if (near & BUILT && this.inWall(x + ux * a * l - uy * b * w, y + uy * a * l + ux * b * w)) return false;
       }
     for (const post of this.posts.at(x, y)) {
@@ -645,7 +642,7 @@ export class YardPlanner {
   }
 
   // A last look at every piece from `from` on. A panel goes with its post.
-  *sweep(from = 0) {
+  *sweep(from = 0, water = null) {
     const { pieces, fronts } = this;
     // (and a fence or hedge behind the houses with the rest of it, where what is left would be a stub)
     const standing = new Map(),
@@ -660,7 +657,7 @@ export class YardPlanner {
         part = [];
       };
       for (const panel of panels) {
-        const ok = this.stands(panel);
+        const ok = this.stands(panel, water);
         standing.set(panel, ok);
         if (!ok) end();
         else {
@@ -680,7 +677,7 @@ export class YardPlanner {
       if (
         !gone.has(fronts.get(piece)) &&
         !short.has(piece) &&
-        (standing.size && standing.has(piece) ? standing.get(piece) : this.stands(piece))
+        (standing.size && standing.has(piece) ? standing.get(piece) : this.stands(piece, water))
       )
         kept.push(piece);
       else {
@@ -774,13 +771,13 @@ export class YardPlanner {
     const thick = spec.hw > 0.2 ? spec.hw : 0;
     // (and why it would not stand where only a lower or thinner one might: FRONT_WHY, SIGHT_WHY, THICK_WHY)
     let why = 0;
-    const ok = (t) => {
-      const point = at(t);
+    const ok = (t, point) => {
       const x = point[0],
         y = point[1];
       if (this.grid.at(x, y) & BLOCKED) return false;
       // (an even one keeps a little off the ways in and the paving, which the cells only nearly cover)
-      if (even && this.grid.hits(x, y, 1, 0, EVEN_OFF_M, EVEN_OFF_M, KEEP | PAVED | STOP)) return false;
+      if (even && (this.grid.hits(x, y, 1, 0, EVEN_OFF_M, EVEN_OFF_M, KEEP | PAVED | STOP) || this.water(x, y)))
+        return false;
       if (high && this.front.at(x, y)) {
         why |= FRONT_WHY;
         return false;
@@ -845,7 +842,7 @@ export class YardPlanner {
       else if (start !== null && even && bunched(here, last, way, step)) close(t - step);
       if (even && last) way = [here[0] - last[0], here[1] - last[1]];
       last = here;
-      if (ok(t)) start ??= t;
+      if (ok(t, here)) start ??= t;
       else if (start !== null) close(t - step);
       if (attached && start === null) break;
     }
@@ -871,7 +868,7 @@ export class YardPlanner {
   // A strip along the street between two depths (functions of the station), in short pieces so that its
   // edges can wave. `d0`, `d1` return NaN where the strip stops. It also stops at ground marked `off`, which a bed
   // beside the curb turns off: the grid marks a street's whole width as paved, and vergeBed has checked its own.
-  strip(side, surface, color, from, to, d0, d1, step = 1, off = PAVED) {
+  strip(side, surface, color, from, to, d0, d1, step = 1, off = PAVED, water = null) {
     const quads = [];
     const pavedAt = (s, d) => {
       const at = side.at(s, d);
@@ -889,14 +886,22 @@ export class YardPlanner {
       const a = d0(s),
         b = d1(s);
       // (at a corner the other street's sidewalk comes first)
-      const paved = (at) =>
-        pavedAt(at, Math.min(b, a + 0.6)) || pavedAt(at, (a + b) / 2) || pavedAt(at, Math.max(a, b - 0.4));
-      if (k && paved(s - (to - from) / n / 2)) close();
-      if (b - a > 0.04 && !paved(s)) run.push([corner(side, s, a), corner(side, s, b)]);
+      const blocked = (at) =>
+        pavedAt(at, Math.min(b, a + 0.6)) ||
+        pavedAt(at, (a + b) / 2) ||
+        pavedAt(at, Math.max(a, b - 0.4)) ||
+        (water && (water(...side.at(at, a)) || water(...side.at(at, (a + b) / 2)) || water(...side.at(at, b))));
+      if (k && blocked(s - (to - from) / n / 2)) close();
+      if (b - a > 0.04 && !blocked(s)) run.push([corner(side, s, a), corner(side, s, b)]);
       else close();
     }
     close();
     this.sheet(surface, color, quads);
+    return quads;
+  }
+
+  flatStrip(side, surface, color, from, to, d0, d1, step, off, water) {
+    return this.strip(side, surface, color, from, to, constant(d0), constant(d1), step, off, water);
   }
 
   // An island bed: a rounded, slightly uneven outline with a stone or turf edge.
@@ -1455,26 +1460,8 @@ export class YardPlanner {
   raisedBed(side, a, b, d0, d1, key) {
     if (b - a < 1.6 || !this.clearArea(side, a, b, d0, d1)) return;
     const { style } = this;
-    this.strip(
-      side,
-      "stone",
-      style.stone,
-      a,
-      b,
-      () => d0,
-      () => d1,
-      3,
-    );
-    this.strip(
-      side,
-      "mulch",
-      MULCH,
-      a + 0.14,
-      b - 0.14,
-      () => d0 + 0.14,
-      () => d1 - 0.14,
-      3,
-    );
+    this.flatStrip(side, "stone", style.stone, a, b, d0, d1, 3);
+    this.flatStrip(side, "mulch", MULCH, a + 0.14, b - 0.14, d0 + 0.14, d1 - 0.14, 3);
     const boxed = hash01(key, 13) < 0.6;
     if (boxed) {
       const tint = this.shade(key, 0.2);
@@ -1519,17 +1506,9 @@ export class YardPlanner {
         trees.get(at).push(c);
       }
     }
-    for (const c of map.crosswalks ?? []) {
-      const e = map.edges.get(c.edge);
-      for (const sign of e ? [-1, 1] : []) {
-        const [x, y] = new Side(e, sign).at(c.s, -streetOf(e)[1]);
-        keep.disc(x, y, 9, 1);
-      }
-    }
-    for (const item of this.furniture) keep.disc(item.x, item.y, 1.5, 1);
-    for (const stop of map.transit?.stops ?? []) keep.disc(stop.x, stop.y, 16, 1);
+    this.keepCurbClear(keep);
     for (const rb of map.roundabouts?.values?.() ?? []) keep.disc(rb.x, rb.y, rb.outer_r, 1);
-    const openings = streetOpenings(map, this.roads.streets);
+    const openings = this.openings ?? streetOpenings(map, this.roads.streets);
     yield;
     for (const { edge: e } of this.roads.streets) {
       const [verge, walk] = streetOf(e);
@@ -1621,28 +1600,8 @@ export class YardPlanner {
     this.pieces.push(...standing);
     this.stand(side, s);
     this.counts.verges++;
-    this.strip(
-      side,
-      "stone",
-      this.style.stone,
-      s - along,
-      s + along,
-      () => d - half,
-      () => d + half,
-      3,
-      0,
-    );
-    this.strip(
-      side,
-      "mulch",
-      MULCH,
-      s - along + 0.1,
-      s + along - 0.1,
-      () => d - half + 0.1,
-      () => d + half - 0.1,
-      3,
-      0,
-    );
+    this.flatStrip(side, "stone", this.style.stone, s - along, s + along, d - half, d + half, 3, 0);
+    this.flatStrip(side, "mulch", MULCH, s - along + 0.1, s + along - 0.1, d - half + 0.1, d + half - 0.1, 3, 0);
     return true;
   }
 
@@ -1792,11 +1751,7 @@ export class YardPlanner {
   // Where a station has no yard, as across a forecourt or a drive, the front of the building past it, if one
   // stands within FRONT_DEEP_M on this side of any other street.
   wallPast(side, k) {
-    const f = side.frame(k);
-    const ux = side.sign * f.nx,
-      uy = side.sign * f.ny;
-    const x0 = f.x + f.nx * side.base,
-      y0 = f.y + f.ny * side.base;
+    const { x: x0, y: y0, ux, uy } = this.ray(side, k);
     if (this.across(x0 + ux * 0.7, y0 + uy * 0.7) !== CLEAR) return Number.NaN;
     for (let d = 1; d < FRONT_DEEP_M; d += 0.5) {
       const who = this.owner.at(x0 + ux * d, y0 + uy * d);
@@ -1826,7 +1781,7 @@ export class YardPlanner {
     let rear = 0;
     for (const s of [f.k0 + 0.5, (f.k0 + f.k1) / 2, f.k1 - 0.5]) {
       const r = this.ray(side, s);
-      rear = Math.max(rear, exitWall(b.pts, r.x, r.y, r.ux, r.uy));
+      rear = Math.max(rear, hitWall(b.pts, r.x, r.y, r.ux, r.uy, true));
     }
     if (!(rear > f.near && rear < f.depth + 30)) return null;
     const reach = [f.s0 + 1, (f.s0 + f.s1) / 2, f.s1 - 1].map((s) => this.backReach(side, s, rear, f.b));
@@ -1933,21 +1888,12 @@ export class YardPlanner {
         c = Math.min(to, f.k1 - 0.2);
       if (c - a > 2.4) {
         const off = PAVED | BUILT | STOP | USED | KEEP;
-        this.strip(
-          side,
-          "paver",
-          shadeHex(this.style.paving, 0.9 + 0.16 * hash01(key, 10)),
-          a,
-          c,
-          () => rear + 0.06,
-          () => rear + deep,
-          2,
-          off,
-        );
+        const color = shadeHex(this.style.paving, 0.9 + 0.16 * hash01(key, 10));
+        const patio = this.flatStrip(side, "paver", color, a, c, rear + 0.06, rear + deep, 2, off, this.water);
         const s = (a + c) / 2 + (hash01(key, 11) - 0.5) * (c - a - 2.2);
-        this.place("table", ...side.at(s, rear + deep / 2 + 0.1), side.heading(s), {
-          v: Math.floor(hash01(key, 12) * 2),
-        });
+        const [x, y] = side.at(s, rear + deep / 2 + 0.1);
+        if (patio.some((quad) => inside(quad, x, y)))
+          this.place("table", x, y, side.heading(s), { v: Math.floor(hash01(key, 12) * 2) });
       }
     } else if (item === "shed" && room > 3.6) {
       const ends = hash01(key, 13) < 0.5 ? [from + 1.3, to - 1.3] : [to - 1.3, from + 1.3];
@@ -1979,28 +1925,8 @@ export class YardPlanner {
   // A bed of shrubs and flowers along the back fence.
   backBed(side, from, to, back, key) {
     for (const [a, c] of this.gaps(side, from, to, () => back - 0.9)) {
-      this.strip(
-        side,
-        "stone",
-        this.style.stone,
-        a,
-        c,
-        () => back - 1.7,
-        () => back - 0.12,
-        1.5,
-        PAVED | BUILT,
-      );
-      this.strip(
-        side,
-        "mulch",
-        MULCH,
-        a + 0.1,
-        c - 0.1,
-        () => back - 1.6,
-        () => back - 0.2,
-        1.5,
-        PAVED | BUILT,
-      );
+      this.flatStrip(side, "stone", this.style.stone, a, c, back - 1.7, back - 0.12, 1.5, PAVED | BUILT, this.water);
+      this.flatStrip(side, "mulch", MULCH, a + 0.1, c - 0.1, back - 1.6, back - 0.2, 1.5, PAVED | BUILT, this.water);
       for (let s = a + 0.8, n = 0; s < c - 0.6; s += 1.25, n++) {
         const id = `${key}:b${n}:${Math.round(a)}`;
         const roll = hash01(id, 21);
@@ -2110,13 +2036,19 @@ export class YardPlanner {
       at >= 3.4 &&
       at <= W - 3.4 &&
       [at - 3, at, at + 3].every((u) => this.across(...P(u, -0.5).slice(0, 2)) === SIDEWALK);
-    if (!opens(gate)) return false;
     // An entrance the map has no driveway for crosses the curb where nothing stands in the grass, at the other
     // end of the lot if need be, and roads.js lowers the curb there.
-    let entrance = surveyed ? null : this.entranceAt(side, gate, s0, s1, W);
-    if (!surveyed && !entrance && opens(W - gate)) {
-      entrance = this.entranceAt(side, W - gate, s0, s1, W);
-      if (entrance) gate = W - gate;
+    let entrance = null;
+    if (surveyed) {
+      if (!opens(gate)) return false;
+    } else {
+      const cut = (at) => (opens(at) ? this.entranceAt(side, at, s0, s1, W) : null);
+      entrance = cut(gate);
+      if (!entrance) {
+        gate = W - gate;
+        entrance = cut(gate);
+        if (!entrance) return false;
+      }
     }
     const { style } = this;
     this.stand(side, (s0 + s1) / 2);
@@ -2140,19 +2072,6 @@ export class YardPlanner {
     if (double) rows.push({ v: front + 0.12, dir: -1, share: 0.3 });
     const number = this.lots.length,
       parked = this.cars.length;
-    const record = {
-      x: 0,
-      y: 0,
-      u: [ux, uy],
-      v: [vx, vy],
-      at: [A[0], A[1]],
-      W,
-      front,
-      back,
-      gate,
-      surveyed,
-      side: side.id,
-    };
     for (const { v, dir, share } of rows) {
       const blockedRow = (u) => dir < 0 && Math.abs(u - gate) < (surveyed ? 5.2 : 4.6);
       for (let k = 0; k <= stalls; k++) {
@@ -2205,7 +2124,21 @@ export class YardPlanner {
       }
     }
     const [x, y] = P(W / 2, back / 2);
-    this.lots.push(Object.assign(record, { x, y, cars: this.cars.slice(parked) }));
+    const record = {
+      x,
+      y,
+      u: [ux, uy],
+      v: [vx, vy],
+      at: [A[0], A[1]],
+      W,
+      front,
+      back,
+      gate,
+      surveyed,
+      side: side.id,
+      cars: this.cars.slice(parked),
+    };
+    this.lots.push(record);
     this.counts.lots++;
     this.grid.polygon([P(-0.4, 0.1), P(W + 0.4, 0.1), P(W + 0.4, back + 0.5), P(-0.4, back + 0.5)], USED);
     if (entrance) {
@@ -2255,14 +2188,19 @@ export class YardPlanner {
     const { map } = this;
     const keep = (this.kept = new GroundGrid(1));
     for (const c of sceneryFor(map).circles) keep.disc(c.x, c.y, c.radius + 0.8, 1);
+    this.keepCurbClear(keep);
+    for (const rb of map.roundabouts?.values?.() ?? []) keep.disc(rb.x, rb.y, rb.outer_r + 6, 1);
+    return keep;
+  }
+
+  keepCurbClear(keep) {
+    const { map } = this;
     for (const item of this.furniture) keep.disc(item.x, item.y, 1.5, 1);
     for (const stop of map.transit?.stops ?? []) keep.disc(stop.x, stop.y, 16, 1);
-    for (const rb of map.roundabouts?.values?.() ?? []) keep.disc(rb.x, rb.y, rb.outer_r + 6, 1);
     for (const c of map.crosswalks ?? []) {
       const e = map.edges.get(c.edge);
       for (const sign of e ? [-1, 1] : []) keep.disc(...new Side(e, sign).at(c.s, -streetOf(e)[1]), 9, 1);
     }
-    return keep;
   }
 
   // --- open ground ---
@@ -2327,26 +2265,8 @@ export class YardPlanner {
       const rows = room > 7.8 ? 2 : 1;
       const deep = 1 + rows * 2.2;
       if (!this.clearArea(side, s0, s1, 0.7, deep + 0.4)) return;
-      this.strip(
-        side,
-        "stone",
-        style.stone,
-        s0 + 0.2,
-        s1 - 0.2,
-        () => 0.5,
-        () => deep + 0.1,
-        2,
-      );
-      this.strip(
-        side,
-        "gravel",
-        this.coverColor("gravel", key),
-        s0 + 0.35,
-        s1 - 0.35,
-        () => 0.62,
-        () => deep,
-        2,
-      );
+      this.flatStrip(side, "stone", style.stone, s0 + 0.2, s1 - 0.2, 0.5, deep + 0.1, 2);
+      this.flatStrip(side, "gravel", this.coverColor("gravel", key), s0 + 0.35, s1 - 0.35, 0.62, deep, 2);
       for (let j = 0; j < rows; j++)
         for (let s = s0 + 1.9; s < s1 - 1.6; s += 3.15)
           this.plant("veg", side, s, 1.65 + j * 2.1, `${key}:${j}:${Math.round(s)}`, { size: 1 });
@@ -2424,6 +2344,7 @@ export class YardPlanner {
 }
 
 const MULCH = 0x4c3524;
+const constant = (depth) => () => depth;
 // The post a fence ends on, if any.
 const postOf = (kind) => (kind in FENCES ? "post" : kind in TALL_FENCES ? "tallpost" : null);
 // The low fence or hedge in place of a tall one.
@@ -2439,22 +2360,6 @@ function facingScore(side, f, b) {
   return 1 / (1 + Math.hypot(b.cx - x, b.cy - y));
 }
 
-// Distance along a ray to the farthest edge of a footprint: its far side.
-function exitWall(pts, x, y, ux, uy) {
-  let best = 0;
-  for (let k = 0, p = pts.length - 1; k < pts.length; p = k++) {
-    const ax = pts[p][0] - x,
-      ay = pts[p][1] - y,
-      ex = pts[k][0] - pts[p][0],
-      ey = pts[k][1] - pts[p][1];
-    const den = ux * ey - uy * ex;
-    if (Math.abs(den) < 1e-9) continue;
-    const t = (ax * ey - ay * ex) / den,
-      w = (ax * uy - ay * ux) / den;
-    if (t > 0 && w >= 0 && w <= 1 && t > best) best = t;
-  }
-  return best;
-}
 const BRUSH = [-0.12, 0.12]; // how far apart a wall and the middle of a fence stay
 
 const corner = (side, s, d) => {
@@ -2523,16 +2428,6 @@ function overlaps(box, x, y, ux, uy, hl, hw) {
   );
 }
 
-function inPolygon(x, y, pts) {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const a = pts[i],
-      b = pts[j];
-    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
-  }
-  return inside;
-}
-
 // The arguments GroundGrid.hits takes for a box centred at (s, d) along a side.
 function mid(side, s, d) {
   const h = side.heading(s);
@@ -2568,9 +2463,9 @@ function bunched(here, last, way, step) {
   return way !== null && dx * way[0] + dy * way[1] < 0.5 * gap * Math.hypot(way[0], way[1]);
 }
 
-// Distance along a ray to the nearest edge of a footprint.
-function hitWall(pts, x, y, ux, uy) {
-  let best = Infinity;
+// Distance along a ray to the nearest edge of a footprint, or its farthest for a back wall.
+function hitWall(pts, x, y, ux, uy, farthest = false) {
+  let best = farthest ? 0 : Infinity;
   for (let k = 0, p = pts.length - 1; k < pts.length; p = k++) {
     const ax = pts[p][0] - x,
       ay = pts[p][1] - y,
@@ -2580,7 +2475,7 @@ function hitWall(pts, x, y, ux, uy) {
     if (Math.abs(den) < 1e-9) continue;
     const t = (ax * ey - ay * ex) / den,
       w = (ax * uy - ay * ux) / den;
-    if (t > 0 && w >= 0 && w <= 1 && t < best) best = t;
+    if (t > 0 && w >= 0 && w <= 1 && (farthest ? t > best : t < best)) best = t;
   }
   return best;
 }

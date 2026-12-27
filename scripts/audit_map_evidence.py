@@ -309,12 +309,10 @@ def clock_changes(before, after, limit):
 
 
 def read_clock(value):
-    day, at, time = value.lower().partition("@")
-    hour, colon, minute = time.partition(":")
+    day, _, time = value.lower().partition("@")
+    hour, _, minute = time.partition(":")
     if (
         day not in DAYS
-        or at != "@"
-        or colon != ":"
         or len(hour) != 2
         or len(minute) != 2
         or not (hour.isascii() and hour.isdigit() and minute.isascii() and minute.isdigit())

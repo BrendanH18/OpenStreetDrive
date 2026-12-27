@@ -93,7 +93,6 @@ export function cornerSpeed(path, s) {
 // The junction a controlled approach leads to: a signal by its id, a stop sign by its junction.
 function junctionOf(map, edge) {
   const c = edge.control;
-  if (!c) return null;
   if (c.type === "signal") return `signal:${c.id}`;
   return `node:${c.junction ?? map.stops.get(c.id)?.junction ?? edge.to}`;
 }

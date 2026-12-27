@@ -10,14 +10,12 @@
 // the queue moves off; the car's light turns green again a while later. On the challenge's `street`
 // where it has one. Positions along the streets past the signal (`queue`) are lane arc length from
 // the junction's node.
-import { pointAt, headingAt } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
+import { CAR } from "../../sim/vehicle.js";
 import { isJunction } from "../../sim/emergency.js";
-import { StopMemory, approachPhase, movementSignal } from "../../sim/signals.js";
+import { approachPhase, movementSignal } from "../../sim/signals.js";
 import { boxEnd } from "../../sim/junction-box.js";
 import { rng } from "../../common.js";
-import { QUEUE_GAP_M, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { QUEUE_GAP_M, laneScenario, pick, queueCar, stepAuthored, straightStart, thawCars } from "./shared/kit.js";
 
 export const challenge = {
   id: "junction-box",
@@ -85,28 +83,12 @@ function boxSites(map, street) {
         far = boxEnd(map, e.id, 0),
         room = lead - far;
       if (room < BOX_ROOM_M[0] || room > BOX_ROOM_M[1]) continue;
-      // (the car starts on this street, or on the one straight before it)
-      let start = map.lane(e.id, 0),
-        startS = (c.s_line * start.length) / Math.max(1, e.length) - BOX_START_M;
-      const approachLane = start;
-      if (startS < 5) {
-        const before = (map.inn.get(e.from) || [])
-          .map((id) => map.edges.get(id))
-          .find(
-            (b) =>
-              !b.ring &&
-              !b.control &&
-              map.classifyTurn(map.turnAngle(b.id, e.id)) === "straight" &&
-              b.length + startS > 8,
-          );
-        if (!before) continue;
-        start = map.lane(before.id, 0);
-        startS += start.length;
-      }
+      const approach = map.lane(e.id, 0),
+        startS = (c.s_line * approach.length) / Math.max(1, e.length) - BOX_START_M;
+      const start = straightStart(map, approach, startS);
+      if (!start) continue;
       sites.push({
-        lane: start,
-        startS,
-        ahead: start === approachLane ? null : approachLane,
+        ...start,
         signal: c.id,
         group: c.group,
         queue: { edges: ahead, lead, tail: far + BOX_TAIL_M, left, straight },
@@ -155,27 +137,9 @@ function placeBoxQueue(world, fleet, { signal, group, queue }, seed) {
       s -= lanes[k].length;
       k++;
     }
-    const lane = lanes[k],
-      p = pointAt(lane.pts, lane.cum, s),
-      lead = i === count - 1;
-    const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
-    Object.assign(car, {
-      id: `challenge_queue_${count - i}`,
-      color: [0x3d5a80, 0xb0b5b9, 0x6b2737, 0x2f4f3a][(count - i - 1) % 4],
-      v0: 11,
-      driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.6 + random() * 0.4, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
-      frozen: 1e6,
-      waiting: 0,
-      ...(lead ? { signal: "left" } : {}),
-    });
-    car.path.start(lane.edge, 0, s, [
-      ...queue.edges.slice(k + 1).map((id) => [id, 0]),
-      [lead ? queue.left : queue.straight, 0],
-    ]);
-    fleet.vehicles.push(car);
-    ids.push(car.id);
+    const index = count - i - 1;
+    const plan = [...queue.edges.slice(k + 1).map((id) => [id, 0]), [index === 0 ? queue.left : queue.straight, 0]];
+    ids.push(queueCar(map, fleet, random, lanes[k], s, index, plan));
   }
   const inter = map.intersections.get(signal);
   return { boxQueueIds: ids, signalId: signal, signalGroup: group, ...(inter ? { at: [inter.x, inter.y] } : {}) };
@@ -194,10 +158,7 @@ export const step = (world, fleet) =>
       if (world.phase(state.signalId)[state.signalGroup] === "red" && world.t > BOX_GREEN_S[1]) state.redAt ??= world.t;
       if ((state.redAt !== undefined && world.t - state.redAt >= BOX_RED_S) || world.t >= BOX_MAX_S) {
         state.released = true;
-        for (const id of state.boxQueueIds) {
-          const car = fleet.vehicles.find((v) => v.id === id);
-          if (car) car.frozen = 0;
-        }
+        thawCars(fleet, state.boxQueueIds);
       }
     },
   });

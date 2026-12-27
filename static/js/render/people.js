@@ -147,12 +147,12 @@ const heldElbow = new THREE.Quaternion();
 const twist = new THREE.Quaternion();
 const upAxis = new THREE.Vector3(0, 1, 0);
 
-// Follow the simulation: place, face, and animate. `camera` culls the far ones; `t` (seconds) lets someone
+// Follow the simulation: place, face, and animate. `camera` culls the far ones; `time` (seconds) lets someone
 // standing shift their weight now and then. Between frames a few tenths of a second apart, the stride eases
 // in and out and the body turns toward its heading, so people neither snap to a halt nor spin on the spot;
 // any other gap (a first frame, a seek) snaps. `weather`: "rain" (or true) opens umbrellas, "snow" has people
 // hunch in the cold, and people dress for either; left out, they keep the clothes they have.
-export function syncPerson(mesh, ped, camera, weather = null, t = 0) {
+export function syncPerson(mesh, ped, camera, weather = null, time = null) {
   const rain = weather === true || weather === "rain",
     cold = weather === "snow";
   const far =
@@ -160,14 +160,16 @@ export function syncPerson(mesh, ped, camera, weather = null, t = 0) {
   mesh.visible = !far;
   if (far) return;
   const u = mesh.userData;
-  const dt = Number.isFinite(t) && Number.isFinite(u.lastT) ? t - u.lastT : 0;
-  u.lastT = Number.isFinite(t) ? t : u.lastT;
-  const easing = dt > 0 && dt < 0.5;
+  const down = ped.frozen > 0;
+  const t = Number.isFinite(time) ? time : 0;
+  const dt = Number.isFinite(time) && Number.isFinite(u.lastT) ? time - u.lastT : -1;
+  u.lastT = time;
+  const continuous = dt >= 0 && dt < 0.5;
+  const easing = continuous && !down;
   const distance = Math.hypot(ped.x - camera.position.x, -ped.y - camera.position.z);
   const season = seasonOf(weather);
-  if (weather != null && season !== u.season && (!easing || distance > KEEP_CLOTHES_M)) dress(mesh, season);
+  if (weather != null && season !== u.season && (!continuous || distance > KEEP_CLOTHES_M)) dress(mesh, season);
   mesh.position.set(ped.x, 0, -ped.y);
-  const down = ped.frozen > 0;
   const moving = !down && ped.v > 0.1;
   // Waiting to cross, a person faces the far side rather than the way they came.
   const kerb = !moving && !down && ped.waiting > 0 && !ped.crossing;
@@ -187,19 +189,19 @@ export function syncPerson(mesh, ped, camera, weather = null, t = 0) {
   u.plain = distance * CHASE_LENS > (PLAIN_M - (u.plain ? 3 : 0)) * lens;
   show(mesh, umbrellaUp);
   // Far off (a few pixels tall), a person's joints are posed every third frame, which nobody can see.
-  if (easing && distance > FAR_POSE_M && (u.skipped = ((u.skipped ?? 0) + 1) % 3) !== 0) return;
+  if (easing && dt > 0 && distance > FAR_POSE_M && (u.skipped = ((u.skipped ?? 0) + 1) % 3) !== 0) return;
 
   const run = moving ? clamp((ped.v - RUN_MPS) / 1.5, 0, 1) : 0;
   const goal = Number(moving);
-  const stride = down ? 0 : easing ? (u.stride ?? 0) + (goal - (u.stride ?? 0)) * Math.min(1, dt * 6) : goal;
+  const stride = easing ? (u.stride ?? 0) + (goal - (u.stride ?? 0)) * Math.min(1, dt * 6) : goal;
   u.stride = stride > 0.01 ? stride : 0;
   // (breaking into a run lengthens the steps from here on, not the ones already taken)
   const phase = (pace) => gaitPhase(ped.phase, mesh.scale.y, u.step, pace);
   if (!easing) u.shift = 0;
-  else if (run !== u.run) u.shift = (u.shift ?? 0) + phase(u.run ?? 0) - phase(run);
+  else if (dt > 0 && run !== u.run) u.shift = (u.shift ?? 0) + phase(u.run ?? 0) - phase(run);
   u.run = run;
   const phi = phase(run) + (u.shift ?? 0);
-  poseTrunk(u, phi, run, down, (rain || cold) && !umbrellaUp && !down ? 1 : 0, Number.isFinite(t) ? t : 0);
+  poseTrunk(u, phi, run, down, (rain || cold) && !umbrellaUp && !down ? 1 : 0, t);
   poseHead(u, ped, { moving, down, kerb, umbrellaUp, t, quick: easing ? Math.min(1, dt * 7) : 1 });
   for (const arm of u.arms) poseArm(mesh, arm, { phi, run, down, umbrellaUp, t });
 }
@@ -239,7 +241,7 @@ function poseHead(u, ped, { moving, down, kerb, umbrellaUp, t, quick }) {
   const phone = onPhone(u, umbrellaUp) && !kerb;
   let turn = 0;
   if (moving) turn = glance(ped);
-  else if (!phone && Number.isFinite(t)) turn = lookAbout(kerb ? t * 2.1 : t, u.idle ?? 0) * (kerb ? 1.25 : 1);
+  else if (!phone) turn = lookAbout(kerb ? t * 2.1 : t, u.idle ?? 0) * (kerb ? 1.25 : 1);
   turn = u.look = lerp(u.look ?? 0, turn, quick);
   const level = 1 - 0.35 * Number(!moving);
   neck.rotation.set(

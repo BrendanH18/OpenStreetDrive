@@ -195,7 +195,7 @@ The planner validates control laws and predictions before offering a manoeuvre. 
 191. Trace summaries total counted calls and their input tokens, output tokens and cost. Validated by: `scripts/test_5k_planning_trace.mjs`.
 192. Trace summaries count calls with unknown cost separately from those with zero cost. Validated by: `scripts/test_5k_planning_trace.mjs`.
 193. An invalid motion is rejected even when a decision model also omitted its vector. Validated by: `scripts/test_5k_planning_trace.mjs`.
-194. Fallback status from a driver increments the same violation counter as other fallbacks. Validated by: `scripts/test_5k_planning_trace.mjs`.
+194. A driver-reported fallback counts once in `decidedBy.fallback` and adds no audit violation. Failed calls and invalid vectors increment `world.violations.fallbacks`. Validated by: `scripts/test_5k_planning_trace.mjs`.
 195. Malformed output-token counts are sanitized while older results can omit the metric. Validated by: `scripts/test_5k_planning_trace.mjs`.
 196. An empty reroute option list cannot install an undefined route. Validated by: `scripts/test_5k_planning_trace.mjs`.
 197. Trace distinguishes a declined vector that Rules replaced from a candidate outside the offered set. Validated by: `scripts/test_5k_planning_trace.mjs`.

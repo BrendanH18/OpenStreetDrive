@@ -14,6 +14,7 @@ const { buildStreetLights } = await import("../static/js/render/citylights.js");
 const { setLodScale } = await import("../static/js/render/lod.js");
 const { buildSurroundings } = await import("../static/js/render/surroundings.js");
 // 1. The table: only Low, and nothing a driver has to see.
+assert.equal(KEEP_M, 40, "the first 40 m keep their detail");
 assert.equal(farDetail("high"), null);
 assert.equal(farDetail("ultra"), null);
 assert.equal(farDetail("toString"), null);
@@ -262,10 +263,7 @@ for (const multi of [true, false]) {
     ];
     for (const [x, half, height] of boxes) b.box(x, 0, 1, 0, half, half, 0, height);
     const geometry = b.toGeometry();
-    const dropped = geometry.userData.near.reduce((n, [from, to]) => n + to - from, 0);
-    assert.equal(dropped, 5 * 6, "only the post's faces");
-    const { near } = geometry.userData;
-    assert.deepEqual(near, [[30, 60]], "as one range of drawn corners");
+    assert.deepEqual(geometry.userData.near, [[30, 60]], "only the post's faces, as one range of drawn corners");
     // (a thin part that must not vanish keeps the side a viewer sees)
     const rail = Object.assign(new Builder({ colors: true }), { thin: 0.2 });
     rail.box(0, 0, 0.6, 0.8, 1, 0.02, 1, 1.05, null, { bottom: true, face: [0.8, -0.6] });
@@ -292,19 +290,27 @@ for (const multi of [true, false]) {
   const at = (x, y = 3) => {
     camera.position.set(x, y, 0);
     near.update(camera);
-    const { count: drawn } = geometry.drawRange;
-    return [...geometry.getIndex().array.slice(0, drawn)].filter((_, i) => i % 3 === 0).map((corner) => corner / 3);
+    const { start, count: drawn } = geometry.drawRange;
+    const corners = geometry.getIndex().array.subarray(start, start + drawn);
+    const shown = new Set();
+    for (let i = 0; i < drawn; i += 3) {
+      const first = corners[i];
+      assert.ok(first % 3 === 0 && first < count * 3 && corners[i + 1] === first + 1 && corners[i + 2] === first + 2);
+      shown.add(first / 3);
+    }
+    assert.equal(shown.size * 3, drawn, "each ground triangle drawn once");
+    return shown;
   };
   const [inward, outward] = FAR_DETAIL.low.ground;
   for (const x of [0, 300, 302, 310, 600, 20]) {
-    const shown = new Set(at(x));
+    const shown = at(x);
     for (let i = 0; i < count; i++) {
       const away = Math.abs(i * 5 - x);
       if (away < inward - 4) assert.ok(shown.has(i), `${away} m away shows from ${x}`);
       if (away > outward + 4) assert.ok(!shown.has(i), `${away} m away does not show from ${x}`);
     }
   }
-  assert.ok(at(500, 48).length > 3 * at(500).length, "a camera high above sees four times as far");
+  assert.ok(at(500, 48).size > 3 * at(500).size, "a camera high above sees four times as far");
   near.setFarDetail(null);
   near.update(camera);
   assert.equal(geometry.getIndex(), null);
@@ -317,11 +323,14 @@ for (const multi of [true, false]) {
   const { createCarMesh } = await import("../static/js/render/cars.js");
   const { TrafficCarBatches } = await import("../static/js/render/traffic-cars.js");
   const { retireActor } = await import("../static/js/render/actor-resources.js");
+  const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
   const [inward, outward] = FAR_DETAIL.low.traffic;
   for (const multiDraw of [true, false]) {
     let asked = 0;
     const eye = new THREE.PerspectiveCamera();
-    const traffic = new TrafficCarBatches(new THREE.Scene(), {
+    eye.layers.enable(MIRROR_SKIP_LAYER); // contact shadows belong to the main camera
+    const scene = new THREE.Scene();
+    const traffic = new TrafficCarBatches(scene, {
       multiDraw,
       camera: eye,
       farRange: () => {
@@ -330,40 +339,56 @@ for (const multi of [true, false]) {
       },
     });
     const car = createCarMesh(0xf0f0f0, "car_1");
+    scene.add(car);
+    car.rotation.y = 0.4;
     const { body, blob, wheels } = car.userData;
     const worn = [...body.children, ...wheels.map(({ wheel }) => wheel)];
+    const parts = [...worn.filter((part) => part.isMesh && !part.material.transparent), blob];
+    for (const part of parts) part.visible = true; // include the switchable lamps
     const shapes = () => worn.map((part) => part.geometry.id).join();
     const own = shapes();
-    const drawn = new Set();
-    if (multiDraw)
-      for (const way of ["addPart", "addTinted", "addTail"]) {
-        const own = traffic.multi[way];
-        traffic.multi[way] = function (part, ...rest) {
-          drawn.add(part);
-          return own.call(this, part, ...rest);
-        };
-      }
-    const missing = () =>
-      multiDraw
-        ? [...body.children.filter((part) => part.isMesh && !part.material.transparent), blob]
-            .filter((part) => !drawn.has(part))
-            .map((part) => part.name)
-        : [];
-    const at = (x) => {
-      drawn.clear();
+    const submitted = new Set();
+    if (multiDraw) {
+      const add = traffic.multi.addPart;
+      traffic.multi.addPart = function (part, ...rest) {
+        submitted.add(part);
+        return add.call(this, part, ...rest);
+      };
+    }
+    const pose = (matrix) => matrix.elements.map(Math.fround).join();
+    const at = (x, far) => {
+      submitted.clear();
       car.position.x = x;
+      car.updateMatrixWorld();
+      const expected = parts.map((part) => pose(part.matrixWorld));
       traffic.add(car);
       traffic.flush();
-      return shapes() === own;
+      assert.equal(shapes() !== own, far, `cheaper body at ${x} m`);
+      if (multiDraw) {
+        const missing = parts.filter((part) => !submitted.has(part)).map((part) => part.name);
+        assert.deepEqual(missing, far ? ["brightwork"] : [], "parts submitted before culling");
+      } else {
+        const drawn = [];
+        scene.traverseVisible((mesh) => {
+          if (!mesh.isMesh || !mesh.layers.test(eye.layers) || mesh.material.visible === false) return;
+          if (!mesh.isInstancedMesh) drawn.push([mesh.geometry.id, pose(mesh.matrixWorld)]);
+          else {
+            const matrix = new THREE.Matrix4();
+            for (let i = 0; i < mesh.count; i++) {
+              mesh.getMatrixAt(i, matrix);
+              drawn.push([mesh.geometry.id, pose(matrix.premultiply(mesh.matrixWorld))]);
+            }
+          }
+        });
+        assert.deepEqual(drawn.sort(), parts.map((part, i) => [part.geometry.id, expected[i]]).sort(), "visible poses");
+      }
     };
-    assert.ok(at(outward - 1), "its own body up to the limit");
-    assert.deepEqual(missing(), []);
-    assert.ok(!at(outward + 1), "the cheaper one past it");
-    assert.deepEqual(missing(), multiDraw ? ["brightwork"] : [], "only its chrome trim is left out");
-    assert.ok(!at(inward + 1), "hysteresis");
-    assert.ok(at(inward - 1), "its own body again");
+    at(outward - 1, false);
+    at(outward + 1, true);
+    at(inward + 1, true); // hysteresis
+    at(inward - 1, false);
     // (the far shapes belong to every car of the style, so one that leaves must not free them)
-    at(outward + 1);
+    at(outward + 1, true);
     let freed = 0;
     const swapped = worn.filter((part) => part.userData.ownShape && part.geometry !== part.userData.ownShape);
     assert.equal(swapped.length, 3 + wheels.length, "body, windows, trim and wheels");

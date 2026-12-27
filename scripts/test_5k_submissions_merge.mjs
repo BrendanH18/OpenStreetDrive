@@ -1,31 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
 import { ModelRecording } from "../static/js/brain/recording.js";
+import { fails as expect, jsonFixtureWriter, submissionCli as run } from "./check_support.mjs";
 import { benchRouteFingerprint } from "./run_manifest.mjs";
 import { readArtifactJson } from "./recording_artifacts.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "jev-tape-merge-"));
-const run = (script, ...args) =>
-  spawnSync(
-    process.execPath,
-    ["--experimental-default-type=module", fileURLToPath(new URL(script, import.meta.url)), ...args],
-    { encoding: "utf8", timeout: 5000 },
-  );
-const save = (name, value) => {
-  const path = join(dir, name);
-  const text = JSON.stringify(value);
-  writeFileSync(path, name.endsWith(".gz") ? gzipSync(text) : text);
-  return path;
-};
-const expect = (result, pattern) => {
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, pattern);
-};
+const save = jsonFixtureWriter(dir);
 const output = join(dir, "arena.json.gz");
 const merge = (...parts) => run("merge_recordings.mjs", "--out", output, ...parts);
 
@@ -77,6 +60,8 @@ const common = (part, saved_at) => ({
   manifest: {
     source_commit: commit,
     source_dirty: false,
+    engine_version: "node-22",
+    prompt_hash: "original",
     cost_usd: 0.01,
     maps: { kitsilano: { fingerprint: "map" } },
     suite: {
@@ -205,6 +190,13 @@ try {
     ],
     [
       (r) => {
+        r.header.manifest.maps.kitsilano.pack_version = "6";
+        r.results.c.pack = "7";
+      },
+      /pack version/,
+    ],
+    [
+      (r) => {
         r.results.c.track = "open";
       },
       /different track/,
@@ -301,6 +293,13 @@ try {
     ],
     [
       (r) => {
+        r.manifest.maps.kitsilano.pack_version = "6";
+        r.config.pack = "7";
+      },
+      /report, tape and manifest disagree/,
+    ],
+    [
+      (r) => {
         r.manifest.suite.route_sha = "different";
       },
       /part-bad\.json: a part generated/,
@@ -311,11 +310,14 @@ try {
   }
   const combined = mergeBench(one, two);
   assert.equal(combined.status, 0, combined.stderr);
-  assert.equal(readArtifactJson(benchOutput).saved_at, "2026-11-21T09:00:00-02:00");
-  assert.equal(readArtifactJson(benchTape).header.recorded_at, "2026-11-21T10:00:00Z");
-  assert.equal(readArtifactJson(benchOutput).results[0].id, "s1-1");
+  const report = readArtifactJson(benchOutput);
+  const { header } = readArtifactJson(benchTape);
+  assert.equal(report.saved_at, "2026-11-21T09:00:00-02:00");
+  assert.equal(header.recorded_at, "2026-11-21T10:00:00Z");
+  assert.equal(report.manifest.prompt_hash, "original");
+  assert.equal(header.manifest.engine_version, "node-22");
+  assert.equal(report.results[0].id, "s1-1");
   expect(mergeBench(one, two), /must be new/);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
-console.log("Arena and benchmark merge preflight, ordering and preservation passed.");

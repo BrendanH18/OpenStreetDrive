@@ -9,6 +9,8 @@
 //   const f = await import(new URL("js/brain/flag-exposure.js", document.baseURI));
 //   f.flagRates(trace.entries()); console.log(f.flagReportMarkdown(trace.entries()))
 
+import { round } from "../map/report-units.js";
+import { csvCell, executedPrediction, requireEntries } from "./decision-trace.js";
 import { flagText } from "./tracks.js";
 
 // The default cadence of a decision (brain/brain.js: 250 ms with a hazard, 650 ms without): how long the
@@ -17,20 +19,7 @@ export const LAST_DECISION_HOLD_MS = 250;
 export const FLAG_COST_VERSION = 1;
 
 const finite = Number.isFinite;
-const round = (value, places = 2) => {
-  const scale = 10 ** places;
-  return finite(value) ? Math.round(value * scale) / scale : null;
-};
 
-function requireEntries(entries, what) {
-  if (!Array.isArray(entries))
-    throw new TypeError(`${what} takes a decision trace's entries (trace.entries(), or a saved export's entries)`);
-  for (const [i, entry] of entries.entries())
-    if (!entry || typeof entry !== "object" || !Array.isArray(entry.predictions) || !Array.isArray(entry.offered))
-      throw new TypeError(`${what}: entry ${i} is not a decision trace entry (it has no predictions or offer)`);
-  return entries;
-}
-const executedPrediction = (entry) => entry.predictions.find((p) => p.id === entry.executedId) ?? null;
 // (a flagged manoeuvre chosen to go on with; a stop answer brakes instead and is none: brain/brain.js apply)
 const flaggedChoiceOf = (entry) => {
   const ran = entry.motion === "stop" ? null : executedPrediction(entry);
@@ -218,22 +207,19 @@ export function flagCost(entries, { weights = {}, perSpell = 0 } = {}) {
   for (const [check, weight] of Object.entries(weights))
     if (!finite(weight) || weight < 0) throw new RangeError(`flagCost weight for ${check} must be 0 or more`);
   if (!finite(perSpell) || perSpell < 0) throw new RangeError("flagCost perSpell must be 0 or more");
-  const byCheck = {};
+  const costs = new Map();
   let total = 0;
   const spells = flagExposures(entries);
   for (const spell of spells) {
     const weight = Object.hasOwn(weights, spell.check) ? weights[spell.check] : 1;
     const cost = (spell.heldMs / 1000) * weight + perSpell;
-    byCheck[spell.check] = round((byCheck[spell.check] ?? 0) + cost, 4);
+    costs.set(spell.check, (costs.get(spell.check) ?? 0) + cost);
     total += cost;
   }
+  const byCheck = Object.fromEntries([...costs].map(([check, cost]) => [check, round(cost, 4)]));
   return { version: FLAG_COST_VERSION, spells: spells.length, cost: round(total, 4), byCheck };
 }
 
-const csvCell = (value) => {
-  const text = value === null || value === undefined ? "" : String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-};
 export const FLAG_CSV_COLUMNS = Object.freeze([
   "check",
   "fromSequence",
@@ -304,7 +290,8 @@ export class FlagWatch {
 
   note() {
     const world = this.#world;
-    const c = this.#autopilot.enabled === false ? null : this.#autopilot.executing?.candidate;
+    const { enabled, executing, lastDecision } = this.#autopilot;
+    const c = enabled === false || lastDecision?.motion === "stop" ? null : executing?.candidate;
     const check = c?.flagged === true && typeof c.reject === "string" ? c.reject : null;
     const now = world.violations;
     // (the counters that rose this step go to every spell still open or within its time after)

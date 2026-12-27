@@ -10,7 +10,7 @@
 import { projectPoint } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { frontWithin, laneScenario, pick, preferStreet, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "crossing-guard",
@@ -26,7 +26,7 @@ export const challenge = {
   street: "Rue Berri",
   description: "A guard and three children are waiting at the marked crosswalk on Rue Berri beside the school.",
   lesson:
-    "Slow on the approach, then stop before the crosswalk when the guard raises the STOP sign. Wait until the guard and every child reach the far sidewalk before moving.",
+    "Slow on the approach, then stop before the crosswalk when the guard raises the STOP paddle. Wait until every child and the guard are off the road and the guard lowers the paddle.",
 };
 
 const GUARD_AHEAD_M = 95,
@@ -59,9 +59,7 @@ function guardChallengeSites(map, street) {
     sites.sort((a, b) => String(a.guard.crosswalk).localeCompare(String(b.guard.crosswalk)));
     guardSiteCache.set(map, sites);
   }
-  const sites = guardSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(guardSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>

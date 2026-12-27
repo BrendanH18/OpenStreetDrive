@@ -8,7 +8,7 @@
 export const MESSAGES = Object.freeze({
   // The spoken status (K)
   "status.none": "No driving status yet.",
-  "status.speed": "{speed} kilometres per hour",
+  "status.speed": "{speed} {unit}",
   "status.reverse": " in reverse",
   "status.limit": ", limit {limit}",
   "status.over": ", over the limit",
@@ -68,7 +68,7 @@ export const MESSAGES = Object.freeze({
   "caption.shutter": "Camera shutter",
   "caption.tyres": "Tyres squealing",
   // Spoken guidance
-  "guide.turn": "In {distance} metres, {instruction}",
+  "guide.turn": "In {distance}, {instruction}",
   "guide.turnNow": "{instruction} now",
   "guide.limit": "Speed limit {limit}",
   "guide.autopilot.on": "Autopilot driving",

@@ -109,7 +109,7 @@ def _event_frequency(rows):
         if log is None:
             continue
         measured += 1
-        capped += outcomes.event_log_capped(log)
+        capped += outcomes.event_log_capped(row, log)
         types = [event["type"] for event in log]
         occurrences.update(types)
         routes.update(set(types))
@@ -130,9 +130,10 @@ def _events_by_field(rows, *, kind, field):
         if events is None:
             continue
         measured += 1
-        capped += outcomes.event_log_capped(events)
+        capped += outcomes.event_log_capped(row, events)
+        event_type = "collisions" if kind == "collision" and outcomes.arena_trace(row) else kind
         for event in events:
-            if event["type"] == kind:
+            if event["type"] == event_type:
                 label = event.get(field)
                 if isinstance(label, str) and label.strip():
                     keys[label] += 1
@@ -148,9 +149,15 @@ def _events_by_field(rows, *, kind, field):
 
 def _collision_log_gap(row):
     log, count = outcomes.events(row), profiles.measurement(row, "collisions")
-    if log is None or count is None or outcomes.event_log_capped(log):
+    if log is None or count is None or outcomes.event_log_capped(row, log):
         return None
-    retained = sum(e["type"] == "collision" for e in log)
+    if outcomes.arena_trace(row):
+        increments = [e.get("count") for e in log if e["type"] == "collisions"]
+        if any(type(n) is not int or n < 1 for n in increments):
+            return None
+        retained = sum(increments)
+    else:
+        retained = sum(e["type"] == "collision" for e in log)
     return {"counter": count, "retained": retained} if count != retained else None
 
 
@@ -193,7 +200,7 @@ def _event_log_presence(rows):
     for row in rows:
         log = outcomes.events(row)
         if log is not None:
-            status = "capped" if outcomes.event_log_capped(log) else "empty" if not log else "present"
+            status = "capped" if outcomes.event_log_capped(row, log) else "empty" if not log else "present"
         else:
             status = "malformed" if "events" in row else "absent"
         statuses[status] += 1
@@ -218,6 +225,9 @@ def _audit_presence(rows):
 
 
 def _event_after_end(row):
+    # Arena at_s uses the world clock, which can start ahead of the elapsed drive clock.
+    if outcomes.arena_trace(row):
+        return None
     elapsed, log = profiles.measurement(row, "time_s"), outcomes.events(row)
     if elapsed is None or log is None:
         return None

@@ -15,7 +15,8 @@ export class StepProfiler {
   #steps = 0;
   #stepMs = 0;
   #maxStepMs = 0;
-  #entries = new Map(); // "stage|feature" -> { stage, feature, calls, ms, maxMs }
+  #stages = new Map();
+  #features = new Map();
 
   constructor({ now = defaultClock } = {}) {
     if (typeof now !== "function") throw new TypeError("StepProfiler clock must be a function returning milliseconds");
@@ -31,9 +32,26 @@ export class StepProfiler {
   // Count `ms` against a stage (and the registered feature whose hook it was, or null).
   add(stage, feature, ms) {
     if (typeof stage !== "string" || !stage) throw new TypeError("StepProfiler stage must be a name");
-    const key = `${stage}|${feature ?? ""}`;
-    let entry = this.#entries.get(key);
-    if (!entry) this.#entries.set(key, (entry = { stage, feature: feature ?? null, calls: 0, ms: 0, maxMs: 0 }));
+    let total = this.#stages.get(stage);
+    if (!total) {
+      total = { stage, feature: null, calls: 0, ms: 0, maxMs: 0, step: -1, first: feature, callMs: 0 };
+      this.#stages.set(stage, total);
+    }
+    // A slot runs each hook once. Repeating its first phase also starts a new call when profiling
+    // decisions alone, without stepWorld calling endStep.
+    if (total.step !== this.#steps || total.first === feature) {
+      total.step = this.#steps;
+      total.first = feature;
+      total.calls++;
+      total.callMs = 0;
+    }
+    total.callMs += ms;
+    total.ms += ms;
+    if (total.callMs > total.maxMs) total.maxMs = total.callMs;
+    if (!feature) return;
+    const key = `${stage}|${feature}`;
+    let entry = this.#features.get(key);
+    if (!entry) this.#features.set(key, (entry = { stage, feature, calls: 0, ms: 0, maxMs: 0 }));
     entry.calls++;
     entry.ms += ms;
     if (ms > entry.maxMs) entry.maxMs = ms;
@@ -61,7 +79,8 @@ export class StepProfiler {
     this.#steps = 0;
     this.#stepMs = 0;
     this.#maxStepMs = 0;
-    this.#entries.clear();
+    this.#stages.clear();
+    this.#features.clear();
   }
 
   // Each stage's time over the profiled steps, the costliest first: its share of the step time, the mean per
@@ -83,23 +102,14 @@ export class StepProfiler {
       perCallMs: round(ms / calls),
       maxMs: round(maxMs),
     });
-    const byStage = new Map();
-    for (const entry of this.#entries.values()) {
-      let s = byStage.get(entry.stage);
-      if (!s) byStage.set(entry.stage, (s = { stage: entry.stage, feature: null, calls: 0, ms: 0, maxMs: 0 }));
-      // (a stage's calls are counted once per step it ran in, from its core part or its first hook)
-      s.calls = Math.max(s.calls, entry.calls);
-      s.ms += entry.ms;
-      s.maxMs = Math.max(s.maxMs, entry.maxMs);
-    }
     const sorted = (list) => [...list].sort((a, b) => b.ms - a.ms).slice(0, top);
     return {
       steps,
       totalMs: round(total),
       meanStepMs: steps ? round(total / steps) : null,
       maxStepMs: round(this.#maxStepMs),
-      stages: sorted(byStage.values()).map(row),
-      features: sorted([...this.#entries.values()].filter((e) => e.feature)).map(row),
+      stages: sorted(this.#stages.values()).map(row),
+      features: sorted(this.#features.values()).map(row),
     };
   }
 }

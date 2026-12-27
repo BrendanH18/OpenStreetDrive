@@ -2,11 +2,13 @@
 // physics, traffic, planner or router, rerun suite seed 1 and compare with the newest committed run in
 // data/runs/). Used by `bench_node.mjs --baseline FILE|newest`.
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
-import { basename, join } from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { markdownTable } from "../static/js/bench/report.js";
 import { isMain, jsonDifferences, readJson } from "./cli_tools.mjs";
+import { reportKind, stopReason } from "./compare_runs.mjs";
+import { benchSelectionIssue, checkoutGitEnvironment } from "./run_manifest.mjs";
 
 export const RUNS = fileURLToPath(new URL("../data/runs/", import.meta.url));
 const RUN_NAME = /^\d{8}-\d{6}-[a-z0-9]+\.json$/;
@@ -23,92 +25,92 @@ export function conditionDifferences(baseline, config) {
   return differ;
 }
 
-function usable(run) {
-  return (
-    run?.config &&
-    typeof run.config === "object" &&
-    Array.isArray(run.results) &&
-    run.results.length > 0 &&
-    !run.stopped &&
-    run.results.every((result) => typeof result?.id === "string")
-  );
+// A named baseline or repeat may cover a deliberate selection. The generated count can be
+// smaller than config.count, which is only the number of routes requested.
+export function completeBenchmark(run) {
+  if (reportKind(run) !== "bench" || !run.results.length || stopReason(run) !== null || run.complete === false)
+    return false;
+  const ids = new Set();
+  for (const result of run.results) {
+    if (!result.id.trim() || ids.has(result.id) || typeof result.pass !== "boolean") return false;
+    ids.add(result.id);
+  }
+  for (const count of [run.config.completed, run.summary?.scenarios])
+    if (count !== undefined && count !== ids.size) return false;
+  const suite = run.manifest?.suite;
+  if (!suite) return !run.manifest?.format;
+  if (suite.kind !== undefined && suite.kind !== "bench") return false;
+  const selected = suite.ids === undefined && !suite.only ? suite.generated_ids : suite.ids;
+  const generated = suite.generated_ids === undefined ? selected : suite.generated_ids;
+  if (benchSelectionIssue({ ...suite, ids: selected }, generated)) return false;
+  return selected.length === ids.size && selected.every((id) => ids.has(id));
 }
 
-// The runs in `directory` that git tracks: data/runs/ is gitignored, so an ordinary local run lands
-// there too, and only a committed run is the reference (as build_results.py's committed_runs). Null
-// outside a git checkout (a release archive), where every run there is what was shipped.
-function trackedRuns(directory) {
+// Read the blobs listed by one HEAD tree, even if the index or working copy has changed.
+// Only a release archive without Git metadata uses the shipped files instead.
+function committedRuns(directory) {
+  const projectRuns = resolve(directory) === resolve(RUNS);
+  let root = projectRuns ? resolve(RUNS, "../..") : resolve(directory);
+  while (!lstatSync(join(root, ".git"), { throwIfNoEntry: false })) {
+    if (projectRuns || root === dirname(root)) return null;
+    root = dirname(root);
+  }
+  const env = checkoutGitEnvironment();
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 8 * 1024 ** 2 });
+  const prefix = relative(root, directory).split(sep).join("/");
+  const listing = git("ls-tree", "-z", "HEAD", "--", prefix ? `${prefix}/` : ".").toString();
+  const blobs = new Map();
+  for (const entry of listing.split("\0")) {
+    const match = /^100\d{3} blob ([0-9a-f]+)\t(.+)$/.exec(entry);
+    if (match) blobs.set(basename(match[2]), match[1]);
+  }
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  return {
+    files: [...blobs.keys()],
+    read: (file) => JSON.parse(decoder.decode(git("cat-file", "blob", blobs.get(file)))),
+  };
+}
+
+function* eligibleBaselines({ directory = RUNS, committed = resolve(directory) === resolve(RUNS) } = {}) {
+  const archive = committed ? committedRuns(directory) : null;
+  let files;
   try {
-    const out = execFileSync("git", ["ls-files", "-z", "--", "."], {
-      cwd: directory,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    return new Set(
-      out
-        .toString()
-        .split("\0")
-        .filter(Boolean)
-        .map((path) => basename(path)),
-    );
+    files = archive?.files ?? readdirSync(directory);
   } catch {
-    return null;
+    return;
+  }
+  for (const file of files
+    .filter((name) => RUN_NAME.test(name))
+    .sort()
+    .reverse()) {
+    const path = join(directory, file);
+    let run;
+    try {
+      run = archive ? archive.read(file) : readJson(path);
+    } catch {
+      continue;
+    }
+    if (completeBenchmark(run) && !run.manifest?.suite?.only) yield { path, run };
   }
 }
 
 // The newest complete saved run (by its timestamped name) with the same conditions, or null. Under
 // data/runs/ (the default) only committed runs count; `committed: false` takes every run there.
-export function findBaseline(config, { directory = RUNS, committed = directory === RUNS } = {}) {
-  let files;
-  try {
-    files = readdirSync(directory);
-  } catch {
-    return null;
-  }
-  const tracked = committed ? trackedRuns(directory) : null;
-  if (tracked) files = files.filter((name) => tracked.has(name));
-  for (const file of files
-    .filter((name) => RUN_NAME.test(name))
-    .sort()
-    .reverse()) {
-    let run;
-    try {
-      run = readJson(join(directory, file));
-    } catch {
-      continue;
-    }
-    // (a partial run, `--only` and the like, is never the newest full baseline)
-    if (usable(run) && !run.manifest?.suite?.only && !conditionDifferences(run.config, config).length)
-      return { path: join(directory, file), run };
-  }
+export function findBaseline(config, options) {
+  for (const baseline of eligibleBaselines(options))
+    if (!conditionDifferences(baseline.run.config, config).length) return baseline;
   return null;
 }
 
 // When no saved run matches: the newest complete committed run that differs from `config` in the
 // fewest conditions, with those conditions, so the message says what to change (or what is missing).
 // Null when there is no complete run at all.
-export function nearestBaseline(config, { directory = RUNS, committed = directory === RUNS } = {}) {
-  let files;
-  try {
-    files = readdirSync(directory);
-  } catch {
-    return null;
-  }
-  const tracked = committed ? trackedRuns(directory) : null;
-  if (tracked) files = files.filter((name) => tracked.has(name));
+export function nearestBaseline(config, options) {
   let best = null;
-  for (const file of files
-    .filter((name) => RUN_NAME.test(name))
-    .sort()
-    .reverse()) {
-    let run;
-    try {
-      run = readJson(join(directory, file));
-    } catch {
-      continue;
-    }
-    if (!usable(run) || run.manifest?.suite?.only) continue;
+  for (const { path, run } of eligibleBaselines(options)) {
     const differ = conditionDifferences(run.config, config);
-    if (!best || differ.length < best.differ.length) best = { path: join(directory, file), differ };
+    if (!best || differ.length < best.differ.length) best = { path, differ };
   }
   return best;
 }
@@ -116,7 +118,7 @@ export function nearestBaseline(config, { directory = RUNS, committed = director
 // Read a named baseline and check it was run under these conditions.
 export function readBaseline(path, config) {
   const run = readJson(path);
-  if (!usable(run)) throw new Error(`${path} is not a complete saved benchmark run.`);
+  if (!completeBenchmark(run)) throw new Error(`${path} is not a complete saved benchmark run.`);
   const differ = conditionDifferences(run.config, config);
   if (differ.length) throw new Error(`${path} was run under other conditions (${differ.join(", ")}).`);
   return { path, run };
@@ -129,6 +131,8 @@ export function readBaseline(path, config) {
 export function baselineComparison({ path, run }, results, { comparable, canonicalJson, limit = 12, expected = null }) {
   const saved = new Map(run.results.map((result) => [result.id, result]));
   const driven = new Set(results.map((result) => result.id));
+  if (saved.size !== run.results.length || driven.size !== results.length)
+    throw new Error("Cannot compare benchmark runs with duplicate route IDs.");
   const wanted = expected ? new Set(expected) : null;
   const missing = [...saved.keys()]
     .filter((id) => !driven.has(id) && (!wanted || wanted.has(id)))
@@ -174,7 +178,7 @@ async function main(argv) {
     return argv.includes("--help") || argv.includes("-h") ? 0 : 2;
   }
   const report = readJson(paths[0]);
-  if (!usable(report)) throw new Error(`${paths[0]} is not a complete saved benchmark run.`);
+  if (!completeBenchmark(report)) throw new Error(`${paths[0]} is not a complete saved benchmark run.`);
   const baseline = findBaseline(report.config);
   if (!baseline) {
     const near = nearestBaseline(report.config);
@@ -184,7 +188,12 @@ async function main(argv) {
     return 2;
   }
   const { canonicalJson, comparableResult } = await import("../static/js/brain/recording.js");
-  const comparison = baselineComparison(baseline, report.results, { comparable: comparableResult, canonicalJson });
+  const suite = report.manifest?.suite;
+  const comparison = baselineComparison(baseline, report.results, {
+    comparable: comparableResult,
+    canonicalJson,
+    expected: suite?.only ? suite.ids : null,
+  });
   if (markdown) {
     process.stdout.write(
       markdownTable(

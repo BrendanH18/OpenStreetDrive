@@ -27,7 +27,7 @@ float personNoise( vec3 p ) {
 float personBand( float at, float every, float share ) {
 	float w = max( fwidth( at ) / every, 1e-4 );
 	float d = abs( fract( at / every ) - 0.5 ) * 2.0;
-	return mix( smoothstep( share + w, share - w, d ), share, smoothstep( 0.4, 1.2, w ) );
+	return mix( 1.0 - smoothstep( share - w, share + w, d ), share, smoothstep( 0.4, 1.2, w ) );
 }
 vec3 personBump( vec3 at, vec3 n, float h ) {
 	vec3 sx = dFdx( at ), sy = dFdy( at );

@@ -1,4 +1,4 @@
-"""Publish map cache files only once their contents are complete."""
+"""Read map caches and publish files only once their contents are complete."""
 
 from __future__ import annotations
 
@@ -63,6 +63,18 @@ def read_layer(
     except (OSError, ValueError, RecursionError) as err:
         log(f"map: ignoring invalid layer {path.name} ({err})")
         return None
+
+
+def layer_input(load_layer, bbox, maps_dir, force, log, load_osm):
+    """Return (cached layer, raw OSM), reading the source only for a rebuild."""
+    cached = None if force else load_layer(bbox, maps_dir, log=log)
+    if cached is not None:
+        return cached, None
+    if load_osm is not None:
+        return None, load_osm()
+    from .fetch import read_cached_osm
+
+    return None, read_cached_osm(bbox, maps_dir, log)
 
 
 def write_bytes(path: Path, data: bytes, *, replace: bool = True) -> None:

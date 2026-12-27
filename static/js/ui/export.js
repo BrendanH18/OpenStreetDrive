@@ -32,6 +32,6 @@ export function downloadCsv(filename, headers, rows) {
   downloadFile(filename, csvText(headers, rows), "text/csv;charset=utf-8");
 }
 
-export function downloadJson(filename, payload) {
-  downloadFile(filename, `${JSON.stringify(payload, null, 2)}\n`, "application/json;charset=utf-8");
+export function downloadJson(filename, payload, indent = 2) {
+  downloadFile(filename, `${JSON.stringify(payload, null, indent)}\n`, "application/json;charset=utf-8");
 }

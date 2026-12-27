@@ -93,8 +93,8 @@ export function leafLitter(spots, forms) {
         a1 = ((i + 1) / SEG) * Math.PI * 2;
       for (const [x, y, d] of [
         [t.x, t.y, 0],
-        [t.x + Math.cos(a1) * r, t.y + Math.sin(a1) * r, 1],
         [t.x + Math.cos(a0) * r, t.y + Math.sin(a0) * r, 1],
+        [t.x + Math.cos(a1) * r, t.y + Math.sin(a1) * r, 1],
       ]) {
         pos.push(x, 0, -y);
         col.push(color.r, color.g, color.b);
@@ -112,7 +112,6 @@ export function leafLitter(spots, forms) {
       3,
     ),
   );
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   geo.setAttribute("aLitter", new THREE.Float32BufferAttribute(centre, 2));
   geo.computeBoundingSphere();
@@ -345,7 +344,7 @@ function foliageShading(material) {
         `#include <common>
         varying float vEdge;
         // Snow lies along the middle of a bough's upper side, in clumps.
-        #define SNOW_TRACK (vMapUv.y > 0.5 ? (gl_FrontFacing ? 1.1 : 0.35) * smoothstep(0.5, 0.2, abs(fract(vMapUv.x * ${TREE_COLUMNS.toFixed(1)}) - 0.5)) * (0.4 + 1.2 * snowNoise(snowAt * 3.1)) : 1.0)`,
+        #define SNOW_TRACK (vMapUv.y > 0.5 ? (gl_FrontFacing ? 1.1 : 0.35) * (1.0 - smoothstep(0.2, 0.5, abs(fract(vMapUv.x * ${TREE_COLUMNS.toFixed(1)}) - 0.5))) * (0.4 + 1.2 * snowNoise(snowAt * 3.1)) : 1.0)`,
       )
       .replace(
         "#include <normal_fragment_begin>",

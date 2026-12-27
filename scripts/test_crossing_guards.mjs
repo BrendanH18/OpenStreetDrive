@@ -1,19 +1,14 @@
-// School crossing guards: which crosswalks get one and when, the guard waiting for children and a gap,
-// stepping out with the STOP sign, the children crossing and the guard walking back; traffic and
-// cyclists stopping short of the crosswalk and waiting until everyone is off the road; the driven car's
-// sensing, candidates and rejections; what models are told; the audit, coaching and the HUD; nothing
-// computed or drawn with the option off; checkpoints; and the "Stop for the guard" challenge with Rules and
-// the cautious agent.
-// node --experimental-default-type=module scripts/test_crossing_guards.mjs
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
+const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
+const { step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { mapClock } = await import("../static/js/sim/speed-zones.js");
 const { CrossingGuards, STOP_M, frontToCentre, guardNotice, guardSites } = await import(
@@ -28,42 +23,16 @@ const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
 const { CautiousAgent } = await import("../static/js/agents/cautious.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
+const { debriefModel, debriefText } = await import("../static/js/lab/debrief.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
+const { challengeDrive } = await import("./challenge_drives.mjs");
 const { cloneState, DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const MTL = load("bb9df59633e0"),
-  HFX = load("49db0d437c8c"),
-  KITS = load("623b012bc8b5");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const MTL = fixtureMap(names.montreal),
+  HFX = fixtureMap(names.halifax),
+  KITS = fixtureMap(names.kitsilano);
 const idle = { enabled: false, step() {} };
 const FRONT = CAR.length - CAR.rearOverhang;
 // Rue Berri, Montréal: one-way, one lane, 30 km/h, past École Louis-Hippolyte-Lafontaine (its school
@@ -91,7 +60,8 @@ function egoAt(world, front, v = 0, goal = 190) {
   world.placeOnLane(lane, front - FRONT);
   world.ego.v = v;
   world.route = new Route(routeFromLanes(MTL, [lane], front - FRONT, goal), MTL, world.ego.spec);
-  world.destination = world.route.polyline?.at(-1) ?? null;
+  world.destination = world.route.endPoint();
+  assert.equal(Route.distanceBetween(world.destination, pointAt(lane.pts, lane.cum, goal)), 0);
   world.route.project(world.ego.x, world.ego.y);
 }
 // A car (or a cyclist) on Rue Berri, its front `front` metres along, at `v`, going straight on.
@@ -119,13 +89,26 @@ function npcAt(_world, fleet, { front, v = 8, id = "car", bike = false }) {
 const centreS = (o) => projectPoint(BERRI.pts, BERRI.cum, [o.x, o.y], null).s;
 const frontS = (o) => centreS(o) + (o.spec.length - o.spec.rearOverhang);
 const post = (world) => world.crossingGuards.posts.find((p) => p.cw.id === CW);
-const CW_S =
-  MTL.crosswalks.find((c) => c.id === CW) &&
-  projectPoint(BERRI.pts, BERRI.cum, [
-    MTL.crosswalks.find((c) => c.id === CW).x,
-    MTL.crosswalks.find((c) => c.id === CW).y,
-  ]).s;
+const crossing = MTL.crosswalks.find((c) => c.id === CW);
+const CW_S = crossing && projectPoint(BERRI.pts, BERRI.cum, [crossing.x, crossing.y]).s;
 const holding = (world, p) => p.paddleUp || world.crossingGuards.inRoad(p).length > 0;
+
+function checkReturn(p, kids) {
+  for (const kid of kids) {
+    const { lateral } = projectPoint(BERRI.pts, BERRI.cum, [kid.x, kid.y]);
+    assert.ok(!kid.guard && (kid.side > 0 ? lateral < BERRI.asphalt[0] : lateral > BERRI.asphalt[1]), kid.id);
+  }
+  assert.equal(p.kids.length, 0);
+  assert.ok(Math.hypot(p.guard.x - p.home[0], p.guard.y - p.home[1]) < 0.05, "guard back on the home sidewalk");
+  assert.ok(!p.paddleUp && p.guard.paddle === "down");
+}
+
+function checkTraffic(world) {
+  for (const n of world.npcs) {
+    const box = n.obb();
+    for (const p of world.crowd.list) assert.ok(!obbOverlap(box, p.obb()), `${n.id} hit ${p.id} at ${world.t} s`);
+  }
+}
 
 await test("posts: every marked crosswalk in a school zone, and no other; Rue Berri in Montréal and Trollope Street in Halifax, none in Kitsilano", () => {
   for (const [map, want] of [
@@ -200,19 +183,13 @@ await test("a crossing: the guard waits for the children and a gap, steps out wi
   );
   assert.equal(seen.size, 3, "all three crossed");
   assert.equal(kidsInRoadWhileDown, 0, "the sign is never down with a child in the road");
-  assert.ok(
-    downAt !== null && !g.onRoad(p, p.guard) && Math.hypot(p.guard.x - p.home[0], p.guard.y - p.home[1]) < 0.05,
-    "the guard lowers the sign back on the sidewalk",
-  );
+  assert.ok(downAt !== null && !g.onRoad(p, p.guard));
+  checkReturn(p, kids);
   assert.ok(upWithNobody > 0, "the sign stays up while the guard walks back, until the guard is off the road");
   assert.ok(ctx.world.guardsSeen, "a guard has worked");
-  assert.equal(p.kids.length, 0, "the children are the crowd's now");
-  for (const k of kids) assert.ok(!k.guard && k.home && k.path.length > 0, "walking off home along the far sidewalk");
+  for (const k of kids) assert.ok(k.home && k.path.length > 0, "walking off home along the far sidewalk");
   for (let i = 0; i < 60 * 40; i++) step(ctx);
-  assert.ok(
-    kids.every((k) => !ctx.world.crowd.list.includes(k)),
-    "and gone home",
-  );
+  assert.ok(kids.every((k) => !ctx.world.crowd.list.includes(k)));
 });
 
 await test("the gap: the guard does not step out in front of a car too close to stop comfortably, and does once it is by", () => {
@@ -222,15 +199,13 @@ await test("the gap: the guard does not step out in front of a car too close to 
   const p = post(ctx.world);
   const car = npcAt(ctx.world, ctx.fleet, { front: CW_S - 18, v: 8.3, id: "close" });
   ctx.world.crossingGuards.gather(p, { side: 1, count: 2 });
-  let outWhileClose = 0,
-    outAt = null;
-  for (let i = 0; i < 60 * 10 && outAt === null; i++) {
+  let passed = false;
+  for (let i = 0; i < 60 * 10 && !p.paddleUp; i++) {
+    if (ctx.fleet.vehicles.includes(car) && frontS(car) - car.spec.length > CW_S + 1.5) passed = true;
     step(ctx);
-    if (p.paddleUp) outAt = ctx.world.t;
-    if (p.paddleUp && ctx.fleet.vehicles.includes(car) && frontS(car) < CW_S + 2) outWhileClose++;
   }
-  assert.equal(outWhileClose, 0, "not while the car is coming up to the crosswalk");
-  assert.ok(outAt !== null && outAt < 4, `out once it was by (${outAt?.toFixed(1)} s)`);
+  assert.ok(passed, "the rear cleared the crosswalk centre by 1.5 m before the sign rose");
+  assert.ok(p.paddleUp && ctx.world.t < 4, `out once it was by (${ctx.world.t.toFixed(1)} s)`);
 });
 
 await test("the stopping gap uses the road's grip in snow", () => {
@@ -246,52 +221,43 @@ await test("the stopping gap uses the road's grip in snow", () => {
   setWeather("dry");
 });
 
-await test("traffic: a car and a cyclist coming up stop short of the crosswalk while the sign is up, and go on only once the guard and every child are off the road", () => {
-  const ctx = berri();
-  egoAt(ctx.world, 10, 0);
-  step(ctx);
-  const g = ctx.world.crossingGuards,
-    p = post(ctx.world);
-  g.gather(p, { side: 1, count: 4 });
-  const car = npcAt(ctx.world, ctx.fleet, { front: CW_S - 45, v: 8.3, id: "car" });
-  const bike = npcAt(ctx.world, ctx.fleet, { front: CW_S - 55, v: 4.5, id: "bike", bike: true });
-  let maxFront = { car: -Infinity, bike: -Infinity },
-    stoppedFor = { car: 0, bike: 0 },
-    wentOnAt = {},
-    clearAt = null,
-    collisions = 0;
-  for (let i = 0; i < 60 * 45; i++) {
+await test("traffic stops for the guard, including a cyclist alone or following a car, then goes on once clear", () => {
+  for (const following of [true, false]) {
+    const ctx = berri();
+    egoAt(ctx.world, 10);
     step(ctx);
-    collisions += ctx.world.events.filter((e) => e.type === "collision").length;
-    const hold = holding(ctx.world, p);
-    if (p.stops > 0 && !hold && clearAt === null) clearAt = ctx.world.t;
-    for (const [k, n] of [
-      ["car", car],
-      ["bike", bike],
-    ]) {
-      if (!ctx.fleet.vehicles.includes(n)) continue;
-      if (hold) {
-        maxFront[k] = Math.max(maxFront[k], frontS(n));
-        if (n.v < 0.2) stoppedFor[k] += 1 / 60;
+    const { world, fleet } = ctx,
+      p = post(world);
+    world.crossingGuards.gather(p, { side: 1, count: 4 });
+    if (following) npcAt(world, fleet, { front: CW_S - 35, v: 8.3 });
+    npcAt(world, fleet, { front: CW_S - (following ? 45 : 30), v: 4.5, id: "bike", bike: true });
+    const drivers = fleet.vehicles.map((n) => ({ n, stopped: 0, passed: null }));
+    assert.equal(drivers.length, following ? 2 : 1);
+    assert.equal(drivers.at(-1).n.kind, "bike");
+    let clearAt = null;
+    for (let i = 0; i < 60 * 45; i++) {
+      step(ctx);
+      checkTraffic(world);
+      const hold = holding(world, p);
+      if (p.stops && !hold) clearAt ??= world.t;
+      for (const driver of drivers) {
+        const { n } = driver;
+        if (!fleet.vehicles.includes(n)) continue;
+        const front = frontS(n);
+        if (hold) {
+          assert.ok(front <= CW_S - STOP_M + 0.5, `${n.id} only ${CW_S - front} m short`);
+          if (front > CW_S - 20 && n.v < 0.2) driver.stopped += 1 / 60;
+        }
+        if (front > CW_S && n.v > 1) driver.passed ??= world.t;
       }
-      if (!hold && wentOnAt[k] === undefined && p.stops > 0 && n.v > 1 && frontS(n) > CW_S) wentOnAt[k] = ctx.world.t;
+    }
+    assert.equal(p.stops, 1);
+    assert.equal(world.violations.collisions, 0);
+    for (const { n, stopped, passed } of drivers) {
+      assert.ok(stopped > 1, `${n.id} stood ${stopped.toFixed(1)} s`);
+      assert.ok(clearAt !== null && passed > clearAt, `${n.id} crossed at ${passed} s, clear at ${clearAt} s`);
     }
   }
-  assert.equal(p.stops, 1, "one crossing");
-  assert.ok(
-    maxFront.car <= CW_S - STOP_M + 0.5,
-    `the car's front at most ${(CW_S - maxFront.car).toFixed(2)} m short of the crosswalk's centre while the sign was up`,
-  );
-  assert.ok(
-    maxFront.bike <= CW_S - STOP_M + 0.5 || maxFront.bike < maxFront.car,
-    `the cyclist held back (${(CW_S - maxFront.bike).toFixed(2)} m short)`,
-  );
-  assert.ok(stoppedFor.car > 1, `the car stood ${stoppedFor.car.toFixed(1)} s`);
-  assert.ok(
-    clearAt !== null && wentOnAt.car > clearAt && wentOnAt.bike > clearAt,
-    `both went on (car ${wentOnAt.car?.toFixed(1)} s, cyclist ${wentOnAt.bike?.toFixed(1)} s) after the road was clear (${clearAt?.toFixed(1)} s)`,
-  );
-  assert.equal(collisions, 0);
 });
 
 await test("the driven car: crossing_guard sensing, the stop_for_crossing_guard candidate, and every candidate past the stop point rejected while the sign is up or anyone is in the road", () => {
@@ -373,22 +339,33 @@ await test("the driven car: crossing_guard sensing, the stop_for_crossing_guard 
 
 await test("too close to stop when the sign goes up: the car is not held, and the audit does not count it", () => {
   const ctx = berri();
-  egoAt(ctx.world, CW_S - 30, 0);
+  const { world } = ctx;
+  egoAt(world, 20);
   step(ctx);
-  const g = ctx.world.crossingGuards,
-    p = post(ctx.world);
-  g.gather(p, { side: 1, count: 1 });
-  p.held = true;
-  // (the car 7 m short of the stop point at 30 km/h, which needs 9.8 m at 3.5 m/s^2; the guard told to go)
-  egoAt(ctx.world, CW_S - STOP_M - 7, 8.3);
-  Object.assign(p, { held: false, phase: "out", paddleUp: true, stops: p.stops + 1 });
-  p.guard.paddle = "up";
-  ctx.world._road = ctx.world.roadInfo();
-  const snap = buildSnapshot(ctx.world);
+  const p = post(world);
+  world.crossingGuards.gather(p, { count: 1 });
+  step(ctx);
+  assert.ok(p.paddleUp);
+  // First seen 7 m short of the stop point at 30 km/h, needing 9.8 m at 3.5 m/s².
+  egoAt(world, CW_S - STOP_M - 7, 8.3);
+  world._road = world.roadInfo();
+  const notice = guardNotice(world);
+  assert.equal(notice?.stop, false);
+  assert.match(notice.text, /GO SLOWLY.*YIELD TO PEDESTRIANS/);
+  assert.equal(p.calls.size, 0, "reading the HUD did not decide the stop");
+  const snap = buildSnapshot(world);
   assert.ok(snap.crossing_guard && !snap.crossing_guard.wait && snap.crossing_guard.paddle === "up");
   assert.ok(situationClauses(snap).join(" ").includes("too close to stop"));
-  ctx.world.audit(1 / 60, ctx.world._road);
-  assert.equal([...ctx.world.guardCalls.values()][0]?.owed, false);
+  const score = new DriveScore(world, { title: "Rue Berri" });
+  for (let i = 0; i < 120 && world.ego.v > 0.4; i++) {
+    const road = step({ ...ctx, input: { brake: true } });
+    score.record(world, road, 1 / 60);
+    assert.doesNotMatch(score.coach, /stop for the crossing guard/i);
+  }
+  assert.ok(world.ego.v <= 0.4 && p.paddleUp);
+  assert.equal(guardNotice(world)?.stop, false, "braking does not create a new obligation");
+  assert.equal([...world.guardCalls.values()][0]?.owed, false);
+  assert.equal(world.violations.guard_violations ?? 0, 0);
 });
 
 await test("the audit: driving past the guard's sign once owed counts once, fails the drive and is coached; it reaches the metrics only once a guard has worked", () => {
@@ -480,6 +457,9 @@ await test("models are told: the guard in the state, a situation line, the motio
   assert.ok(SYSTEM_PROMPT.includes("`stop_for_crossing_guard`") && SYSTEM_PROMPT.includes("crossing_guard.stop"));
   assert.equal(guardNotice(ctx.world)?.text, "CROSSING GUARD · STOP · WAIT UNTIL EVERYONE IS ACROSS");
   assert.equal(guardNotice(ctx.world)?.stop, true);
+  const score = new DriveScore(ctx.world, { title: "Rue Berri" });
+  score.record(ctx.world, ctx.world._road, 1 / 60);
+  assert.match(score.coach, /Stop for the crossing guard/);
 });
 
 await test("checkpoints: a copied world keeps its guard and children in its own crowd", () => {
@@ -490,17 +470,19 @@ await test("checkpoints: a copied world keeps its guard and children in its own 
   ctx.world.crossingGuards.gather(p, { side: 1, count: 2 });
   for (let i = 0; i < 60 * 4; i++) step(ctx);
   assert.ok(p.paddleUp);
+  assert.equal(p.kids.length, 2);
   const copy = cloneState(
     { world: ctx.world, fleet: ctx.fleet },
     new Set([MTL, ctx.world.crowd.marked, ...ctx.world.crowd.marked]),
   ).world;
   const q = copy.crossingGuards.posts[0];
-  assert.ok(
-    q !== p &&
-      q.guard !== p.guard &&
-      copy.crowd.list.includes(q.guard) &&
-      q.kids.every((k) => copy.crowd.list.includes(k)),
-  );
+  assert.ok(q !== p && q.guard !== p.guard && copy.crowd.list.includes(q.guard));
+  assert.equal(q.guard.id, p.guard.id);
+  assert.equal(q.kids.length, p.kids.length);
+  for (const [i, kid] of p.kids.entries()) {
+    assert.equal(q.kids[i].id, kid.id);
+    assert.ok(q.kids[i] !== kid && copy.crowd.list.includes(q.kids[i]), `copied ${kid.id} in the new crowd`);
+  }
   assert.equal(q.phase, p.phase);
   assert.equal(q.stops, p.stops);
   assert.ok(q.cw === p.cw, "the crosswalk is the map's");
@@ -539,13 +521,23 @@ await test("school hours end only after the crossing is clear; guards return nex
   step(ctx);
   const g = ctx.world.crossingGuards,
     p = post(ctx.world);
-  g.gather(p, { count: 2 });
+  const kids = g.gather(p, { count: 2 });
   step(ctx);
   assert.ok(p.paddleUp);
   ctx.world.setClock(mapClock(19, MTL));
-  for (let i = 0; i < 60 * 35; i++) step(ctx);
-  assert.equal(p.paddleUp, false);
-  assert.equal(p.onDuty, false);
+  const crossed = new Set();
+  let returning = false;
+  for (let i = 0; i < 60 * 35 && p.paddleUp; i++) {
+    step(ctx);
+    assert.ok(p.onDuty && ctx.world.crowd.list.includes(p.guard), "still on duty until the paddle is down");
+    for (const kid of kids) if (g.onRoad(p, kid)) crossed.add(kid.id);
+    if (p.phase === "back") returning = true;
+  }
+  assert.equal(crossed.size, 2);
+  assert.ok(returning);
+  checkReturn(p, kids);
+  step(ctx);
+  assert.ok(!p.onDuty && !ctx.world.crowd.list.includes(p.guard));
   ctx.world.setClock(mapClock(9, MTL));
   step(ctx);
   assert.equal(p.onDuty, true);
@@ -561,6 +553,7 @@ await test("restoring a recorder reconnects the guard manager, its people and it
   const recorder = new DriveRecorder(),
     clock = {};
   recorder.record({ ...ctx, clock, drive: null }, true);
+  ctx.world.crossingGuards.world = null;
   recorder.restore(0, { ...ctx, clock, setDrive() {} });
   const g = ctx.world.crossingGuards,
     p = g.posts.find((x) => x.id === ctx.world.challenge.guardPostId);
@@ -621,13 +614,26 @@ await test("off: no posts, nothing computed and no random stream drawn, nothing 
 await test("free drive: with children coming along now and then, the guard walks group after group across, and traffic waits each time", () => {
   const ctx = berri({ arrivals: true, seed: 11 });
   egoAt(ctx.world, 20, 0);
-  for (let i = 0; i < 60 * 150; i++) {
+  step(ctx);
+  const p = post(ctx.world),
+    approaches = [];
+  for (let i = 0; i < 60 * 180 && (i < 60 * 150 || p.paddleUp); i++) {
     step(ctx);
-    // (a car up Rue Berri every 25 s)
-    if (i % (60 * 25) === 0) npcAt(ctx.world, ctx.fleet, { front: 30, v: 8.3, id: `car_${i}` });
+    checkTraffic(ctx.world);
+    if (!p.paddleUp) continue;
+    if (approaches.length < p.stops) {
+      const car = npcAt(ctx.world, ctx.fleet, { front: CW_S - 40, v: 8.3, id: `car_${p.stops}` });
+      approaches.push({ car, held: 0, at: ctx.world.t });
+    }
+    const approach = approaches.at(-1);
+    const gap = CW_S - frontS(approach.car);
+    assert.ok(gap >= STOP_M - 0.5, `car passed the stop point for group ${p.stops}`);
+    if (gap < 12 && approach.car.v < 0.2 && ctx.fleet.vehicles.includes(approach.car)) approach.held += 1 / 60;
   }
-  const p = post(ctx.world);
   assert.ok(p.stops >= 2, `${p.stops} crossings in 150 s`);
+  assert.equal(approaches.length, p.stops);
+  assert.ok(!p.paddleUp, "finished the last crossing");
+  for (const { car, held, at } of approaches) assert.ok(held > 1, `${car.id} arrived at ${at} s, waited ${held} s`);
   assert.equal(ctx.world.violations.collisions, 0);
 });
 
@@ -643,28 +649,24 @@ await test("the challenge: Rules and the cautious agent stop short of the crossw
   const scenario = challengeScenario(MTL, challenge);
   assert.equal(MTL.edges.get(scenario.start.edge).name, "Rue Berri");
   assert.equal(scenario.crossingGuard.crosswalk, CW);
+  assert.match(
+    debriefText(challenge, debriefModel(challenge, null)),
+    /every child and the guard are off the road.*lowers the paddle/,
+  );
   for (const brain of ["rules", "cautious"]) {
-    let arrived = false;
-    const ctx = setupChallenge(MTL, challenge, {
-      brain,
-      onEvent: (e) => {
-        if (e.type === "arrived") arrived = true;
-      },
-    });
-    const { world, fleet, autopilot } = ctx,
+    const { ctx, run } = challengeDrive(MTL, challenge, brain);
+    const { world, autopilot } = ctx,
       g = world.crossingGuards,
       p = g.posts.find((x) => x.id === world.challenge.guardPostId);
     assert.ok(p?.held && p.kids.length === 3 && !g.arrivals);
+    const kids = p.kids.slice();
     const metrics = new DriveMetrics(world.route.length);
     let maxFront = -Infinity,
       stood = 0,
       clearAt = null,
       wentOn = null,
       upAt = null;
-    while (world.t < 90 && autopilot.enabled && !arrived) {
-      const road = step({ world, fleet, autopilot });
-      metrics.record(world, autopilot.snap, road, 1 / 60);
-      if (autopilot.firing) await autopilot.firing;
+    const arrived = await run({ limit: 90, metrics }, () => {
       const hold = holding(world, p),
         f = frontS(world.ego);
       if (p.paddleUp && upAt === null) upAt = world.t;
@@ -672,9 +674,12 @@ await test("the challenge: Rules and the cautious agent stop short of the crossw
         maxFront = Math.max(maxFront, f);
         if (world.ego.v < 0.5) stood += 1 / 60;
       }
-      if (p.stops && !hold && clearAt === null) clearAt = world.t;
-      if (clearAt !== null && wentOn === null && world.ego.v > 1) wentOn = world.t;
-    }
+      if (p.stops && !hold && clearAt === null) {
+        checkReturn(p, kids);
+        clearAt = world.t;
+      }
+      if (stood > 1.5 && world.ego.v > 1) wentOn ??= world.t;
+    });
     const v = world.violations,
       m = metrics.summary(world, autopilot, arrived);
     assert.ok(arrived, `${brain} arrives`);
@@ -696,5 +701,4 @@ await test("the challenge: Rules and the cautious agent stop short of the crossw
   }
 });
 
-console.log(`${checks} crossing guard checks passed`);
 process.exit(0);

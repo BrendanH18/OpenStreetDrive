@@ -151,7 +151,6 @@ function bloorCar(world, fleet, way, s, v, n) {
     ids.slice(1).map((id) => [id, map.edges.get(id).lanes - 1]),
   );
   fleet.vehicles.push(car);
-  return car;
 }
 
 // The traffic on Bloor, on cue; the hazard triggers once the car has come up to the officer.
@@ -165,10 +164,8 @@ export function stepOfficerChallenge(world, fleet) {
   if (!state.triggered && world.officersSeen) state.triggered = true;
 }
 
-export const scenario = officerScenario;
+export { officerScenario as scenario, stepOfficerChallenge as step };
 
 export function install(world, fleet, _challenge, scenario) {
   installOfficer(world, fleet, scenario);
 }
-
-export const step = (world, fleet) => stepOfficerChallenge(world, fleet);

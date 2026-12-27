@@ -1,118 +1,31 @@
-// Pulling over for an emergency vehicle beside cars parked close to a narrow lane's line, and while held short
-// of the stop by a pedestrian in the road (Kitsilano city, seed 1, s1-3, West 8th Avenue, Claude Haiku 5.5 on
-// 3 December). An ambulance came down the street toward the car as it slowed for a child who had run into the
-// road after a ball. Cars were parked 0.73 m from the car's right side, leaving 0.38 m of room, and the
-// pull-over aimed at 0.3 m right. Turning that far right swung the car's body into a parked car's 0.3 m margin
-// in every forward simulation, from 7.9 m out at the call and from 3.8 m out once the car had stopped short of
-// its stop, so `pull_over` was never offered. The car stood unmoved as the ambulance passed: a failure to yield.
-// The pull-over now aims only as far as the controller can steer the car in the run it has without its body
-// coming within that margin (`parkedReach`, sim/emergency-yield.js): worked out when the call comes, and again
-// where the car stands still short of its stop. Held short of its stop by a pedestrian in its path, it pulls over
-// within the room it has, short of them. The audit takes the car as pulled over beside cars at the kerb as far as
-// it could have got clear of them in the run it had when the call came, and a pedestrian standing close in front
-// at the call holds the car as a queue does. Let go by the pedestrian, the audit asks for the reach in the rest of
-// that run from where the car then is, and the car, with less than half its steering room left, finishes its move
-// as it stops, to that reach.
-// node --experimental-default-type=module scripts/test_emergency_held_pullover.mjs
+// Kitsilano s1-3 on West 8th Avenue (Haiku 5.5, Dec 3). A pedestrian cuts the planned stop short,
+// leaving little steering room between the ambulance and the parked cars.
 import assert from "./safe_assert.mjs";
-globalThis.document = { querySelector: () => null };
-const { MapData, cumulative } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Route } = await import("../static/js/map/route.js");
-const { Vehicle, AMBULANCE } = await import("../static/js/sim/vehicle.js");
+const { throughWorld } = await import("./drive_setup.mjs");
+const { drawLevel, drivePullOver, lateralOf, oncomingAmbulance, pullOver } = await import("./emergency_fixtures.mjs");
+const { Vehicle } = await import("../static/js/sim/vehicle.js");
 const { PED } = await import("../static/js/sim/pedestrians.js");
 const { parkedRoom, PULL_INTO_PARKING_M } = await import("../static/js/sim/emergency.js");
 const { auditEmergency } = await import("../static/js/sim/emergency-audit.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
-
-// West 8th Avenue: a two-way street, one 3.2 m lane each way and parking lanes. The car's lane centre is at
-// y = -1.6; it drives east (+x).
-function street() {
-  const e = {
-    id: "in",
-    from: "w",
-    to: "c",
-    pts: [
-      [-200, 0],
-      [200, 0],
-    ],
-    length: 400,
-    lanes: 1,
-    lane_width: 3.2,
-    lane_offsets: [1.6],
-    asphalt: [-5.3, 5.3],
-    parking: [2.1, 2.1],
-    cls: "residential",
-    limit: 11.1,
-    oneway: false,
-  };
-  const back = {
-    ...e,
-    id: "out",
-    from: "c",
-    to: "w",
-    pts: [
-      [200, 0],
-      [-200, 0],
-    ],
-  };
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-220, -20, 220, 20],
-    nodes: [
-      { id: "w", x: -200, y: 0 },
-      { id: "c", x: 200, y: 0 },
-    ],
-    edges: [e, back],
-    lanes: [
-      {
-        edge: "in",
-        idx: 0,
-        pts: [
-          [-200, -1.6],
-          [200, -1.6],
-        ],
-      },
-      {
-        edge: "out",
-        idx: 0,
-        pts: [
-          [200, 1.6],
-          [-200, 1.6],
-        ],
-      },
-    ],
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
-  const world = new World(map, { parked: 0, pedestrians: 0 });
-  world.route = new Route(
-    {
-      id: "r",
-      polyline: [
-        [-200, -1.6],
-        [200, -1.6],
-      ],
-      edges: ["in"],
-      turns: [],
-    },
-    map,
-  );
-  return world;
-}
 
 const FRONT = 3.6;
 // The car `lateral` m right of its lane's centre at `v` m/s, its pull-over stop `room` m ahead of its front
 // (planned at the call, `tight` when short), the ambulance 80 m ahead in the other lane coming toward it, and
 // cars parked at the kerb `gap` m from the car's right side (centre to centre 1.9 m more) beside it and ahead,
 // as on West 8th Avenue (gap 0.73 m), or none.
-function setup({ room = 3.76, v = 0, lateral = -0.05, gap = 0.73, tight = room < 8, since = -3 } = {}) {
-  const world = street();
+function setup({
+  room = 3.76,
+  v = 0,
+  lateral = -0.05,
+  gap = 0.73,
+  tight = room < 8,
+  since = -3,
+  weather = "dry",
+} = {}) {
+  const world = throughWorld(undefined, { weather });
   world.placeOnLane(world.map.lane("in", 0), 100);
   Object.assign(world.ego, { y: -1.6 - lateral, v });
   const ex = world.ego.x,
@@ -129,17 +42,7 @@ function setup({ room = 3.76, v = 0, lateral = -0.05, gap = 0.73, tight = room <
       world.parked.add(car);
       parked.push(car);
     }
-  const pts = [
-    [200, 1.6],
-    [-200, 1.6],
-  ];
-  const ev = Object.assign(new Vehicle(ex + 80, 1.6, Math.PI, 8, AMBULANCE), {
-    id: "ambulance_1",
-    kind: "ambulance",
-    siren: true,
-    path: { pts, cum: cumulative(pts), length: 400, s: 200 - (ex + 80) },
-  });
-  world.npcs.push(ev);
+  const ev = oncomingAmbulance(world);
   world.evYield = {
     id: ev.id,
     route: world.route,
@@ -153,44 +56,9 @@ function setup({ room = 3.76, v = 0, lateral = -0.05, gap = 0.73, tight = room <
   return { world, ev, parked };
 }
 
-const lateralOf = (world) => -1.6 - world.ego.y;
-function pullOver(world, executing = null) {
-  const snap = buildSnapshot(world, executing);
-  const candidates = sampleCandidates(snap, world);
-  simulateAll(candidates, snap, world);
-  const c = candidates.find((x) => x.id === "pull_over");
-  return { snap, c, reject: c ? (c.reject ?? null) : "missing" };
-}
-
-// The ambulance draws level with the car's middle, in the other half of the street, and the audit looks.
-function drawLevel(world, ev) {
-  const middle = world.ego.spec.length / 2 - world.ego.spec.rearOverhang;
-  for (const [dt, ahead] of [
-    [0.1, 0.1],
-    [0.1, -0.1],
-  ]) {
-    ev.x = world.ego.x + middle + ahead + (ev.spec.length / 2 - ev.spec.rearOverhang);
-    ev.y = 1.6;
-    ev.path.s = 200 - ev.x;
-    world.t += dt;
-    auditEmergency(world, world.roadInfo());
-  }
-  return world.violations.failed_to_yield;
-}
-
-// Drive with Rules for `seconds`, the ambulance held where it is; whether the car touched a parked car.
-async function drive(world, parked, seconds) {
-  const autopilot = new Autopilot(world);
-  autopilot.setBrain("rules");
-  autopilot.setEnabled(true);
-  const fleet = { vehicles: world.npcs, step() {} };
-  let touched = false;
-  for (let k = 0; k < seconds * 60; k++) {
-    stepWorld({ world, fleet, autopilot }, 1 / 60, world.t * 1000);
-    if (autopilot.firing) await autopilot.firing;
-    touched ||= parked.some((car) => obbOverlap(world.ego.obb(), car.obb(), 0));
-  }
-  return { touched, autopilot };
+function standingChild(id, x) {
+  const child = new Vehicle(x, -1.6, -Math.PI / 2, 0, PED);
+  return Object.assign(child, { id, kind: "pedestrian", crossing: { from: [x, -6], to: [x, 6] } });
 }
 
 {
@@ -206,7 +74,6 @@ async function drive(world, parked, seconds) {
   assert.equal(reject, null, `pull_over is offered (${reject})`);
   assert.equal(c.sim.collision === null, true);
 }
-console.log("✓ stopped short of its stop beside parked cars, the car is offered a pull-over within reach");
 
 // From the call on West 8th Avenue (7.9 m out at 2.78 m/s), from where the car stopped short (3.76 m), and from
 // rest or moving with shorter and longer runs, beside cars leaving it 0.3 m to 0.6 m, the pull-over is offered.
@@ -227,7 +94,6 @@ for (const gap of [0.73, 0.83, 0.93, 1.03])
     const what = `gap ${gap} m, ${room} m to go at ${v} m/s (${snap.emergency.offset_m.toFixed(2)} m right)`;
     assert.equal(reject, null, `pull_over is offered: ${what}`);
   }
-console.log("✓ beside parked cars, a pull-over within reach is offered from 1.2 m to 12 m short of its stop");
 
 {
   // Where nothing is parked the pull-over is as before: into the empty parking lane.
@@ -244,7 +110,7 @@ for (const [room, v, why] of [
   // closed loop: the car pulls over clear of the parked cars, stops, and the ambulance goes by
   const { world, ev, parked } = setup({ room, v });
   const before = lateralOf(world);
-  const { touched } = await drive(world, parked, 8);
+  const { touched } = await drivePullOver(world, 8, { obstacles: parked });
   assert.equal(touched, false, `${why}: clear of the parked cars`);
   assert.equal(Math.abs(world.ego.v) < 0.05, true, `${why}: stopped`);
   assert.equal(world.violations.collisions, 0, `${why}: no collision`);
@@ -255,16 +121,39 @@ for (const [room, v, why] of [
   if (v > 0)
     assert.equal(drawLevel(world, ev), 0, `${why}: yields as the ambulance draws level (${after.toFixed(2)} m right)`);
 }
-console.log("✓ beside parked cars the car pulls over as far as it can get clear of them, and yields");
+
+// In the longer run tight steering swings into the parked cars' margin on later decisions.
+// With 4.5 m to stop, ordinary pursuit alone leaves the axle 0.189 m right of centre.
+// Beside close parking, turn tight first and ease off once moving. With more clearance
+// tight steering alone gets there, including when the coarse prediction favours easing off.
+for (const [room, gap, heading, startTight, finishTight] of [
+  [6.4, 0.69, 0.02, false, false],
+  [5, 0.8, 0, true, true],
+  [4.5, 0.69, 0, true, false],
+  [4.5, 0.8, 0, true, true],
+]) {
+  const { world, ev, parked } = setup({ room, gap, lateral: 0, v: 3.17, since: 0, weather: "rain" });
+  world.ego.psi = heading;
+  const stop = world.evYield.stop;
+  const { snap, reject } = pullOver(world);
+  assert.equal(reject, null);
+  assert.equal(snap.emergency.steer_at_stop, startTight, `initial steering in ${room} m beside a ${gap} m gap`);
+  const { touched, autopilot } = await drivePullOver(world, 8, { obstacles: parked, margin: 0.3 });
+  assert.equal(autopilot.executing.candidate.id, "pull_over");
+  assert.equal(!!autopilot.executing.law.steerAtStop, finishTight, "keeps tight steering when it reaches farther");
+  assert.equal(touched, false, "keeps the full parked-car margin throughout");
+  assert.equal(world.evYield.stop, stop, "the steering choice does not move the stop");
+  assert.ok(Math.abs(world.ego.v) < 0.05);
+  assert.ok(lateralOf(world) >= 0.2, "the rear axle reaches the side of the lane");
+  assert.equal(drawLevel(world, ev), 0, "yields as the ambulance passes");
+}
 
 {
   // The audit asks no more than the car could get clear of the parked cars from where the call found it: here
   // held short by a child standing in the road 7.5 m ahead, a run of about 5 m, in which it can get less than the
   // lane's edge, 0.3 m, which less the usual 0.1 m settling it asked for before.
   const { world, ev } = setup({ room: 9, v: 0, tight: false });
-  const child = new Vehicle(world.ego.x + FRONT + 7.5, -1.6, -Math.PI / 2, 0, PED);
-  Object.assign(child, { id: "kid_ball_3", kind: "pedestrian", crossing: { from: [child.x, -6], to: [child.x, 6] } });
-  world.crowd.list = [child];
+  world.crowd.list = [standingChild("kid_ball_3", world.ego.x + FRONT + 7.5)];
   world.t = 10;
   auditEmergency(world, world.roadInfo());
   const reach = world.evCalls.get(ev.id).reach;
@@ -281,7 +170,6 @@ console.log("✓ beside parked cars the car pulls over as far as it can get clea
   world.t = 15;
   assert.equal(drawLevel(world, ev), 1, "standing in the lane, unmoved, is a failure to yield");
 }
-console.log("✓ a car that does not pull over at all still fails to yield");
 
 {
   // The call comes with nothing in the road, then a child steps in 5.5 m ahead and the ambulance draws level while
@@ -291,9 +179,7 @@ console.log("✓ a car that does not pull over at all still fails to yield");
   world.t = 10;
   auditEmergency(world, world.roadInfo());
   const called = world.evCalls.get(ev.id).reach;
-  const child = new Vehicle(world.ego.x + FRONT + 5.5, -1.6, -Math.PI / 2, 0, PED);
-  Object.assign(child, { id: "kid_ball_6", kind: "pedestrian", crossing: { from: [child.x, -6], to: [child.x, 6] } });
-  world.crowd.list = [child];
+  world.crowd.list = [standingChild("kid_ball_6", world.ego.x + FRONT + 5.5)];
   world.t = 11;
   auditEmergency(world, world.roadInfo());
   const reach = world.evCalls.get(ev.id).reach;
@@ -302,14 +188,12 @@ console.log("✓ a car that does not pull over at all still fails to yield");
   world.t = 15;
   assert.equal(drawLevel(world, ev), 0, `${(reach - 0.08).toFixed(2)} m over, held by the child, is pulled over`);
 }
-console.log("✓ held by a child who steps in after the call, the audit asks only for the reach in the run left");
 
 {
   // Held short of its stop by a child standing in the road 6 m ahead (no cars parked): the pull-over stops short
   // of them, finishing its move as it stops, and moves the car right, not on toward the child.
   const { world, ev } = setup({ gap: null, room: 9, tight: false });
-  const child = new Vehicle(world.ego.x + FRONT + 6, -1.6, -Math.PI / 2, 0, PED);
-  Object.assign(child, { id: "kid_ball_1", kind: "pedestrian", crossing: { from: [child.x, -6], to: [child.x, 6] } });
+  const child = standingChild("kid_ball_1", world.ego.x + FRONT + 6);
   world.crowd.list = [child];
   const { snap, c, reject } = pullOver(world);
   assert.equal(snap.emergency.held, true, "held short of its stop");
@@ -324,22 +208,20 @@ console.log("✓ held by a child who steps in after the call, the audit asks onl
   const frontEnd = c.trace.at(-1)[0] + FRONT;
   assert.equal(frontEnd < child.x - 1, true, "its forward simulation stays short of the child");
   // closed loop: stays short of the child, pulls right
-  const { touched } = await drive(world, [], 6);
-  assert.equal(touched, false);
+  const { touched } = await drivePullOver(world, 6, { obstacles: [child] });
+  assert.equal(touched, false, "clear of the child throughout the pull-over");
+  assert.equal(world.violations.collisions, 0, "no collision while held short");
   assert.equal(world.ego.x + FRONT < child.x - 1, true, "the car stays short of the child");
   assert.equal(lateralOf(world) >= 0.2, true, `pulled over (${lateralOf(world).toFixed(2)} m right)`);
   assert.equal(drawLevel(world, ev), 0, "yields as the ambulance draws level");
 }
-console.log("✓ held short of its stop by a child in the road, the car pulls over short of them");
 
 {
   // Let go by the child while still rolling (Kitsilano city s1-3, Rules), the car aims as far over as a plan
   // for its own stop gives, not as little as the short run to the child allowed.
   const moved = (child) => {
     const { world } = setup({ room: 9, v: 1.5, tight: false });
-    const kid = new Vehicle(world.ego.x + FRONT + 5.5, -1.6, -Math.PI / 2, 0, PED);
-    Object.assign(kid, { id: "kid_ball_4", kind: "pedestrian", crossing: { from: [kid.x, -6], to: [kid.x, 6] } });
-    world.crowd.list = child ? [kid] : [];
+    world.crowd.list = child ? [standingChild("kid_ball_4", world.ego.x + FRONT + 5.5)] : [];
     const first = pullOver(world).snap.emergency;
     world.crowd.list = [];
     world.ego.x += 0.3;
@@ -356,7 +238,29 @@ console.log("✓ held short of its stop by a child in the road, the car pulls ov
     `as far over as with no child (${held.then.offset_m.toFixed(2)} m, ${free.then.offset_m.toFixed(2)} m)`,
   );
 }
-console.log("✓ let go by the child while rolling, the car pulls over as far as its own stop allows");
+
+function childApproach() {
+  const { world, ev, parked } = setup({ room: 8, v: 1.5, tight: false });
+  return { world, ev, parked, child: standingChild("kid_ball_5", world.ego.x + FRONT + 7) };
+}
+
+{
+  // Rolling another metre straight ahead while held, the original offset would clip kerb_1308's margin.
+  const { world, child } = childApproach();
+  world.crowd.list = [child];
+  const first = pullOver(world);
+  assert.equal(first.snap.emergency.held, true, "the child shortens the run to the stop");
+  assert.equal(first.reject, null, "a pull-over is available when the child steps out");
+  world.ego.x += 1;
+  const { snap, reject } = pullOver(world);
+  assert.equal(snap.emergency.held, true, "still held by the same child");
+  assert.equal(reject, null, "a pull-over is still available beside the parked cars");
+  assert.equal(
+    snap.emergency.offset_m > 0 && snap.emergency.offset_m < first.snap.emergency.offset_m,
+    true,
+    "the shorter run still lets the car steer right, but less far",
+  );
+}
 
 // Held short by a child standing in the road beside the parked cars, then let go by them (they have crossed) with
 // 3.5 m left to the stop the call gave (Kitsilano city s1-3, Rules: let go with 4.5 m left, the car stopped
@@ -364,10 +268,8 @@ console.log("✓ let go by the child while rolling, the car pulls over as far as
 // pulls over clear of the parked cars in the run it has left, and the audit asks no more than the reach the
 // pull-over is planned to for that run. Standing unmoved once let go still fails to yield.
 async function letGo(move) {
-  const { world, ev, parked } = setup({ room: 8, v: 1.5, tight: false });
+  const { world, ev, parked, child } = childApproach();
   const stop = world.evYield.stop;
-  const child = new Vehicle(world.ego.x + FRONT + 7, -1.6, -Math.PI / 2, 0, PED);
-  Object.assign(child, { id: "kid_ball_5", kind: "pedestrian", crossing: { from: [child.x, -6], to: [child.x, 6] } });
   const autopilot = new Autopilot(world);
   autopilot.setBrain("rules");
   autopilot.setEnabled(move);
@@ -424,28 +326,41 @@ async function letGo(move) {
   assert.equal(still.left !== null, true);
   assert.equal(drawLevel(still.world, still.ev), 1, "standing unmoved in its lane once let go is a failure to yield");
 }
-console.log("✓ let go by the child with a short run left, the car pulls over as far as that run allows, and yields");
 
-{
-  // Stopped with a child standing just in front of it when the call comes, beside cars that leave it no room:
-  // it can neither pull over nor drive on, and holding still there is yielding.
-  const { world, ev } = setup({ gap: 0.45, room: 9, tight: false });
-  const child = new Vehicle(world.ego.x + FRONT + 1.5 + 0.3, -1.6, -Math.PI / 2, 0, PED);
-  Object.assign(child, { id: "kid_ball_2", kind: "pedestrian", crossing: { from: [child.x, -6], to: [child.x, 6] } });
+function childQueue(gap) {
+  const { world, ev } = setup({ gap, room: 9, tight: false });
+  const child = standingChild("kid_ball_2", world.ego.x + FRONT + 1.5 + 0.3);
   world.crowd.list = [child];
   const { snap, reject } = pullOver(world);
   assert.equal(snap.emergency.held, true);
   assert.equal(reject, null, `holding still is offered (${reject})`);
   world.t = 10;
   auditEmergency(world, world.roadInfo());
+  assert.equal(world.evCalls.get(ev.id)?.stoppedInQueue?.id, child.id, "the child holds the car at the call");
+  return { world, ev };
+}
+
+{
+  // With no room beside the parked cars, the car can neither pull over nor drive on.
+  const { world, ev } = childQueue(0.45);
   world.t = 15;
   assert.equal(drawLevel(world, ev), 0, "holding still with the child in front is yielding");
-  // and once the child has gone, a car that still does not move over fails
-  const later = setup({ gap: 0.73, room: 9, tight: false });
-  later.world.t = 10;
-  auditEmergency(later.world, later.world.roadInfo());
-  later.world.t = 15;
-  assert.equal(drawLevel(later.world, later.ev), 1, "with no child in front, standing unmoved is not");
 }
-console.log("✓ boxed in by a child in front and parked cars beside it, holding still is yielding");
+
+// With room to steer, the same call allows four seconds to pull over once the child has crossed.
+for (const [release, expected, why] of [
+  [null, 0, "still held by the child"],
+  [15.3, 0, "3.9 s after the child left"],
+  [15.1, 1, "4.1 s after the child left"],
+]) {
+  const { world, ev } = childQueue(0.73);
+  if (release !== null) {
+    world.t = release;
+    world.crowd.list = [];
+    auditEmergency(world, world.roadInfo());
+    assert.equal(world.evCalls.get(ev.id)?.since, 10, "the ambulance is still on the original call");
+  }
+  world.t = 19; // drawLevel passes the car at 19.2 s
+  assert.equal(drawLevel(world, ev), expected, `standing unmoved, ${why}`);
+}
 process.exit(0);

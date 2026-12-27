@@ -335,7 +335,7 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "wait_for_oncoming_narrowing" && snap.snowbank?.narrowing?.wait)
-        return `clear, waits ${Math.max(0, r1(snap.snowbank.narrowing.bumper_to_stop_m - c.sim.progress_m))} m ahead, short of the stretch narrowed by snowbanks, for the oncoming car's turn`;
+        return `clear, ends ${r1(c.sim.progress_m)} m ahead, yielding to the oncoming car at the snowbanks`;
       return null;
     },
   },

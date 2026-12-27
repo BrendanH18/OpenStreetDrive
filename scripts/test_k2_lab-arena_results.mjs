@@ -1,7 +1,3 @@
-// The leaderboard summaries (lab/results-insights.js) and the published replay player's helpers
-// (ui/published-replay.js) added in the second-thousand batch (lab-arena), on the committed
-// data/results.json and the gallery's committed replays. No server, no DOM.
-// node --experimental-default-type=module scripts/test_k2_lab-arena_results.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -81,6 +77,11 @@ test("A different replay starts fresh while a moment URL keeps the selected play
   const original = "https://example.org/demo/results.html?suite=legacy&at=5&speed=2&loop=1";
   const fresh = publishedReplayUrl(original, "jev-flagger");
   assert.equal(fresh.href, "https://example.org/demo/results.html?suite=legacy&replay=jev-flagger#replay-heading");
+  const normal = publishedReplayUrl(original, "jev-flagger", { time: 5, speed: 1 });
+  assert.equal(normal.searchParams.has("speed"), false);
+  assert.equal(replaySelection(normal, null).speed, null);
+  normal.searchParams.set("speed", "1");
+  assert.equal(replaySelection(normal, null).speed, 1);
   const moment = publishedReplayUrl(fresh, "jev-flagger", { time: 4.2394, speed: 0.5, loop: true });
   assert.equal(moment.searchParams.get("at"), "4.239");
   assert.deepEqual(replaySelection(moment), { id: "jev-flagger", time: 4.239, speed: 0.5, loop: true });
@@ -126,11 +127,12 @@ test("Footer totals count each driver's passes and mean score over the rows show
   const rows = [
     { id: "a", cells: [cell(true, { s: 90 }), cell(false, { s: 40 })] },
     { id: "b", cells: [cell(true, { s: 70 }), null] },
+    { id: "c", cells: [null, cell(true)] },
   ];
   const totals = matrixTotals(rows, ["rules", "jev"], (c) => c?.s ?? null);
   assert.deepEqual(totals, [
     { driver: "rules", measured: 2, passed: 2, mean_score: 80, scored: 2, flagged: null },
-    { driver: "jev", measured: 1, passed: 0, mean_score: 40, scored: 1, flagged: null },
+    { driver: "jev", measured: 2, passed: 1, mean_score: 40, scored: 1, flagged: null },
   ]);
   assert.equal(matrixTotalText(totals[0]), "2/2 pass · mean score 80");
   assert.equal(matrixTotalText({ measured: 0 }), "not run");

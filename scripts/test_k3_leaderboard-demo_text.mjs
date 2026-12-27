@@ -1,6 +1,3 @@
-// Third-thousand batch, leaderboard and demo: the leaderboard's text exports
-// (static/js/lab/results-text.js) and the additions to its filters (static/js/lab/results-filters.js):
-// the search syntax, marking what a search found, the filters in effect, hidden columns and row links.
 import assert from "./safe_assert.mjs";
 
 const text = await import("../static/js/lab/results-text.js");
@@ -175,13 +172,13 @@ assert.deepEqual(filters.highlightParts("Red, red", "RED -blue"), [
 ]);
 assert.deepEqual(filters.highlightParts("Plain", ""), [{ text: "Plain", match: false }]);
 assert.deepEqual(filters.highlightParts("", "x"), [{ text: "", match: false }]);
-assert.equal(
-  filters
-    .highlightParts("The unprotected left", "the left pro")
-    .map((part) => part.text)
-    .join(""),
-  "The unprotected left",
-);
+assert.deepEqual(filters.highlightParts("The unprotected left", "the left pro"), [
+  { text: "The", match: true },
+  { text: " un", match: false },
+  { text: "pro", match: true },
+  { text: "tected ", match: false },
+  { text: "left", match: true },
+]);
 
 // The filters in effect.
 {
@@ -247,5 +244,3 @@ assert.deepEqual(filters.readRowAnchor("#challenges-row-door-zone"), { section: 
 assert.deepEqual(filters.readRowAnchor("open-row-flagger"), { section: "open", id: "flagger" });
 for (const hash of ["#city-row-kitsilano", "#challenges-heading", "#challenges-row-", "", null, "#challenges-row-a b"])
   assert.equal(filters.readRowAnchor(hash), null, String(hash));
-
-console.log("k3 leaderboard-demo text: ok");

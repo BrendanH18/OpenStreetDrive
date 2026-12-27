@@ -43,10 +43,9 @@ import { reserveSlot } from "./parking.js";
 
 import { ParkedVehicle } from "./traffic-vehicle.js";
 import { CAR } from "./vehicle.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { offsetPoint as at, headingAt, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
-import { railIndex } from "./rail.js";
-import { WZ_LIMIT_MPS } from "./work-zone.js";
+import { WZ_LIMIT_MPS, siteExclusions, zoneProjection } from "./work-zone.js";
 
 export const LC_LIMIT_MPS = WZ_LIMIT_MPS;
 export const TAPER_M = 30;
@@ -80,6 +79,7 @@ export const isLaneClosure = (o) => !!o && o.closure === true;
 export const EGO_ID = "ego";
 // Past the merge point by this much, a driver has gone through it (a short stop there overshoots).
 export const THROUGH_M = 1;
+export const throughMerge = (front, merge) => front >= merge + THROUGH_M;
 // Whether a driver at `v` could stop within `d` metres braking at `decel`.
 export const canStop = (v, d, decel) => v < 0.5 || d >= (v * v) / (2 * decel);
 // The way the closed lane's traffic moves across into the open lane and back, in the edge's `s`
@@ -88,14 +88,18 @@ export const detourOf = (z) => ({ from: z.m, full: z.m + TAPER_M, back: z.f + CL
 
 // The blocks a closure can go on: an edge with two lanes going its way (one-way or not), long and
 // straight enough, where [lo, hi] is the range its merge point can take.
-const siteCache = new WeakMap();
-export function laneClosureSites(map) {
-  if (siteCache.has(map)) return siteCache.get(map);
-  const routed = new Set();
-  for (const route of map.transit?.routes || [])
-    for (const run of route.runs || []) for (const id of run.edges || []) routed.add(id);
-  for (const c of railIndex(map).crossings) for (const on of c.edges) routed.add(on.edge);
-  const crossed = new Set((map.crosswalks || []).map((c) => c.edge));
+const siteCache = new WeakMap(),
+  pxoSiteCache = new WeakMap();
+export function laneClosureSites(map, pxo = false) {
+  const cache = pxo ? pxoSiteCache : siteCache;
+  if (cache.has(map)) return cache.get(map);
+  const { routed, crossed } = siteExclusions(map);
+  if (pxo) for (const c of map.pxos || []) crossed.add(c.edge);
+  // The crossings layer keeps just one edge of a two-way street.
+  for (const edge of [...crossed]) {
+    const e = map.edges.get(edge);
+    for (const id of map.out.get(e.to) || []) if (map.edges.get(id).to === e.from) crossed.add(id);
+  }
   const sites = [];
   for (const e of map.edges.values()) {
     if (
@@ -118,15 +122,15 @@ export function laneClosureSites(map) {
     if (straight) sites.push({ edge: e.id, lo, hi });
   }
   sites.sort((a, b) => String(a.edge).localeCompare(String(b.edge)));
-  siteCache.set(map, sites);
+  cache.set(map, sites);
   return sites;
 }
 
-// A point `lat` metres right of edge `e`'s centre line, `s` along it.
-function at(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
+function signsAt(e, m) {
+  return {
+    ahead: m - AHEAD_M > 2 ? at(e, m - AHEAD_M, e.asphalt[1] + SIDEWALK_M) : null,
+    merge: at(e, m - 4, e.asphalt[1] + SIDEWALK_M),
+  };
 }
 
 // The extent of vehicle `v`'s body along edge `e` ([lo, hi] in its `s`, and its front), how far right of
@@ -202,7 +206,7 @@ export class LaneClosures {
             ? "closed"
             : "open";
       const id = v === world.ego ? EGO_ID : v.id;
-      out.push({ v, id, body, lane, side: body.front < z.m + THROUGH_M ? lane : (z.from[id] ?? lane) });
+      out.push({ v, id, body, lane, side: throughMerge(body.front, z.m) ? (z.from[id] ?? lane) : lane });
     }
     return out;
   }
@@ -214,10 +218,15 @@ export class LaneClosures {
       oo = e.lane_offsets[z.open];
     const ids = new Set(ms.map((x) => x.id));
     for (const id of Object.keys(z.from)) if (!ids.has(id)) delete z.from[id];
-    for (const x of ms) if (x.body.front < z.m + THROUGH_M) z.from[x.id] = x.lane;
-    // through the merge point: whose turn that was
+    for (const id of z.crossed) if (!ids.has(id)) z.crossed.delete(id);
+    // Count once per visit, even when the same driver is still in the crossing history.
     for (const x of ms) {
-      if (x.body.front < z.m + THROUGH_M || x.body.front > z.m + 15 || z.passed.includes(x.id)) continue;
+      if (!throughMerge(x.body.front, z.m)) {
+        z.from[x.id] = x.lane;
+        continue;
+      }
+      if (x.body.front > z.m + 15 || z.crossed.has(x.id)) continue;
+      z.crossed.add(x.id);
       z.passed.push(x.id);
       if (z.passed.length > 40) z.passed.shift();
       z.last = x.side;
@@ -233,7 +242,7 @@ export class LaneClosures {
     for (const x of ms)
       if (
         x.side === "closed" &&
-        x.body.front < z.m + THROUGH_M &&
+        !throughMerge(x.body.front, z.m) &&
         x.body.front > z.m - HEAD_M &&
         (!head || x.body.front > head.body.front)
       )
@@ -245,7 +254,9 @@ export class LaneClosures {
       z.idle = 0;
       if (z.grant && z.grant !== headId) z.grant = null;
     }
-    const coming = ms.some((x) => x.side === "open" && x.body.front < z.m + THROUGH_M && x.body.front > z.m - COMING_M);
+    const coming = ms.some(
+      (x) => x.side === "open" && !throughMerge(x.body.front, z.m) && x.body.front > z.m - COMING_M,
+    );
     // (one that lost its turn gets it back once the next goes through, or once nobody in the open lane is
     // coming)
     const turn = !head
@@ -327,9 +338,29 @@ export class LaneClosures {
           x.side === "open" &&
           Math.abs(x.body.lateral - oo) < OPEN_M &&
           x.body.lo > me.body.front - 0.5 &&
-          x.body.front < z.m + THROUGH_M,
+          !throughMerge(x.body.front, z.m),
       )
     );
+  }
+
+  // The driven car's decisions in the closed and open lanes. Only sensing latches a new wait.
+  egoWait(z, front) {
+    return (
+      !throughMerge(front, z.m) &&
+      z.grant !== EGO_ID &&
+      (this.world.mergeWait === z.id ||
+        (front > z.m - HEAD_M && canStop(this.world.ego.v, z.m - 0.5 - front, OWED_DECEL)))
+    );
+  }
+
+  egoLetIn(z, front) {
+    const line = this.letInLine(z, front);
+    if (line === null || !this.firstInOpen(z, EGO_ID)) return null;
+    const who = z.head && z.head !== EGO_ID && z.turn === "closed" ? z.head : z.merger;
+    if (!who) return null;
+    if (this.world.mergeLetIn !== `${z.id}:${who}` && !canStop(this.world.ego.v, line - front, LET_IN_DECEL))
+      return null;
+    return { who, line };
   }
 
   // The rear of the one let in, while it moves across: where it is, and its speed, or null.
@@ -361,7 +392,7 @@ export class LaneClosures {
     const world = this.world,
       map = world.map,
       ego = world.ego,
-      sites = laneClosureSites(map);
+      sites = laneClosureSites(map, world.pxo);
     if (!sites.length) return null;
     for (let attempt = 0; attempt < 20; attempt++) {
       const site = sites[Math.floor(this.random() * sites.length)];
@@ -372,10 +403,21 @@ export class LaneClosures {
         continue;
       const m = site.lo + this.random() * (site.hi - site.lo),
         e = map.edges.get(site.edge);
-      const mid = at(e, m + SPAN_M / 2, 0),
+      const mid = at(e, m + SPAN_M / 2, (e.lane_offsets[0] + e.lane_offsets[1]) / 2),
         d = Math.hypot(mid[0] - ego.x, mid[1] - ego.y);
-      if (d < SPAWN_M[0] || d > SPAWN_M[1] || world.visibility.canSee(ego, mid[0], mid[1])) continue;
-      const probe = { edge: site.edge, closed: 1, open: 0, x: mid[0], y: mid[1], m, to: m + SPAN_M, from: {} };
+      if (d < SPAWN_M[0] || d > SPAWN_M[1]) continue;
+      const probe = {
+        edge: site.edge,
+        closed: 1,
+        open: 0,
+        x: mid[0],
+        y: mid[1],
+        m,
+        to: m + SPAN_M,
+        from: {},
+        signs: signsAt(e, m),
+      };
+      if (this.seen(probe)) continue;
       if (this.movers(probe).some(({ body }) => body.hi > m - 10 && body.lo < m + SPAN_M + 5)) continue;
       if (this.bays(site.edge, m - 5, m + SPAN_M + 5).some((b) => b.reserved || b.occupant?.stay || b.occupant?.door))
         continue;
@@ -442,6 +484,7 @@ export class LaneClosures {
       shift: oo - co,
       closure,
       from: {},
+      crossed: new Set(),
       passed: [],
       last: null,
       lastId: null,
@@ -455,10 +498,7 @@ export class LaneClosures {
       changes: 0,
       left: stay,
       bays: [],
-      signs: {
-        ahead: m - AHEAD_M > 2 ? at(e, m - AHEAD_M, e.asphalt[1] + SIDEWALK_M) : null,
-        merge: at(e, m - 4, e.asphalt[1] + SIDEWALK_M),
-      },
+      signs: signsAt(e, m),
     };
     for (const slot of this.bays(edge, m - 5, to + 5)) {
       if (slot.occupant) world.parked.remove(slot.occupant);
@@ -502,15 +542,8 @@ export class LaneClosures {
       front = ego.spec.length - ego.spec.rearOverhang;
     for (const z of this.zones) {
       if (Math.abs(ego.x - z.x) > SPAN_M || Math.abs(ego.y - z.y) > SPAN_M) continue;
-      const e = map.edges.get(z.edge),
-        p = projectPoint(e.pts, e.cum, [ego.x, ego.y], null);
-      if (
-        !p ||
-        p.lateral < e.asphalt[0] - 1 ||
-        p.lateral > e.asphalt[1] + 1 ||
-        Math.abs(wrap(ego.psi - p.heading)) > Math.PI / 3
-      )
-        continue;
+      const p = zoneProjection(map.edges.get(z.edge), ego);
+      if (!p) continue;
       if (p.s + front >= z.m - 5 && p.s + front <= z.to) return { zone: z, limit: Math.min(limit, LC_LIMIT_MPS) };
     }
     return null;
@@ -538,20 +571,22 @@ export function laneClosureNotice(world) {
     here = lc?.zones.length ? lc.egoAt() : null;
   if (!here) return null;
   const z = here.zone;
-  if (here.front > z.m + THROUGH_M + 1) return null;
+  if (throughMerge(here.front, z.m)) return null;
   if (here.front < z.m - 30 && !lc.seen(z)) return null;
   const right = z.closed === world.map.edges.get(z.edge).lanes - 1 ? "RIGHT" : "LEFT";
   if (here.side === "closed") {
-    if (here.front < z.m - HEAD_M)
+    if (z.grant === EGO_ID) return { key: `${z.id}:go:${z.changes}`, stop: false, text: "YOUR TURN · MERGE NOW" };
+    if (lc.egoWait(z, here.front))
+      return { key: `${z.id}:wait:${z.changes}`, stop: true, text: "WAIT YOUR TURN · LET THE NEXT CAR GO FIRST" };
+    if (here.front <= z.m - HEAD_M)
       return {
         key: `${z.id}:ahead`,
         stop: false,
         text: `${right} LANE CLOSED AHEAD · STAY IN LANE TO THE MERGE · TAKE TURNS`,
       };
-    if (z.grant === EGO_ID) return { key: `${z.id}:go:${z.changes}`, stop: false, text: "YOUR TURN · MERGE NOW" };
-    return { key: `${z.id}:wait:${z.changes}`, stop: true, text: "WAIT YOUR TURN · LET THE NEXT CAR GO FIRST" };
+    return null;
   }
-  if (lc.letInLine(z, here.front) !== null && z.head && z.head !== EGO_ID)
+  if (lc.egoLetIn(z, here.front))
     return {
       key: `${z.id}:letin:${z.changes}`,
       stop: true,

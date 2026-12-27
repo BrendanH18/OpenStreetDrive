@@ -12,7 +12,6 @@ const FOUR_DOOR = [
   [0.342, 0.332, "window"],
 ];
 
-// Lamps and openings are bands on the skin: [metres round from the middle of the end, low, high].
 const DESIGNS = {
   // A long hood, a fast roof into a short deck, and slim lamps joined by a chrome line.
   sedan: {
@@ -959,7 +958,7 @@ const designs = new Map();
 
 // A design worked out for one vehicle's dimensions: what Tub and Glasshouse read.
 export function designFor(name, spec) {
-  const key = `${name}:${spec.length}:${spec.width}:${spec.wheelbase}:${spec.rearOverhang}`;
+  const key = `${name}:${spec.length}:${spec.width}:${spec.wheelbase}:${spec.rearOverhang}:${spec.track}`;
   if (designs.has(key)) return designs.get(key);
   const s = DESIGNS[name];
   const wb = spec.wheelbase,

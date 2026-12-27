@@ -1,4 +1,3 @@
-import http.client
 from concurrent.futures import ThreadPoolExecutor
 import json
 import tempfile
@@ -9,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import helpers
 import server
 from jev import serving
 from jev.config import MAPS_DIR, PRESET_BBOXES
@@ -17,7 +17,9 @@ from jev.osm.pack import pack_path, synthetic_pack
 from jev.osm.parks import parks_path
 
 
-class StaticServerTests(unittest.TestCase):
+class StaticServerTests(helpers.LoopbackClient, unittest.TestCase):
+    request_timeout = 2
+
     def setUp(self):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(tmp).resolve()
@@ -38,27 +40,7 @@ class StaticServerTests(unittest.TestCase):
         (self.static / "outside-dir").symlink_to(private, target_is_directory=True)
         (self.static / "inside.js").symlink_to(self.static / "nested" / "app.js")
         self.enterContext(patch.object(server, "STATIC", self.static))
-
-        class QuietHandler(server.Handler):
-            def log_message(self, _fmt, *_args):
-                pass
-
-        self.httpd = server.LocalServer(("127.0.0.1", 0), QuietHandler)
-        self.addCleanup(self.httpd.server_close)
-        QuietHandler.port = self.httpd.server_port
-        thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01})
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(self.httpd.shutdown)
-
-    def get(self, path):
-        connection = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=2)
-        try:
-            connection.request("GET", path)
-            response = connection.getresponse()
-            return response.status, dict(response.getheaders()), response.read()
-        finally:
-            connection.close()
+        self.httpd = helpers.start_test_server(self)
 
     def test_static_assets_and_internal_symlinks_are_served(self):
         for path in ("/nested/app.js", "/inside.js", "/nested/../nested/app.js"):
@@ -133,32 +115,27 @@ class StaticServerTests(unittest.TestCase):
                 self.assertEqual(body, b"export const ready = true;")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BenchRunStoreTests(unittest.TestCase):
     def test_browser_save_accepts_custom_and_versionless_runs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            runs = root / "runs"
-            with patch.multiple(server, RUNS_DIR=runs, PROJECT_ROOT=root):
-                body = {"config": {"brain": "rules"}, "summary": {}, "results": [{"id": "s1-1"}]}
-                with self.assertRaisesRegex(server.BadRequest, "custom suite"):
-                    server.api_bench_save(
-                        dict(body, suite_version="v1", results=[{"id": "s1-1", "suite_version": "v1"}]), {}
-                    )
-                self.assertFalse(runs.exists())
-                for payload in (
-                    body,
-                    dict(body, suite_version="custom", results=[{"id": "s1-1", "suite_version": "custom"}]),
-                ):
-                    saved = server.api_bench_save(payload, {})
-                    full = server.api_bench_runs({}, {"name": [saved["name"]]})
-                    self.assertEqual(full.get("suite_version"), payload.get("suite_version"))
-                    self.assertEqual(full["results"], payload["results"])
-                    listed = next(r for r in server.api_bench_runs({}, {})["runs"] if r["name"] == saved["name"])
-                    self.assertEqual(listed["suite_version"], payload.get("suite_version", "legacy"))
+        root = helpers.temp_dir(self)
+        runs = root / "runs"
+        with patch.multiple(server, RUNS_DIR=runs, PROJECT_ROOT=root):
+            body = {"config": {"brain": "rules"}, "summary": {}, "results": [{"id": "s1-1"}]}
+            with self.assertRaisesRegex(server.BadRequest, "custom suite"):
+                server.api_bench_save(
+                    dict(body, suite_version="v1", results=[{"id": "s1-1", "suite_version": "v1"}]), {}
+                )
+            self.assertFalse(runs.exists())
+            for payload in (
+                body,
+                dict(body, suite_version="custom", results=[{"id": "s1-1", "suite_version": "custom"}]),
+            ):
+                saved = server.api_bench_save(payload, {})
+                full = server.api_bench_runs({}, {"name": [saved["name"]]})
+                self.assertEqual(full.get("suite_version"), payload.get("suite_version"))
+                self.assertEqual(full["results"], payload["results"])
+                listed = next(r for r in server.api_bench_runs({}, {})["runs"] if r["name"] == saved["name"])
+                self.assertEqual(listed["suite_version"], payload.get("suite_version", "legacy"))
 
 
 class RecordingStoreTests(unittest.TestCase):
@@ -185,22 +162,22 @@ class RecordingStoreTests(unittest.TestCase):
         listed = server.api_recordings({}, {})["recordings"]
         self.assertEqual([r["name"] for r in listed], [saved["name"]])
         self.assertEqual(listed[0]["drives"], ["s1-1"])
+        self.assertEqual(server.api_recordings({}, {"name": [""]}), {"recordings": listed})
         full = server.api_recordings({}, {"name": [saved["name"]]})
         self.assertEqual(full["drives"]["s1-1"]["0123456789abcdef"], [{"timeout": True}])
         self.assertEqual(full["results"], {"s1-1": {"pass": True}})
         text = (self.dir / ("%s.json" % saved["name"])).read_text()
         self.assertIn('\n   "0123456789abcdef": [{"timeout":true}]\n', text)
 
-    def test_rejects_other_shapes_and_unknown_names(self):
+    def test_rejects_other_shapes_and_invalid_names(self):
         with self.assertRaises(server.BadRequest):
             server.api_recording_save({**self.recording(), "format": "other"}, {})
         for drives in ([], {"s1-1": []}, {"s1-1": {"key": {"timeout": True}}}):
             with self.assertRaises(server.BadRequest):
                 server.api_recording_save({**self.recording(), "drives": drives}, {})
-        for name in ["missing", "../secret", ""]:
-            if name:
-                with self.assertRaises(server.BadRequest):
-                    server.api_recordings({}, {"name": [name]})
+        with self.assertRaises(server.BadRequest) as caught:
+            server.api_recordings({}, {"name": ["../secret"]})
+        self.assertEqual(caught.exception.status, 400)
         self.assertEqual(server.api_recordings({}, {}), {"recordings": []})
 
     def test_rejects_suite_version_on_a_legacy_manifest(self):
@@ -220,30 +197,28 @@ class ResultsApiTests(unittest.TestCase):
         self.assertIn("/results", server.PAGES)
 
     def test_missing_file_is_a_clear_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(server, "RESULTS_FILE", Path(tmp) / "results.json"):
-                with self.assertRaises(server.BadRequest):
-                    server.api_results({}, {})
+        with patch.object(server, "RESULTS_FILE", helpers.temp_dir(self) / "results.json"):
+            with self.assertRaises(server.BadRequest):
+                server.api_results({}, {})
 
     def test_the_reply_follows_its_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "results.json"
-            path.write_text('{"format": "jev-results/1", "made": 1}')
-            with (
-                patch.object(server, "RESULTS_FILE", path),
-                patch.object(server, "_load_saved_object", wraps=server._load_saved_object) as load,
-            ):
-                first = server.api_results({}, {})
-                self.assertIs(server.api_results({}, {}), first)
-                self.assertEqual(load.call_count, 1)
-                path.write_text('{"format": "jev-results/1", "made": 2}')
-                self.assertEqual(server.api_results({}, {})["made"], 2)
-                path.write_text("{")
-                with self.assertRaisesRegex(server.BadRequest, "unreadable"):
-                    server.api_results({}, {})
-                path.unlink()
-                with self.assertRaises(server.NotFound):
-                    server.api_results({}, {})
+        path = helpers.temp_dir(self) / "results.json"
+        path.write_text('{"format": "jev-results/1", "made": 1}')
+        with (
+            patch.object(server, "RESULTS_FILE", path),
+            patch.object(server, "_load_saved_object", wraps=server._load_saved_object) as load,
+        ):
+            first = server.api_results({}, {})
+            self.assertIs(server.api_results({}, {}), first)
+            self.assertEqual(load.call_count, 1)
+            path.write_text('{"format": "jev-results/1", "made": 2}')
+            self.assertEqual(server.api_results({}, {})["made"], 2)
+            path.write_text("{")
+            with self.assertRaisesRegex(server.BadRequest, "unreadable"):
+                server.api_results({}, {})
+            path.unlink()
+            with self.assertRaises(server.NotFound):
+                server.api_results({}, {})
 
 
 class MapListTests(unittest.TestCase):
@@ -262,36 +237,35 @@ class MapListTests(unittest.TestCase):
 
     def test_the_list_follows_every_file_it_is_read_from(self):
         kitsilano = PRESET_BBOXES["kitsilano"]
-        with tempfile.TemporaryDirectory() as tmp:
-            maps = Path(tmp)
-            pack = pack_path(maps, kitsilano)
-            pack.write_text(json.dumps(synthetic_pack()))
-            built = json.loads(parks_path(MAPS_DIR, kitsilano).read_text())
-            with (
-                patch.object(server, "MAPS_DIR", maps),
-                patch.object(server, "catalog", wraps=server.catalog) as read,
-            ):
+        maps = helpers.temp_dir(self)
+        pack = pack_path(maps, kitsilano)
+        pack.write_text(json.dumps(synthetic_pack()))
+        built = json.loads(parks_path(MAPS_DIR, kitsilano).read_text())
+        with (
+            patch.object(server, "MAPS_DIR", maps),
+            patch.object(server, "catalog", wraps=server.catalog) as read,
+        ):
 
-                def listed():
-                    return next(item for item in server.api_maps({}, {})["maps"] if item["id"] == "kitsilano")
+            def listed():
+                return next(item for item in server.api_maps({}, {})["maps"] if item["id"] == "kitsilano")
 
-                plain = listed()
-                self.assertEqual((plain["cached"], plain["layers"], plain["parks"]), (True, [], []))
-                self.assertIs(server.api_maps({}, {}), server.api_maps({}, {}))
-                self.assertEqual(read.call_count, 1)
+            plain = listed()
+            self.assertEqual((plain["cached"], plain["layers"], plain["parks"]), (True, [], []))
+            self.assertIs(server.api_maps({}, {}), server.api_maps({}, {}))
+            self.assertEqual(read.call_count, 1)
 
-                write_json(parks_path(maps, kitsilano), built)
-                with_parks = listed()
-                self.assertEqual(with_parks["layers"], ["parks"])
-                self.assertTrue(with_parks["parks"])
-                write_json(parks_path(maps, kitsilano), {**built, "areas": []})
-                self.assertEqual(listed()["parks"], [])
+            write_json(parks_path(maps, kitsilano), built)
+            with_parks = listed()
+            self.assertEqual(with_parks["layers"], ["parks"])
+            self.assertTrue(with_parks["parks"])
+            write_json(parks_path(maps, kitsilano), {**built, "areas": []})
+            self.assertEqual(listed()["parks"], [])
 
-                pack.write_text(json.dumps({**synthetic_pack(), "buildings": []}))
-                self.assertEqual(listed()["stats"]["buildings"], 0)
-                pack.unlink()
-                self.assertFalse(listed()["cached"])
-                self.assertEqual(read.call_count, 5)
+            pack.write_text(json.dumps({**synthetic_pack(), "buildings": []}))
+            self.assertEqual(listed()["stats"]["buildings"], 0)
+            pack.unlink()
+            self.assertFalse(listed()["cached"])
+            self.assertEqual(read.call_count, 5)
 
     def test_a_kept_reply_is_made_once_for_whoever_asks_together(self):
         kept, made = serving.KeptReply(), []
@@ -325,13 +299,15 @@ class MapListTests(unittest.TestCase):
 
     def seconds_before_reading(self, totals):
         """How long the list waits to be read when the server has answered `totals` requests by the end of each second."""
-        waited = []
+        waited = 0
         stats = SimpleNamespace(total=0)
 
-        def second(_seconds):
+        def second(seconds):
+            nonlocal waited
             read.assert_not_called()
-            waited.append(1)
-            stats.total = totals[len(waited) - 1]
+            self.assertEqual(seconds, 1)
+            stats.total = totals[waited]
+            waited += 1
 
         with (
             patch.object(server, "_request_stats", stats),
@@ -339,7 +315,7 @@ class MapListTests(unittest.TestCase):
         ):
             server._warm_maps(sleep=second)
             read.assert_called_once()
-        return len(waited)
+        return waited
 
     def test_the_list_is_read_once_a_second_has_passed_without_a_request(self):
         self.assertEqual(self.seconds_before_reading([0]), 1)
@@ -347,3 +323,7 @@ class MapListTests(unittest.TestCase):
 
     def test_a_server_that_is_always_asked_something_still_reads_the_list(self):
         self.assertEqual(self.seconds_before_reading(range(1, 20)), 10)
+
+
+if __name__ == "__main__":
+    unittest.main()

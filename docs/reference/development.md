@@ -70,9 +70,10 @@ their own; `--only same_drive nothing_kept` runs the parts named.
 
 The main browser check's `--group demo` needs no server. It builds the
 static demo with `scripts/build_demo.py`, serves it under `/OpenStreetDrive/` as GitHub Pages does and
-checks [Phase 8's exit](../../ROADMAP.md#phase-8-you-against-the-models) there (a challenge picked in
-Drive Lab and driven by hand, its report beside Rules, Jev and Claude Haiku, and every gallery replay
-playing), failing on any page error, failed request or request outside the demo; CI runs it in the
+checks [Phase 8's exit](../../ROADMAP.md#phase-8-you-against-the-models) there. It drives a challenge
+by hand from Drive Lab, checks that an older map pack cannot supply a comparison, uses a matching
+historical report to check the Rules, Jev and Claude Haiku rows, and plays every gallery replay.
+Any page error, failed request or request outside the demo fails the check. CI runs it in the
 browser job ([record](../validation/phase-8-exit-2026-12-10.md)). The matrix commands below check Low, High and Ultra
 in dry weather, rain, fog and snow on Boat.
 
@@ -463,8 +464,8 @@ untracked ones included (`node scripts/node_checks.mjs --since main`; add `--lis
 first). Through Boat, list the changed files on this computer, where the branch is:
 `scripts/boat-check.sh -- node scripts/node_checks.mjs --affected "$(git diff --name-only main | paste -sd, -)"`
 (`--affected -` reads the list from standard input instead). A check is affected when it changed, when its imports reach a changed module, or when its
-source names a changed data file; the selection comes from `scripts/import_graph.mjs` and is a
-quick first pass, so CI still runs every check. `--rerun report.json` runs the failures of a
+source names a changed data file or a script by a literal filename or path. The selection from
+`scripts/import_graph.mjs` can miss computed paths, so CI still runs every check. `--rerun report.json` runs the failures of a
 saved `--json` report again (`--include-skipped` adds the checks it never started), and
 `--order measured|name|input` dispatches longest first (the default), by name or as given.
 Use `--selection FILE` to run exactly the paths exported by the
@@ -485,8 +486,11 @@ counts an unlisted check at the median). The summary also names the passing chec
 twice their time in that table, since a stale time skews the shards.
 `--shard I --shards N` runs the files CI's shard I of N runs, in CI's plan
 (`node scripts/node_checks.mjs --shard 2 --shards 3 --jobs 3`), which is how to reproduce a failed shard on
-Boat. `--max-seconds S` fails a passing check that takes longer than S seconds; use it on a branch's
-new checks to hold them to a budget (`--max-seconds 30`). `--budget S` keeps the shortest checks whose
+Boat. With `--max-seconds S`, a passing check that exceeds S seconds makes the command exit 1.
+The JSON report lists it under `over_budget` with its test result still marked as a pass.
+`--rerun` and `check_report.mjs --check` use the test result. To recheck the time limit, pass the
+listed paths to `node_checks.mjs` with the same `--max-seconds` value.
+`--budget S` keeps the shortest checks whose
 measured times add up to S seconds at most, for a quick pass over a wide selection
 (`--since main --budget 60`), and says how many it left out.
 
@@ -515,7 +519,7 @@ literal, or a constant the same file sets to one.
 node scripts/import_graph.mjs --check                 # broken imports and the headless layer; exit 1 on a finding
 node scripts/import_graph.mjs --importers static/js/sim/vehicle.js
 node scripts/import_graph.mjs --why scripts/test_replay.mjs --to static/js/sim/vehicle.js
-node scripts/import_graph.mjs --affected static/js/sim/vehicle.js,data/maps/623b012bc8b5.v6.pack.json
+node scripts/import_graph.mjs --affected static/js/sim/vehicle.js,data/maps/623b012bc8b5.v7.pack.json
 node scripts/import_graph.mjs --cycles                # report only
 node scripts/import_graph.mjs --unused                # exports no module imports, report only
 node scripts/import_graph.mjs --orphans               # modules nothing reaches
@@ -567,7 +571,7 @@ that found something; the Lint job passes `$GITHUB_STEP_SUMMARY`.
 | `doc-options` | an option a documented command passes is one its script reads |
 | `pack-filenames` | hard-coded map pack names are the current `PACK_VERSION`'s and committed |
 | `fixtures-used` | every committed test fixture is read by something |
-| `feature-table`, `challenge-docs`, `reference-index` | `AGENTS.md`'s opt-in feature table matches the registry, `docs/challenges.md` lists every challenge, and the reference index links every page |
+| `feature-table`, `challenge-docs`, `reference-index` | The [opt-in feature table](opt-in-features.md) matches the registry, `docs/challenges.md` lists every challenge, and the reference index links every page |
 | `boat-check-docs`, `node-checks-docs`, `issue-templates` | this page documents every option of both runners, and issue templates carry their front matter |
 | `env-example`, `gitignore-secrets` | `.env.example` lists every `TYPESAFE_` and `JEV_FSD_` variable the server reads; `.gitignore` keeps `.env` and key files out and the template in |
 | `doc-constants`, `doc-url-flags`, `challenge-count` | a constant's value, a URL parameter and the number of challenges the docs give are the code's |

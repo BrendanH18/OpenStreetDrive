@@ -112,7 +112,7 @@ export function buildRealismCases() {
     const car = new Vehicle(65, 0, 0, 0);
     car.id = "unseen_car";
     world.npcs = [car];
-    capture("fog_unseen_traffic", world, { motion_absent: true, vector_not_in: ["keep_lane_limit"] });
+    capture("fog_unseen_traffic", world, { motion_absent: true });
   }
   {
     const world = fixtureWorld({

@@ -138,7 +138,7 @@ class EvidenceTests(unittest.TestCase):
             dict.fromkeys(("absent", "capped", "malformed", "empty", "present"), 1),
         )
 
-    def test_event_field_reports_support_legacy_payloads(self):
+    def test_event_field_reports_keep_unclassified_benchmark_and_arena_incidents(self):
         row = {
             "events": [
                 {"type": "collision", "fault": "shared", "kind": "car"},
@@ -148,14 +148,16 @@ class EvidenceTests(unittest.TestCase):
                 {"type": "fallback"},
             ]
         }
-        for name, expected in (
-            ("collision-kinds", {"building": 1, "car": 1}),
-            ("collision-faults", {"ego": 1, "shared": 1}),
-            ("fallback-status", {"429": 1}),
+        arena = {"challenge": "a", "collisions": 2, "events": [{"type": "collisions", "at_s": 12, "count": 2}]}
+        self.assertEqual(report("collision-log-gap", arena)["rows"], [])
+        for name, expected, unclassified in (
+            ("collision-kinds", {"building": 1, "car": 1}, 2),
+            ("collision-faults", {"ego": 1, "shared": 1}, 2),
+            ("fallback-status", {"429": 1}, 1),
         ):
             with self.subTest(name=name):
-                result = report(name, row)
-                self.assertEqual(result["coverage"]["unclassified_events"], 1)
+                result = report(name, row, arena)
+                self.assertEqual(result["coverage"]["unclassified_events"], unclassified)
                 self.assertEqual({entry["label"]: entry["events"] for entry in result["rows"]}, expected)
 
     def test_audit_samples_and_presence(self):

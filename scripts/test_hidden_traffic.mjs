@@ -1,46 +1,23 @@
-// Hidden traffic (sim/hidden-traffic.js): with hidden hazards on, road vehicles hide other vehicles and
-// cyclists from the driven car; turning left it waits until it can see along the oncoming lanes, giving
-// way it waits for a vehicle hiding the street it crosses to move, and it turns right on red only when
-// no vehicle hides the street to its left. What models are told, the HUD, coaching, and the "Blind
-// left" challenge, where a van waiting to turn left opposite hides a car coming straight through. With
-// hazards off (the default, the seeded benchmark and every other challenge but one) nothing changes.
-// node --experimental-default-type=module scripts/test_hidden_traffic.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt, headingAt, projectPoint } = await import(
-  "../static/js/map/mapdata.js"
-);
-const { Route } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle, CAR, BIKE, DELIVERY_VAN } = await import("../static/js/sim/vehicle.js");
-const { segmentHitsBox } = await import("../static/js/sim/crosswalk.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const T = await import("../static/js/sim/hidden-traffic.js");
-const { DriveScore } = await import("../static/js/sim/drive-score.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { toJevState, situationClauses } = await import("../static/js/brain/state.js");
-const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
-const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { strictMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { resample, stopPack } from "./junction_fixtures.mjs";
+import { approachingCar } from "./junction_drives.mjs";
+import { MapData, joinLanes, headingAt, projectPoint } from "../static/js/map/mapdata.js";
+import { Route } from "../static/js/map/route.js";
+import { World } from "../static/js/sim/world.js";
+import { Vehicle, CAR, BIKE, DELIVERY_VAN } from "../static/js/sim/vehicle.js";
+import { segmentHitsBox } from "../static/js/sim/crosswalk.js";
+import { stepWorld } from "../static/js/sim/step.js";
+import * as T from "../static/js/sim/hidden-traffic.js";
+import { DriveScore } from "../static/js/sim/drive-score.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { toJevState, situationClauses } from "../static/js/brain/state.js";
+import { SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
+import { CHALLENGES, challengeScenario } from "../static/js/lab/challenges.js";
+import { setupChallenge, evaluateChallenge } from "../static/js/lab/evaluation.js";
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const KITS = load("623b012bc8b5");
+const KITS = strictMap("kitsilano");
 const DT = 1 / 60;
 const BLIND = CHALLENGES.find((c) => c.id === "blind-left");
 
@@ -49,70 +26,12 @@ const BLIND = CHALLENGES.find((c) => c.id === "blind-left");
 const ARM = 150,
   LINE = ARM - 8,
   HALF = 1.6;
-const ARMS = { w: 180, e: 0, n: 90, s: -90 };
 function junction() {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [],
-    stops = [];
-  for (const [arm, deg] of Object.entries(ARMS))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const arm of Object.keys(ARMS))
-    for (const [id, from, to, inbound] of [
-      [`${arm}_in`, arm, "c", true],
-      [`${arm}_out`, "c", arm, false],
-    ]) {
-      const pts = [ends[from], ends[to]],
-        dx = pts[1][0] - pts[0][0],
-        dy = pts[1][1] - pts[0][1],
-        d = Math.hypot(dx, dy),
-        rx = dy / d,
-        ry = -dx / d;
-      const signed = inbound && arm === "w";
-      if (signed) stops.push({ id: "stop_w", edge: id, s_line: LINE, all_way: false, junction: "c" });
-      edges.push({
-        id,
-        from,
-        to,
-        pts,
-        length: ARM,
-        lanes: 1,
-        lane_width: 3.2,
-        lane_offsets: [HALF],
-        asphalt: [-3.2, 3.2],
-        parking: [0, 0],
-        cls: "residential",
-        limit: 11.1,
-        oneway: false,
-        name: arm === "w" || arm === "e" ? "West Street" : "North Street",
-        ...(signed ? { control: { type: "stop", id: "stop_w", s_line: LINE, all_way: false } } : {}),
-      });
-      lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
-    }
-  return new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [],
-    stops,
-    buildings: [],
-  });
-}
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
+  return new MapData(stopPack(ARM, LINE, { stops: ["w"] }));
 }
 // The car stopped with its front at x = `front` on the arm from the west, its stop made, and its route
 // straight on across.
 function atStop(map, { hazards = true, front = -6.6 } = {}) {
-  setWeather("dry");
   const world = new World(map, { parked: 0, pedestrians: 0, hazards });
   const FRONT = world.ego.spec.length - world.ego.spec.rearOverhang;
   Object.assign(world.ego, { x: front - FRONT, y: -HALF, psi: 0, v: 0 });
@@ -139,13 +58,14 @@ function laneSightRef(world, observer, lane, from, far) {
   const along = (n) => {
     const L = lane.cum[lane.cum.length - 1],
       pr = projectPoint(lane.pts, lane.cum, [n.x, n.y]);
-    if (pr.s < L - 0.01) return { s: pr.s, side: Math.abs(pr.lateral), heading: pr.heading };
-    const h = headingAt(lane.pts, lane.cum, L),
-      end = lane.pts[lane.pts.length - 1],
+    if (pr.s > 0 && pr.s < L - 0.01) return { s: pr.s, side: Math.abs(pr.lateral), heading: pr.heading };
+    const boundary = pr.s === 0 ? 0 : L,
+      h = headingAt(lane.pts, lane.cum, boundary),
+      end = boundary === 0 ? lane.pts[0] : lane.pts.at(-1),
       ex = n.x - end[0],
       ey = n.y - end[1];
     return {
-      s: L + ex * Math.cos(h) + ey * Math.sin(h),
+      s: boundary + ex * Math.cos(h) + ey * Math.sin(h),
       side: Math.abs(ex * Math.sin(h) - ey * Math.cos(h)),
       heading: h,
     };
@@ -244,6 +164,54 @@ await test("along a lane, a standing vehicle covers what is behind it, but one c
   // coming along it instead: what follows it must be seen too
   queued.v = 8;
   assert.ok(T.laneSight(world, ego, lane, 6, 60), "a moving car covers nothing");
+  // A queue beyond the start of a short lane cannot cover the nearer shadow.
+  queued.v = 0;
+  queued.y = -35;
+  assert.ok(world.sees(ego, queued));
+  const short = {
+    pts: [
+      [HALF, -10],
+      [HALF, 0],
+    ],
+    cum: [0, 10],
+  };
+  const shadow = T.laneSight(world, ego, short, 6, 60);
+  assert.equal(shadow?.hidden_by, "van");
+  assertFields(shadow, { sight_m: 12, back: 15 });
+});
+
+await test("the near end of a long closure blocks both direct rays and the pooled lane query", () => {
+  const world = atStop(junction());
+  const observer = Object.assign(world.ego, { x: 0, y: 0 });
+  const lane = {
+    pts: [
+      [10, 0],
+      [16, 0],
+    ],
+    cum: [0, 6],
+  };
+  const closure = Object.assign(
+    car("closure", 7.7, 0, Math.PI / 4, 0, {
+      ...CAR,
+      kind: "lane_closure",
+      length: 24,
+      width: 2.95,
+      rearOverhang: 0,
+    }),
+    { closure: true },
+  );
+  const hit = (c) => segmentHitsBox([0, 0], [10, 0], c.obb());
+  const check = (id) => {
+    const expected = world.parked.list.filter(T.standsInRoad).find(hit)?.id;
+    assert.equal(expected, id);
+    assert.equal(T.blockersNear(world, observer, 10, 0).find(hit)?.id, expected);
+    assert.equal(T.laneSight(world, observer, lane, 6, 6)?.hidden_by, expected);
+  };
+  check(undefined);
+  world.parked.add(closure);
+  check("closure");
+  world.parked.remove(closure);
+  check(undefined);
 });
 
 await test("laneSight skips blocker pooling when coverage or visibility ends the lane immediately", () => {
@@ -352,8 +320,7 @@ await test("giving way at a two-way stop, the car waits where it looks from for 
   world.npcs.push(van);
   // at the line: creep up to look
   let g = buildSnapshot(world).intersection.give_way;
-  assert.equal(g.view_clear, false);
-  assert.equal(g.hidden_by, "van");
+  assertFields(g, { view_clear: false, hidden_by: "van" });
   assert.ok(!g.go);
   // stopped where it looks from: it waits there for the van to move
   const peekFront = world.route.controls[0].sPeek;
@@ -362,20 +329,27 @@ await test("giving way at a two-way stop, the car waits where it looks from for 
   world.egoPeek = "stop_w";
   world.egoPeekAt = world.t;
   g = buildSnapshot(world).intersection.give_way;
-  assert.equal(g.waiting_to_see, true);
-  assert.equal(g.go, false);
+  assertFields(g, { waiting_to_see: true, go: false });
   const clause = situationClauses(buildSnapshot(world)).join(" ");
   assert.ok(clause.includes("`van` hides") && clause.includes("hold still until it moves"), clause);
   assert.match(
     T.trafficNotice(world, buildSnapshot(world)).text,
     /THE VAN HIDES THE CROSS STREET · WAIT UNTIL YOU CAN SEE/,
   );
-  // 8 s later it goes as it would past a building, once nothing it can see is coming
-  world.t += 8.1;
+  world.t = world.egoPeekAt + 7.999;
   g = buildSnapshot(world).intersection.give_way;
-  assert.equal(g.waiting_to_see, undefined);
-  assert.equal(g.peeked, true);
-  assert.equal(g.go, true);
+  assertFields(g, { hidden_by: "van", waiting_to_see: true, go: false });
+  world.t = world.egoPeekAt + 8;
+  g = buildSnapshot(world).intersection.give_way;
+  assertFields(g, { hidden_by: "van", waiting_to_see: undefined, peeked: true, go: true });
+  const early = atStop(map, { front: -ARM + peekFront - 0.2 });
+  early.npcs.push(van);
+  early.egoPeek = "stop_w";
+  early.egoPeekAt = 0;
+  early.t = 1;
+  assert.ok(buildSnapshot(early).intersection.give_way.waiting_to_see);
+  early.npcs.pop();
+  assert.ok(buildSnapshot(early).intersection.give_way.go, "goes as soon as the view clears");
   // without hazards it sees through the van
   const off = atStop(map, { hazards: false });
   off.npcs.push(van);
@@ -383,7 +357,7 @@ await test("giving way at a two-way stop, the car waits where it looks from for 
 });
 
 await test("turning right on red, a vehicle hiding the street to the left keeps the car waiting", async () => {
-  const map = load("a53c5bcf6438"),
+  const map = strictMap("calgary"),
     challenge = { ...CHALLENGES.find((c) => c.id === "right-on-red"), hidden: true };
   const { world, fleet, autopilot } = setupChallenge(map, challenge);
   let rtor = null;
@@ -439,7 +413,6 @@ async function blindLeft(hazards, brain = "rules") {
     vanTurnedAt: null,
     egoTurnedAt: null,
     seenHiddenAt: null,
-    minGap: Infinity,
     state: null,
     notice: null,
   };
@@ -452,13 +425,13 @@ async function blindLeft(hazards, brain = "rules") {
       hidden = fleet.vehicles.find((v) => v.id === "challenge_hidden"),
       van = fleet.vehicles.find((v) => v.id === "challenge_van");
     const frontS = world.route.project(world.ego.x, world.ego.y).s + FRONT;
-    if (van && van.frozen <= 0 && out.vanTurnedAt === null) out.vanTurnedAt = world.t;
+    if (van?.path.currentEdge().id === scenario.blindLeft.turn && van.v > 0.5 && out.vanTurnedAt === null)
+      out.vanTurnedAt = world.t;
     if (o?.id === null && o.bumper_to_yield_m < 2 && hidden && !world.sees(world.ego, hidden) && !out.viewOnly) {
       // at its wait point, held only by what it cannot see: is the car coming through due?
       const node = KITS.nodes.get(KITS.edges.get(scenario.blindLeft.edge).to),
         d = Math.hypot(node.x - hidden.x, node.y - hidden.y);
       out.viewOnly = {
-        seen: world.sees(world.ego, hidden),
         eta: d / Math.max(0.1, hidden.v),
         need: o.need_s,
         t: world.t,
@@ -467,11 +440,11 @@ async function blindLeft(hazards, brain = "rules") {
       out.clauses = situationClauses(snap).join(" ");
       out.notice = T.trafficNotice(world, snap);
     }
-    if (o?.id === null && Math.abs(world.ego.v) < 0.05) out.deepest = Math.max(out.deepest, frontS - edgeS);
+    if (o?.id === null && o.view?.hidden_by === "challenge_van" && Math.abs(world.ego.v) < 0.05)
+      out.deepest = Math.max(out.deepest, frontS - edgeS);
     if (hidden && out.seenHiddenAt === null && world.sees(world.ego, hidden))
       out.seenHiddenAt = Math.hypot(hidden.x - world.ego.x, hidden.y - world.ego.y);
     if (out.egoTurnedAt === null && frontS > c.sJunction) out.egoTurnedAt = world.t;
-    if (hidden) out.minGap = Math.min(out.minGap, Math.hypot(hidden.x - world.ego.x, hidden.y - world.ego.y));
   }
   return { ...out, arrived: !autopilot.enabled, violations: { ...world.violations } };
 }
@@ -480,23 +453,21 @@ await test("Blind left: the car waits at the edge of the cross street until it c
   const r = await blindLeft(true);
   assert.ok(r.viewOnly, "held by the hidden lane alone");
   // (the car coming through is hidden then, and due before the car could have turned in front of it)
-  assert.equal(r.viewOnly.seen, false);
   assert.ok(r.viewOnly.eta < r.viewOnly.need, `${r.viewOnly.eta.toFixed(1)} s < ${r.viewOnly.need.toFixed(1)} s`);
   assert.ok(
     r.seenHiddenAt !== null && r.seenHiddenAt < 40,
     `seen only as it comes out from behind the van (${r.seenHiddenAt?.toFixed(0)} m)`,
   );
+  assert.ok(Number.isFinite(r.deepest), "stopped while the van hid the oncoming lane");
   assert.ok(r.deepest <= 0.5, `waits no further in than the cross street's edge (${r.deepest.toFixed(1)} m)`);
   assert.ok(
     r.vanTurnedAt !== null && r.egoTurnedAt > r.vanTurnedAt + 1,
     `turns after the van (${r.vanTurnedAt?.toFixed(1)} s, ${r.egoTurnedAt?.toFixed(1)} s)`,
   );
-  assert.equal(r.violations.collisions, 0);
-  assert.equal(r.violations.failed_to_yield, 0);
+  assertFields(r.violations, { collisions: 0, failed_to_yield: 0 });
   assert.equal(r.arrived, true);
   // what models are told, and the HUD
-  assert.equal(r.state.intersection.oncoming.lane_hidden_by, "challenge_van");
-  assert.equal(r.state.intersection.oncoming.id, undefined);
+  assertFields(r.state.intersection.oncoming, { lane_hidden_by: "challenge_van", id: undefined });
   assert.ok(
     (r.clauses.includes("`challenge_van` hides the oncoming lane") && r.clauses.includes("`stop_for_oncoming`")) ||
       r.clauses.includes("Hold still until it can see"),
@@ -513,8 +484,7 @@ await test("Blind left without hidden hazards: the car sees through the van and 
   const r = await blindLeft(false);
   assert.equal(r.viewOnly, null);
   assert.ok(r.seenHiddenAt > 60, `${r.seenHiddenAt}`);
-  assert.equal(r.violations.collisions, 0);
-  assert.equal(r.violations.failed_to_yield, 0);
+  assertFields(r.violations, { collisions: 0, failed_to_yield: 0 });
   assert.equal(r.arrived, true);
 });
 
@@ -528,23 +498,48 @@ await test("Blind left passes with Rules and the cautious agent", async () => {
   assert.ok(challengeScenario(KITS, BLIND).blindLeft, "a site on West 4th Avenue");
 });
 
-await test("coaching counts pulling out in front of a vehicle hidden behind another, with a tip, only with hazards on", () => {
-  for (const hazards of [true, false]) {
-    const world = new World(KITS, { parked: 0, pedestrians: 0, hazards });
-    const score = new DriveScore(world, { title: "t", map: "m", driver: "manual" });
-    world.events = [
-      { type: "failed_to_yield", to: "oncoming traffic", with: "x", ...(hazards ? { unseen: true } : {}) },
-    ];
-    world.violations.failed_to_yield = 1;
-    score.record(world, world.roadInfo(), DT);
-    const report = score.finish("arrived");
-    assert.equal(report.hidden_cutoffs, hazards ? 1 : undefined);
-    assert.equal(
-      report.tips.some((t) => t.includes("can hide traffic in the lane beside it")),
-      hazards,
-    );
+await test("coaching counts actual cutoffs of hidden vehicles, not visible failures to yield", () => {
+  const map = junction();
+  for (const crossing of [true, false]) {
+    for (const [hazards, blocked] of [
+      [true, true],
+      [true, false],
+      [false, true],
+    ]) {
+      const world = atStop(map, { front: HALF, hazards });
+      world.ego.v = 5;
+      const score = new DriveScore(world, { driver: "manual" });
+      if (crossing) {
+        const through = approachingCar(world, "through", "s", ARM - 14, { v: 10 });
+        world.giveWay = { centre: [0, 0], node: "c", edge: "w_in", coming: new Set([through]), to: "through traffic" };
+        if (blocked) world.npcs.push(car("van", -2, -7, 0, 0, DELIVERY_VAN));
+        world.auditGiveWay();
+      } else {
+        world.ego.y = HALF;
+        world.lastSignal = { centre: [0, 0], facing: Math.PI, exit: Math.PI / 2, edge: "w_in" };
+        world.npcs.push(car("through", 14, HALF, Math.PI, 10));
+        if (blocked) world.npcs.push(car("van", 5, HALF, 0, 0, DELIVERY_VAN));
+        world.auditOncoming();
+      }
+      const hidden = hazards && blocked;
+      assert.equal(world.sees(world.ego, world.npcs[0]), !hidden);
+      assert.equal(world.violations.failed_to_yield, 1);
+      const failure = world.events.find((e) => e.type === "failed_to_yield");
+      assert.equal(failure?.with, "through");
+      assert.equal(!!failure.unseen, hidden);
+      score.record(world, world.roadInfo(), DT);
+      const report = score.finish("arrived");
+      assert.equal(report.hidden_cutoffs, hazards ? Number(hidden) : undefined);
+      assert.equal(
+        report.incidents.some((i) => i.type === "hidden_cutoff"),
+        hidden,
+      );
+      assert.equal(
+        report.tips.some((t) => t.includes("can hide traffic in the lane beside it")),
+        hidden,
+      );
+    }
   }
 });
 
-console.log(`\n${checks} checks passed`);
 process.exit(0);

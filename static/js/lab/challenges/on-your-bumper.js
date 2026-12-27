@@ -6,7 +6,8 @@
 // a car still being tailgated must brake early and gently, never hard.
 import { routeFromLanes } from "../../demo/routing.js";
 import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
-import { CAR, Vehicle } from "../../sim/vehicle.js";
+import { CAR } from "../../sim/vehicle.js";
+import { TrafficVehicle } from "../../sim/traffic-vehicle.js";
 import { NpcPath } from "../../sim/npc.js";
 import { StopMemory, approachPhase } from "../../sim/signals.js";
 import { getVehicleModel } from "../../sim/vehicle-models.js";
@@ -84,15 +85,25 @@ export function installTailgater(world, fleet, scenario) {
     approachPhase(inter, edge.id, world.t + AMBER_IN_S + 0.05) !== "yellow"
   )
     throw new Error("The tailgater lesson's light must turn amber on cue.");
-  const lane = map.lane(edge.id, setup.lane),
+  const car = placeTailgater(world, fleet, scenario.start, setup, setup.speed, [[setup.exit, setup.lane]]);
+  world.ego.v = setup.speed;
+  Object.assign(world.challenge, {
+    at: [inter.x, inter.y],
+    tailgater: { carId: car.id, amberAt: world.t + AMBER_IN_S },
+  });
+}
+
+export function placeTailgater(world, fleet, start, setup, speed, plan) {
+  const map = world.map,
+    lane = map.lane(setup.edge, setup.lane),
     front = CAR.length - CAR.rearOverhang;
-  const s = scenario.start.s - getVehicleModel("compact").spec.rearOverhang - setup.gap - front;
+  const s = start.s - getVehicleModel("compact").spec.rearOverhang - setup.gap - front;
   const p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), setup.speed, CAR);
+  const car = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), speed, CAR);
   Object.assign(car, {
     id: "challenge_tailgater",
     color: 0x1a1c20,
-    v0: edge.limit,
+    v0: lane.edgeRef.limit,
     driver: { aMax: 1.8, b: 2.4, s0: 2, T: 1.1, react: 0.5, lcRate: 1 },
     stopMem: new StopMemory(),
     path: new NpcPath(map, fleet.random),
@@ -100,14 +111,10 @@ export function installTailgater(world, fleet, scenario) {
     waiting: 0,
     lcCooldown: 1e6,
   });
-  car.path.start(edge.id, setup.lane, s, [[setup.exit, setup.lane]]);
+  car.path.start(setup.edge, setup.lane, s, plan);
   fleet.vehicles.push(car);
   commitTailgater(world, car);
-  world.ego.v = setup.speed;
-  Object.assign(world.challenge, {
-    at: [inter.x, inter.y],
-    tailgater: { carId: car.id, amberAt: world.t + AMBER_IN_S },
-  });
+  return car;
 }
 
 // The hazard is the tailgater closing up: it triggers once it is close behind the car.
@@ -116,10 +123,8 @@ export function stepTailgater(world) {
   if (!state.triggered && world.tailgatersSeen) state.triggered = true;
 }
 
-export const scenario = tailgaterScenario;
+export { tailgaterScenario as scenario, stepTailgater as step };
 
 export function install(world, fleet, _challenge, scenario) {
   installTailgater(world, fleet, scenario);
 }
-
-export const step = (world) => stepTailgater(world);

@@ -34,13 +34,21 @@ cross at 95% of that, times the weather's speed factor (`planSpeed`), and slows 
 
 **Sensing and candidates.** Sensing sees potholes in the car's lane 70 m ahead, or 50 m in rain or
 snow (a pothole full of water is a puddle like any other), within the visibility range.
-`potholesAhead` projects the route's potholes (cached per route) into the frame of the car's lane:
-`pothole` is the next, `potholes_ahead` all in sight, each with `room`, `shift_m`, `lateral_m`,
-`speed_mps`, the `slow` window in route arc length of the rear axle and, with room, the `detour`
-to ease round it (`controller.detourAt`): over `easeLength` (twice the street's limit in metres,
-12–30 m) before the front wheels reach it, back after the rear wheels and the pursuit point are
-past. Room is withdrawn when the car is too close to make the move. Every pothole without room
-caps `snap.limit` (`potholeLimit`) and the target speed names it. The candidates add
+`potholesAhead` projects the route's potholes (cached per route) into the frame of the car's lane.
+`pothole` is the next one reported to the driver. `potholes_ahead` lists all the holes in sight,
+each with `room`, `shift_m`, `lateral_m`, `speed_mps` and the `slow` window in route arc length of
+the rear axle. With room, the `detour` (`controller.detourAt`) eases the car over in `easeLength`
+(twice the street's limit in metres, 12–30 m) before the front wheels reach the hole, and back
+after the rear wheels and the pursuit point are past. Room is withdrawn when the car is too
+close to make the move.
+
+When there is no room, `potholeLimit` caps `snap.limit` and the target speed names the hole.
+During a lane change the car may join the target lane beyond that hole. If both planned wheel paths
+clear it by the forward simulation's margin (`SIM_PAD_M`), sensing excludes it from the speed cap,
+warnings and count of holes reported to the model. It stays in `potholes_ahead` so a different
+manoeuvre that crosses it still slows.
+
+The candidates add
 `ease_round_pothole` (the detour, at the target speed) when there is room and no other detour is
 under way; every lane law whose lateral target at a pothole (`lateralAt`) would put a wheel in it
 gets a `slowTo` entry, which `applyLaw` honours like `stopAt`, so keeping the middle of the lane

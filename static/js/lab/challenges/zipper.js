@@ -12,7 +12,7 @@ import { NpcPath } from "../../sim/npc.js";
 import { StopMemory } from "../../sim/signals.js";
 import { LC_LIMIT_MPS, SPAN_M as LC_SPAN_M, laneClosureSites } from "../../sim/lane-closure.js";
 import { rng } from "../../common.js";
-import { laneScenario, pick } from "./shared/kit.js";
+import { laneScenario, pick, preferStreet } from "./shared/kit.js";
 
 export const challenge = {
   id: "zipper",
@@ -55,9 +55,7 @@ function zipperSites(map, street) {
     }
     zipSiteCache.set(map, sites);
   }
-  const sites = zipSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(zipSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>

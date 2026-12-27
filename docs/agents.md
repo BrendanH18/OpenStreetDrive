@@ -597,7 +597,8 @@ still checks them), next to any `output_config` in `extra_body`. The preset sets
 which keeps a decision quick, on the Claude models that accept it (not Claude Haiku 4.5). That API takes
 no `temperature`, so an entry that sets one is refused, and `max_tokens` cannot be `null`; thinking
 tokens count toward it. A refusal (`stop_reason: "refusal"`) is an invalid answer and falls back to
-Rules. Cost counts cache writes at 1.25 times and cache reads at 0.1 times the input price (a
+Rules. Cost counts five-minute cache writes at 1.25 times the input price, one-hour writes at
+twice the input price and cache reads at 0.1 times the input price (a
 conservative estimate on the models whose reads cost less, such as Opus and Sonnet 5.5), and the
 decision trace shows `cache_read_tokens` and `cache_write_tokens`. Not yet checked against the live
 API.
@@ -622,9 +623,12 @@ decision on an Apple-silicon Mac.
 ```
 
 For a single endpoint you can skip the file and set `JEV_FSD_LLM_BASE_URL`,
-`JEV_FSD_LLM_MODEL` and, if needed, `JEV_FSD_LLM_API_KEY` in `.env`; it appears as
-`llm:default` (rename it with `JEV_FSD_LLM_NAME`). See `.env.example` for the price and timeout
-variables. `JEV_FSD_LLM_ENDPOINTS` points at a different config file.
+`JEV_FSD_LLM_MODEL` and, if needed, `JEV_FSD_LLM_API_KEY` in `.env`. It appears as
+`llm:default` unless you set `JEV_FSD_LLM_NAME`. The [environment template](../.env.example)
+lists the optional settings, including `JEV_FSD_LLM_API=anthropic` for Messages and
+`JEV_FSD_LLM_RPM` for a separate rate limit. Use the literal `null` to omit `max_tokens`
+or `temperature` on an OpenAI-compatible endpoint. Use the JSON file for `extra_body`.
+`JEV_FSD_LLM_ENDPOINTS` points at a different config file.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -634,14 +638,22 @@ variables. `JEV_FSD_LLM_ENDPOINTS` points at a different config file.
 | `label` | `name` | Name shown in pickers and results |
 | `api_key_env` | none | Variable holding the key; omit for local servers that need none |
 | `price_per_mtok_input`, `price_per_mtok_output` | none | USD per million tokens, used when the reply has no `usage.cost` (OpenRouter sends it, and it can be several times the listed price). Cost is unknown ($0), and the budget cannot stop the endpoint, only when the reply has no `usage.cost` and no prices are set |
+| `price_per_mtok_cached_input` | input price | USD per million cached input tokens on OpenAI-compatible endpoints. Requires `price_per_mtok_input` |
 | `timeout_s` | `10` | Total server deadline for one decision, covering the TCP connect, any proxy tunnel, the TLS handshake, the whole reply and any plain retry; only DNS lookup is outside it (1–60); the browser waits 0.75 s more |
 | `response_format` | `json_schema` | `json_schema`, `json_object` or `none` (`anthropic`: no `json_object`) |
+| `fallback_response_format` | `none` | After a format rejection, use plain output (`none`), request `json_object` on OpenAI-compatible endpoints or keep the original format (`disabled`) |
 | `max_tokens`, `temperature` | `400`, `0` | Sent when not `null` (`anthropic`: no temperature, and `max_tokens` is required) |
+| `token_field`, `system_role` | `max_tokens`, `system` | OpenAI-compatible endpoints can use `max_completion_tokens` for the output limit and `developer` for the system message |
+| `cache_ttl` | provider default | Anthropic prompt caching accepts `5m`, `1h` or `off` |
 | `rpm` | shared | This endpoint's own calls-per-minute cap instead of the shared `JEV_FSD_RPM`; `0` = no rate limit at all |
+| `max_parallel`, `max_request_bytes` | unset | Limit concurrent requests and the encoded size of each request body |
+| `retry_after_max_s` | `3600` | Maximum cooldown in seconds when the provider sends `Retry-After` with HTTP 429 or 529 (`0` disables it) |
+| `check_path` | `/models` | Path appended to `base_url` for the status check |
+| `check_timeout_s`, `check_ttl_s` | `3`, `15` | Status check timeout (also capped by `timeout_s`) and time to cache the result, in seconds. A zero TTL disables caching |
 | `extra_body` | `{}` | Extra request fields, e.g. `reasoning_effort`; cannot replace model or messages (`anthropic`: or `system`; `output_config` is merged with the schema) |
 
 **Status.** Pickers label each endpoint: unlabelled when the server can reach it, or
-*unreachable*, *key rejected* or *no key* (set the named variable). The server checks with
+*unreachable*, *key rejected* or *no key* (set the named variable). The default check is
 `GET {base_url}/models`, which costs nothing. An endpoint without its key stays listed but
 cannot be selected. The public browser demo has no server, so LLM drivers are not offered there.
 
@@ -659,10 +671,11 @@ arithmetic. **Inspect JSON** shows the exact messages under *Questions*, the raw
 
 **What it must answer.** One JSON object, for example
 `{"motion": "drive", "candidate": "keep_lane_target"}`. When the endpoint supports it, the
-server requests structured output whose schema enumerates exactly the offered ids. An endpoint
-that rejects `response_format` is called in plain mode from then on; the rejected decision is
-retried without it only when more than 1.5 times the first attempt's duration remains of
-`timeout_s`, and otherwise falls back to Rules.
+server requests structured output whose schema enumerates exactly the offered ids. If the
+endpoint rejects the format (HTTP 400 or 422), the server switches to the configured
+`fallback_response_format` unless disabled. It retries the decision only if the format changes
+and more than 1.5 times the first attempt's duration remains of `timeout_s`. Otherwise Rules
+makes that decision. If the retry also gets HTTP 400 or 422, the server restores the original format.
 Parsing is lenient about form (code fences, prose around the JSON, `<think>` blocks, key
 spelling, case) and strict about content: the motion and candidate must be among the offered
 values. The browser then re-checks the choice with `validAgentChoice`.
@@ -681,11 +694,12 @@ tokens. A usage count that is missing or not a finite number is recorded as 0 to
 answer is still used. Decisions with nothing to ask (one eligible manoeuvre and no stop
 question) are made locally without a call.
 
-**Cost and limits.** Every LLM call shares Jev's per-run budget (`JEV_FSD_BUDGET_USD`) and rate
-limit (`JEV_FSD_RPM`). The HUD, bench and arena report the cost the provider billed when the reply
-carries it (`usage.cost`, which OpenRouter sends), else the returned token usage at the configured
-prices. Only with neither do they report tokens and $0, and then `JEV_FSD_BUDGET_USD` cannot stop
-that endpoint and only the rate limit applies. A lockstep run makes several calls per simulated second, far
+**Cost and limits.** Every LLM call shares Jev's per-run budget (`JEV_FSD_BUDGET_USD`) and,
+unless the endpoint sets `rpm`, its rate limit (`JEV_FSD_RPM`). The HUD, bench and arena report
+the cost the provider billed when the reply carries it (`usage.cost`, which OpenRouter sends).
+Otherwise they use the returned token counts at the configured prices. With neither source
+they report tokens and $0, so the budget cannot stop that endpoint.
+A lockstep run makes several calls per simulated second, far
 faster than real time, so a fast model can reach the shared 240-per-minute cap within a
 minute; every call after that falls back with *Local rate limit* as the reason. Raise
 `JEV_FSD_RPM`, or give the endpoint its own `rpm`. `rpm: 0` removes the rate limit for that
@@ -764,13 +778,23 @@ On copies of the published Claude Haiku tapes, this reduced gzip size from 4,332
 bytes as plain JSON, within the browser's 32 MiB recording save limit.
 
 **Drift is visible.** A request the recording has no answer for fails with `not in recording:
-<key>`, which counts as a Rules fallback in the drive's results. Each result carries
-`model_recording` (`calls`, `served`, `missing`, `drift`, `exact`), and a replay compares the
-drive's result with the recorded one (`same_result`), ignoring only wall-clock fields
-(`wall_ms`, an arena report's `started_at`). `--check 1` requires an exact replay and a passing
-verdict on every drive. `--check replay` requires an exact replay and accepts a faithfully
-reproduced failure. The weekly published recording replay workflow reports fidelity for each tape
-on its published tree and on main, using the recorded Node version.
+<key>`, which counts as a Rules fallback in the drive's results. Replay checks two things in
+`model_recording`.
+
+- `exact` checks the tape. The drive must be present, every call must find its recorded outcome,
+  every outcome must be used and no cancellation may drift. The counters are `calls`, `served`,
+  `missing` and `drift`.
+- `same_result` compares the drive with its recorded result. It excludes `wall_ms`,
+  `report.started_at`, `model_recording`, optional `diagnostics` and `suite_version`.
+  The arena's `result_sha` also excludes `comparison_score_inputs`. Recorded model latency
+  still has to match.
+
+The recording loader checks [suite provenance](reference/benchmarks.md#suite-versions)
+separately. The header, results and any manifest must agree on the suite version.
+`--check replay` requires both replay checks to pass on every drive, even when the recorded
+drive failed. `--check 1` also requires a passing verdict on every drive. The weekly published
+recording replay workflow reports fidelity for each tape on its published tree and on main,
+using the recorded Node version.
 
 **Challenges and road tests under Node.** `scripts/arena_node.mjs` runs them with any driver, as
 the arena does, and takes the same `--record` and `--replay`:
@@ -798,7 +822,7 @@ published runs are listed in
  "header": {"driver": "llm:luna", "kind": "llm", "model": "openai/gpt-6-luna", "endpoint": {...},
    "recorded_at": "...", "engine": "node v22.23.4", "versions": {"format": "...", "llm_prompt": "<hash>"},
    "map": "kitsilano", "map_sha": "<hash of the map data>", "seed": 1, "preset": "bare", "weather": "dry", "bench": {...}},
- "results": {"s1-1": {...the drive's result, timings removed...}},
+ "results": {"s1-1": {...comparable drive result and suite version if present...}},
  "scenarios": {"s1-1": {...start, route, traffic seed...}},
  "drives": {"s1-1": {"<request key>": [{"response": {...}} | {"error": {"message", "status"}} | {"timeout": true} | {"cancelled": true}]}}
 }

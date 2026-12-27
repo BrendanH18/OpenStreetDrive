@@ -13,6 +13,7 @@ import sys
 import traceback
 
 from browser_driving_view import MANUAL_FRAMES
+from test_shader_precompile_browser import launch
 
 TIMEOUT_MS = 60_000
 MAP = "kitsilano"
@@ -133,6 +134,8 @@ class Street:
         self.context.set_default_timeout(TIMEOUT_MS)
         # (as someone who has chosen Low: the links between drives leave the graphics setting out)
         self.context.add_init_script("try { localStorage.setItem('jev-fsd-quality', 'low'); } catch {}")
+        # Menu entries can share a URL. Listen before main.js stops propagation on a change of drive.
+        self.context.add_init_script("addEventListener('popstate', () => { window.__traversed = true; });")
         self.context.add_init_script(DRAW_NOTHING)
         if manual:
             self.context.add_init_script(MANUAL_FRAMES)
@@ -151,7 +154,6 @@ class Street:
         self.page.goto(self.url + address, wait_until="commit")
         self.ready()
         self.page.evaluate(MARK)
-        return self
 
     # (by a timer: while software WebGL links the shaders a page has no frames to look on)
     def until(self, condition):
@@ -173,9 +175,16 @@ class Street:
         self.page.evaluate("window.__jev.advance(0)")
         return self.where()
 
-    def back(self, steps=-1):
-        self.page.evaluate("steps => history.go(steps)", steps)
-        self.page.wait_for_timeout(150)  # (the browser says it has moved in its own time)
+    def back(self, steps=-1, *, after=None):
+        self.page.evaluate(
+            f"""([steps, href]) => {{
+              window.__traversed = false;
+              if (href) ({CLICK})(href);
+              history.go(steps);
+            }}""",
+            [steps, after],
+        )
+        self.until("window.__traversed")
         return self.changed()
 
     def where(self):
@@ -285,8 +294,11 @@ def check_explore_and_links(browser, url):
                 break
         assert menu["kept"] and menu["screen"] == "drive" and menu["paused"], (steps, menu)
         street.go("/?challenge=door-zone&drive=rules")
-        page.evaluate("document.querySelector('a[href=\"#settings-toggle\"]').click()")
-        page.wait_for_timeout(150)
+        page.evaluate("""() => {
+          addEventListener("hashchange", () => window.__skipped = location.hash, { once: true });
+          document.querySelector('a[href="#settings-toggle"]').click();
+        }""")
+        street.until("window.__skipped === '#settings-toggle'")
         street.go("/?challenge=brakes-ahead&drive=rules")
         skipped = street.back()
         assert skipped["kept"] and skipped["drive"] == "The door zone" and skipped["banners"] == 1, skipped
@@ -294,10 +306,10 @@ def check_explore_and_links(browser, url):
         street.go(f"/?map={MAP}&seed=9&drive=manual")
         page.evaluate("window.__jev.explorer.open()")
         page.locator("dialog.explorer-dialog[open]").wait_for()
-        page.evaluate(f"href => {{ ({CLICK})(href); history.back(); }}", "/?challenge=brakes-ahead&drive=rules")
-        page.wait_for_timeout(150)
-        back = street.changed()
+        back = street.back(after="/?challenge=brakes-ahead&drive=rules")
         assert back["drive"] == "The door zone" and "challenge=door-zone" in back["address"], back
+
+        street.open("/?challenge=no-left-turn&drive=manual")
 
 
 def check_report(browser, url):
@@ -316,6 +328,25 @@ def check_report(browser, url):
             assert now["kept"] and address.endswith(now["address"]), (address, now)
             assert not now["open"] and now["finished"] is None and not now["paused"], now
             assert now["banners"] == 1 and now["t"] < 0.1, now
+
+        # Store a Watch with its own traffic settings, then open it without a showcase or free-drive overrides.
+        watch = page.evaluate("""async () => {
+          const { graphicsDrive } = await import("/js/ui/graphics-drive.js");
+          const { saveWatchReplay } = await import("/js/ui/replay-link.js");
+          const replay = graphicsDrive(new URLSearchParams("showcase=crossing"))(__jev.map);
+          replay.scenario.traffic_seed = 347;
+          return saveWatchReplay({ ...replay, npcs: 0 });
+        }""")
+        assert street.go(f"/?map={MAP}&replay={watch}")["drive"] == "Replay West 8th Avenue"
+        report = page.evaluate("""async () => {
+          const { readHistory } = await import("/js/sim/drive-score.js");
+          const { driveLink } = await import("/js/lab/share.js");
+          await __jev.finishDrive("finished");
+          const [{ title, config }] = readHistory();
+          const query = new URL(driveLink(config)).searchParams;
+          return [title, config.seed, config.traffic, query.get("seed"), query.get("traffic")];
+        }""")
+        assert report == ["Replay West 8th Avenue", 347, 0, "347", "0"], report
 
 
 def check_new_world(browser, url):
@@ -370,16 +401,30 @@ def check_new_key(browser, url):
     """The same drive begun again takes the driver a key saved meanwhile brings, as its page would."""
     with Street(browser, url) as street:
         page = street.page
+        names = ("alpha", "beta")
 
         # (answered here: no key reaches the server, and nothing is asked of a model)
         def saved(route):
             status = page.request.get(url + "/api/status").json()
             status["decision"]["jev"]["configured"] = True
+            status["decision"]["endpoints"] = [
+                {
+                    "name": name,
+                    "id": f"decision:{name}",
+                    "label": name.title(),
+                    "model": name,
+                    "endpoint": "https://example.invalid",
+                    "usable": True,
+                }
+                for name in names
+            ]
             route.fulfill(
                 json={"saved": "typesafe", "notes": [], **{k: status[k] for k in ("llm", "decision", "keys")}}
             )
 
         page.route("**/api/keys/save", saved)
+        probes = [{"name": name, "status": "ready"} for name in names]
+        page.route("**/api/decision/check", lambda route: route.fulfill(json={"endpoints": probes}))
         address = f"/?map={MAP}&seed=3&drive=manual"
         street.open(address)
         assert page.evaluate("window.__jev.autopilot.brainName") == "rules", "a server with a key of its own"
@@ -393,6 +438,15 @@ def check_new_key(browser, url):
         key.press("Enter")
         page.locator(".llm-status", has_text="Saved").wait_for()
         assert street.go(address)["kept"] and page.evaluate("window.__jev.autopilot.brainName") == "jev"
+        toggle = page.locator("#decision-menu-toggle")
+        menu = page.locator("#decision-menu-toggle-menu")
+        toggle.click()
+        for name in names:
+            menu.get_by_role("menuitemradio", name=name.title()).click()
+            assert page.evaluate("__jev.autopilot.brainName") == f"decision:{name}"
+            assert name.title() in page.locator("#brain-decision").get_attribute("title")
+            toggle.click()
+            assert menu.locator('[aria-checked="true"]').all_text_contents() == [name.title()]
 
 
 def check_road_test(browser, url):
@@ -415,21 +469,26 @@ def check_left_open(browser, url):
     with Street(browser, url) as street:
         street.open("/?challenge=door-zone&drive=rules")
         page = street.page
-        ways = {
-            "a replay": "window.__jev.lab.rewind.click()",
-            "a paused street": "document.querySelector('#pause-world').click()",
-            "the settings": "document.querySelector('#settings-toggle').click()",
-            "the drive library": "window.__jev.lab.challenges()",
-            "Explore": "window.__jev.explorer.open()",
-            "photo mode": "window.__jev.photo.enter()",
-        }
-        for i, (name, way) in enumerate(ways.items()):
+        ways = [
+            ("__jev.lab.rewind.click()", "__jev.lab.reviewing"),
+            ("document.querySelector('#pause-world').click()", "__jev.world.paused"),
+            (
+                "document.querySelector('#settings-toggle').click()",
+                "document.querySelector('#settings').checkVisibility()",
+            ),
+            ("__jev.lab.challenges()", "__jev.lab.dialog.open && __jev.lab.view === 'library'"),
+            ("__jev.explorer.open()", "__jev.explorer.dialog.open"),
+            ("__jev.photo.enter()", "__jev.photo.active"),
+        ]
+        for i, (way, opened) in enumerate(ways):
             street.drive(2)
             page.evaluate(way)
+            assert page.evaluate(opened), way
             now = street.go(f"/?challenge={('brakes-ahead', 'door-zone')[i % 2]}&drive=rules")
-            assert now["kept"] and not now["open"] and not now["paused"] and not now["inert"], (name, now)
-            assert not page.evaluate("window.__jev.lab.reviewing || !document.querySelector('#settings').hidden"), name
-            assert not page.evaluate("window.__jev.photo.active"), name
+            assert now["kept"] and not now["open"] and not now["paused"] and not now["inert"], (way, now)
+            assert not page.evaluate(
+                "__jev.lab.reviewing || !document.querySelector('#settings').hidden || __jev.photo.active"
+            ), way
         street.drive(1)
         assert street.where()["t"] > 0.9, street.where()
         # (of two asked for at once the last is the one that opens, and it opens once)
@@ -452,13 +511,40 @@ def check_elsewhere(browser, url):
     with Street(browser, url, manual=False) as street:
         page = street.page
         page.add_init_script("""{
+          window.__workers = [];
+          window.Worker = class extends Worker {
+            constructor(url, options) {
+              super(url, options);
+              this.record = { name: new URL(url).pathname.split('/').pop(), stopped: false };
+              window.__workers.push(this.record);
+            }
+            postMessage(data, ...rest) {
+              super.postMessage(data, ...rest);
+              if (data.pack?.edges?.length) this.record.pack = true;
+            }
+            terminate() {
+              super.terminate();
+              this.record.stopped = true;
+            }
+          };
           const { getContext } = HTMLCanvasElement.prototype;
           HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
             return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...rest);
           };
         }""")
-        page.goto(street.url + "/?seed=3&drive=rules", wait_until="commit")
-        page.locator("#loading[data-failed]").wait_for()
+        page.route("**/api/status", lambda route: route.fulfill(status=503, json={"error": "Status failed"}), times=1)
+        for failure in ("Status failed", "3D graphics could not start"):
+            page.goto(street.url + "/?seed=3&drive=rules", wait_until="commit")
+            page.locator("#loading[data-failed]").wait_for()
+            assert failure in page.locator("#loading-text").inner_text()
+            workers = page.evaluate("window.__workers")
+            assert any(w["name"] == "paint-worker.js" for w in workers), workers
+            yards = [w for w in workers if w["name"] == "yard-worker.js"]
+            if failure == "Status failed":
+                assert not yards, workers
+            else:
+                assert len(yards) == 1 and yards[0].get("pack"), workers
+            assert all(w["stopped"] for w in workers), workers
         page.evaluate(MARK)
         page.locator("#start-free-drive").click()
         street.until("window.__page !== 'the first'")
@@ -468,11 +554,18 @@ def check_chosen_early(browser, url):
     """A drive chosen while the street is still being built is the one it opens with."""
     with Street(browser, url, manual=False) as street:
         page = street.page
-        page.goto(street.url + "/", wait_until="commit")
+        held = []
+        page.route("**/api/map", lambda route: held.append(route))
+        with page.expect_request("**/api/map"):
+            page.goto(street.url + "/", wait_until="commit")
         page.get_by_role("button", name="Take a challenge").wait_for()
         page.evaluate(MARK)
-        assert not page.evaluate("!!window.__jev"), "the street was built before the menu could be used"
-        page.evaluate(CLICK, "/?challenge=door-zone&drive=rules")
+        address = "/?challenge=door-zone&drive=rules"
+        page.evaluate(CLICK, address)
+        assert held and page.evaluate("[!!window.__jev, location.search]") == [False, address[1:]], page.url
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/map")
         street.until("document.querySelector('#loading').hidden && window.__jev?.world.t > 0.2")
         now = street.where()
         assert now["kept"] and now["drive"] == "The door zone" and not now["open"] and now["banners"] == 1, now
@@ -525,11 +618,7 @@ def check(url, chromium=None, only=None):
 
     failed = 0
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            executable_path=chromium,
-            args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-        )
+        browser = launch(p, chromium)
         for run in CHECKS:
             if only and run.__name__.removeprefix("check_") not in only:
                 continue

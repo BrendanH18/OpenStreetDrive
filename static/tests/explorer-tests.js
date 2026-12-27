@@ -1,10 +1,20 @@
 // Run in a browser: await import('/tests/explorer-tests.js').then(m => m.runExplorerTests()).
 // The request stub isolates this dialog from the live simulator and real network.
 import { Explorer, filterMaps } from "../js/ui/explorer.js";
+import { ExplorerRoutePlan } from "../js/ui/explorer-route-plan.js";
+import { withMemoryStores } from "./lab-fixtures.js";
+import { tick } from "./storage-fixtures.js";
 
 export async function runExplorerTests() {
-  const results = [],
-    check = (name, ok) => results.push({ name, ok: !!ok });
+  const results = [];
+  await withMemoryStores((storage) => {
+    storage.setItem("jev-fsd-ui-explorer-sort", JSON.stringify("city"));
+    return checkExplorer((name, ok) => results.push({ name, ok: !!ok }));
+  });
+  return results;
+}
+
+async function checkExplorer(check) {
   const maps = [
     {
       id: "kitsilano",
@@ -50,19 +60,17 @@ export async function runExplorerTests() {
       accent: "#c29be2",
     },
   ];
-  check("Search finds both neighbourhoods in one city", filterMaps(maps, { query: "Vancouver" }).length === 2);
+  const matches = (query) =>
+    filterMaps(maps, { query })
+      .map((m) => m.id)
+      .join();
   check(
     "Search accepts accents, region and driving character",
-    filterMaps(maps, { query: "montreal quebec one-way" })[0]?.id === "montreal",
-  );
-  check(
-    "Region and style filters combine with city search",
-    filterMaps(maps, { query: "Vancouver", region: "British Columbia", character: "Residential" })[0]?.id ===
-      "kitsilano",
+    matches("montreal quebec one-way") === "montreal" && !matches("montreal alberta one-way"),
   );
   check(
     "Search words can span separate fields",
-    filterMaps(maps, { query: "Vancouver downtown" })[0]?.id === "downtown",
+    matches("Vancouver downtown") === "downtown" && !matches("Montreal downtown"),
   );
   const opener = document.createElement("button");
   opener.id = "explore-world";
@@ -83,12 +91,26 @@ export async function runExplorerTests() {
     requests.push({ ...response, body, signal: options.signal });
     return response.promise;
   };
-  let closeCount = 0;
+  let closeCount = 0,
+    pose = { x: 10, y: 20, heading: 0 };
   const left = [];
+  const streets = {
+    extent: [0, 0, 100, 100],
+    routingBbox: [0, 0, 1, 1],
+    nearestLane: () => ({ point: [50, 50], heading: 0 }),
+  };
+  const asked = [];
   const explorer = new Explorer({
     map: { id: "kitsilano", label: "Kitsilano, Vancouver", bbox: [0, 0, 1, 1] },
+    streets,
+    routePlan: new ExplorerRoutePlan({ build: () => null }),
+    loadMap: (id) => {
+      const response = deferred();
+      asked.push({ id, ...response });
+      return response.promise;
+    },
     request,
-    getStart: () => ({ x: 10, y: 20, heading: 0 }),
+    getStart: () => ({ ...pose }),
     onDrive: () => {},
     onMap: (id, also) => left.push(`${id} ${also.drive}`),
     onOpen: () => {},
@@ -96,7 +118,17 @@ export async function runExplorerTests() {
       closeCount++;
     },
   });
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const cards = () => [...explorer.mapsView.querySelectorAll("[data-map]")];
+  const card = (id) => cards().find((c) => c.dataset.map === id);
+  const order = () =>
+    cards()
+      .map((c) => c.dataset.map)
+      .join();
+  const select = (control, value) => {
+    control.value = value;
+    control.dispatchEvent(new Event("change"));
+  };
+  const fromHere = ({ body: { from } }) => from.x === pose.x && from.y === pose.y && from.heading === pose.heading;
   try {
     const firstOpen = explorer.open();
     check(
@@ -126,6 +158,18 @@ export async function runExplorerTests() {
       "Catalog summary counts unique cities separately from maps",
       explorer.summary.textContent === "2 of 3 neighbourhoods · 1 city",
     );
+    select(explorer.region, "British Columbia");
+    select(explorer.character, "Residential");
+    check("Driving style narrows Vancouver to one neighbourhood", order() === "kitsilano");
+    select(explorer.region, "Québec");
+    check("A conflicting region excludes the matching neighbourhood", order() === "");
+    explorer.clearFilters();
+    const neutralName = () => explorer.mapsView.getAttribute("aria-label") === "Neighbourhoods";
+    const cityOrder = "montreal,downtown,kitsilano";
+    check(
+      "Saved city order has an accurate group name",
+      explorer.sortMaps.value === "city" && order() === cityOrder && neutralName(),
+    );
     requests[0].reject(new Error("Temporary route failure"));
     await firstOpen;
     check(
@@ -133,15 +177,20 @@ export async function runExplorerTests() {
       explorer.driveStatus.textContent.includes("Temporary route failure") &&
         explorer.driveStatus.querySelector("button")?.textContent === "Retry drives",
     );
+    pose = { x: 30, y: 40, heading: 1 };
     explorer.driveStatus.querySelector("button").click();
     await tick();
-    check("Retry uses the current vehicle position", requests[1].body.from.x === 10 && explorer.loading);
+    check("Retry uses the current vehicle position and heading", fromHere(requests[1]) && explorer.loading);
     explorer.close();
     await tick();
     check("Closing the dialog aborts pending drive work", requests[1].signal.aborted);
+    pose = { x: 50, y: 60, heading: -1 };
     const reopened = explorer.open();
-    requests[1].resolve({ drives: [{ id: "stale", title: "Stale route" }] });
+    const destination = [70, 80];
+    const route = { pts: [[30, 40], destination] };
+    requests[1].resolve({ drives: [{ id: "stale", title: "Stale route", route, destination }] });
     await tick();
+    check("Reopening requests drives from the new position and heading", fromHere(requests[2]));
     check("Late work cannot populate a reopened dialog", explorer.loading && explorer.drives.length === 0);
     requests[2].resolve({ drives: [] });
     await reopened;
@@ -197,8 +246,7 @@ export async function runExplorerTests() {
       "Catalog retry recovers without disturbing search focus",
       !explorer.mapError && !explorer.mapsLoading && document.activeElement === explorer.search,
     );
-    const cards = () => [...explorer.mapsView.querySelectorAll("[data-map]")];
-    const cachedPreview = cards()[0].querySelector("canvas");
+    const cachedPreview = card("kitsilano").querySelector("canvas");
     const ctx = cachedPreview.getContext("2d");
     const greenAt = (x) => ctx.getImageData(x, cachedPreview.height / 2, 1, 1).data[1];
     const across = cachedPreview.width;
@@ -206,32 +254,25 @@ export async function runExplorerTests() {
       "Wide map previews show margin beyond both endpoints",
       greenAt(across * 0.06) > greenAt(across * 0.01) && greenAt(across * 0.94) > greenAt(across * 0.99),
     );
-    const changeOrder = (value) => {
-      explorer.sortMaps.value = value;
-      explorer.sortMaps.dispatchEvent(new Event("change"));
+    const changeOrder = (value, expected) => {
+      select(explorer.sortMaps, value);
+      check(`Neighbourhoods in ${value} order have an accurate group name`, order() === expected && neutralName());
     };
-    changeOrder("name");
+    changeOrder("name", "downtown,kitsilano,montreal");
     check(
-      "Explorer can sort neighbourhoods by name",
-      cards()
-        .map((c) => c.dataset.map)
-        .join(",") === "downtown,kitsilano,montreal",
+      "Changing map order reuses already drawn artwork",
+      card("kitsilano").querySelector("canvas") === cachedPreview,
     );
-    check("Changing map order reuses already drawn artwork", cards()[1].querySelector("canvas") === cachedPreview);
-    changeOrder("city");
+    changeOrder("city", cityOrder);
+    changeOrder("catalog", "kitsilano,downtown,montreal");
+    card("downtown").focus();
+    select(explorer.sortMaps, "name");
     check(
-      "Explorer can sort by city with neighbourhood tie-breaking",
-      cards()
-        .map((c) => c.dataset.map)
-        .join(",") === "montreal,downtown,kitsilano",
+      "Sorting preserves focus on the same neighbourhood",
+      document.activeElement.dataset.map === "downtown" && neutralName(),
     );
-    changeOrder("catalog");
-    check("Catalog order remains available after sorting", cards()[0].dataset.map === "kitsilano");
-    cards()[1].focus();
-    changeOrder("name");
-    check("Sorting preserves focus on the same neighbourhood", document.activeElement.dataset.map === "downtown");
-    const card = (id) => cards().find((c) => c.dataset.map === id);
     card("montreal").click();
+    check("A click on a neighbourhood asks for its map at once", asked.length === 1 && asked[0].id === "montreal");
     check(
       "Choosing a neighbourhood shows it, and the street outside stays",
       !left.length &&
@@ -247,26 +288,39 @@ export async function runExplorerTests() {
       "One without a note of its own still says what it is like",
       explorer.place.known.textContent === "Busy streets." && !explorer.place.hard.textContent,
     );
-    const asked = [];
-    explorer.loadMap = (id) => {
-      asked.push(id);
-      return new Promise(() => {});
-    };
-    card("montreal").click();
-    check("A click on a neighbourhood asks for its map at once", asked.join() === "montreal");
     const press = (key) =>
       document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    card("montreal").focus();
+    const canPlan = (ready) =>
+      !explorer.planTrip.hidden &&
+      explorer.planTrip.disabled === !ready &&
+      explorer.atlas.canvas.getAttribute("aria-label").includes("Enter plans a route") === ready;
+    card("kitsilano").click();
+    card("kitsilano").focus();
+    check("The current streets are ready for planning", canPlan(true));
     press("Home");
     press("End");
+    check("Planning waits for the selected streets during arrow dwell", canPlan(false));
     await tick();
     const onTheWay = asked.length;
-    for (let i = 0; i < 40 && asked.length === onTheWay; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let i = 0; i < 40 && asked.length === onTheWay; i++) await tick(50);
     check(
       "Arrow keys ask only for the map of the neighbourhood they stop on",
-      onTheWay === 1 && asked.join() === "montreal,montreal",
+      onTheWay === 2 && asked.length === 3 && asked[2].id === "montreal",
     );
-    card("montreal").click();
+    asked[2].reject(new Error("Map unavailable"));
+    await tick();
+    check("Planning stays unavailable when the streets fail to load", canPlan(false));
+    explorer.driveStatus.querySelector("button").click();
+    asked[3].resolve({ ...streets });
+    await tick();
+    check("Planning is available before suggested drives arrive", canPlan(true) && explorer.loading);
+    explorer.planTrip.click();
+    check(
+      "The planner opens for the retried map",
+      !explorer.routePlan.view.hidden && explorer.routePlan.city.id === "montreal",
+    );
+    explorer.leavePlanner();
+    requests.at(-1).resolve({ drives: [] });
     explorer.driveHere.click();
     await tick();
     check("Driving there leaves for it", left.join() === "montreal manual" && explorer.driveHere.disabled);
@@ -275,5 +329,4 @@ export async function runExplorerTests() {
     explorer.dialog.remove();
     opener.remove();
   }
-  return results;
 }

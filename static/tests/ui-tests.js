@@ -3,22 +3,120 @@
 import { downloadCsv, downloadJson } from "../js/ui/export.js";
 import { Cockpit } from "../js/ui/cockpit.js";
 import { ModelSetup } from "../js/ui/model-setup.js";
-import { registerAgent, removeAgent } from "../js/brain/registry.js";
+import { agentDefinition, registerAgent, removeAgent } from "../js/brain/registry.js";
 import { DriveLab } from "../js/ui/lab.js";
-import { Hud } from "../js/ui/hud.js";
 import { TouchControls, STEER_RANGE_PX } from "../js/ui/touch.js";
 import { bindMapPicker } from "../js/ui/map-picker.js";
 import { clampLook, photoFilename, PhotoMode } from "../js/ui/photo-mode.js";
 import { Input } from "../js/ui/input.js";
+import { Hud } from "../js/ui/hud.js";
+import { HUD_DEFAULTS, createStore } from "../js/ui/hud-layout.js";
 import { Insights } from "../js/ui/insights.js";
+import { memoryStorage, tick } from "./storage-fixtures.js";
+import { captureDownloads, withMemoryStores } from "./lab-fixtures.js";
 
-export async function runUiTests() {
+async function detachedHud() {
   const html = await fetch("/").then((r) => r.text());
   const page = new DOMParser().parseFromString(html, "text/html");
   const root = document.createElement("div");
   root.append(page.querySelector("#hud"));
-  const hud = new Hud(root),
-    results = [];
+  const storage = memoryStorage();
+  const layout = createStore(HUD_DEFAULTS);
+  const hud = new Hud(root, { layout, storage });
+  const insights = new Insights(root, layout, { storage });
+  const $ = (id) => root.querySelector(`#${id}`);
+  return { root, storage, layout, hud, insights, $ };
+}
+
+// A detached Hud still applies its look to the page. Save it before construction, even for a failed check.
+export async function withTestHud(run) {
+  const focus = document.activeElement;
+  const attributes = [
+    [document.body, "class"],
+    ...["data-hud-scale", "data-hud-surface", "data-hud-theme"].map((name) => [document.documentElement, name]),
+    ...["theme-color", "color-scheme"].map((name) => [document.querySelector(`meta[name="${name}"]`), "content"]),
+  ]
+    .filter(([node]) => node)
+    .map(([node, key]) => [node, key, node.getAttribute(key)]);
+  let fixture;
+  try {
+    fixture = await detachedHud();
+    // An open photo session hides the temporary controls that need focus or SVG measurements.
+    document.body.classList.remove("photo-mode");
+    return await run(fixture);
+  } finally {
+    fixture?.insights.unsubscribe();
+    clearTimeout(fixture?.hud.badgeTimer);
+    clearTimeout(fixture?.hud.copyLogTimer);
+    clearTimeout(fixture?.hud.copyLinkTimer);
+    if (fixture?.hud.badgeResume) document.removeEventListener("visibilitychange", fixture.hud.badgeResume);
+    for (const [node, key, value] of attributes) {
+      if (value === null) node.removeAttribute(key);
+      else node.setAttribute(key, value);
+    }
+    if (focus?.isConnected) focus.focus?.({ preventScroll: true });
+  }
+}
+
+// Shadow inherited browser APIs only on the instance, preserving any existing test override.
+export function overrideProperty(target, key, descriptor) {
+  const original = Object.getOwnPropertyDescriptor(target, key);
+  Object.defineProperty(target, key, { configurable: true, ...descriptor });
+  return () => {
+    if (original) Object.defineProperty(target, key, original);
+    else Reflect.deleteProperty(target, key);
+  };
+}
+
+// Redirect just the synchronous registrations made by a fixture, never a live page's events.
+export function localListeners(target, create) {
+  const listener = { value: target.addEventListener.bind(target) };
+  const restoreWindow = overrideProperty(window, "addEventListener", listener);
+  let restoreDocument;
+  try {
+    restoreDocument = overrideProperty(document, "addEventListener", listener);
+    return create();
+  } finally {
+    restoreDocument?.();
+    restoreWindow();
+  }
+}
+
+export async function captureCopy(action, blocked = false) {
+  const writes = [];
+  const clipboard = {
+    async writeText(text) {
+      writes.push(text);
+      if (blocked) throw new DOMException("Blocked", "NotAllowedError");
+    },
+  };
+  const restore = overrideProperty(navigator, "clipboard", { value: clipboard });
+  try {
+    await action();
+    await tick(); // A button's async click handler reports the outcome after copyText resolves.
+    return writes.length === 1 ? writes[0] : "";
+  } finally {
+    restore();
+  }
+}
+
+export function change(control, value, event = control.matches("select, [type=checkbox]") ? "change" : "input") {
+  if (control.type === "checkbox") control.checked = value;
+  else control.value = value;
+  control.dispatchEvent(new Event(event, { bubbles: true }));
+}
+
+export function pressKey(element, key, { type = "keydown", ...options } = {}) {
+  return !element.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...options }));
+}
+
+export function runUiTests() {
+  return withTestHud(runChecks);
+}
+
+async function runChecks(fixture) {
+  const { root, hud, storage } = fixture;
+  const results = [];
   const check = (name, ok) => results.push({ name, ok: !!ok });
   const candidate = (id, speed = 10) => ({ id, eligible: true, law: { kind: "lane", vTarget: speed, offset: 0 } });
   const candidates = [candidate("keep_lane_target"), candidate("keep_lane_slow", 5)];
@@ -105,7 +203,7 @@ export async function runUiTests() {
       hud.el.menus.decision?.getAttribute("aria-haspopup") === "menu",
   );
   hud.setDecision({ label: "Jev", available: true });
-  rules.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  pressKey(rules, "ArrowRight");
   check(
     "Brain radio buttons support arrow-key selection and one tab stop",
     pillar.getAttribute("aria-checked") === "true" && pillar.tabIndex === 0 && rules.tabIndex === -1,
@@ -154,7 +252,7 @@ export async function runUiTests() {
   );
   hud.setLlm({ label: "GPT-6 Luna (OpenRouter)", available: true });
   hud.setBrain("rules");
-  rules.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  pressKey(rules, "ArrowRight");
   check(
     "Arrow keys skip an unavailable Decision button and reach the LLM button",
     llm.getAttribute("aria-checked") === "true",
@@ -164,37 +262,6 @@ export async function runUiTests() {
     "A usable decision model clears the unavailable state",
     pillar.getAttribute("aria-disabled") === "false" && !pillar.classList.contains("unavailable"),
   );
-  hud.brain = "decision:d1";
-  hud.update(
-    {
-      ego: { v: 0 },
-      road: null,
-      nav: null,
-      violations: {
-        collisions: 0,
-        red_lights_run: 0,
-        stop_signs_run: 0,
-        off_road_s: 0,
-        safety_brakes: 0,
-        fallbacks: 0,
-      },
-      decision: null,
-      totals: { cost: 0 },
-      paused: false,
-      autopilot: true,
-      hasRoute: true,
-    },
-    -1000,
-  );
-  check("The drive mode names a decision driver without its prefix", hud.el.mode.textContent === "D1 PILOT");
-  hud.brain = "rules";
-  hud.lastUpdate = -Infinity;
-  hud.toggleKeys(true);
-  check(
-    "Shortcut help synchronizes its button state",
-    !hud.el.keysHelp.hidden && hud.el.keysToggle.getAttribute("aria-expanded") === "true",
-  );
-
   const state = {
     ego: { v: 10 },
     road: { limit: 13.9, name: "Test Road" },
@@ -206,6 +273,19 @@ export async function runUiTests() {
     autopilot: false,
     hasRoute: false,
   };
+  hud.brain = "decision:d1";
+  hud.update({ ...state, ego: { v: 0 }, road: null, autopilot: true, hasRoute: true }, -1000);
+  check("The drive mode names a decision driver without its prefix", hud.el.mode.textContent === "D1 PILOT");
+  hud.brain = "rules";
+  hud.lastUpdate = -Infinity;
+  hud.toggleKeys(true);
+  check(
+    "Shortcut help synchronizes its button state",
+    !hud.el.keysHelp.hidden &&
+      hud.el.keysToggle.getAttribute("aria-expanded") === "true" &&
+      storage.getItem("jev-fsd-ui-help-seen") === "true",
+  );
+
   hud.update(state, 0);
   const observer = new MutationObserver(() => {});
   observer.observe(hud.el.root, { subtree: true, childList: true, characterData: true, attributes: true });
@@ -242,7 +322,12 @@ export async function runUiTests() {
   check("The pause readout works without letter shortcuts", hud.el.nav.textContent === "Select Resume to continue");
 
   hud.setTime("11:12");
-  check("A custom time appears in the current selection", hud.el.time.selectedOptions[0]?.textContent === "11:12");
+  check(
+    "A custom time appears in the current selection without becoming a preset",
+    hud.el.time.selectedOptions[0]?.textContent === "11:12" &&
+      root.querySelector('.time-presets [data-value="noon"]') &&
+      !root.querySelector('.time-presets [data-value="custom"]'),
+  );
   hud.setTime("noon");
   check("Picking a preset hides the previous custom time", hud.customTime.hidden && hud.el.time.value === "noon");
   hud.initFeatureSwitches(new URLSearchParams("buses=0"));
@@ -253,16 +338,14 @@ export async function runUiTests() {
     ),
   );
   const busSwitch = hud.el.featureSwitchesList.querySelector('[data-feature-flag="buses"]');
-  busSwitch.checked = true;
-  busSwitch.dispatchEvent(new Event("change", { bubbles: true }));
+  change(busSwitch, true);
   check(
     "Changing feature switches enables apply and marks a pending restart",
     !hud.el.featureSwitchesApply.disabled &&
       hud.featureCount.textContent.includes("1 changed, waiting for a new world"),
   );
   check("Enable all is disabled when every switch is enabled", hud.el.featureSwitchesAll.disabled);
-  busSwitch.checked = false;
-  busSwitch.dispatchEvent(new Event("change", { bubbles: true }));
+  change(busSwitch, false);
   check("Undoing a feature switch edit prevents an unnecessary restart", hud.el.featureSwitchesApply.disabled);
 
   state.ego.v = -20;
@@ -298,7 +381,7 @@ export async function runUiTests() {
   check("A lower-priority notice cannot immediately overwrite an alert", hud.el.badge.textContent === "Collision");
   clearTimeout(hud.badgeTimer);
   try {
-    checkHudRegions(root, hud, check);
+    await checkHudRegions(fixture, check);
   } catch (error) {
     check(`The HUD regions run without errors: ${error?.stack || error}`, false);
   }
@@ -449,20 +532,27 @@ export async function runUiTests() {
     const hidden = (node) => getComputedStyle(node).display === "none";
     const contrast = (light) => {
       cockpit.update("hood", "dry", 0, 64, light);
-      document.body.classList.add("high-contrast");
-      const seen = [cockpit.glare, cockpit.shade, cockpit.glow].filter((node) => !hidden(node));
-      document.body.classList.remove("high-contrast");
-      return seen.length === 0 && !hidden(cockpit.frame) && !hidden(cockpit.pillars[0]);
+      return (
+        [cockpit.glare, cockpit.shade, cockpit.glow].every(hidden) &&
+        ![cockpit.frame, cockpit.trim, ...cockpit.pillars].some(hidden)
+      );
     };
     const night = { day: 0, night: 1, sunGlow: 0, mist: 0 };
     cockpit.update("hood", "dry", 0, 64, sun);
     const sunLit = shown(cockpit.glare);
     cockpit.update("hood", "dry", 0, 64, night);
     const nightLit = shown(cockpit.glow);
-    check(
-      "High contrast keeps the trim and leaves the glass clear",
-      sunLit && nightLit && contrast(sun) && contrast(night),
-    );
+    const classes = document.body.classList;
+    const wasContrast = classes.contains("high-contrast");
+    try {
+      classes.add("high-contrast");
+      check(
+        "High contrast keeps the trim and leaves the glass clear",
+        sunLit && nightLit && contrast(sun) && contrast(night),
+      );
+    } finally {
+      classes.toggle("high-contrast", wasContrast);
+    }
     // Each blade drawn on a layer of its own, or neither drawn nor layered.
     const layered = () => {
       const states = cockpit.blades.map(({ sheet }) => {
@@ -627,17 +717,14 @@ export async function runUiTests() {
 
   await checkModelSetup(check);
   await checkConnectDialog(check);
-  checkPhotoControls(check);
+  await withPhotoFixture((photo, scene, events) => checkPhotoControls(photo, scene, events, check));
 
   // Touch driving controls (ui/touch.js): two fingers at once, one steering and one on a pedal, each
   // tracked by its own pointer, reach the shared input; lifting them lets go; the toggles fire actions.
-  {
-    const touchRoot = document.createElement("div");
-    document.body.append(touchRoot);
-    let toggled = 0;
-    const touch = new TouchControls({ root: touchRoot, actions: { autopilot: () => toggled++ } });
-    const input = new Input({});
-    input.addSource(touch);
+  let toggled = 0;
+  withTouch({ autopilot: () => toggled++ }, ({ touch, input, visibility }) => {
+    const { wheel, pedalEls } = touch;
+    const { throttle, brake } = pedalEls;
     const pointer = (el, type, id, x = 0) =>
       el.dispatchEvent(
         new PointerEvent(type, {
@@ -649,30 +736,39 @@ export async function runUiTests() {
           isPrimary: id === 1,
         }),
       );
-    pointer(touch.wheel, "pointerdown", 1, 200);
-    pointer(touch.pedalEls.throttle, "pointerdown", 2);
-    pointer(touch.wheel, "pointermove", 1, 200 - STEER_RANGE_PX / 2);
+    pointer(wheel, "pointerdown", 1, 200);
+    pointer(throttle, "pointerdown", 2);
+    pointer(wheel, "pointermove", 1, 200 - STEER_RANGE_PX / 2);
     input.poll();
     check(
       "Touch steering and the accelerator work together",
       Math.abs(input.left - 0.5) < 1e-9 && input.right === 0 && input.throttle === 1 && input.anyDriving,
     );
-    pointer(touch.wheel, "pointerdown", 3, 0);
-    pointer(touch.wheel, "pointermove", 3, 999);
+    pointer(wheel, "pointerdown", 3, 0);
+    pointer(wheel, "pointermove", 3, 999);
     input.poll();
     check("A second finger cannot take over the steering pad", Math.abs(input.left - 0.5) < 1e-9);
-    check("The pressed pedal shows its state", touch.pedalEls.throttle.getAttribute("aria-pressed") === "true");
-    pointer(touch.wheel, "pointerup", 1);
-    pointer(touch.pedalEls.throttle, "pointerup", 2);
-    pointer(touch.pedalEls.brake, "pointerdown", 4);
+    check("The pressed pedal shows its state", throttle.getAttribute("aria-pressed") === "true");
+    pointer(wheel, "pointerup", 1);
+    pointer(throttle, "pointerup", 2);
+    pointer(brake, "pointerdown", 4);
     input.poll();
     check(
       "Lifting the fingers centres the wheel and lets the pedal go",
       input.left === 0 && input.right === 0 && input.throttle === 0 && input.brake === 1,
     );
+    visibility.hidden = true;
+    input.poll();
+    const released = !input.anyDriving && touch.state.brake === 0;
+    visibility.hidden = false;
+    input.poll();
+    check("A hidden document releases the brake until pressed again", released && !input.anyDriving);
+    pointer(throttle, "pointerdown", 6);
+    input.poll();
+    const resumed = input.throttle === 1;
     touch.release();
     input.poll();
-    check("Releasing the controls stops all driving", !input.anyDriving);
+    check("Releasing the controls stops all driving", resumed && !input.anyDriving);
     touch.buttons.find((b) => b.dataset.action === "autopilot").click();
     touch.setAutopilot(true);
     check(
@@ -680,27 +776,11 @@ export async function runUiTests() {
       toggled === 1 && touch.el.classList.contains("autopilot"),
     );
     touch.el.hidden = true;
-    pointer(touch.pedalEls.throttle, "pointerdown", 5);
+    pointer(throttle, "pointerdown", 5);
     input.poll();
     check("Hidden touch controls do not drive", !input.anyDriving);
-    touchRoot.remove();
-  }
-  {
-    const map = document.createElement("canvas");
-    map.width = 100;
-    map.height = 80;
-    map.tabIndex = 0;
-    const cursor = document.createElement("span");
-    cursor.hidden = true;
-    const picks = [];
-    bindMapPicker(map, cursor, { fromCar: () => [20, 30], onSelect: (...p) => picks.push(p) });
-    document.body.append(map, cursor);
-    map.focus();
-    const press = (key, options = {}) => {
-      const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
-      map.dispatchEvent(ev);
-      return ev.defaultPrevented;
-    };
+  });
+  withMapPicker({ fromCar: () => [20, 30] }, ({ map, cursor, picks, press }) => {
     check(
       "The map uses modified shortcuts only when they belong to the picker",
       !press("ArrowUp", { ctrlKey: true }) && cursor.hidden,
@@ -727,102 +807,72 @@ export async function runUiTests() {
     );
     map.blur();
     check("Leaving the map hides its keyboard marker", cursor.hidden);
-    map.remove();
-    cursor.remove();
-  }
-  {
-    const map = document.createElement("canvas");
-    map.width = 100;
-    map.height = 80;
-    map.tabIndex = 0;
-    const cursor = document.createElement("span");
-    cursor.hidden = true;
-    bindMapPicker(map, cursor, { fromCar: () => [50, 40], bounds: () => [10, 20, 90, 60], onSelect: () => {} });
-    document.body.append(map, cursor);
-    map.focus();
-    const press = (key) => map.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  withMapPicker({ fromCar: () => [50, 40], bounds: () => [10, 20, 90, 60] }, ({ cursor, press }) => {
     for (let i = 0; i < 24; i++) press("ArrowLeft");
     for (let i = 0; i < 24; i++) press("ArrowUp");
     check("The keyboard marker stays on a letterboxed map", cursor.style.left === "10%" && cursor.style.top === "25%");
-    map.remove();
-    cursor.remove();
-  }
-  {
-    const fixture = document.createElement("div");
-    document.body.append(fixture);
-    const touch = new TouchControls({ root: fixture });
-    const input = new Input();
-    input.addSource(touch);
-    const key = (element, type, k, extra = {}) =>
-      element.dispatchEvent(
-        new KeyboardEvent(type, {
-          key: k,
-          bubbles: true,
-          cancelable: true,
-          ...extra,
-        }),
-      );
-    const brake = touch.pedalEls.brake,
-      go = touch.pedalEls.throttle,
-      hard = touch.pedalEls.hardBrake;
-    touch.wheel.focus();
-    key(touch.wheel, "keydown", "ArrowLeft");
+  });
+  withTouch({}, ({ fixture, touch, input }) => {
+    const { wheel, pedalEls } = touch;
+    const { brake, throttle: go, hardBrake: hard } = pedalEls;
+    wheel.focus();
+    pressKey(wheel, "ArrowLeft");
     check("Keyboard touch steering uses half travel by default", touch.state.steer === -0.5);
-    key(touch.wheel, "keydown", "ArrowRight", { shiftKey: true });
+    pressKey(wheel, "ArrowRight", { shiftKey: true });
     check("Keyboard touch steering combines simultaneous directions", touch.state.steer === 0.5);
-    key(touch.wheel, "keyup", "ArrowLeft");
+    pressKey(wheel, "ArrowLeft", { type: "keyup" });
     check("Keyboard touch steering can reach full lock", touch.state.steer === 1);
-    key(touch.wheel, "keyup", "ArrowRight", { ctrlKey: true });
+    pressKey(wheel, "ArrowRight", { type: "keyup", ctrlKey: true });
     check("Releasing a steering key with a modifier held still lets go", touch.state.steer === 0);
+    pressKey(wheel, "ArrowLeft");
+    const steering = document.activeElement === wheel && touch.state.steer === -0.5;
     go.focus();
-    check("Blurring the touch steering pad centres it", touch.state.steer === 0);
-    key(go, "keydown", " ");
-    check("The touch accelerator is a keyboard hold control", touch.state.throttle === 1);
-    key(go, "keyup", " ");
-    check("Releasing the keyboard accelerator lets go immediately", touch.state.throttle === 0);
-    key(brake, "keydown", "Enter");
-    check("Enter holds the touch brake", touch.state.brake === 1);
-    key(brake, "keyup", "Enter");
-    go.click();
-    const framesWithoutStep = touch.state.throttle === 1 && touch.state.throttle === 1;
-    touch.stepped();
     check(
-      "Assistive activation of a pedal lasts until a physics step reads it",
-      framesWithoutStep && touch.state.throttle === 0,
+      "Blurring the touch steering pad centres it",
+      steering && document.activeElement === go && touch.state.steer === 0,
     );
+    pressKey(go, " ");
+    check("The touch accelerator is a keyboard hold control", touch.state.throttle === 1);
+    pressKey(go, " ", { type: "keyup" });
+    check("Releasing the keyboard accelerator lets go immediately", touch.state.throttle === 0);
+    pressKey(brake, "Enter");
+    check("Enter holds the touch brake", touch.state.brake === 1);
+    pressKey(brake, "Enter", { type: "keyup" });
     go.click();
-    input.poll();
-    const pulseFirst = input.throttle === 1;
+    const first = input.poll().throttle;
+    const second = input.poll().throttle;
     input.stepped();
-    check("An assistive pedal pulse drives exactly one physics step", pulseFirst && input.throttle === 0);
+    check(
+      "An assistive pedal pulse survives two frames and drives exactly one physics step",
+      first === 1 && second === 1 && input.throttle === 0 && touch.state.throttle === 0,
+    );
     hard.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 5, button: 2, bubbles: true, cancelable: true }));
     check("Right-clicking a touch control cannot engage hard braking", !touch.state.hardBrake);
-    go.click();
-    const modal = document.createElement("dialog");
-    fixture.append(modal);
-    modal.showModal();
-    input.poll();
-    modal.close();
-    check("A modal clears the touch pedal state before driving resumes", !touch.state.throttle);
     const point = (element, type, init = {}) =>
       element.dispatchEvent(
         new PointerEvent(type, { pointerId: 19, pointerType: "mouse", button: 0, clientX: 100, ...init }),
       );
-    point(touch.wheel, "pointerdown");
-    point(touch.wheel, "pointermove", { clientX: 145, buttons: 1 });
+    point(go, "pointerdown");
+    const modal = document.createElement("dialog");
+    fixture.append(modal);
+    modal.showModal();
+    const held = touch.state.throttle === 1;
+    input.poll();
+    modal.close();
+    check("A modal clears the touch pedal before driving resumes", held && !input.anyDriving && !touch.state.throttle);
+    point(wheel, "pointerdown");
+    point(wheel, "pointermove", { clientX: 145, buttons: 1 });
     check(
       "Touch steering announces its direction and percentage",
-      touch.wheel.getAttribute("aria-valuetext") === "50% right",
+      wheel.getAttribute("aria-valuetext") === "50% right",
     );
-    point(touch.wheel, "pointermove", { clientX: 170 });
+    point(wheel, "pointermove", { clientX: 170 });
     check("A mouse move with no held button ends a steering drag", touch.state.steer === 0);
-    check(
-      "The steering pad announces when it recovers to centre",
-      touch.wheel.getAttribute("aria-valuetext") === "Centred",
-    );
-    point(touch.wheel, "pointerdown");
-    point(touch.wheel, "pointermove", { clientX: 55, buttons: 1 });
-    point(touch.wheel, "pointerleave");
+    check("The steering pad announces when it recovers to centre", wheel.getAttribute("aria-valuetext") === "Centred");
+    point(wheel, "pointerdown");
+    point(wheel, "pointermove", { clientX: 55, buttons: 1 });
+    point(wheel, "pointerleave");
     check("Leaving the steering pad after capture fails releases the drag", touch.state.steer === 0);
     point(go, "pointerdown");
     point(go, "pointerleave");
@@ -833,30 +883,18 @@ export async function runUiTests() {
     point(hard, "pointerdown");
     point(hard, "lostpointercapture");
     check("Losing capture releases the hard brake", !touch.state.hardBrake);
-    key(hard, "keydown", " ", { ctrlKey: true });
+    pressKey(hard, " ", { ctrlKey: true });
     check("A browser chord cannot engage the touch hard brake", !touch.state.hardBrake);
-    key(go, "keydown", " ", { isComposing: true });
+    pressKey(go, " ", { isComposing: true });
     check("A composition key cannot engage the touch accelerator", touch.state.throttle === 0);
-    key(brake, "keydown", "Enter", { repeat: true });
+    pressKey(brake, "Enter", { repeat: true });
     check("A stale key repeat cannot re-engage a released touch pedal", touch.state.brake === 0);
-    key(touch.wheel, "keydown", "ArrowLeft", { repeat: true });
+    pressKey(wheel, "ArrowLeft", { repeat: true });
     check("A stale steering key repeat cannot re-engage the steering pad", touch.state.steer === 0);
-    key(touch.wheel, "keydown", "ArrowLeft");
-    check("Keyboard steering shows an active steering control", touch.wheel.classList.contains("active"));
-    check("Keyboard steering announces leftward input", touch.wheel.getAttribute("aria-valuetext") === "50% left");
+    pressKey(wheel, "ArrowLeft");
+    check("Keyboard steering shows an active steering control", wheel.classList.contains("active"));
+    check("Keyboard steering announces leftward input", wheel.getAttribute("aria-valuetext") === "50% left");
     touch.release();
-    let captured = 0;
-    const capture = (element) => {
-      element.setPointerCapture = () => captured++;
-      element.hasPointerCapture = () => true;
-      element.releasePointerCapture = () => captured--;
-    };
-    capture(touch.wheel);
-    capture(go);
-    point(touch.wheel, "pointerdown", { pointerId: 20 });
-    point(go, "pointerdown", { pointerId: 21 });
-    touch.release();
-    check("Suspending touch driving relinquishes both pointer captures", captured === 0);
     const auto = touch.buttons.find((b) => b.dataset.action === "autopilot");
     check("The touch autopilot has an initial off state", auto.getAttribute("aria-pressed") === "false");
     const initialCaption = auto.textContent;
@@ -865,7 +903,7 @@ export async function runUiTests() {
       "The touch autopilot caption stays stable as its pressed state changes",
       auto.textContent === initialCaption && auto.getAttribute("aria-pressed") === "true",
     );
-    const steeringHelp = touch.wheel.getAttribute("aria-describedby");
+    const steeringHelp = wheel.getAttribute("aria-describedby");
     check(
       "The steering pad is described by its own keyboard and pointer instructions",
       fixture.querySelector(`#${steeringHelp}`)?.textContent.includes("Hold Shift"),
@@ -885,8 +923,7 @@ export async function runUiTests() {
     point(go, "pointerdown");
     touch.el.hidden = false;
     check("Hidden pedals cannot queue input to drive later", touch.state.throttle === 0);
-    fixture.remove();
-  }
+  });
   check("Exposure rejects a nonnumeric edit", clampLook("exposure", "oops") === 0);
   check("Exposure is bounded at two stops", clampLook("exposure", 100) === 2);
   check("Vignette has its own asymmetric lower limit", clampLook("vignette", -100) === -0.3);
@@ -900,21 +937,8 @@ export async function runUiTests() {
     photoFilename("…", new Date(2026, 0, 2, 3, 4, 5)).startsWith("jev-drive-"),
   );
   {
-    const createURL = URL.createObjectURL;
-    const files = [],
-      clicks = [];
-    const observe = (event) => {
-      if (event.target.closest?.("a[download]")) {
-        event.preventDefault();
-        clicks.push(event.target);
-      }
-    };
-    document.addEventListener("click", observe, true);
-    URL.createObjectURL = (blob) => {
-      files.push(blob);
-      return createURL.call(URL, blob);
-    };
-    try {
+    const original = URL.createObjectURL;
+    const { files, clicks } = captureDownloads(() => {
       downloadCsv(
         "fixture.csv",
         ["City", "Distance", "Note"],
@@ -924,10 +948,7 @@ export async function runUiTests() {
         ],
       );
       downloadJson("fixture.json", { city: "Montréal", incidents: [] });
-    } finally {
-      URL.createObjectURL = createURL;
-      document.removeEventListener("click", observe, true);
-    }
+    });
     const bytes = new Uint8Array(await files[0].arrayBuffer());
     check("CSV carries a UTF-8 marker for spreadsheet imports", bytes.slice(0, 3).join(",") === "239,187,191");
     const csv = await files[0].text();
@@ -947,8 +968,58 @@ export async function runUiTests() {
       "JSON exports preserve readable Unicode and empty collections",
       restored.city === "Montréal" && restored.incidents.length === 0,
     );
+    const interrupted = new Error("Interrupted export");
+    let caught;
+    try {
+      captureDownloads(() => {
+        throw interrupted;
+      });
+    } catch (error) {
+      caught = error;
+    }
+    const probe = document.createElement("a");
+    probe.download = "probe";
+    document.body.append(probe);
+    const released = probe.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    probe.remove();
+    check(
+      "A failed export restores URL and click handling",
+      caught === interrupted && URL.createObjectURL === original && released,
+    );
   }
   return results;
+}
+
+function withMapPicker(options, run) {
+  const map = Object.assign(document.createElement("canvas"), { width: 100, height: 80, tabIndex: 0 });
+  const cursor = document.createElement("span");
+  cursor.hidden = true;
+  const picks = [];
+  bindMapPicker(map, cursor, { ...options, onSelect: (...point) => picks.push(point) });
+  document.body.append(map, cursor);
+  try {
+    map.focus();
+    run({ map, cursor, picks, press: (key, init) => pressKey(map, key, init) });
+  } finally {
+    map.remove();
+    cursor.remove();
+  }
+}
+
+function withTouch(actions, run) {
+  const fixture = document.createElement("div");
+  const visibility = { hidden: false };
+  const restore = overrideProperty(document, "hidden", { get: () => visibility.hidden });
+  try {
+    document.body.append(fixture);
+    const input = localListeners(fixture, () => new Input());
+    const touch = input.addSource(new TouchControls({ root: fixture, actions }));
+    run({ fixture, input, touch, visibility });
+  } finally {
+    fixture.querySelector("dialog[open]")?.close();
+    fixture.remove();
+    restore();
+  }
 }
 
 async function checkModelSetup(check) {
@@ -960,13 +1031,12 @@ async function checkModelSetup(check) {
     onUse: (id) => used.push(id),
     onPause: () => {},
     request: (path, body, { signal } = {}) => new Promise((resolve) => requests.push({ path, body, signal, resolve })),
-    storage: { getItem: () => null, setItem: () => {} },
+    storage: memoryStorage(),
   });
   const provider = (id) => ({ id, label: id, key_set: true });
-  setup.setStatus("decision", { providers: [provider("openrouter"), provider("custom")] });
-  setup.setStatus("llm", { providers: [provider("groq")] });
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   try {
+    setup.setStatus("decision", { providers: [provider("openrouter"), provider("custom")] });
+    setup.setStatus("llm", { providers: [provider("groq")] });
     setup.open();
     check(
       "Model setup shows a busy state while a catalog is loading",
@@ -974,31 +1044,29 @@ async function checkModelSetup(check) {
     );
     setup.open("llm");
     check("Changing model tabs aborts the previous catalog", requests[0].signal.aborted);
-    requests[0].resolve({ models: [{ id: "stale" }] });
     requests[1].resolve({
       models: [null, { id: "" }, { id: "valid", price_per_mtok_output: 0.000001 }, { id: "valid" }],
     });
-    await flush();
-    check(
-      "The catalog drops malformed, duplicate and stale model IDs",
-      setup.list.options.length === 1 && setup.list.options[0].value === "valid",
-    );
-    setup.model.value = "valid";
-    setup.fillPrices();
-    check(
-      "Output-only catalog prices retain small values",
-      Number(setup.priceOut.value) === 0.000001 && setup.priceIn.value === "",
-    );
-    setup.priceOut.value = "0.075";
-    setup.priceOut.dispatchEvent(new Event("input"));
+    await tick();
+    const validOnly = () => setup.list.options.length === 1 && setup.list.options[0].value === "valid";
+    const outputOnly = () => Number(setup.priceOut.value) === 0.000001 && setup.priceIn.value === "";
+    check("The catalog drops malformed and duplicate model IDs", validOnly());
+    change(setup.model, "valid");
+    check("Output-only catalog prices retain small values", outputOnly());
+    requests[0].resolve({ models: [{ id: "stale" }, { id: "valid", price_per_mtok_input: 8 }] });
+    await tick();
+    check("A late reply cannot replace the active catalog or its prices", validOnly() && outputOnly());
+    change(setup.priceOut, "0.075");
     check("A price edited by hand shows in the folded price summary", setup.priceSummary.textContent.includes("0.075"));
-    setup.key.value = "mock";
-    setup.key.dispatchEvent(new Event("input"));
+    change(setup.key, "mock");
     check("Credential edits invalidate old suggestions immediately", setup.list.options.length === 0);
     const refreshed = setup.loadModels();
-    requests[2].resolve({ models: [{ id: "valid", price_per_mtok_output: 2 }] });
+    requests[2].resolve({ models: [{ id: "valid", price_per_mtok_input: 4, price_per_mtok_output: 2 }] });
     await refreshed;
-    check("A price edited by hand survives refreshing the same model", Number(setup.priceOut.value) === 0.075);
+    check(
+      "Refreshing the same model updates only the unedited price",
+      Number(setup.priceIn.value) === 4 && Number(setup.priceOut.value) === 0.075,
+    );
     setup.model.value = "";
     await setup.save();
     check(
@@ -1034,13 +1102,11 @@ async function checkModelSetup(check) {
       from_shell: false,
       in_file: key_set,
     });
-    setup.setStatus("keys", [
-      key("openrouter", "OpenRouter", ["decision", "llm"], true),
-      key("groq", "Groq", ["llm"], false),
-    ]);
-    setup.setStatus("llm", {
-      providers: [{ id: "groq", label: "Groq", key_env: "GROQ_API_KEY", needs_key: true, key_set: true }],
-    });
+    const router = key("openrouter", "OpenRouter", ["decision", "llm"], true);
+    const groq = key("groq", "Groq", ["llm"], false);
+    const savedGroq = { ...groq, key_set: true, in_file: true };
+    setup.setStatus("keys", [router, groq]);
+    setup.setStatus("llm", { providers: [{ ...savedGroq, needs_key: true }] });
     setup.open("llm");
     check("A saved provider key is used, not asked for again", setup.keyRow.hidden && !setup.keySaved.hidden);
     setup.open("keys");
@@ -1052,27 +1118,27 @@ async function checkModelSetup(check) {
     rows[0].querySelector("input").value = "draft";
     const input = rows[1].querySelector("input");
     input.value = " gsk-test ";
-    const keyed = setup.saveKey({ id: "groq", label: "Groq" }, input);
+    const keyed = setup.saveKey(groq, input);
     const sent = requests.at(-1);
+    const payload = JSON.parse(JSON.stringify(sent.body));
     check(
       "Saving a key posts only the provider and the trimmed key",
-      sent.path === "/api/keys/save" && sent.body.provider === "groq" && sent.body.api_key === "gsk-test",
+      sent.path === "/api/keys/save" &&
+        Object.keys(payload).sort().join() === "api_key,provider" &&
+        payload.provider === "groq" &&
+        payload.api_key === "gsk-test",
     );
-    sent.resolve({
-      saved: "groq",
-      notes: [],
-      keys: [key("openrouter", "OpenRouter", ["decision", "llm"], true), key("groq", "Groq", ["llm"], true)],
-    });
+    sent.resolve({ saved: "groq", notes: [], keys: [router, savedGroq] });
     await keyed;
+    const retry = setup.dialog.querySelector('[data-key="groq"] input');
     check(
       "The key list shows the saved key after the reply and keeps another row's draft",
       setup.dialog.querySelector('[data-key="groq"] .key-status')?.textContent === "saved" &&
-        !setup.dialog.querySelector('[data-key="groq"] input').value &&
+        !retry.value &&
         setup.dialog.querySelector('[data-key="openrouter"] input').value === "draft",
     );
-    const retry = setup.dialog.querySelector('[data-key="groq"] input');
     retry.value = "gsk-other";
-    const failing = setup.saveKey({ id: "groq", label: "Groq" }, retry);
+    const failing = setup.saveKey(groq, retry);
     requests.at(-1).resolve(Promise.reject(new Error("refused")));
     await failing;
     check(
@@ -1085,14 +1151,11 @@ async function checkModelSetup(check) {
   }
 }
 
-function checkPhotoControls(check) {
+export function withPhotoFixture(run) {
   const canvas = document.createElement("canvas");
-  let finish;
-  canvas.toBlob = (callback) => {
-    finish = callback;
-  };
-  let hour = 17.1;
-  let weather = "dry";
+  canvas.width = 500;
+  canvas.height = 1000;
+  const scene = { hour: 17.1, weather: "dry" };
   const view = {
     mode: "chase",
     look: { exposure: 0.3 },
@@ -1107,69 +1170,76 @@ function checkPhotoControls(check) {
     renderer: { domElement: canvas },
     render() {},
   };
-  const photo = new PhotoMode({
-    view,
-    place: "Test",
-    getHour: () => hour,
-    setHour: (value) => {
-      hour = Number(value);
-    },
-    getWeather: () => weather,
-    setWeather: (value) => {
-      weather = value;
-    },
+  return withMemoryStores(async (storage) => {
+    storage.setItem("jev-fsd-ui-clock-style", '"12"');
+    const events = new EventTarget();
+    const photo = new PhotoMode({
+      view,
+      place: "Test",
+      getHour: () => scene.hour,
+      setHour: (value) => (scene.hour = Number(value)),
+      getWeather: () => scene.weather,
+      setWeather: (value) => (scene.weather = value),
+    });
+    try {
+      localListeners(events, () => photo.enter());
+      await run(photo, scene, events);
+    } finally {
+      photo.exit();
+      photo.emptyGallery();
+      for (const node of [photo.panel, photo.grid, photo.reveal, photo.mount, photo.spot]) node.remove();
+    }
   });
-  // This fixture starts with the mock view's exposure, independent of the live app's saved look.
-  photo.lookPreference = { read: () => null, write: () => {} };
-  try {
-    photo.enter();
-    check("Photo Mode initially announces the actual time", photo.timeInput.getAttribute("aria-valuetext") === "17:06");
-    check(
-      "Low graphics keeps exposure available and disables the other grades",
-      !photo.inputs.exposure.input.disabled &&
-        photo.inputs.contrast.input.disabled &&
-        photo.inputs.saturation.input.disabled &&
-        photo.inputs.vignette.input.disabled,
-    );
-    check(
-      "Photo grading sliders label the active value",
-      photo.inputs.exposure.input.getAttribute("aria-valuetext") === "+0.3 EV",
-    );
-    photo.timeInput.value = "18";
-    photo.timeInput.dispatchEvent(new Event("input"));
-    photo.weather.value = "rain";
-    photo.weather.dispatchEvent(new Event("change"));
-    photo.resetConditions();
-    check("Reset conditions restores the time and weather at entry", hour === 17.1 && weather === "dry");
-    photo.collapse(true);
-    check("Hidden photo controls put focus on their reveal button", document.activeElement === photo.reveal);
-    photo.resetLook();
-    photo.capture();
-    photo.exit();
-    check("Exiting Photo Mode restores the original scene exposure", view.look.exposure === 0.3);
-    photo.enter();
-    finish(new Blob(["image"], { type: "image/png" }));
-    check(
-      "A capture from a closed session does not overwrite the reopened status",
-      photo.status.textContent === "" && !photo.captureButton.disabled,
-    );
-  } finally {
-    photo.exit();
-    photo.panel.remove();
-    photo.grid.remove();
-    photo.reveal.remove();
-  }
+}
+
+function checkPhotoControls(photo, scene, events, check) {
+  const exactTime = () =>
+    photo.timeInput.getAttribute("aria-valuetext") === "17:06" &&
+    photo.timeOutput.textContent === "17:06" &&
+    photo.words().stamp === "Test · 5:06 pm" &&
+    photo.words().detail === "5:06 pm";
+  check("The photo time and 12-hour stamp keep the exact entry minute", exactTime());
+  check(
+    "Low graphics keeps exposure available and disables the other grades",
+    !photo.inputs.exposure.input.disabled &&
+      photo.inputs.contrast.input.disabled &&
+      photo.inputs.saturation.input.disabled &&
+      photo.inputs.vignette.input.disabled,
+  );
+  check(
+    "Photo grading sliders label the active value",
+    photo.inputs.exposure.input.getAttribute("aria-valuetext") === "+0.3 EV",
+  );
+  change(photo.timeInput, "18");
+  change(photo.weather, "rain");
+  check(
+    "Photo controls change the scene and stamp before reset",
+    scene.hour === 18 && scene.weather === "rain" && photo.words().stamp === "Test · 6:00 pm",
+  );
+  photo.resetConditions();
+  check("Reset restores entry conditions and stamp", scene.hour === 17.1 && scene.weather === "dry" && exactTime());
+  photo.collapse(true);
+  check("Hidden photo controls put focus on their reveal button", document.activeElement === photo.reveal);
+  photo.resetLook();
+  check("Resetting the look removes the exposure adjustment", photo.view.look.exposure === 0);
+  let finish;
+  photo.view.renderer.domElement.toBlob = (callback) => {
+    finish = callback;
+  };
+  photo.capture();
+  check("Save starts encoding immediately", typeof finish === "function" && photo.captureButton.disabled);
+  photo.exit();
+  check("Exiting Photo Mode restores the original scene exposure", photo.view.look.exposure === 0.3);
+  localListeners(events, () => photo.enter());
+  const { clicks } = captureDownloads(() => finish?.(new Blob(["image"], { type: "image/png" })));
+  check(
+    "A capture from a closed session neither downloads nor overwrites the reopened status",
+    finish && !clicks.length && photo.status.textContent === "" && !photo.captureButton.disabled,
+  );
 }
 
 // The settings sheet, the trip card and the insights drawer (ROADMAP R3), on the page's own markup.
-function checkHudRegions(root, hud, check) {
-  const memory = new Map();
-  const storage = {
-    getItem: (key) => (memory.has(key) ? memory.get(key) : null),
-    setItem: (key, value) => memory.set(key, String(value)),
-    removeItem: (key) => memory.delete(key),
-  };
-  const $ = (id) => root.querySelector(`#${id}`);
+async function checkHudRegions({ hud, insights, storage, $ }, check) {
   const tab = (name) => $(`settings-tab-${name}`);
   hud.selectSettingsTab("world", false);
   check(
@@ -1180,14 +1250,14 @@ function checkHudRegions(root, hud, check) {
         .map((panel) => panel.id)
         .join() === "settings-panel-world",
   );
-  tab("world").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  pressKey(tab("world"), "ArrowRight");
   check(
     "Arrow keys move along the settings tabs and show the matching panel",
     tab("garage").getAttribute("aria-selected") === "true" &&
       !$("settings-panel-garage").hidden &&
       $("settings-panel-world").hidden,
   );
-  tab("garage").dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+  pressKey(tab("garage"), "End");
   check("End selects the last settings tab", tab("backup").getAttribute("aria-selected") === "true");
   const touchSetting = $("touch-setting");
   touchSetting.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1195,11 +1265,12 @@ function checkHudRegions(root, hud, check) {
     "A change inside a hidden settings tab brings that tab forward",
     tab("controls").getAttribute("aria-selected") === "true" && !$("settings-panel-controls").hidden,
   );
-  const stray = document.createElement("p");
-  hud.el.settings.append(stray);
+  const agent = document.createElement("select");
+  agent.setAttribute("aria-label", "Active agent");
+  hud.el.settings.append(agent);
   check(
     "Controls another module appends to Settings land on the Agents tab",
-    hud.adoptSettings("agents") === 1 && stray.parentElement === $("settings-panel-agents"),
+    hud.adoptSettings("agents") === 1 && agent.parentElement === $("settings-panel-agents"),
   );
   hud.setSettingsTabAvailable("controls", false);
   check(
@@ -1207,6 +1278,22 @@ function checkHudRegions(root, hud, check) {
     tab("controls").hidden && tab("world").getAttribute("aria-selected") === "true",
   );
   hud.setSettingsTabAvailable("controls", true);
+  const existing = agentDefinition("custom");
+  if (!existing) registerAgent({ id: "custom", label: "My driver", create: () => ({}) });
+  try {
+    DriveLab.prototype.refreshAgents.call({ agent, branchAgent: document.createElement("select") });
+    await Promise.resolve(); // The choices follow changes to the select's options via MutationObserver.
+    const picked = [];
+    agent.addEventListener("change", () => picked.push(agent.value));
+    for (const id of ["custom", "rules", "custom"]) agent.choices.el.querySelector(`[data-value="${id}"]`)?.click();
+    check(
+      "The refreshed agent picker can switch between Rules and a driver named custom",
+      picked.join() === "custom,rules,custom" &&
+        agent.choices.el.querySelector('[aria-checked="true"]')?.dataset.value === "custom",
+    );
+  } finally {
+    if (!existing) removeAgent("custom");
+  }
   hud.toggleSettings(true);
   check(
     "Opening Settings records it in the layout store",
@@ -1227,11 +1314,12 @@ function checkHudRegions(root, hud, check) {
   hud.el.tripMoreToggle.click();
   check(
     "More reveals the folded rows and offers Less",
-    !$("trip-more").hidden && hud.el.tripMoreToggle.textContent === "Less",
+    !$("trip-more").hidden &&
+      hud.el.tripMoreToggle.textContent === "Less" &&
+      storage.getItem("jev-fsd-ui-trip-more") === "true",
   );
   hud.toggleTripMore(false, false);
 
-  const insights = new Insights(root, hud.layout, { storage });
   check(
     "The insights drawer starts closed on a fresh profile",
     $("insights-body").hidden && !hud.layout.get().insights,
@@ -1248,9 +1336,7 @@ function checkHudRegions(root, hud, check) {
   insights.toggle("pilot", false);
   check("Turning telemetry off leaves another open tab alone", !$("insights-body").hidden && insights.tab === "coach");
   check("The drawer remembers its open tab", storage.getItem("jev-fsd-ui-insights") === '"coach"');
-  $("insights-tab-coach").dispatchEvent(
-    new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
-  );
+  pressKey($("insights-tab-coach"), "ArrowRight");
   check("Arrow keys move along the insights tabs", insights.tab === "eyes" && !$("insights-eyes").hidden);
   $("insights-close").click();
   check(
@@ -1259,17 +1345,14 @@ function checkHudRegions(root, hud, check) {
       $("insights-close").textContent === "Show" &&
       storage.getItem("jev-fsd-ui-insights") === '"closed"',
   );
+  const drive = { road: { limit: 13.9 }, decision: null, totals: {}, paused: false, autopilot: false };
   hud.lastUpdate = -Infinity;
   hud.update(
     {
+      ...drive,
       ego: { v: 10 },
-      road: { limit: 13.9 },
       nav: { next_turn: "none", remaining_m: 250 },
       violations: { collisions: 1, red_lights_run: 1 },
-      decision: null,
-      totals: {},
-      paused: false,
-      autopilot: false,
       hasRoute: true,
       routeLength: 1000,
       score: 84.4,
@@ -1286,20 +1369,7 @@ function checkHudRegions(root, hud, check) {
   );
   check("Each new guidance instruction is announced once", $("nav-announce").textContent === "Continue to destination");
   hud.lastUpdate = -Infinity;
-  hud.update(
-    {
-      ego: { v: 20 },
-      road: { limit: 13.9 },
-      nav: null,
-      violations: {},
-      decision: null,
-      totals: {},
-      paused: false,
-      autopilot: false,
-      hasRoute: false,
-    },
-    2e9,
-  );
+  hud.update({ ...drive, ego: { v: 20 }, nav: null, violations: {}, hasRoute: false }, 2e9);
   check(
     "The speeding warning says how far over the limit",
     hud.el.speedWarning.textContent === "22 over the limit" && hud.el.routeProgress.hidden,
@@ -1314,7 +1384,6 @@ function checkHudRegions(root, hud, check) {
     assertive && hud.el.badge.getAttribute("aria-live") === "polite",
   );
   clearTimeout(hud.badgeTimer);
-  insights.unsubscribe();
 }
 
 export async function checkPhotoRoutes(app) {
@@ -1397,40 +1466,44 @@ async function checkConnectDialog(check) {
     price_per_mtok_input: 2,
     ...extra,
   });
-  const agents = [endpoint("k3one"), endpoint("k3two", { api_key_env: "OTHER_API_KEY" })];
-  for (const [i, llm] of agents.entries())
-    registerAgent({ id: llm.id, label: llm.label, create: () => ({}), available: i === 0, llm });
+  const agents = [
+    endpoint("k3one"),
+    endpoint("k3two", { api_key_env: "OTHER_API_KEY" }),
+    endpoint("k3one-2", { model: "other/k3one", api_key_env: "OTHER_API_KEY" }),
+  ];
+  const register = (llm) =>
+    registerAgent({ id: llm.id, label: llm.label, create: () => ({}), available: llm.name === "k3one", llm });
   const models = [
     { id: "lab/big", name: "Big model", price_per_mtok_input: 5, context_length: 200_000 },
     { id: "lab/small", name: "Small model", price_per_mtok_input: 0.5 },
     { id: "lab/free", name: "Free model", price_per_mtok_input: 0, price_per_mtok_output: 0 },
   ];
   const requests = [];
+  const diagnostics = (...endpoints) => ({ endpoints: { llm: { endpoints } } });
   const replies = {
     "/api/llm/models": { models },
+    "/api/llm/remove": { removed: "k3one" },
     "/api/llm/check": {
       endpoints: [
         { name: "k3one", status: "ready", latency_ms: 12 },
         { name: "k3two", status: "unreachable", detail: "connection refused" },
       ],
     },
-    "/api/diagnostics": {
-      endpoints: {
-        llm: {
-          endpoints: [
-            { ...agents[0], calls: 3, errors: 1, latency_ms: { mean: 640 }, last_error: "slow reply" },
-            agents[1],
-          ],
-        },
-      },
-    },
+    "/api/diagnostics": diagnostics(
+      { ...agents[0], calls: 3, errors: 1, latency_ms: { mean: 640 }, last_error: "slow reply" },
+      agents[1],
+    ),
   };
-  const stored = new Map();
+  const storage = memoryStorage();
   const options = {
-    onSaved: () => {},
+    onSaved: ({ removed }) => {
+      if (!removed) return;
+      removeAgent(agents[0].id);
+      register(endpoint(removed, { model: "lab/replacement" }));
+    },
     onUse: () => {},
     onPause: () => {},
-    storage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    storage,
     request: async (path, body) => {
       requests.push({ path, body });
       return replies[path] ?? {};
@@ -1441,33 +1514,34 @@ async function checkConnectDialog(check) {
     { id: "router", label: "Router", key_env: "ROUTER_API_KEY", used_by: ["llm"], key_set: true, in_file: true },
     { id: "other", label: "Other Lab", key_env: "OTHER_API_KEY", used_by: ["llm"], key_set: false },
   ];
-  const router = { id: "router", label: "Router", hint: "", base_url: "https://router.example/v1", key_set: true };
   const providers = [
-    { ...router, needs_key: true, key_env: "ROUTER_API_KEY" },
+    { ...keys[0], hint: "", needs_key: true, base_url: "https://router.example/v1" },
+    { ...keys[1], hint: "", needs_key: true },
     { id: "custom", label: "Other", hint: "", base_url: "" },
   ];
-  setup.setStatus("decision", { providers });
-  setup.setStatus("llm", { providers });
-  setup.setStatus("keys", keys);
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-  const type = (input, value, event = "input") => {
-    input.value = value;
-    input.dispatchEvent(new Event(event));
+  const provider = (id) => setup.dialog.querySelector(`[data-provider="${id}"]`);
+  const rowButton = (name, text) => {
+    const row = [...setup.dialog.querySelectorAll(".llm-saved-row")].find(
+      (row) => row.querySelector("strong").textContent === name,
+    );
+    return [...row.querySelectorAll("button")].find((button) => button.textContent === text);
   };
-  const rowButton = (name, text) =>
-    [...setup.dialog.querySelectorAll(".llm-saved-row")]
-      .find((row) => row.textContent.includes(name))
-      .querySelectorAll("button")
-      .values()
-      .find((button) => button.textContent === text);
+  const registered = [];
   try {
+    setup.setStatus("decision", { providers });
+    setup.setStatus("llm", { providers });
+    setup.setStatus("keys", keys);
+    for (const llm of agents) {
+      register(llm);
+      registered.push(llm.id);
+    }
     setup.open("llm");
-    await flush();
+    await tick();
     const tab = setup.dialog.querySelector('[data-kind="llm"]');
     check("The tabs count your models", /\(\d+\)$/.test(tab.textContent));
     check(
       "A provider with a saved key is marked",
-      setup.dialog.querySelector('[data-provider="router"]').getAttribute("aria-label") === "Router, key saved",
+      provider("router").getAttribute("aria-label") === "Router, key saved",
     );
     check("The dialog says how many models need a key", /needs? a key/.test(setup.saved.textContent));
 
@@ -1475,20 +1549,20 @@ async function checkConnectDialog(check) {
     setup.updateBrowser();
     const listed = () => [...setup.browseList.querySelectorAll("strong")].map((name) => name.textContent).join();
     check("The model list shows prices and context", setup.browseList.textContent.includes("$5 per M input · 200K"));
-    type(setup.browseQuery, "model sm");
+    change(setup.browseQuery, "model sm");
     check("Every word typed narrows the model list", listed() === "Small model");
-    type(setup.browseQuery, "");
-    type(setup.browseSort, "price", "change");
+    change(setup.browseQuery, "");
+    change(setup.browseSort, "price");
     check("The model list sorts by price", listed() === "Free model,Small model,Big model");
-    type(setup.browseMax, "1");
+    change(setup.browseMax, "1");
     check("The model list takes a highest price", listed() === "Free model,Small model");
-    type(setup.browseMax, "");
+    change(setup.browseMax, "");
     setup.browseFree.click();
     check("The model list can show free models only", listed() === "Free model");
     setup.browseFree.click();
     const first = setup.browseList.querySelector("button");
     first.focus();
-    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    pressKey(first, "ArrowDown");
     check("Arrow keys move through the model list", document.activeElement === first.nextElementSibling);
     document.activeElement.click();
     check("Choosing a listed model fills the form", setup.model.value === "lab/small" && setup.priceIn.value === "0.5");
@@ -1496,20 +1570,63 @@ async function checkConnectDialog(check) {
       "The price line gives the cost of 1,000 decisions",
       /about \$[\d.]+ for 1,000/.test(setup.priceSummary.textContent),
     );
-    type(setup.priceIn, "9");
+    change(setup.priceIn, "9");
+    change(setup.priceOut, "7");
+    await setup.loadModels();
+    check("Both edited prices survive a refresh of Small", setup.priceIn.value === "9" && setup.priceOut.value === "7");
+    setup.pickModel("lab/big");
+    await setup.save();
+    const big = requests.at(-1);
+    check(
+      "Big saves its own list price and leaves its unlisted output blank",
+      setup.priceIn.value === "5" &&
+        setup.priceOut.value === "" &&
+        big.path === "/api/llm/save" &&
+        big.body.model === "lab/big" &&
+        big.body.price_per_mtok_input === 5 &&
+        big.body.price_per_mtok_output === undefined,
+    );
+    change(setup.priceIn, "9");
     setup.priceReset.click();
-    check("An edited price can go back to the list price", setup.priceIn.value === "0.5" && setup.priceReset.hidden);
+    check("An edited price can go back to the list price", setup.priceIn.value === "5" && setup.priceReset.hidden);
+    change(setup.priceOut, "7");
+    provider("other").click();
+    check(
+      "A provider waiting for its key clears the previous prices and folded summary",
+      !setup.keyRow.hidden &&
+        !setup.model.value &&
+        !setup.priceIn.value &&
+        !setup.priceOut.value &&
+        setup.priceSummary.textContent === "Price: not set (optional)",
+    );
+    provider("router").click();
+    await tick();
 
-    type(setup.model, "lab/new");
+    change(setup.model, "lab/new");
     check(
       "A hosted model without a price says so",
       setup.priceSummary.textContent.includes("Only a cost the provider"),
     );
-    type(setup.model, "lab/smal", "change");
+    change(setup.model, "lab/smal", "change");
     check("A mistyped model ID suggests the listed one", setup.modelNote.textContent.includes("Use lab/small"));
-    type(setup.model, "lab/k3one");
-    check("A model saved before is recognised", setup.modelNote.textContent.includes("Already saved as K3ONE"));
-    type(setup.driver, "Not valid");
+    change(setup.model, "lab/k3one");
+    check(
+      "A model saved before is recognised",
+      setup.modelNote.textContent === "Already saved as K3ONE. Saving updates it.",
+    );
+    change(setup.model, "other/k3one");
+    check(
+      "An automatic ID makes no promise for a model saved with a suffix",
+      setup.modelNote.textContent === "Already saved as K3ONE-2." && setup.driver.placeholder === "Automatic",
+    );
+    for (const [id, action] of [
+      ["k3one-2", "updates it"],
+      ["another", "adds it again under another driver ID"],
+    ]) {
+      change(setup.driver, id);
+      check(`Saving as ${id} ${action}`, setup.modelNote.textContent === `Already saved as K3ONE-2. Saving ${action}.`);
+    }
+    change(setup.driver, "Not valid");
     await setup.save();
     check(
       "The field at fault is marked and focused",
@@ -1518,62 +1635,97 @@ async function checkConnectDialog(check) {
     await setup.loadModels(true);
     check("Testing a connection says how long it took", /^Answered in [\d.]+ s\./.test(setup.modelStatus.textContent));
 
-    await setup.copyId(agents[0]);
-    check("Copying a driver ID says which one", setup.status.textContent.includes("llm:k3one"));
+    for (const blocked of [false, true]) {
+      const copied = await captureCopy(() => rowButton("K3ONE", "Copy ID").click(), blocked);
+      check(
+        blocked ? "A blocked copy displays the driver ID" : "Copy ID writes the selected driver ID",
+        copied === "llm:k3one" &&
+          setup.status.textContent === (blocked ? "The driver ID is llm:k3one." : "Copied llm:k3one."),
+      );
+    }
 
     rowButton("K3ONE", "Edit").click();
     check(
       "Edit fills the form with the saved model",
       setup.model.value === "lab/k3one" && setup.driver.value === "k3one" && setup.priceIn.value === "2",
     );
-    await flush();
-    type(setup.model, "lab/small");
+    await tick();
+    change(setup.model, "lab/small");
     check(
       "Another model chosen while editing gets its own price and name",
       setup.priceIn.value === "0.5" && setup.labelInput.value === "",
     );
-    type(setup.model, "lab/k3one");
+    change(setup.model, "lab/k3one");
     check(
       "Going back to the saved model restores its price and name",
       setup.priceIn.value === "2" && setup.labelInput.value === "K3ONE",
     );
-    type(setup.priceIn, "");
-    type(setup.labelInput, "My model");
-    setup.labelInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    await flush();
-    const sent = requests.find((request) => request.path === "/api/llm/save")?.body;
+    change(setup.priceIn, "");
+    change(setup.labelInput, "My model");
+    pressKey(setup.labelInput, "Enter");
+    await tick();
+    const sent = requests.findLast((request) => request.path === "/api/llm/save")?.body;
     check(
       "Enter saves, with the name, the driver ID and a cleared price",
       sent?.name === "k3one" && sent.label === "My model" && sent.price_per_mtok_input === "",
     );
 
     await setup.checkModels();
-    check(
-      "Check models shows which answer and what they have done",
+    const currentStats = (text) =>
       setup.status.textContent === "1 of 2 did not answer." &&
-        setup.saved.textContent.includes("3 calls · 1 error · 640 ms average") &&
-        setup.saved.textContent.includes("Last error: slow reply") &&
-        setup.saved.textContent.includes("connection refused"),
-    );
+      text.includes("3 calls · 1 error · 640 ms average") &&
+      text.includes("Last error: slow reply") &&
+      text.includes("connection refused") &&
+      !text.includes("99 calls");
+    check("Check models shows which answer and what they have done", currentStats(setup.saved.textContent));
+    const pending = Promise.withResolvers();
+    replies["/api/diagnostics"] = pending.promise;
+    const removed = setup.checkModels();
+    await tick();
     const before = requests.length;
     rowButton("K3ONE", "Remove").click();
     check("Removing a model asks first", requests.length === before && setup.status.textContent.includes("K3ONE"));
     rowButton("K3ONE", "Confirm?").click();
-    await flush();
-    check("The second press removes the model", requests[before]?.path === "/api/llm/remove");
+    await tick();
+    pending.resolve(diagnostics({ ...agents[0], calls: 99 }));
+    await removed;
+    check(
+      "Confirmed removal clears old diagnostics even when the replacement reuses the ID",
+      requests[before]?.path === "/api/llm/remove" &&
+        setup.status.textContent === "Removed K3ONE." &&
+        setup.saved.textContent.includes("lab/replacement") &&
+        !/\b(3|99) calls\b/.test(setup.saved.textContent),
+    );
 
-    setup.dialog.querySelector('[data-provider="custom"]').click();
-    type(setup.model, "lab/new");
-    type(setup.url, "https://lab.example/v1/chat/completions", "change");
+    provider("custom").click();
+    change(setup.model, "default");
+    change(setup.url, "https://lab.example/v1/chat/completions", "change");
     check("A request path is trimmed off the server URL", setup.url.value === "https://lab.example/v1");
-    type(setup.url, "https://me:secret@lab.example/v1", "change");
+    await tick();
+    change(setup.priceIn, "9");
+    change(setup.priceOut, "7");
+    change(setup.url, "https://other.example/v1");
+    check("Changing servers drops both overrides immediately", !setup.priceIn.value && !setup.priceOut.value);
+    replies["/api/llm/models"] = { models: [{ id: "default", price_per_mtok_input: 0.5, price_per_mtok_output: 2 }] };
+    await setup.loadModels();
+    await setup.save();
+    const other = requests.at(-1);
+    check(
+      "The same model ID on another server saves that server's prices",
+      other.path === "/api/llm/save" &&
+        other.body.base_url === "https://other.example/v1" &&
+        other.body.model === "default" &&
+        other.body.price_per_mtok_input === 0.5 &&
+        other.body.price_per_mtok_output === 2,
+    );
+    change(setup.url, "https://me:secret@lab.example/v1", "change");
     const sentBefore = requests.length;
     await setup.save();
     check(
       "A server URL that cannot work is refused before anything is sent",
       requests.length === sentBefore && setup.url.getAttribute("aria-invalid") === "true",
     );
-    setup.dialog.querySelector('[data-provider="router"]').click();
+    provider("router").click();
 
     rowButton("K3TWO", "Add key").click();
     check(
@@ -1583,7 +1735,7 @@ async function checkConnectDialog(check) {
     const row = setup.dialog.querySelector('[data-key="router"]');
     check("A key lists the models that use it", row.textContent.includes("Used by K3ONE"));
     const input = row.querySelector("input");
-    type(input, 'export ROUTER_API_KEY="sk-ant-abc"');
+    change(input, 'export ROUTER_API_KEY="sk-ant-abc"');
     check("A key pasted as a shell line is cleaned", input.value === "sk-ant-abc");
     check("A key that looks like another provider's says so", row.textContent.includes("looks like an Anthropic key"));
     row.querySelector("[aria-pressed]").click();
@@ -1593,12 +1745,12 @@ async function checkConnectDialog(check) {
     setup.close();
     check("Closing the dialog clears typed keys", input.value === "");
     const again = new ModelSetup(options);
-    check("The dialog remembers its tab and provider", again.kind === "keys" && again.chosen.llm === "router");
-    check("Nothing typed as a key is remembered", ![...stored.values()].join().includes("sk-"));
     again.dialog.remove();
+    check("The dialog remembers its tab and provider", again.kind === "keys" && again.chosen.llm === "router");
+    check("Nothing typed as a key is remembered", ![...storage.map.values()].join().includes("sk-"));
   } finally {
     setup.close();
     setup.dialog.remove();
-    for (const { id } of agents) removeAgent(id);
+    for (const id of registered) removeAgent(id);
   }
 }

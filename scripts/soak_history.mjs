@@ -1,7 +1,7 @@
 // Compare raw City interaction soak shards without rerunning any routes.
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { checkMode, commaList, isMain, parseOptions, readJson } from "./cli_tools.mjs";
+import { checkMode, commaList, fileIdentity, isMain, parseOptions, readJson, runCliSync } from "./cli_tools.mjs";
 import { classifyResults, soakPlan } from "./soak.mjs";
 
 const { benchmarkConfig } = await import("../static/js/bench/options.js");
@@ -75,12 +75,14 @@ function filesIn(directory) {
   return REPORT_NAMES.map((name) => join(directory, name)).filter((file) => statSync(file, { throwIfNoEntry: false }));
 }
 
-function loadShards(path) {
+function loadShards(path, artifacts) {
   const shards = new Map();
   const add = (files, expected) => {
     if (!files.length) return;
+    let identity;
     try {
       if (files.length > 1) throw new Error("Multiple soak files claim the same artifact.");
+      identity = fileIdentity(files[0]).inode;
       const shard = parseShard(files[0]);
       if (expected !== undefined && expected !== shard.shard)
         throw new Error("The reported shard index differs from the artifact directory.");
@@ -89,7 +91,10 @@ function loadShards(path) {
     } catch (error) {
       if (expected === undefined) throw error;
       shards.set(expected, { error: error.message });
+      return;
     }
+    if (artifacts.has(identity)) throw new Error(`The same artifact file was supplied for multiple weeks: ${files[0]}`);
+    artifacts.add(identity);
   };
   if (!statSync(path).isDirectory()) add([path]);
   else {
@@ -360,7 +365,10 @@ function parseWeeks(raw) {
     byDate.set(date, source);
   }
   if (!byDate.size) throw new Error("Specify at least one --weeks DATE=PATH.");
-  return [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, path]) => ({ date, shards: loadShards(path) }));
+  const artifacts = new Set();
+  return [...byDate]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, path]) => ({ date, shards: loadShards(path, artifacts) }));
 }
 
 function selection(name, raw, all) {
@@ -417,11 +425,4 @@ function main(argv) {
     : 1;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

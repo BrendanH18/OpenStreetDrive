@@ -1,17 +1,13 @@
 """Five-hundred batch (09, python): settings, the map tools, the OSM download and the offline audit."""
 
-from __future__ import annotations
-
-import contextlib
 import copy
-import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import helpers  # noqa: F401
+from helpers import run
 
 import jev
 from jev import maps
@@ -27,16 +23,6 @@ from scripts import fetch_map, migrate_packs, verify_jev
 from test_map_tools import BBOX, OSM
 
 FIXTURE = verify_jev.FIXTURES_DIR / "mid_block_at.json"
-
-
-def run(main, *args):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            code = main([*args])
-        except SystemExit as exit_error:
-            code = exit_error.code
-    return code, out.getvalue(), err.getvalue()
 
 
 class SettingsTests(unittest.TestCase):
@@ -127,30 +113,44 @@ class VerifyJevTests(unittest.TestCase):
 
     def test_live_run_uses_the_preflighted_snapshots(self):
         snap = json.loads(FIXTURE.read_text())
+        questions = {key: dict(q, metadata="x" * 40000) for key, q in snap["questions"].items()}
         client = Mock(configured=True)
         client.system_one.side_effect = verify_jev.JevError("offline test", status=503)
         with tempfile.TemporaryDirectory() as directory:
-            path = self.write(directory, "good.json", snap)
-            with patch.object(verify_jev, "JevClient", return_value=client):
+            path = self.write(directory, FIXTURE.name, dict(snap, questions=questions))
+
+            def start_client():
+                path.unlink()
+                return client
+
+            with patch.object(verify_jev, "JevClient", side_effect=start_client) as start:
+                clean = run(verify_jev.main, "verify_jev", "--estimate", str(FIXTURE))
+                self.assertEqual(clean[0], 0)
+                self.assertIn("input tokens", clean[1])
+                self.assertEqual(run(verify_jev.main, "verify_jev", "--estimate", str(path)), clean)
+                start.assert_not_called()
                 code, out, _ = run(verify_jev.main, "verify_jev", str(path))
         self.assertEqual(code, 1)
-        self.assertEqual(client.system_one.call_args.args, (snap["state"], snap["questions"]))
+        client.system_one.assert_called_once_with(snap["state"], snap["questions"])
         self.assertIn("ERROR offline test", out)
 
 
 class FetchMapToolTests(unittest.TestCase):
     def test_list_shows_presets_and_prepared_files_without_building(self):
-        with patch.object(fetch_map, "build_pack", side_effect=AssertionError("build")):
-            code, out, _ = run(fetch_map.main, "fetch_map.py", "--list", "--maps-dir", str(MAPS_DIR))
-        self.assertEqual(code, 0)
-        lines = out.splitlines()
-        self.assertEqual([line.split()[0] for line in lines], list(PRESET_BBOXES))
-        kitsilano = lines[0]
+        def listing(directory):
+            with patch.object(fetch_map, "build_pack", side_effect=AssertionError("build")):
+                code, out, err = run(fetch_map.main, "fetch_map.py", "--list", "--maps-dir", str(directory))
+            self.assertEqual(code, 0, err)
+            lines = out.splitlines()
+            self.assertEqual([line.split()[0] for line in lines], list(PRESET_BBOXES))
+            return lines
+
+        kitsilano = listing(MAPS_DIR)[0]
         self.assertIn(" pack ", kitsilano)
         self.assertIn("crossings", kitsilano)
         with tempfile.TemporaryDirectory() as directory:
-            code, out, _ = run(fetch_map.main, "fetch_map.py", "--list", "--maps-dir", directory)
-        self.assertTrue(all("no pack  no layers" in line for line in out.splitlines()))
+            for line in listing(directory):
+                self.assertIn("no pack  no layers", line)
 
     def test_list_refuses_build_options(self):
         code, _, err = run(fetch_map.main, "fetch_map.py", "--list", "kitsilano")
@@ -211,7 +211,14 @@ class DownloadTests(unittest.TestCase):
 
     def test_map_files_reach_the_disk_before_publication(self):
         target = self.maps / "layer.json"
-        with patch.object(cache.os, "fsync", wraps=cache.os.fsync) as fsync:
+        target.write_bytes(b"previous")
+        sync = cache.os.fsync
+
+        def sync_before_publish(fd):
+            self.assertEqual(target.read_bytes(), b"previous")
+            sync(fd)
+
+        with patch.object(cache.os, "fsync", side_effect=sync_before_publish) as fsync:
             write_json(target, {"ok": True})
         fsync.assert_called_once()
         self.assertEqual(decode_json(target.read_bytes()), {"ok": True})
@@ -232,7 +239,7 @@ class DownloadTests(unittest.TestCase):
         self.assertIsNone(maps._pack_metadata(path))
 
 
-class AuditTests(unittest.TestCase):
+class PackAuditFixture:
     @classmethod
     def setUpClass(cls):
         cls.pack = decode_json(pack_path(MAPS_DIR, DEFAULT_BBOX).read_bytes())
@@ -242,6 +249,8 @@ class AuditTests(unittest.TestCase):
         check_pack(artifact, pack, DEFAULT_BBOX, References(pack))
         return [(issue.path, issue.message) for issue in artifact.issues]
 
+
+class AuditTests(PackAuditFixture, unittest.TestCase):
     def test_bundled_pack_passes_the_new_checks(self):
         self.assertEqual(self.issues(copy.deepcopy(self.pack)), [])
         self.assertEqual(map_audit._outside_main_network(self.pack["edges"]), set())

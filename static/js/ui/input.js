@@ -77,6 +77,7 @@ export class Input {
     this.analog = idle();
     this.blocked = false;
     this.windowFocused = true;
+    this.suspended = false;
     this.samples = null;
     this.steerRamp = 0;
     this.keySteer = 0;
@@ -98,16 +99,20 @@ export class Input {
     this.setBindings(DEFAULT_BINDINGS);
     window.addEventListener("keydown", (event) => this.keyDown(event));
     window.addEventListener("keyup", (event) => this.keyUp(event));
+    const suspend = () => {
+      this.suspended = true;
+      this.clear();
+    };
     window.addEventListener("blur", () => {
       this.windowFocused = false;
-      this.clear();
+      suspend();
     });
     window.addEventListener("focus", () => {
       this.windowFocused = true;
     });
-    window.addEventListener("pagehide", () => this.clear());
+    window.addEventListener("pagehide", suspend);
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) this.clear();
+      if (document.hidden) suspend();
     });
     document.addEventListener("focusin", (event) => {
       if (this.isBlocked() || editing(event) || pathMatches(event, CONTROL)) this.clearKeys();
@@ -155,9 +160,7 @@ export class Input {
   // as fast as it turns, as a wheel self-centres).
   advanceKeySteer(dt) {
     if (!this.steerRamp) return;
-    const target =
-      Number(this.bindings.right.some((k) => this.keys.has(k))) -
-      Number(this.bindings.left.some((k) => this.keys.has(k)));
+    const target = Number(this.held("right")) - Number(this.held("left"));
     const returning = target === 0 || (this.keySteer !== 0 && Math.sign(target) !== Math.sign(this.keySteer));
     const rate = (returning ? 2 : 1) / this.steerRamp;
     const step = rate * Math.max(0, Math.min(0.25, dt));
@@ -165,8 +168,12 @@ export class Input {
     this.keySteer = Math.abs(delta) <= step ? target : this.keySteer + Math.sign(delta) * step;
   }
 
+  isActive() {
+    return this.windowFocused && !document.hidden;
+  }
+
   isBlocked() {
-    return !this.windowFocused || document.hidden || dialogOpen();
+    return !this.isActive() || dialogOpen();
   }
 
   keyDown(event) {
@@ -179,7 +186,7 @@ export class Input {
     // Shift is part of the layout (for example "?"); browser and OS chords keep their keys.
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (characterKey(key) && this.actions.shortcutsEnabled?.() === false) return;
-    if (this.driveKeys.has(key) && pathMatches(event, CONTROL)) return;
+    if ((key === " " || this.driveKeys.has(key)) && pathMatches(event, CONTROL)) return;
     if (!["escape", "?", "/"].includes(key) && pathMatches(event, "[data-local-keys]")) return;
     if (this.actions.interceptKey?.(key, event.repeat)) {
       event.preventDefault();
@@ -240,7 +247,7 @@ export class Input {
     this.analog = idle();
     for (const source of this.sources) source.release?.();
   }
-  // Analog sources supply a state and optionally poll once per frame.
+  // Analog sources supply a state and optionally poll(allowActions) once per frame.
   addSource(source) {
     // (a malformed source would otherwise throw inside every frame's poll, or on release)
     if (!source || typeof source !== "object") throw new TypeError("An input source must be an object");
@@ -265,11 +272,15 @@ export class Input {
     const now = this.now();
     const dt = this.lastPollAt == null ? 0 : (now - this.lastPollAt) / 1000;
     this.lastPollAt = now;
+    // Keep sampling devices while away, and take one fresh sample before acting on buttons again.
+    const active = this.isActive();
+    const allowActions = active && !this.suspended;
+    this.suspended = !active;
     this.blocked = this.isBlocked();
     if (this.blocked) this.clearKeys();
     this.samples = this.sources.map((source) => {
       if (this.blocked) source.release?.();
-      const state = source.poll ? source.poll() : source.state;
+      const state = source.poll ? source.poll(allowActions) : source.state;
       // A source action (opening an overlay, for instance) can block the rest of this frame.
       this.blocked ||= this.isBlocked();
       return state;

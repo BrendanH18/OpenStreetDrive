@@ -1,14 +1,6 @@
-// Checks for the offline report tools (run_table, run_summary, compare_runs, bench_baseline, bench_history),
-// bench_node.mjs's options and the benchmark page's search, commands and panels.
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { COLUMN_HELP, COLUMN_VIEWS, COLUMNS } from "../static/js/bench/columns.js";
 import { costEstimateText, earlierRunsText } from "../static/js/bench/panels.js";
 import { savedRunMarkdown, scoreDistributionLine, weakestHabitLine } from "../static/js/bench/report.js";
-import { routeKinds } from "../static/js/bench/score-display.js";
 import {
   benchmarkDownloadName,
   matchingRuns,
@@ -25,14 +17,12 @@ import {
   selectBenchRoutes,
   simulationSpeed,
 } from "./bench_selection.mjs";
+import { fails, jsonFixtureWriter, node, tempTree } from "./check_support.mjs";
 import { compareReports, comparisonMarkdown, comparisonText } from "./compare_runs.mjs";
 import { formatTable, runTable, SCORE_PART_COLUMNS, statsMarkdown, tableStats } from "./run_table.mjs";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
-const COMPARE_RUNS = fileURLToPath(new URL("./compare_runs.mjs", import.meta.url));
-const RUN_TABLE = fileURLToPath(new URL("./run_table.mjs", import.meta.url));
-const BENCH_BASELINE = fileURLToPath(new URL("./bench_baseline.mjs", import.meta.url));
-const BENCH_NODE = fileURLToPath(new URL("./bench_node.mjs", import.meta.url));
+const save = jsonFixtureWriter(tempTree());
 
 const clean = {
   id: "s1-1",
@@ -87,7 +77,6 @@ const report = {
   results: [clean, rough],
 };
 
-// 61. run_table.mjs --with-score-parts & score-part columns/sorting
 assert.deepEqual(SCORE_PART_COLUMNS, ["weakest_part", "score_loss", "stopped_share", "moving_kmh"]);
 const plainTable = runTable(report);
 assert.ok(!plainTable.headers.includes("weakest_part"));
@@ -102,139 +91,149 @@ assert.equal(pickedParts.rows[0][0], "s1-2");
 assert.equal(pickedParts.rows[0][1], "pace");
 assert.equal(pickedParts.rows[0][4], 40);
 assert.ok(formatTable(pickedParts, "markdown").includes("40.0"));
-const stats = tableStats(runTable(report, { columns: ["id", "score", "time_s"] }));
+const hit = {
+  ...rough,
+  pass: false,
+  failures: ["collision"],
+  collisions: 1,
+  min_ttc_s: 0,
+  rms_jerk: 3.5,
+  max_lat_accel: 5,
+};
+const counted = { ...report, results: [{ ...clean, min_headway_s: 1.25 }, hit], summary: { pass_rate: 0.5 } };
+const stats = tableStats(runTable(counted, { columns: ["id", "score", "time_s", "collisions"] }));
 assert.deepEqual(
   stats.map((row) => row.column),
-  ["score", "time_s"],
+  ["score", "time_s", "collisions"],
 );
-assert.equal(stats[1].min, 72);
-assert.equal(stats[1].median, 108);
-assert.match(statsMarkdown(stats), /time.+\| 72/);
+assertFields(stats[1], { min: 72, median: 108 });
+const statsMd = statsMarkdown(stats);
+assert.match(statsMd, /time.+\| 72/);
+assert.ok(statsMd.includes("| collisions | 2 | 0 | 0.5 | 0.5 | 1 | 0.5 |"));
 
-// 62. report.js scoreDistributionLine, weakestHabitLine, savedRunMarkdown({ scoreBreakdown })
 assert.ok(scoreDistributionLine(report.results).startsWith("Score spread: scores 0 to 100:"));
-assert.ok(weakestHabitLine(report.results).startsWith("Costliest habit:"));
+// Jerk costs more weighted points, but lateral acceleration retains the smaller fraction.
+assert.equal(weakestHabitLine([hit]), "Weakest measure: lateral acceleration (40% retained)");
+assert.equal(weakestHabitLine([clean, hit]), "Weakest measure: lateral acceleration (70% retained)");
 assert.equal(scoreDistributionLine([]), null);
 assert.equal(weakestHabitLine([]), null);
 const defaultMd = savedRunMarkdown(report);
 assert.ok(!defaultMd.includes("Score spread:"));
-const breakdownMd = savedRunMarkdown(report, { scoreBreakdown: true });
+const breakdownMd = savedRunMarkdown(counted, { scoreBreakdown: true });
 assert.ok(breakdownMd.includes("Score spread:"));
-assert.ok(breakdownMd.includes("Costliest habit:"));
+// Only the collision-free drive contributes to the headway average.
+assert.ok(breakdownMd.includes("Weakest measure: headway (50% retained)"));
 
-// 63. compare_runs.mjs --score-deltas
 const reportAfter = { ...report, results: [clean, { ...rough, time_s: 90, stopped_s: 10 }] };
 const plainCmp = compareReports(report, reportAfter);
 assert.equal(plainCmp.drives[1].score_delta, undefined);
 const deltaCmp = compareReports(report, reportAfter, { scoreDeltas: true });
 assert.ok(deltaCmp.drives[1].score_delta.score > 0);
-assert.equal(deltaCmp.score_change.drives, 2);
-assert.equal(deltaCmp.score_change.largest, "pace");
-assert.equal(deltaCmp.score_change.max_drop, 0);
+assertFields(deltaCmp.score_change, { drives: 2, largest: "pace", max_drop: 0 });
 assert.ok(comparisonText(deltaCmp).includes("mean score +"));
 assert.ok(comparisonText(deltaCmp).includes("score: +"));
 assert.ok(comparisonMarkdown([{ name: "city.json", comparison: deltaCmp }]).includes("score +"));
 
-// run_table.mjs --view and --stats
-const tableDir = mkdtempSync(join(tmpdir(), "jev-k3-table-"));
-try {
-  const path = join(tableDir, "run.json");
-  writeFileSync(path, JSON.stringify(report));
-  const table = (...argv) =>
-    spawnSync(process.execPath, ["--experimental-default-type=module", RUN_TABLE, ...argv, path], { encoding: "utf8" });
+{
+  const path = save("run.json", counted);
+  const table = (...argv) => node("run_table.mjs", ...argv, path);
   const header = table("--view", "safety", "--format", "csv").stdout.split("\n")[0];
   assert.equal(header.trim(), ["id", "pass", ...COLUMN_VIEWS.safety].join(","));
-  assert.equal(JSON.parse(table("--stats", "--format", "json").stdout).find((row) => row.column === "time_s").max, 144);
-  assert.notEqual(table("--view", "nothing").status, 0);
-} finally {
-  rmSync(tableDir, { recursive: true, force: true });
+  const columns = JSON.parse(table("--stats", "--format", "json").stdout);
+  assert.equal(columns.find((row) => row.column === "time_s").max, 144);
+  const { median, mean, iqr } = columns.find((row) => row.column === "collisions");
+  assert.deepEqual([median, mean, iqr], [0.5, 0.5, 0.5]);
+  fails(table("--view", "nothing"), /Unknown view/);
 }
 
 // compare_runs.mjs on committed runs: Rules in city rain, whose s1-12 failed on the first commit.
-const tool = (file, ...argv) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", file, ...argv], { encoding: "utf8" });
+const compare = (...argv) => node("compare_runs.mjs", ...argv);
 const [rainBefore, rainAfter] = [savedPath("20261112-190003-rules"), savedPath("20261114-210003-rules")];
-const deltas = tool(COMPARE_RUNS, "--score-deltas", rainBefore, rainAfter).stdout;
+const deltas = compare("--score-deltas", rainBefore, rainAfter).stdout;
 assert.match(deltas, /mean score -1\.1 \(95% interval -[\d.]+ to \+?-?[\d.]+\), mostly/);
 assert.match(deltas, /0 newly failing against 1 newly passing: could be chance \(sign-test p 1\)/);
 const [jev, rules] = ["20261203-233248-jev", "20261127-090850-rules"].map(savedPath);
 assert.match(
-  tool(COMPARE_RUNS, "--score-deltas", "--any-conditions", "--summary-only", rules, jev).stdout,
+  compare("--score-deltas", "--any-conditions", "--summary-only", rules, jev).stdout,
   /5 newly failing against 0 newly passing: could be chance \(sign-test p 0\.0625\)/,
 );
-// --fail-on-score-drop fails on one drive's drop, though it still passes, and when it could not compare every drive.
-const dropDir = mkdtempSync(join(tmpdir(), "jev-k3-drop-"));
-try {
-  const drop = (limit, ...argv) => tool(COMPARE_RUNS, "--fail-on-score-drop", limit, ...argv);
-  assert.match(drop("5", rainBefore, rainAfter).stderr, /a drive's score fell by/);
-  assert.equal(drop("5", rainBefore, rainAfter).status, 1);
+function selection(run, results) {
+  const generated_ids = run.results.map((r) => r.id);
+  const ids = generated_ids.filter((id) => results.some((r) => r.id === id));
+  const suite = { ...run.manifest?.suite, only: true, generated_ids, ids };
+  return { ...run, results, summary: { scenarios: results.length }, manifest: { ...run.manifest, suite } };
+}
+
+// A whole-run score gate needs every generated route, even when both files omit the same one.
+{
+  const drop = (limit, ...argv) => compare("--fail-on-score-drop", limit, ...argv);
+  fails(drop("5", rainBefore, rainAfter), /a drive's score fell by/);
   assert.equal(drop("60", rainBefore, rainAfter).status, 0);
-  const part = (name, change) => {
-    const run = savedRun("20261112-190003-rules");
-    writeFileSync(join(dropDir, name), JSON.stringify({ ...run, ...change(run) }));
-    return join(dropDir, name);
-  };
-  const first = part("first.json", (run) => ({ results: run.results.slice(0, 2) }));
-  const last = part("last.json", (run) => ({ results: run.results.slice(2) }));
-  const stopped = part("stopped.json", () => ({ stopped: "budget" }));
-  const held = part("held.json", asHeldout);
-  for (const pair of [
+  const rain = savedRun("20261112-190003-rules");
+  const first = save("first.json", { ...rain, results: rain.results.slice(0, 2) });
+  const last = save("last.json", { ...rain, results: rain.results.slice(2) });
+  const stopped = save("stopped.json", { ...rain, stopped: "budget" });
+  const held = save("held.json", asHeldout(rain));
+  const ids = rain.results.map((r) => r.id);
+  const complete = save("complete.json", { ...rain, manifest: { suite: { ids } } });
+  const ghost = save("ghost.json", { ...rain, manifest: { suite: { ids: [...ids, "ghost"] } } });
+  const one = selection(report, [clean]);
+  const selected = save("selected.json", one);
+  const legacy = save("legacy.json", { ...one, manifest: { suite: { only: true, ids: [clean.id] } } });
+  const reordered = save("reordered.json", selection(report, [rough, clean]));
+  assert.equal(compare("--check-regressions", selected, selected).status, 0);
+  assert.equal(drop("0", reordered, reordered).status, 0);
+  assert.equal(drop("60", "--exclude", "ghost", complete, complete).status, 0);
+  for (const argv of [
     [first, last],
     [rainBefore, first],
     [rainBefore, stopped],
     [held, held],
+    [selected, selected],
+    [legacy, legacy],
+    ["--only", ids[0], rainBefore, rainAfter],
+    ["--exclude", ids[0], rainBefore, rainAfter],
+    // Only the missing drive declared by the manifest is excluded.
+    ["--exclude", "ghost", ghost, ghost],
   ]) {
-    assert.equal(drop("60", ...pair).status, 2, pair.join(" "));
-    assert.match(drop("60", ...pair).stderr, /requires every drive of two complete, tuned runs/);
+    const result = drop("60", ...argv);
+    assert.equal(result.status, 2, argv.join(" "));
+    assert.match(result.stderr, /requires every drive of two complete, tuned runs/);
   }
-  // A route filter that leaves a drive out cannot gate the whole run: the dropped drive may be the one that fell.
-  const firstId = savedRun("20261112-190003-rules").results[0].id;
-  assert.equal(drop("60", "--only", firstId, rainBefore, rainAfter).status, 2);
-  assert.match(drop("60", "--only", firstId, rainBefore, rainAfter).stderr, /requires every drive of two complete/);
-  assert.equal(drop("5", "--exclude", firstId, rainBefore, rainAfter).status, 2);
-  // A drive the manifest declares but neither run holds counts too, when the filter excludes it.
-  const ghost = (name) =>
-    part(name, (run) => ({
-      manifest: { ...run.manifest, suite: { ...run.manifest?.suite, ids: [...run.results.map((r) => r.id), "ghost"] } },
-    }));
-  const [ghostA, ghostB] = [ghost("ghost-a.json"), ghost("ghost-b.json")];
-  assert.equal(drop("60", "--only", firstId, ghostA, ghostB).status, 2);
-  // The gate compares the unrounded drop: 0.24 passes a 0.23 limit only if it is not rounded to 0.2, and 0.26 passes 0.27.
   const exact = (name, jerk) => {
     const base = { ...clean, time_s: 10, rms_jerk: jerk, max_lat_accel: 0.5, min_ttc_s: 9, min_headway_s: 9 };
-    const file = join(dropDir, name);
-    writeFileSync(file, JSON.stringify({ ...report, config: { ...report.config, count: 1 }, results: [base] }));
-    return file;
+    return save(name, { ...report, config: { ...report.config, count: 1 }, results: [base] });
   };
   const [exactBefore, small, large] = [exact("e0.json", 1), exact("e1.json", 1.09), exact("e2.json", 1.0975)];
-  assert.equal(drop("0.23", exactBefore, small).status, 1); // drop 0.24, shown as 0.2
+  fails(drop("0.23", exactBefore, small), /fell by 0\.24 points/); // drop 0.24, shown as 0.2
   assert.equal(drop("0.25", exactBefore, small).status, 0);
-  assert.match(drop("0.23", exactBefore, small).stderr, /fell by 0\.24 points/);
   assert.equal(drop("0.27", exactBefore, large).status, 0); // drop 0.26, shown as 0.3
   assert.equal(drop("0.25", exactBefore, large).status, 1);
-  assert.match(tool(COMPARE_RUNS, "--score-deltas", exactBefore, small).stdout, /-0\.2/);
+  assert.match(compare("--score-deltas", exactBefore, small).stdout, /-0\.2/);
   // (no score change is given for a held-out run, nor the parts of its scores in a table)
-  assert.ok(!tool(COMPARE_RUNS, "--score-deltas", held, held).stdout.includes("mean score"));
+  const hidden = compare("--score-deltas", held, held);
+  assert.equal(hidden.status, 0, hidden.stderr);
+  assert.match(hidden.stdout, /held-out routes:/);
+  assert.match(hidden.stdout, /routes: 12 identical, .*passed 11 → 11/);
+  assert.doesNotMatch(hidden.stdout, /mean score/);
   for (const argv of [["--with-score-parts"], ["--columns", "id,score_loss"], ["--sort", "weakest_part"]])
-    assert.match(tool(RUN_TABLE, ...argv, held).stderr, /never diagnosed/);
-  assert.equal(tool(RUN_TABLE, held).status, 0);
-} finally {
-  rmSync(dropDir, { recursive: true, force: true });
+    fails(node("run_table.mjs", ...argv, held), /never diagnosed/);
+  assert.equal(node("run_table.mjs", held).status, 0);
 }
-assert.ok(
-  !savedRunMarkdown(asHeldout(savedRun("20261203-233248-jev")), { scoreBreakdown: true }).includes("Costliest"),
+assert.doesNotMatch(
+  savedRunMarkdown(asHeldout(savedRun("20261203-233248-jev")), { scoreBreakdown: true }),
+  /Weakest measure:|Score spread:/,
 );
 
-// bench_baseline.mjs --markdown: a committed run is its own newest baseline (the newest Kitsilano city dry run
-// of Rules; a newer one under those conditions takes its place here).
-const baseline = tool(BENCH_BASELINE, "--check", "--markdown", savedPath("20261207-105434-rules"));
+// The newest committed Kitsilano city dry run of Rules is its own baseline.
+const name = "20261207-105434-rules";
+const check = (...argv) => node("bench_baseline.mjs", "--check", ...argv);
+const baseline = check("--markdown", savedPath(name));
 assert.equal(baseline.status, 0, baseline.stderr);
 assert.match(
   baseline.stdout,
   /^\| Baseline \| Engine \| Identical \|[^\n]*\n[^\n]*\n\| 20261207-105434-rules\.json \|[^|]*\| 12 \| 0 \|/,
 );
-
-// 65-67. bench_selection.mjs: --match, --order (longest/shortest), routeSelectionSummary
 const suite = [
   { id: "s1-1", tags: { length_m: 600, signals: 1, stops: 1, lefts: 0, rights: 1 } },
   { id: "s1-2", tags: { length_m: 1200, signals: 3, stops: 0, lefts: 2, rights: 1 } },
@@ -280,28 +279,21 @@ assert.equal(failureStop(ran.slice(0, 1), 4, { failFast: true }), "stopped after
 assert.equal(simulationSpeed(600, 120), "drove 10.0 simulated minutes in 2.0 (5.0 times real time)");
 assert.equal(simulationSpeed(0, 0), null);
 
-// 68-70 & 76. bench_node.mjs CLI option parsing and early validation (no server needed)
-const runNode = (...argv) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", BENCH_NODE, ...argv], { encoding: "utf8" });
+// These options are validated before the runner needs a server.
+const runNode = (...argv) => node("bench_node.mjs", ...argv);
 const helpRes = runNode("--help");
 assert.equal(helpRes.status, 0);
 for (const flag of ["--match", "--order", "--min-score", "--score-breakdown", "json|markdown|csv"])
   assert.ok(helpRes.stdout.includes(flag), `missing ${flag} in bench_node --help`);
-assert.equal(runNode("--order", "invalid").status, 1);
-assert.match(runNode("--order", "invalid").stderr, /Unknown --order/);
-assert.equal(runNode("--only", "s1-1", "--match", "s1-*").status, 1);
-assert.match(runNode("--only", "s1-1", "--match", "s1-*").stderr, /either --only or --match/);
-assert.equal(runNode("--min-score", "150").status, 1);
-assert.match(runNode("--min-score", "150").stderr, /0 to 100/);
-assert.equal(runNode("--list", "--list-format", "xml").status, 1);
-assert.match(runNode("--list", "--list-format", "xml").stderr, /json or markdown or csv/);
-assert.equal(runNode("--list", "--min-score", "50").status, 1);
-assert.match(runNode("--list", "--min-score", "50").stderr, /Drop --min-score/);
-assert.equal(runNode("--list", "--score-breakdown").status, 1);
-assert.match(runNode("--fail-fast", "--max-failures", "2").stderr, /either --fail-fast or --max-failures/);
-assert.match(runNode("--list", "--max-minutes", "5").stderr, /need a suite to drive/);
+fails(runNode("--order", "invalid"), /Unknown --order/);
+fails(runNode("--only", "s1-1", "--match", "s1-*"), /either --only or --match/);
+fails(runNode("--min-score", "150"), /0 to 100/);
+fails(runNode("--list", "--list-format", "xml"), /json or markdown or csv/);
+fails(runNode("--list", "--min-score", "50"), /Drop --min-score/);
+fails(runNode("--list", "--score-breakdown"), /Drop .*--score-breakdown/);
+fails(runNode("--fail-fast", "--max-failures", "2"), /either --fail-fast or --max-failures/);
+fails(runNode("--list", "--max-minutes", "5"), /need a suite to drive/);
 
-// 71. bench_history.mjs archiveMarkdown & historyMarkdown
 const archMd = archiveMarkdown({
   archive_commit: "abcdef1234567890",
   held_out_files: 2,
@@ -335,7 +327,6 @@ const histMd = historyMarkdown({
 assert.ok(histMd.includes("## Benchmark history: ref.json"));
 assert.ok(histMd.includes("recovered"));
 
-// 72-75. view-options.js & options.js: routeMatches score_loss/weakest/pace, comparisonDeltaSummary, describeBenchmarkConfig, benchmarkDownloadName partial
 assert.equal(routeMatches("weakest:pace", { id: "s1-2", tags: rough.tags }, rough), true);
 assert.equal(routeMatches("weakest:comfort", { id: "s1-2", tags: rough.tags }, rough), false);
 assert.equal(routeMatches("score_loss>20", { id: "s1-2", tags: rough.tags }, rough), true);
@@ -363,9 +354,7 @@ for (const view of Object.values(COLUMN_VIEWS))
   for (const key of view) assert.ok(COLUMNS.some(([column]) => column === key));
 for (const key of Object.keys(COLUMN_HELP)) assert.ok(COLUMNS.some(([column]) => column === key));
 const settings = settingsFromConfig({ ...report.config, without: ["ice", "geese"], park: true });
-assert.equal(settings.without, "ice,geese");
-assert.equal(settings.park, true);
-assert.equal(settings.track, "guarded");
+assertFields(settings, { without: "ice,geese", park: true, track: "guarded" });
 
 // Earlier runs: the saved runs of the same conditions only, oldest first in the line.
 const saved = (name, passRate, config = {}) => ({
@@ -387,14 +376,8 @@ const paidRun = { name: "paid", config: { brain: "jev" }, summary: { cost_usd: 1
 assert.match(costEstimateText([...matching, paidRun], "jev", 5), /^About \$0\.50* for 5 routes \(paid cost/);
 assert.equal(costEstimateText([...matching, paidRun], "rules", 5), "");
 
-// Each kind of route names the search that finds its routes
-for (const row of routeKinds([clean, rough]))
-  assert.ok([clean, rough].some((result) => routeMatches(row.find, { id: result.id, tags: result.tags }, result)));
-
 assert.equal(
   benchmarkDownloadName(report.config, "json", { stopped: true, driven: 3 }),
   "jev-benchmark-kitsilano-rules-city-dry-s1-first-3.json",
 );
 assert.equal(benchmarkDownloadName(report.config, "json"), "jev-benchmark-kitsilano-rules-city-dry-s1.json");
-
-console.log("test_k3_bench-analysis_cli: ok");

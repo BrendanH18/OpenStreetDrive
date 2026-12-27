@@ -63,7 +63,7 @@ function runnerSpeed(times, observed) {
   return ratios.length >= ENOUGH_TO_SCALE ? ratios[ratios.length >> 1] : 1;
 }
 
-function overlayRun(times, file, discovered) {
+function overlayRun(times, file, discovered, accepted) {
   const report = readJson(file, { maxBytes: 128 * 1024 ** 2 });
   if (!Array.isArray(report?.checks)) throw new Error(`${file}: expected a Node check report.`);
   const observed = new Map();
@@ -73,12 +73,13 @@ function overlayRun(times, file, discovered) {
     if (!check.ok) continue;
     const name = basename(check.file);
     if (!discovered.has(name)) continue;
-    if (observed.has(name)) throw new Error(`${file}: more than one passing result for ${name}.`);
+    if (accepted.has(name)) throw new Error(`${file}: more than one passing result for ${name}.`);
     if (!Number.isFinite(check.seconds) || check.seconds < 0)
       throw new Error(`${file}: invalid passed duration for ${name}.`);
     // (a report from a machine that cannot measure CPU time has only the elapsed seconds)
     if (check.cpu_s !== undefined && (!Number.isFinite(check.cpu_s) || check.cpu_s < 0))
       throw new Error(`${file}: invalid CPU time for ${name}.`);
+    accepted.add(name);
     observed.set(name, check.cpu_s ?? check.seconds);
   }
   const speed = runnerSpeed(times, observed);
@@ -103,6 +104,9 @@ export function costs(files, times, fallback = medianEstimate(files, times)) {
   return (f) => (measured(times, f) ? times[f] : fallback);
 }
 
+// Keep estimates to the nanosecond so decimal sums at an exact budget stay within it.
+export const roundEstimate = (seconds) => Number(seconds.toFixed(9));
+
 // The files longest first, ties by name.
 function longestFirst(files, cost) {
   return [...files].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : a > b ? 1 : 0));
@@ -126,7 +130,7 @@ export function plan(files, times, count, { fallback, dispatchOrder = false } = 
         best = i;
     }
     shards[best].files.push(f);
-    shards[best].seconds += cost(f);
+    shards[best].seconds = roundEstimate(shards[best].seconds + cost(f));
     if (!Number.isFinite(shards[best].seconds)) throw new Error(`Estimated time overflowed on shard ${best}.`);
   }
   if (!dispatchOrder) for (const s of shards) s.files.sort();
@@ -137,11 +141,13 @@ export function plan(files, times, count, { fallback, dispatchOrder = false } = 
 // { shards, slowest_seconds, total_seconds, longest }, shards null when one check alone is over it.
 export function suggestShards(files, times, budget, fallback) {
   const cost = costs(files, times, fallback);
-  const total = files.reduce((sum, f) => sum + cost(f), 0);
-  const longest = files.reduce((best, f) => (cost(f) > best.seconds ? { file: f, seconds: cost(f) } : best), {
-    file: null,
-    seconds: 0,
-  });
+  let total = 0;
+  let longest = { file: null, seconds: 0 };
+  for (const file of files) {
+    const seconds = roundEstimate(cost(file));
+    total = roundEstimate(total + seconds);
+    if (seconds > longest.seconds) longest = { file, seconds };
+  }
   if (longest.seconds > budget) return { shards: null, slowest_seconds: null, total_seconds: total, longest };
   for (let count = Math.max(1, Math.ceil(total / budget)); count <= Math.max(1, files.length); count++) {
     const slowest = Math.max(0, ...plan(files, times, count, { fallback }).map((s) => s.seconds));
@@ -180,16 +186,22 @@ function main(argv) {
   const times = measuredTimes(args.times);
   const discovered = new Set(files);
   // (several reports, as the shards of one CI run upload them; a check may pass in only one)
+  const accepted = new Set();
   for (const report of args["from-run"] ? args["from-run"].split(",").filter(Boolean) : [])
-    overlayRun(times, report, discovered);
+    overlayRun(times, report, discovered, accepted);
+  const missing = files.filter((file) => !measured(times, file));
+  const stale = Object.keys(times)
+    .filter((file) => !discovered.has(file))
+    .sort();
+  if (args["require-measured"] && missing.length) throw new Error(`Missing measured times: ${missing.join(", ")}`);
+  if (args["require-current"] && stale.length) throw new Error(`Stale measured times: ${stale.join(", ")}`);
+  const fallback = args.fallback === undefined ? medianEstimate(files, times) : wholeNumber("fallback", args.fallback);
+  const maxSeconds = wholeNumber("max-seconds", args["max-seconds"], Number.MAX_SAFE_INTEGER);
   if (args.suggest !== undefined) {
+    for (const name of ["max-seconds", "require-nonempty", "dispatch-order"])
+      if (args[name] !== undefined) throw new Error(`--${name} cannot be combined with --suggest.`);
     const budget = wholeNumber("suggest", args.suggest, undefined, { min: 1 });
-    const suggestion = suggestShards(
-      files,
-      times,
-      budget,
-      args.fallback === undefined ? undefined : wholeNumber("fallback", args.fallback),
-    );
+    const suggestion = suggestShards(files, times, budget, fallback);
     if (args.json) console.log(JSON.stringify(suggestion));
     else if (suggestion.shards === null)
       console.log(
@@ -202,17 +214,9 @@ function main(argv) {
     return;
   }
   const count = wholeNumber("shards", args.shards, undefined, { min: 1, max: 10_000 });
-  const missing = files.filter((file) => !measured(times, file));
-  const stale = Object.keys(times)
-    .filter((file) => !discovered.has(file))
-    .sort();
-  if (args["require-measured"] && missing.length) throw new Error(`Missing measured times: ${missing.join(", ")}`);
-  if (args["require-current"] && stale.length) throw new Error(`Stale measured times: ${stale.join(", ")}`);
-  const fallback = args.fallback === undefined ? medianEstimate(files, times) : wholeNumber("fallback", args.fallback);
   const shards = plan(files, times, count, { fallback, dispatchOrder: args["dispatch-order"] });
   const empty = shards.flatMap((shard, index) => (shard.files.length ? [] : [index]));
   if (args["require-nonempty"] && empty.length) throw new Error(`Empty shards: ${empty.join(", ")}`);
-  const maxSeconds = wholeNumber("max-seconds", args["max-seconds"], Number.MAX_SAFE_INTEGER);
   const over = shards.flatMap((shard, index) => (shard.seconds > maxSeconds ? [`${index} (${shard.seconds} s)`] : []));
   if (args["max-seconds"] !== undefined && over.length)
     throw new Error(`Shards exceeding ${maxSeconds} s: ${over.join(", ")}`);
@@ -238,7 +242,7 @@ function main(argv) {
   }
   if (args.audit) {
     const loads = shards.map(({ seconds }) => seconds);
-    const totalSeconds = loads.reduce((sum, seconds) => sum + seconds, 0);
+    const totalSeconds = loads.reduce((sum, seconds) => roundEstimate(sum + seconds), 0);
     if (!Number.isFinite(totalSeconds)) throw new Error("Total estimated time overflowed.");
     const audit = {
       files: files.length,

@@ -8,7 +8,7 @@
 // (a streetcar: or out of its sight, as it has nowhere to drive on to), another EVERY_S later at least
 // LATER_M away.
 import { rng } from "../common.js";
-import { headingAt, pointAt } from "../map/mapdata.js";
+import { headingAt, pointAt, projectPoint } from "../map/mapdata.js";
 import { StopMemory } from "./signals.js";
 import { TrafficVehicle } from "./traffic-vehicle.js";
 import { BUS, STREETCAR } from "./vehicle.js";
@@ -21,6 +21,32 @@ const GONE_M = 150;
 const EVERY_S = [15, 45];
 const BUS_COLOR = 0xf4f4f0;
 const STREETCAR_COLOR = 0xc8102e;
+export const ROUNDED_M = 0.051; // Stop positions are rounded to decimetres in the layer.
+
+// A run may visit the same edge more than once. Resolve signs in their published order, before
+// dropping stops behind a newly placed vehicle or ones it cannot fit at.
+export function runStopOrder(ids, graph) {
+  const visits = new Map();
+  let length = 0;
+  for (const [k, id] of ids.entries()) {
+    const edge = graph.get(id);
+    if (!edge) continue;
+    if (!visits.has(id)) visits.set(id, []);
+    visits.get(id).push({ k, offset: length });
+    length += edge.length;
+  }
+  let last = -Infinity;
+  return {
+    visits,
+    length,
+    next(stop) {
+      const visit = visits.get(stop.edge)?.find(({ offset }) => offset + stop.s >= last - ROUNDED_M);
+      if (!visit) return null;
+      last = visit.offset + stop.s;
+      return visit;
+    },
+  };
+}
 
 export class TransitRuns {
   // `tram`: streetcars, else buses. `pathPolicy(world, path)` and `spawnLane(world, edge)` (the lane
@@ -82,10 +108,8 @@ export class TransitRuns {
       while (k < run.edges.length - 1 && along > map.edges.get(run.edges[k]).length)
         along -= map.edges.get(run.edges[k++]).length;
       const e = map.edges.get(run.edges[k]),
-        lane = map.lane(
-          e.id,
-          tram ? Math.min(run.lane ?? 0, e.lanes - 1) : (this.spawnLane(this.world, e) ?? e.lanes - 1),
-        );
+        trackLane = run.lane ?? 0,
+        lane = map.lane(e.id, tram ? Math.min(trackLane, e.lanes - 1) : (this.spawnLane(this.world, e) ?? e.lanes - 1));
       if (!lane) continue;
       const s = Math.max(1, Math.min(lane.length - 1, (along * lane.length) / Math.max(1, e.length)));
       const p = pointAt(lane.pts, lane.cum, s);
@@ -112,21 +136,19 @@ export class TransitRuns {
       });
       v.path = this.makePath(map, random, {});
       if (!tram) this.pathPolicy(this.world, v.path);
-      this.startRun(v, run.edges, k, lane.idx, s, tram);
+      this.startRun(v, run.edges, k, tram ? trackLane : lane.idx, s, tram);
       // the route's stops still ahead, as where its front stops along each street (see busStopFront)
-      const firstAt =
-        run.edges.slice(0, k).reduce((a, id) => a + map.edges.get(id).length, 0) +
-        (s * e.length) / Math.max(1, lane.length);
-      let at = 0;
+      const order = runStopOrder(run.edges, map.edges),
+        start = order.visits.get(e.id).find((visit) => visit.k === k).offset,
+        firstAt = start + (s * e.length) / Math.max(1, lane.length);
       const stops = [];
-      run.edges.forEach((id, i) => {
-        for (const st of run.stops.filter((x) => x.edge === id)) {
-          const front = busStopFront(map, id, st.s, spec.length);
-          if (front !== null && at + front > firstAt + spec.length + 20)
-            stops.push({ id: st.id, edge: id, k: i, front });
-        }
-        at += map.edges.get(id).length;
-      });
+      for (const st of run.stops) {
+        const visit = order.next(st);
+        if (!visit) continue;
+        const front = busStopFront(map, st.edge, st.s, spec.length);
+        if (front !== null && visit.offset + front > firstAt + spec.length + 20)
+          stops.push({ id: st.id, edge: st.edge, k: visit.k, front });
+      }
       v.transit = {
         route: route.id,
         ref: route.ref,
@@ -144,7 +166,7 @@ export class TransitRuns {
         done: false,
         limit: e.limit,
         laneWidth: e.lane_width,
-        ...(tram ? { tram: true, lane: lane.idx, off: 0, on: 0, riderAt: 0 } : {}),
+        ...(tram ? { tram: true, lane: trackLane, off: 0, on: 0, riderAt: 0 } : {}),
       };
       vehicles.push(v);
       this.list = vehicles.filter(this.is);
@@ -156,7 +178,8 @@ export class TransitRuns {
   // Start one's path on edge `edges[k]` (lane `lane`, `s` along it) with the rest of its run planned.
   // (`fixed`: a streetcar's, in that lane all the way, along its track.)
   startRun(n, edges, k, lane, s, fixed = false) {
-    let prev = { id: edges[k], lane };
+    const first = fixed ? Math.min(lane, this.map.edges.get(edges[k]).lanes - 1) : lane;
+    let prev = { id: edges[k], lane: first };
     const planned = edges.slice(k + 1).map((id) => {
       prev = {
         id,
@@ -164,14 +187,20 @@ export class TransitRuns {
       };
       return [id, prev.lane];
     });
-    n.path.start(edges[k], lane, s, planned);
+    n.path.start(edges[k], first, s, planned);
   }
 
   // Back on its path after it was lost: one back on its run keeps to it. True when it did.
   recover(n, near) {
-    const k = n.transit && !n.transit.done ? n.transit.edges.indexOf(near.lane.edge, n.transit.k) : -1;
+    const t = n.transit,
+      k = t && !t.done ? t.edges.indexOf(near.lane.edge, t.k) : -1;
     if (k < 0) return false;
-    this.startRun(n, n.transit.edges, k, near.lane.idx, near.s);
+    t.k = k;
+    if (t.tram) {
+      const lane = this.map.lane(t.edges[k], Math.min(t.lane, this.map.edges.get(t.edges[k]).lanes - 1));
+      const at = projectPoint(lane.pts, lane.cum, [n.x, n.y]);
+      this.startRun(n, t.edges, k, t.lane, at.s, true);
+    } else this.startRun(n, t.edges, k, near.lane.idx, near.s);
     return true;
   }
 
@@ -200,17 +229,40 @@ export class TransitRuns {
         this.next = Math.max(this.next, this.world.t + EVERY_S[0] + this.random() * (EVERY_S[1] - EVERY_S[0]));
       }
     }
-    if (vehicles.filter(this.is).length < this.target && this.world.t >= this.next) {
+    this.list = vehicles.filter(this.is);
+    if (this.list.length < this.target && this.world.t >= this.next) {
       if (!this.spawn(LATER_M)) this.next = this.world.t + 5;
       else this.next = this.world.t + EVERY_S[0];
     }
-    this.list = vehicles.filter(this.is);
+  }
+
+  // Lane changes and trimming can drop earlier edges. Count visits from the current one, which
+  // may have advanced since manage() last updated the run's cursor.
+  runEdge(n, k) {
+    const { path, transit } = n,
+      cur = path.currentEdge(),
+      from = transit.edges.indexOf(cur.id, transit.k);
+    if (from < 0 || k < from) return null;
+    const edge = path.edges[path.edges.indexOf(cur) + (k - from)];
+    return edge?.id === transit.edges[k] ? edge : null;
   }
 
   // Where along one's path its front stops for `stop`, or null when that street is behind it.
   stopOnPath(n, stop, front) {
-    const pe = n.path.edges.find((e) => e.id === stop.edge && e.sEnd > front - n.spec.length);
-    if (!pe) return null;
+    const pe = this.runEdge(n, stop.k ?? n.transit.edges.indexOf(stop.edge, n.transit.k));
+    if (!pe || pe.sEnd <= front - n.spec.length) return null;
     return pe.sStart + (stop.front * (pe.sEnd - pe.sStart)) / Math.max(1, this.map.edges.get(stop.edge).length);
+  }
+
+  // Skip stops no longer on the path or more than 2 m behind the vehicle's front.
+  nextStop(n, front) {
+    const t = n.transit;
+    while (t.next < t.stops.length) {
+      const stop = t.stops[t.next],
+        at = this.stopOnPath(n, stop, front);
+      if (at !== null && at - front >= -2) return { stop, at };
+      t.next++;
+    }
+    return { stop: null, at: null };
   }
 }

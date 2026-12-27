@@ -9,7 +9,7 @@
 import { headingAt, wrapAngle } from "../../map/mapdata.js";
 import { SNOW_PLOW } from "../../sim/vehicle.js";
 import { PLOW_MPS } from "../../sim/snow-plow.js";
-import { laneScenario, pick } from "./shared/kit.js";
+import { laneScenario, pick, preferStreet } from "./shared/kit.js";
 
 export const challenge = {
   id: "snow-plow",
@@ -68,9 +68,7 @@ function plowSites(map, street) {
     sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
     plowSiteCache.set(map, sites);
   }
-  const sites = plowSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(plowSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>

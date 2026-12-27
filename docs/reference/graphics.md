@@ -8,8 +8,8 @@ all twelve combinations of quality and weather, and proposes the next round of w
 Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** beside **The crossing on
 West 8th**. You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
 [repeat it in rain at night](http://localhost:8322/?showcase=crossing&quality=high&weather=rain&time=night).
-Use **View** or `C` twice to go from chase through orbit to the hood. A pedestrian steps out
-from behind a parked vehicle. **Pedestrian ahead** reports what the driver senses and
+Use **View** or `C` twice to go from chase through the driver's seat to the hood. Watch the
+pedestrian crossing from the left. **Pedestrian ahead** reports what the driver senses and
 **Braking** reports deceleration. They can appear separately. New drives show the route.
 Rewind also shows the paths the driver considered. Use **candidates** in the decision
 inspector to change either view. AI eyes always includes those paths. See the
@@ -134,10 +134,10 @@ Building walls, their trim and porches, hedges, tree trunks and everything in th
 take the nearest of those lamps only:
 8 on High, 10 on Ultra and 4 on Low (`FACADE_LAMPS`, through `facadeLit` in `night-lights.js`),
 fading in and out of that set as the camera moves. On an upright face a lamp reaches half as far
-again as on the ground, but it lights nothing above its head, so the house fronts across the street
-read and their upper storeys stay darker. Tree trunks take these lamps in place of the real point
-lights. The driven car's own beams light all of them through its two real spot lights, and its analytic
-beam takes over only where the spots' cone falls off (`EGO_SPOTLIGHTS`: the beam scaled by one minus
+again as on the ground. The beam fades out just above the height of the lamp head, so house fronts
+across the street are visible and their upper storeys stay darker. Tree trunks take these lamps in
+place of the real point lights. The driven car's two real spot lights illuminate all these surfaces.
+Its analytic beam takes over where the cone falls off (`EGO_SPOTLIGHTS`: the beam scaled by one minus
 Three's spot attenuation over the cone `EGO_SPOT` names, the same as `cars.js` gives the spots). So a
 surface is lit once inside the cone, and a hedge or trunk past it, beside lawn the beam lights, takes the
 beam the lawn takes instead of standing dark. By day the lamp count is zero and the shader skips the loop.
@@ -286,7 +286,8 @@ the selection and choose **Select around playhead**.
 - Use **Play clip** and **Loop preview** to watch the result. **Expand preview** makes room for the picture.
   **½×** slows both playback and the saved clip. The timeline always shows the original drive time.
 - Under **Frame**, keep the original shape or choose wide, square or portrait. The renderer draws the street
-  at that shape. Add a caption if you like. The OpenStreetMap credit stays in the picture.
+  at that shape. Captions hold up to 60 characters. A joined emoji counts as one character.
+  Narrow frames shorten the caption with an ellipsis. The OpenStreetMap credit stays in the picture.
 - **Export** shows each frame as the device renders it. Longer jobs show an estimate of the time left.
   Keep the tab open until the finished clip appears. **Cancel export** takes you back to the editor.
   Use **Download WebM** or **Download WebP**, or **Share clip** on devices that can share that file.
@@ -866,7 +867,7 @@ and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a 
 - The materials edit Three's shader text and the weather and reflection patches through `shaderEdits`, which
   warns when the text has changed. `scripts/test_yards.mjs` fails on that warning.
 
-**Cost.** With `WEBGL_multi_draw`, a map's yards are two batches, one for the ground and one for
+**Cost.** With `WEBGL_multi_draw`, a map's yards start with two batches, one for the ground and one for
 everything on it, plus a draw for the nearest shadow map. Pieces get plainer at 25 and 72 m and stop at 200 m.
 On Low they stop at 80 m, the painted ground at 110 m and the cars in lots at 85 m
 ([the table](../render-performance.md#a-lighter-distance-on-low-2026-12-19)); nearer the car every setting draws
@@ -1080,7 +1081,8 @@ node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*
 The tally prints Markdown tables. For each moment it gives the pairs matched and which version viewers
 preferred. It counts how often the expected cues appear in the answers for the original and revised
 clips, such as a person, the door or a signal. It also counts unclear fields per version and how far
-stated brake-light times at the crossing are from 0.92 s. Incomplete files are listed and left out,
-and a response downloaded twice counts once. The cues are keyword matches, so read the answers before
-drawing conclusions. `scripts/test_viewer_check.mjs` checks the answers, export and scoring, and
-`scripts/browser_viewer_check.py` runs the page on desktop and phone.
+stated brake-light times at the crossing are from 0.92 s. It reports the lower median absolute
+error, the smaller of the two middle errors for an even number of answers. Incomplete files are
+listed and left out, and a response downloaded twice counts once. The cue counts rely on keyword
+matches, so read the answers before drawing conclusions. `scripts/test_viewer_check.mjs` checks
+the answers, export and scoring. `scripts/browser_viewer_check.py` runs the page on desktop and phone.

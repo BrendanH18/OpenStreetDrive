@@ -606,7 +606,7 @@ def reach(view: MapView, at: tuple, seconds: float) -> dict:
     router = view.router
     snap = _snap(view, at)
     first = snap["edge"]
-    cost = {first: (view.edges[first]["length"] - snap["s"]) / max(view.edges[first]["limit"], 1.0)}
+    cost = {first: router.drive_time(first, snap["s"])}
     queue, done = [(cost[first], first)], set()
     while queue:
         so_far, edge = heapq.heappop(queue)
@@ -614,8 +614,7 @@ def reach(view: MapView, at: tuple, seconds: float) -> dict:
             continue
         done.add(edge)
         for after in router.successors(edge):
-            edge_s = view.edges[after]["length"] / max(view.edges[after]["limit"], 1.0)
-            total = so_far + router.turn_penalty(edge, after) + edge_s
+            total = so_far + router.turn_penalty(edge, after) + router.drive_time(after)
             if total < min(cost.get(after, math.inf), 1e5):
                 cost[after] = total
                 heapq.heappush(queue, (total, after))

@@ -205,14 +205,13 @@
   },
   "local": {},
   "expect": {
+    "motion": "drive",
     "vector_in": [
       "keep_lane_slow",
       "keep_lane_target",
       "keep_lane_cautious",
-      "keep_lane_stop",
       "left_0.5_target",
-      "right_0.5_target",
-      "hard_brake"
+      "right_0.5_target"
     ]
   }
 }

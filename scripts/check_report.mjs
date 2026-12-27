@@ -2,7 +2,17 @@
 import { statSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkFiles, commaList, isMain, parseOptions, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import {
+  checkFiles,
+  commaList,
+  isMain,
+  parseOptions,
+  readJson,
+  runCliSync,
+  showHelp,
+  wholeNumber,
+  writeArtifact,
+} from "./cli_tools.mjs";
 import { checkSelection, isRepositoryCheck } from "./node_checks.mjs";
 
 const USAGE = `Usage: node scripts/check_report.mjs --reports FILE[,FILE...] [options]
@@ -305,10 +315,7 @@ function main(argv) {
     ],
     ["json", "check"],
   );
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   const reports = commaList("reports", args.reports);
   if (!reports) throw new Error("--reports needs at least one saved Node check report.");
   const baseline = commaList("baseline", args.baseline);
@@ -399,11 +406,4 @@ function main(argv) {
   return args.check && (counts.failed || counts.flaky) ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(`check_report: ${error.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "check_report");

@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { LocalRecording } from "./local_recording.mjs";
@@ -55,16 +55,17 @@ assert.deepEqual(await recorder.decide({}, options, request, signal), answer);
 await assert.rejects(recorder.decide({}, options, request, signal), { message: failure.message, meta: failure.meta });
 
 const replayRecording = new LocalRecording(JSON.parse(recording.serialize()));
-const tape = replayRecording.tape(id, "replay");
-const driver = tape.brainFor(autopilot, manifest.driver, null);
-assert.equal(driver.questionDriven, true);
-assert.equal(driver.timeoutMs, 60);
-assert.deepEqual(await driver.decide({}, options, request, signal), answer);
-await assert.rejects(driver.decide({}, options, request, signal), { message: failure.message, meta: failure.meta });
-assert.equal(tape.exact, true);
+for (const wrongTrack of [false, true]) {
+  const tape = replayRecording.tape(id, "replay");
+  const driver = tape.brainFor(autopilot, manifest.driver, null);
+  assertFields(driver, { questionDriven: true, timeoutMs: 60 });
+  if (wrongTrack)
+    await assert.rejects(driver.decide({}, options, { ...request, track: "guarded" }, signal), /not in recording/);
+  assert.deepEqual(await driver.decide({}, options, request, signal), answer);
+  await assert.rejects(driver.decide({}, options, request, signal), { message: failure.message, meta: failure.meta });
+  assert.equal(tape.exact, !wrongTrack);
+}
 assert.equal(calls, 2);
-await assert.rejects(driver.decide({}, options, { ...request, track: "guarded" }, signal), /not in recording/);
-assert.equal(tape.exact, false);
 
 const report = { manifest, results: Object.values(replayRecording.results) };
 const bundle = { format: SUBMISSION_FORMAT, recording: replayRecording, report };
@@ -153,4 +154,3 @@ for (const out of [
   assert.equal(processResult.status, 1);
   assert.match(processResult.stderr, /under data\/submissions\/YYYY-MM-DD/);
 }
-console.log("Submission tapes verify local decisions, share and cost, and reject drift or tampered provenance.");

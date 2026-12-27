@@ -1,7 +1,3 @@
-// What the drive's voices are told to do (static/js/ui/audio-engine.js, audio-street.js, audio-road.js,
-// audio-nature.js, audio-mix.js), in numbers: each garage car's gearbox and note, how loudly tyres roll,
-// what passes by, who sings when, how the groups make room for each other, and which tone may sound.
-//   node --experimental-default-type=module scripts/test_audio_voices.mjs
 import { ENGINES, Drivetrain, engineLoad, engineOf, engineWave } from "../static/js/ui/audio-engine.js";
 import { Band, CABIN, CueGate, Dial, GROUPS, LIMITER_TRIM, Loop, SNOW, Shots } from "../static/js/ui/audio-mix.js";
 import { ceilingCurve, groupCut, groupGain, groupLevel } from "../static/js/ui/audio-mix.js";
@@ -11,7 +7,7 @@ import { cityOf, falloff } from "../static/js/ui/audio-scene.js";
 import { TRAFFIC_WAVES, VehicleVoice, trafficGear, trafficPitch } from "../static/js/ui/audio-street.js";
 import { VEHICLE_MODELS } from "../static/js/sim/vehicle-models.js";
 import { fakeAudio } from "./audio_test_helpers.mjs";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 const DT = 1 / 60;
 
@@ -66,8 +62,7 @@ for (const { id, spec } of VEHICLE_MODELS) {
 const { spec } = VEHICLE_MODELS[0];
 const back = new Drivetrain(ENGINES.sedan);
 for (let i = 0; i < 60; i++) back.step(DT, -2, 0.2);
-assert.equal(back.gear, 1);
-assert.equal(back.reverse, true);
+assertFields(back, { gear: 1, reverse: true });
 back.step(NaN, NaN, NaN, NaN);
 assert.ok(Number.isFinite(back.rpm));
 // The pedal is heard before the car has moved.
@@ -113,6 +108,9 @@ assert.ok(Math.abs(falloff(10) / falloff(20) - 2) < 0.01);
 assert.equal(falloff(95), 0);
 assert.equal(falloff(Infinity), 0);
 assert.equal(falloff(1), falloff(5));
+assert.equal(trafficGear("petrol", 12.4, 0), 2);
+assert.equal(trafficGear("petrol", 12.41, 2), 3);
+assert.equal(trafficGear("petrol", 11.8, 3), 3);
 let gear = 0,
   changes = 0;
 for (let i = 0; i < 600; i++) {
@@ -179,6 +177,9 @@ for (const group of GROUPS) {
   assert.ok(groupGain(group, 1, true, 1) <= groupGain(group, 1, true, 0));
 }
 const ceiling = ceilingCurve();
+assert.equal(ceiling.length, 2049);
+assert.deepEqual([ceiling[512], ceiling[1024], ceiling[1536]], [-0.5, 0, 0.5]);
+assert.ok(ceiling[0] < -0.8 && ceiling.at(-1) > 0.8);
 assert.ok(ceiling.every((v, i) => Math.abs(v) <= 0.97 && (!i || v >= ceiling[i - 1])));
 assert.ok(LIMITER_TRIM > 0.4 && LIMITER_TRIM < 0.8);
 
@@ -245,5 +246,3 @@ assert.equal(gate.allow("notice", 20.5), false);
 assert.equal(gate.allow("arrival", 20.6), true);
 assert.equal(gate.allow("notice", 23), true);
 assert.equal(gate.allow("klaxon", 100), false);
-
-console.log("Engines, tyres, passing vehicles, birds, the desk and the tones passed.");

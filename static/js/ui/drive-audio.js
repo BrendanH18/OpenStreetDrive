@@ -245,7 +245,6 @@ export class DriveAudio {
     this.sensorTone = { oscillator: sensor, level: sensorLevel, plug: new Plug(sensorLevel, mix.signals) };
     this.sirenTone = this.createSiren(c, mix.signals);
     this.lastT = null;
-    this.bank.warm(WARM);
   }
 
   // An emergency vehicle's siren: a softened square wave whose pitch a slow triangle sweeps up and down in
@@ -301,12 +300,14 @@ export class DriveAudio {
     try {
       if (this.enabled) this.enabled = false;
       else {
-        if (!this.context) this.create();
+        const starting = !this.context;
+        if (starting) this.create();
         clearTimeout(this.suspendTimer);
         this.suspendTimer = null;
         this.suspended = false;
         if (this.context.state !== "running") await this.context.resume();
         if (this.context.state !== "running") throw new Error("The audio device did not start");
+        if (starting) this.bank.warm(WARM);
         this.enabled = true;
         this.lastStrike = this.lastRing = null;
       }
@@ -317,11 +318,13 @@ export class DriveAudio {
       this.onToggle?.(this.enabled);
     } catch (err) {
       const context = this.context;
-      this.context = null;
-      this.master = null;
-      this.mix = null;
-      this.sensorTone = null;
+      if (context) context.onstatechange = null;
+      this.enabled = false;
+      this.context = this.master = this.mix = null;
+      this.bank = this.shots = this.engine = this.road = this.street = this.nature = null;
+      this.sensorTone = this.sirenTone = null;
       this.activeGain = 0;
+      this.ringUntil = this.revUntil = 0;
       clearTimeout(this.suspendTimer);
       this.suspendTimer = null;
       if (context && context.state !== "closed") void context.close().catch(() => {});
@@ -556,10 +559,12 @@ export class DriveAudio {
   }
   // A short sample of the signals and the car, to set the volumes by ear.
   test() {
-    if (!this.live) return false;
+    if (!this.activeGain) return false;
     this.gate = new CueGate();
-    this.cue("speeding");
+    if (!this.cue("speeding")) return false;
     this.revUntil = this.context.currentTime + 1.6;
+    this.ringUntil = Math.max(this.ringUntil, this.revUntil);
+    this.updateGain();
     return true;
   }
   horn() {

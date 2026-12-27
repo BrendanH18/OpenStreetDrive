@@ -1,4 +1,4 @@
-import { api, $, h, usd, appUrl, copyText } from "../common.js";
+import { actionButton, api, $, h, usd, appUrl, copyText } from "../common.js";
 import { downloadCsv, downloadJson } from "../ui/export.js";
 import { MapData } from "../map/mapdata.js";
 import { challengeById, CHALLENGES, CHALLENGE_VERSION, COMPOUND_DRIVES } from "./challenges.js";
@@ -13,11 +13,18 @@ import {
   HISTORY_ENGINE_VERSION,
   MAX_IMPORT_BYTES,
   openEvaluationHistory,
+  cleanLabel,
   compareResult,
   incidentCount,
   summarizeResults,
 } from "./history.js";
-import { arenaRetryPlan, describeArenaPlan, makeArenaPlan, MAX_ARENA_ATTEMPTS } from "./arena-plan.js";
+import {
+  arenaRetryPlan,
+  describeArenaPlan,
+  makeArenaPlan,
+  MAX_ARENA_ATTEMPTS,
+  validateArenaPlan,
+} from "./arena-plan.js";
 import { ROAD_TESTS } from "./road-tests.js";
 import { decidedByText } from "../bench/metrics.js";
 import { driverScores, driveScores, rankDrivers, scoresText } from "../bench/scores.js";
@@ -75,6 +82,7 @@ import {
   comparableAttempts,
   costPerPass,
   driveDifficulty,
+  elapsedAttempt,
   estimatePlanSeconds,
   failuresHelp,
   findAttempt,
@@ -124,7 +132,7 @@ import { stackTable } from "../ui/stacked-table.js";
 let running = false,
   loadingAgent = false,
   editingHistory = false,
-  stop = false,
+  runController = null,
   drivePool = null, // the workers driving this evaluation's offline attempts, if any (bench/drive-pool.js)
   targetedPlan = null,
   results = [],
@@ -161,8 +169,11 @@ const placeName = (c) => {
 const mapPlace = (map) => subsetLabel(map, ALL_DRIVES, placeName);
 const percent = (n) => `${Math.round(n * 100)}%`;
 const signed = (n, digits = 0) => `${n > 0 ? "+" : ""}${n.toFixed(digits)}`;
-const runLabel = (run) =>
-  `${run.label ? `${run.label} · ` : ""}${new Date(run.created_at).toLocaleString()} · ${suiteVersion(run)} · ${run.status} · ${run.results.length} attempts · ${[...new Set(run.results.map((r) => r.mode))].join(" / ")}${run.results.some((r) => r.track === "open") ? " · open track" : ""}`;
+const runLabel = (run) => {
+  const mode = [...new Set(run.results.map((r) => r.mode))].join(" / ") || run.plan?.mode;
+  const open = run.plan?.track === "open" || run.results.some((r) => r.track === "open");
+  return `${run.label ? `${run.label} · ` : ""}${new Date(run.created_at).toLocaleString()} · ${suiteVersion(run)} · ${run.status} · ${run.results.length} attempts · ${mode}${open ? " · open track" : ""}`;
+};
 // `saved` lists the evaluations, as outlines where the store has them (lab/history.js). These are the lines
 // the two pickers name, and the whole runs behind them, which readPicked reads when one is picked.
 const shownLine = () => saved[Number($("#arena-history").value)]; // (none for "current")
@@ -223,9 +234,6 @@ let tableSort = null;
 let sortDirection = 1;
 // (columns a person has hidden, kept on this browser: lab/arena-insights.js)
 const hiddenColumns = readHiddenColumns(COLUMNS.length);
-// (a saved run and an attempt named in the address, opened once the history has loaded)
-let pendingRun = "",
-  pendingAttempt = "";
 // (an evaluation with many paid attempts starts on a second press)
 let paidArmed = null;
 
@@ -254,16 +262,12 @@ function changedResults(shown) {
 }
 
 function filteredResults(shown) {
-  const faceted = filterArenaFacets(
-    shown,
-    {
-      map: $("#arena-filter-map").value,
-      failure: $("#arena-filter-failure").value,
-      split: $("#arena-filter-split").checked,
-      changed: $("#arena-filter-changed").checked && baselineRun() ? changedResults(shown) : null,
-    },
-    shown,
-  );
+  const faceted = filterArenaFacets(shown, {
+    map: $("#arena-filter-map").value,
+    failure: $("#arena-filter-failure").value,
+    split: $("#arena-filter-split").checked,
+    changed: $("#arena-filter-changed").checked && baselineRun() ? changedResults(shown) : null,
+  });
   const list = filterArenaResults(
     faceted,
     {
@@ -278,8 +282,13 @@ function filteredResults(shown) {
 }
 
 // Keep the table's filters and sort in the address (lab/arena-view.js) without adding history entries.
-function saveView() {
+function saveView({ copy = false } = {}) {
   const url = new URL(location.href);
+  const shownRun = visibleRun(),
+    baseline = baselineRun(),
+    line = lineOf.get(shownRun);
+  const stored = line && (saved.includes(line) || saved.some((other) => history.sameRun(line, other)));
+  if (copy && !stored) return false;
   writeArenaView(url.searchParams, {
     query: $("#arena-search").value,
     agent: $("#arena-filter-agent").value,
@@ -292,48 +301,63 @@ function saveView() {
     map: $("#arena-filter-map").value,
     failure: $("#arena-filter-failure").value,
     split: $("#arena-filter-split").checked,
-    changed: $("#arena-filter-changed").checked,
+    changed: $("#arena-filter-changed").checked && !!baseline,
   });
-  // (the saved run shown and the attempt whose details are open, so the link reopens them)
-  const shownRun = $("#arena-history").value === "current" ? null : visibleRun();
-  if (shownRun) url.searchParams.set("run", savedRunParam(shownRun));
+  // A copied view, comparison or open attempt needs the saved copy even when the picker says Current.
+  const inspecting = openResult && !$("#arena-details").hidden;
+  if (stored && (copy || inspecting || baseline || shownLine()))
+    url.searchParams.set("run", savedRunParam(lineOf.get(shownRun) ?? shownRun));
   else url.searchParams.delete("run");
-  if (openResult && !$("#arena-details").hidden) url.searchParams.set("attempt", attemptParam(openResult));
+  if (stored && inspecting) url.searchParams.set("attempt", attemptParam(openResult));
   else url.searchParams.delete("attempt");
+  if (baseline) url.searchParams.set("baseline", savedRunParam(lineOf.get(baseline) ?? baseline));
+  else url.searchParams.delete("baseline");
+  const brain = $("#arena-baseline-agent").value;
+  if (baseline && brain) url.searchParams.set("baseline_agent", brain);
+  else url.searchParams.delete("baseline_agent");
   if ($("#arena-matrix-toggle").checked) url.searchParams.set("matrix", "1");
   else url.searchParams.delete("matrix");
   if (url.href !== location.href) pageHistory.replaceState(pageHistory.state, "", url);
+  return true;
 }
 let pendingAgentFilter = "";
 // (the map and failure options come from the attempts shown, so a restored choice waits for them)
 let pendingFacets = { map: "", failure: "" };
 function restoreView() {
-  const view = readArenaView(new URL(location.href).searchParams, COLUMNS.length);
+  const params = new URL(location.href).searchParams;
+  const view = readArenaView(params, COLUMNS.length);
   $("#arena-search").value = view.query;
   $("#arena-filter-outcome").value = view.verdict;
   $("#arena-filter-track").value = view.track;
   pendingAgentFilter = view.agent;
-  const facets = readArenaFacets(new URL(location.href).searchParams);
+  const facets = readArenaFacets(params);
   pendingFacets = { map: facets.map, failure: facets.failure };
   $("#arena-filter-split").checked = facets.split;
   $("#arena-filter-changed").checked = facets.changed;
   tableSort = view.sort;
   sortDirection = view.direction;
-  const params = new URL(location.href).searchParams;
-  pendingRun = (params.get("run") ?? "").slice(0, 80);
-  pendingAttempt = (params.get("attempt") ?? "").slice(0, 600);
   $("#arena-matrix-toggle").checked = params.get("matrix") === "1";
   // (a filter the address sets is shown, even one that is usually folded away)
   if (view.track || facets.map || facets.failure || facets.split || facets.changed) $("#arena-more-tools").open = true;
 }
-// Opens the saved run and the attempt the address names, once, after the history is listed.
+// Restore the comparison before filtering attempts against it.
 async function openLinked() {
-  const at = findRunByParam(saved, pendingRun);
-  pendingRun = "";
-  if (at >= 0) $("#arena-history").value = String(at);
+  const params = new URL(location.href).searchParams;
+  const shown = saved[findRunByParam(saved, params.get("run"))],
+    baseline = saved[findRunByParam(saved, params.get("baseline"))],
+    brain = params.get("baseline_agent");
+  const available = baseline && (!brain || baseline.results.some((r) => r.brain === brain));
+  historyControls(shown, available ? baseline : null);
+  if (available && brain) $("#arena-baseline-agent").value = brain;
   await readPicked();
-  const attempt = findAttempt(visibleRun()?.results ?? [], pendingAttempt);
-  pendingAttempt = "";
+  const changed = $("#arena-filter-changed");
+  if (params.has("run") && !shown)
+    $("#history-status").textContent = "The linked evaluation is not saved in this browser.";
+  else if ((params.has("baseline") || changed.checked) && !baselineRun()) {
+    changed.checked = false;
+    $("#history-status").textContent = "The linked baseline or driver is unavailable. Showing all matching attempts.";
+  }
+  const attempt = findAttempt(visibleRun()?.results ?? [], (params.get("attempt") ?? "").slice(0, 600));
   render();
   if (attempt) details(attempt, null);
 }
@@ -535,6 +559,7 @@ async function comparePicked() {
   baselineAgents();
   await readPicked();
   render();
+  saveView();
   updateEstimate();
 }
 // One attempt in the table, beside its match in the chosen baseline.
@@ -689,6 +714,7 @@ function render() {
     (f) => `${f} (${failureCounts.find(([g]) => g === f)[1]})`,
   );
   $("#arena-filter-changed").disabled = !baseline;
+  if (!baseline) $("#arena-filter-changed").checked = false;
   redraw("columns", [tableSort, sortDirection], () => {
     const focus = document.activeElement?.dataset.arenaSort;
     $("#arena-columns").replaceChildren(
@@ -832,18 +858,19 @@ function render() {
       suggested = closestSaved(run);
     });
   $("#arena-suggest-baseline").disabled = running || editingHistory || suggested < 0;
-  $("#arena-merge").disabled = running || editingHistory || !baseline || !shown.length || baseline === run;
+  $("#arena-merge").disabled =
+    running || editingHistory || !baseline?.results.length || !shown.length || baseline === run;
   const viewingSaved = $("#arena-history").value !== "current";
   $("#arena-run-name").disabled = $("#arena-rename").disabled = !viewingSaved || running || editingHistory;
   if (document.activeElement !== $("#arena-run-name"))
     $("#arena-run-name").value = viewingSaved ? (run?.label ?? "") : "";
-  // (why a saved run would not compare with one run now)
+  // (versions that differ from a run made now)
   const stale = run?.results.length
     ? runStaleness(run, { challengeVersion: CHALLENGE_VERSION, engineVersion: HISTORY_ENGINE_VERSION })
     : [];
   $("#arena-stale").hidden = !stale.length;
   $("#arena-stale").textContent = stale.length
-    ? `This evaluation was made with an earlier version (${stale.join("; ")}), so a new run will not be compared with it.`
+    ? `This evaluation uses different versions (${stale.join(", ")}). Comparisons check each drive separately.`
     : "";
   const difficulty = driveDifficulty(shown);
   $("#arena-difficulty").textContent =
@@ -999,6 +1026,7 @@ function decisionDetails(decision, age) {
       `Decision at ${decision.at_s}s · ${decision.source} · ${decision.motion} · ${decision.chosen_id || "no candidate"}${repeats}${age == null ? "" : ` · ${age}s before event`}`,
     ),
     decision.error ? h("p", {}, `Fallback: ${decision.error}`) : null,
+    decision.chosen_check ? h("p", {}, `Flagged choice: ${decision.chosen_check.replaceAll("_", " ")}.`) : null,
     h(
       "p",
       {},
@@ -1034,7 +1062,7 @@ function decisionDetails(decision, age) {
       : null,
   );
 }
-const authoredDrive = challengeById;
+
 function detailsNavigation(result) {
   const rows = filteredResults(visibleRun()?.results || []);
   const step = (direction) => {
@@ -1059,11 +1087,12 @@ function detailsNavigation(result) {
     index >= 0 ? h("span", { class: "details-position" }, `${index + 1} of ${rows.length} in the table`) : null,
   );
 }
-let detailsCopyStatus = null;
+
 // Every recorded decision, which can be narrowed to the fallbacks and errors or the flagged choices.
-function decisionsSection(trace) {
+function decisionsSection(trace, flaggedChoices) {
   const list = h("div", {});
   const shownCount = h("span", { role: "status" });
+  const count = (records) => records.reduce((n, d) => n + (d.repeats || 1), 0);
   const kind = h(
     "select",
     { "aria-label": "Recorded decisions to list", onchange: () => fill() },
@@ -1074,60 +1103,51 @@ function decisionsSection(trace) {
   const fill = () => {
     const picked = filterDecisions(trace, kind.value);
     shownCount.textContent = ` ${picked.length} of ${trace.length} records`;
+    if (kind.value === "flagged") {
+      const recorded = count(picked);
+      if (recorded < flaggedChoices)
+        shownCount.textContent += ` · Only ${recorded} of ${flaggedChoices} flagged choices have recorded checks.`;
+    }
     list.replaceChildren(...picked.map((d) => decisionDetails(d)));
   };
   fill();
   return h(
     "details",
     {},
-    h("summary", {}, `All ${trace.reduce((n, d) => n + (d.repeats || 1), 0)} recorded decisions`),
+    h("summary", {}, `All ${count(trace)} recorded decisions`),
     h("label", {}, "Show ", kind, shownCount),
     list,
   );
 }
 function detailsLinks(result) {
-  const drive = authoredDrive(result.challenge);
+  const drive = challengeById(result.challenge);
+  const status = h("span", { class: "details-copy-status", role: "status" });
   return h(
     "p",
     { class: "details-links" },
-    h(
-      "button",
-      {
-        type: "button",
-        class: "toggle",
-        onclick: () =>
-          downloadJson(`jev-attempt-${result.brain.replace(/[^\w-]+/g, "-")}-${result.challenge}.json`, result),
-      },
+    actionButton(
       "Download this attempt",
+      () => downloadJson(`jev-attempt-${result.brain.replace(/[^\w-]+/g, "-")}-${result.challenge}.json`, result),
+      "toggle",
     ),
     " ",
-    ((status) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "toggle",
-          onclick: async () => {
-            const text = attemptSummary(result, { agent: agentLabel, challenge: challengeLabel });
-            status.textContent = (await copyText(text)) ? "Summary copied." : "Could not copy the summary.";
-          },
-        },
-        "Copy summary",
-      ))((detailsCopyStatus = h("span", { class: "details-copy-status", role: "status" }))),
-    detailsCopyStatus,
+    actionButton(
+      "Copy summary",
+      async () => {
+        const text = attemptSummary(result, { agent: agentLabel, challenge: challengeLabel });
+        status.textContent = (await copyText(text)) ? "Summary copied." : "Could not copy the summary.";
+      },
+      "toggle",
+    ),
+    status,
     drive
       ? [
           " ",
           // (this agent on this drive, on the same clock and track, ready to run)
-          h(
-            "button",
-            {
-              type: "button",
-              class: "toggle",
-              onclick: () =>
-                applySetup(makeArenaPlan([result.challenge], [result.brain], result.mode, result.track ?? "guarded")),
-            },
+          actionButton(
             "Set up this attempt again",
+            () => applySetup(makeArenaPlan([result.challenge], [result.brain], result.mode, result.track ?? "guarded")),
+            "toggle",
           ),
           " ",
           h("a", { href: driveLink({ ...challengeConfig(drive), drive: "manual" }) }, "Drive it yourself"),
@@ -1154,8 +1174,9 @@ function details(result, trigger) {
   // (the row that opened the details, found again after the table is drawn anew)
   if (trigger?.isConnected) detailsTriggerIndex = trigger.dataset?.resultIndex ?? null;
   detailsTrigger = trigger;
-  const trace = result.decisions_trace || [];
-  const events = result.events || result.report.incidents;
+  const display = elapsedAttempt(result);
+  const trace = display.decisions_trace || [];
+  const events = display.events || result.report.incidents;
   const decisions = new Map(trace.map((decision) => [decision.id, decision]));
   const timeline = h("ol", { class: "timeline" });
   const eventCount = h("span", { role: "status" });
@@ -1183,7 +1204,7 @@ function details(result, trigger) {
     h("option", { value: "" }, `All events (${events.length})`),
     timelineTypeCounts(events).map(([type, n]) => h("option", { value: type }, `${type.replaceAll("_", " ")} (${n})`)),
   );
-  const drive = authoredDrive(result.challenge);
+  const drive = challengeById(result.challenge);
   // (the other agents' attempts at this drive, and this attempt's match in the chosen baseline)
   const rivals = new Map();
   for (const r of visibleRun()?.results || [])
@@ -1195,8 +1216,8 @@ function details(result, trigger) {
       (r.track ?? "guarded") === (result.track ?? "guarded")
     )
       rivals.set(r.brain, r);
-  const readings = detailsReadings(result, {
-    others: [...rivals.values()],
+  const readings = detailsReadings(display, {
+    others: [...rivals.values()].map(elapsedAttempt),
     before: baselineRun() ? compareResult(result, baselineRun(), $("#arena-baseline-agent").value).before : null,
     agentLabel,
     events,
@@ -1257,7 +1278,7 @@ function details(result, trigger) {
       ),
       events.length > 1 ? h("label", {}, "Event type ", eventType, eventCount) : null,
       events.length ? timeline : h("p", {}, "No incidents recorded."),
-      trace.length ? decisionsSection(trace) : null,
+      trace.length ? decisionsSection(trace, result.flagged_choices) : null,
     ].filter(Boolean),
   );
   $("#arena-details").hidden = false;
@@ -1274,7 +1295,7 @@ function renderManualAttempts(shown) {
   $("#manual-attempts").replaceChildren(
     ...(manualAttempts.length
       ? manualAttempts.map((r) => {
-          const drive = authoredDrive(r.config.challenge);
+          const drive = challengeById(r.config.challenge);
           const failed = drive ? challengeFailures(drive, r) : null;
           const others = agentsOnDrive(shown, r.config.challenge, agentLabel);
           return h(
@@ -1307,8 +1328,11 @@ function closeDetails() {
   detailsTrigger = null;
 }
 function busy(value) {
-  if (value) disarmDelete();
-  $("#arena-run").disabled = editingHistory || stop;
+  if (value) {
+    disarmDelete();
+    disarmDeleteAll();
+  }
+  $("#arena-run").disabled = editingHistory || !!runController?.signal.aborted;
   $("#arena-delete").disabled = value || $("#arena-history").value === "current";
   for (const id of [
     "arena-history",
@@ -1464,10 +1488,27 @@ function applySetup(plan) {
 // its parameters leave the address so a reload does not set it up again.
 function applyLinkedSetup() {
   const url = new URL(location.href);
+  const exact = url.searchParams.get("setup_plan");
   const setup = readArenaSetup(url.searchParams);
-  if (!setup) return;
-  for (const key of ARENA_SETUP_KEYS) url.searchParams.delete(key);
+  if (exact === null && !setup) return;
+  for (const key of [...ARENA_SETUP_KEYS, "setup_plan"]) url.searchParams.delete(key);
   pageHistory.replaceState(pageHistory.state, "", url);
+  if (exact !== null) {
+    let plan;
+    try {
+      plan = validateArenaPlan(
+        JSON.parse(exact),
+        [],
+        "stopped",
+        (id) => typeof id === "string" && id.trim().length > 0 && id.length <= 240,
+      );
+    } catch {
+      $("#arena-status").textContent = "The setup link has an invalid list of attempts.";
+      return;
+    }
+    applySetup(plan);
+    return;
+  }
   const known = new Set(ALL_DRIVES.map((drive) => drive.id));
   const drives = setup.drives.filter((id) => known.has(id));
   const plan = drives.length ? makeArenaPlan(drives, setup.agents, setup.mode, setup.track) : null;
@@ -1509,13 +1550,18 @@ async function persist(run) {
   try {
     const previousBaseline = baselineLine();
     const runs = await history.save(run, previousBaseline);
+    const line = runs[findSavedCopy(runs, run)];
+    if (line) lineOf.set(run, line);
     $("#history-status").textContent =
       `Saved on this browser. Up to ${history.limit} recent evaluations are retained within the storage limit; export a permanent copy.`;
     await takeHistory(runs, shownLine(), previousBaseline);
+    return null;
   } catch (error) {
     $("#history-status").textContent = `Could not save locally: ${error.message}. Export is still available.`;
+    return error;
+  } finally {
+    await showUsage();
   }
-  await showUsage();
 }
 // How much is saved against the limits, and where (lab/history.js usage).
 async function showUsage() {
@@ -1529,7 +1575,7 @@ async function showUsage() {
 let deleteAllArmed = null;
 function disarmDeleteAll() {
   if (!deleteAllArmed) return;
-  clearTimeout(deleteAllArmed);
+  clearTimeout(deleteAllArmed.timer);
   deleteAllArmed = null;
   $("#arena-delete-all").textContent = "Delete all saved runs";
   $("#arena-delete-all").classList.remove("confirming");
@@ -1596,10 +1642,10 @@ function setUpNotifications() {
 async function run() {
   if (editingHistory || loadingAgent) return;
   if (running) {
-    stop = true;
+    runController.abort();
     drivePool?.stop();
     $("#arena-run").disabled = true;
-    $("#arena-status").textContent = "Stopping after the current decision…";
+    $("#arena-status").textContent = "Stopping evaluation…";
     return;
   }
   const selected = selectedAgents();
@@ -1607,14 +1653,7 @@ async function run() {
     $("#arena-status").textContent = "Select at least one agent.";
     return;
   }
-  const plan =
-    targetedPlan ??
-    makeArenaPlan(
-      chosenDrives().map((c) => c.id),
-      selected,
-      $("#arena-mode").value,
-      $("#arena-track").value,
-    );
+  const plan = currentPlan();
   if (!plan.attempts.length) {
     $("#arena-status").textContent = "Choose at least one drive.";
     return;
@@ -1632,7 +1671,8 @@ async function run() {
   disarmPaid({ keepStatus: true });
   if (!targetedPlan) savePrefs(selected);
   running = true;
-  stop = false;
+  runController = new AbortController();
+  const { signal } = runController;
   results = [];
   current = {
     schema: EVALUATION_SCHEMA,
@@ -1691,7 +1731,7 @@ async function run() {
   }
   try {
     for (const [index, [challengeId, brain]] of attempts.entries()) {
-      if (stop) break;
+      if (signal.aborted) break;
       const challenge = challengeById(challengeId);
       const eta = evaluationEta(results.length, total, performance.now() - startedAt);
       const passedSoFar = results.filter((r) => r.pass).length;
@@ -1713,7 +1753,7 @@ async function run() {
             cause: error,
           });
         }
-        if (stop) break;
+        if (signal.aborted) break;
         if (previousChallenge !== challenge) {
           map = new MapData(served);
           previousChallenge = challenge;
@@ -1724,9 +1764,9 @@ async function run() {
           brain,
           mode,
           track,
-          shouldStop: () => stop,
+          signal,
           onProgress: ({ time_s, limit_s }) => {
-            if (stop || time_s - reported < 5) return;
+            if (signal.aborted || time_s - reported < 5) return;
             reported = time_s;
             $("#arena-status").textContent =
               `${attemptStatus} · ${Math.round(time_s)} s into the drive (limit ${limit_s} s)`;
@@ -1760,7 +1800,7 @@ async function run() {
     await persist(current);
     editingHistory = false;
     running = false;
-    stop = false;
+    runController = null;
     busy(false);
     $("#arena-run").textContent = "Run evaluation";
     progress.hidden = true;
@@ -1797,9 +1837,8 @@ function setRunLayout(live) {
   } else if (before < innerHeight)
     scrollBy({ top: results_.getBoundingClientRect().top - before, behavior: "instant" });
 }
-// Imports one or more chosen or dropped files: plain or gzip-compressed JSON, each one evaluation
-// or a bundle of several (lab/arena-history-tools.js). An evaluation already saved is shown, not saved a
-// second time. The last one imported becomes the evaluation shown.
+// Each chosen or dropped file holds one evaluation or a bundle in plain or gzip-compressed JSON.
+// Show the last evaluation imported, even when it was already saved.
 async function importRun(files) {
   const list = files instanceof FileList || Array.isArray(files) ? [...files] : files ? [files] : [];
   if (!list.length || running || editingHistory) return;
@@ -1809,7 +1848,8 @@ async function importRun(files) {
     known = 0,
     imported = null,
     copyLine = null;
-  const failed = [];
+  const failed = [],
+    unsaved = [];
   try {
     // (every file is read and validated before anything is saved)
     const runs = [];
@@ -1833,10 +1873,11 @@ async function importRun(files) {
         continue;
       }
       duplicate = copy >= 0;
-      await persist(run);
+      const error = await persist(run);
+      if (error) unsaved.push(`${run.label ?? run.created_at} — ${error.message}`);
+      else added++;
       imported = run;
       copyLine = null;
-      added++;
     }
     if (!imported) throw new Error(failed.join(" · "));
     // (the saved copy, which may have been named since)
@@ -1848,10 +1889,23 @@ async function importRun(files) {
     $("#arena-details").hidden = true;
     const agentsIn = [...new Set(results.map((r) => r.brain))].map(agentLabel);
     const made = Date.parse(imported.created_at);
-    const several = added + known > 1;
+    const summary = [
+      `Imported ${added} evaluation${added === 1 ? "" : "s"}`,
+      known && `${known} already saved`,
+      unsaved.length && `${unsaved.length} could not be saved`,
+    ]
+      .filter(Boolean)
+      .join(", ");
     $("#arena-status").textContent =
-      `${several ? `Imported ${added} evaluation${added === 1 ? "" : "s"}${known ? `; ${known} already saved` : ""}. Showing the last: ` : "Imported "}${results.length} attempts${agentsIn.length ? ` by ${agentsIn.join(", ")}` : ""}${Number.isFinite(made) ? `, evaluated ${new Date(made).toLocaleString()}` : ""}. No agents were executed.`;
-    if (failed.length) $("#history-status").textContent = `Not imported: ${failed.join(" · ")}`;
+      `${runs.length > 1 ? `${summary}. Showing the last: ` : "Imported "}${results.length} attempts${agentsIn.length ? ` by ${agentsIn.join(", ")}` : ""}${Number.isFinite(made) ? `, evaluated ${new Date(made).toLocaleString()}` : ""}. No agents were executed.`;
+    if (failed.length || unsaved.length)
+      $("#history-status").textContent = [
+        failed.length && `Not imported: ${failed.join(" · ")}`,
+        unsaved.length && `Could not save locally: ${unsaved.join(" · ")}`,
+        !lineOf.has(imported) && "Export the evaluation shown to keep a copy.",
+      ]
+        .filter(Boolean)
+        .join(" · ");
     else if (duplicate)
       $("#history-status").textContent =
         "This evaluation was already saved on this browser; the import is a second copy. Delete saved run removes it.";
@@ -1880,7 +1934,6 @@ async function boot() {
   restoreView();
   history = await openEvaluationHistory();
   saved = await history.list();
-  historyControls();
   showUsage();
   $("#arena-run").addEventListener("click", run);
   setUpNotifications();
@@ -2000,7 +2053,12 @@ async function boot() {
     $("#arena-search").select();
   });
   $("#arena-copy-view").addEventListener("click", async () => {
-    saveView();
+    if (!saveView({ copy: true })) {
+      $("#arena-copy-status").textContent = visibleRun()
+        ? "This evaluation has no saved copy to link to. Export it to keep it."
+        : "Run or select a saved evaluation to copy this view.";
+      return;
+    }
     $("#arena-copy-status").textContent = (await copyText(location.href))
       ? "Link copied."
       : `Copy this link: ${location.href}`;
@@ -2042,7 +2100,10 @@ async function boot() {
   });
   $("#arena-history").addEventListener("change", showPicked);
   $("#arena-baseline").addEventListener("change", comparePicked);
-  $("#arena-baseline-agent").addEventListener("change", render);
+  $("#arena-baseline-agent").addEventListener("change", () => {
+    render();
+    saveView();
+  });
   $("#arena-import").addEventListener("change", (event) => importRun(event.target.files));
   $("#arena-delete").addEventListener("click", async () => {
     const doomed = saved[Number($("#arena-history").value)];
@@ -2050,6 +2111,7 @@ async function boot() {
     // (a second press within a few seconds confirms: deletion cannot be undone)
     if (deleteArmed?.run !== doomed) {
       disarmDelete();
+      disarmDeleteAll();
       const timer = setTimeout(disarmDelete, 5000);
       deleteArmed = { run: doomed, timer };
       $("#arena-delete").textContent = "Confirm delete?";
@@ -2074,7 +2136,7 @@ async function boot() {
   };
   $("#arena-export").addEventListener("click", () => {
     const run = visibleRun();
-    downloadJson(exportName(run, "json"), exportPayload(run));
+    downloadJson(exportName(run, "json"), exportPayload(run), 0);
   });
   $("#arena-export-gz").addEventListener("click", async () => {
     const run = visibleRun();
@@ -2103,6 +2165,7 @@ async function boot() {
       downloadJson(
         exportName(run, "shown.json"),
         subsetEvaluation(exportPayload(run), (_r, i) => rows.has(run.results[i])),
+        0,
       );
     } catch (error) {
       $("#arena-copy-status").textContent = `Could not export the attempts shown: ${error.message}`;
@@ -2132,32 +2195,44 @@ async function boot() {
     if (!saved.length || running || editingHistory) return;
     // (a second press within a few seconds confirms: deletion cannot be undone)
     if (!deleteAllArmed) {
-      deleteAllArmed = setTimeout(disarmDeleteAll, 5000);
+      disarmDelete();
+      deleteAllArmed = { runs: [...saved], timer: setTimeout(disarmDeleteAll, 5000) };
       $("#arena-delete-all").textContent = `Confirm deleting ${saved.length}?`;
       $("#arena-delete-all").classList.add("confirming");
       $("#history-status").textContent =
         `Press again to remove all ${saved.length} saved evaluations from this browser. Export the ones you want to keep first.`;
       return;
     }
+    const confirmed = deleteAllArmed.runs;
     disarmDeleteAll();
     editHistory(async () => {
-      const runs = await history.clear();
+      let runs;
+      try {
+        runs = await history.clear(confirmed);
+      } catch (error) {
+        await takeHistory(await history.list(), shownLine(), baselineLine());
+        throw error;
+      }
       $("#arena-details").hidden = true;
       await takeHistory(runs);
-      $("#history-status").textContent = "Every saved evaluation was deleted from this browser.";
+      $("#history-status").textContent = "The confirmed evaluations were deleted from this browser.";
     }, "Could not delete the saved evaluations");
   });
   $("#arena-rename-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    const index = Number($("#arena-history").value);
-    const target = saved[index];
+    const target = shownLine();
     if (!target) return;
     editHistory(async () => {
       const baseline = baselineLine();
-      const runs = await history.rename(target, $("#arena-run-name").value);
-      await takeHistory(runs, runs[index], baseline === target ? runs[index] : baseline);
-      $("#history-status").textContent = saved[index]?.label
-        ? `Saved run named "${saved[index].label}".`
+      const label = cleanLabel($("#arena-run-name").value);
+      const runs = await history.rename(target, label);
+      const renamed = runs.find(
+        (line) => history.sameRun(target, line) && (history.kind !== "localStorage" || (line.label ?? null) === label),
+      );
+      await takeHistory(runs, renamed, baseline === target ? renamed : baseline);
+      if (!renamed) throw new Error("That evaluation is no longer saved.");
+      $("#history-status").textContent = renamed.label
+        ? `Saved run named "${renamed.label}".`
         : "The saved run's name was removed.";
     }, "Could not name the saved run");
   });
@@ -2223,9 +2298,15 @@ async function boot() {
       $("#arena-setup-status").textContent = "Choose at least one agent and one drive first.";
       return;
     }
+    if (plan.attempts.length > MAX_ARENA_ATTEMPTS) {
+      $("#arena-setup-status").textContent = `Choose at most ${MAX_ARENA_ATTEMPTS} attempts first.`;
+      return;
+    }
     const url = new URL(location.href);
     url.search = "";
-    writeArenaSetup(url.searchParams, describeArenaPlan(plan));
+    // Projecting a retry to separate lists would add attempts the driver didn't select.
+    if (targetedPlan) url.searchParams.set("setup_plan", JSON.stringify(plan));
+    else writeArenaSetup(url.searchParams, describeArenaPlan(plan));
     $("#arena-setup-status").textContent = (await copyText(url.href))
       ? "Setup link copied."
       : `Copy this link: ${url.href}`;
@@ -2254,11 +2335,7 @@ async function boot() {
       updatePlan();
     }
   });
-  try {
-    manualAttempts = readHistory().filter((r) => r.config?.challenge);
-  } catch {
-    /* Storage can be unavailable in private or embedded browsers. */
-  }
+  manualAttempts = readHistory().filter((r) => r.config?.challenge);
   $("#arena-summary-csv").addEventListener("click", () => {
     const run = visibleRun();
     downloadCsv(

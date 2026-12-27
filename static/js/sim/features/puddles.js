@@ -1,6 +1,7 @@
 // Puddles at the kerb (sim/puddles.js) as a feature record (sim/features/index.js, docs/feature-interface.md).
 import { puddleNotice } from "../puddles.js";
 import { r1 } from "../../common.js";
+import { laneOffset, offsetText, wheelOutcome } from "../lane-hazards.js";
 import { current as weather } from "../weather.js";
 import { wheelPoints } from "../potholes.js";
 import {
@@ -15,25 +16,24 @@ import {
   splashTargets,
 } from "../puddles.js";
 
+const furtherPuddles = (h, ahead) => ahead?.filter((a) => a.s_route > h.s_route).length || 0;
+
 // A puddle in the car's lane ahead with someone within splash reach of it, for models.
 function puddleClause(h, ahead) {
   const where = h.starts_in_m > 0 ? `${Math.round(h.starts_in_m)} m ahead` : "under the car";
   const what = h.kind === "pothole" ? `A pothole full of rain water \`${h.id}\`` : `A puddle \`${h.id}\` by the kerb`;
   const who = h.people === 1 ? "Someone is" : `${h.people} people are`;
-  const lead = `${what} ${where}, ${h.width_m} m wide and about ${h.depth_cm} cm deep, reaches ${r1(Math.abs(h.lateral_m))} m ${h.lateral_m < 0 ? "left" : "right"} of the middle of the car's lane. ${who} on the sidewalk or at the kerb beside it: a wheel through it faster than ${Math.round(h.splash_mps * 3.6)} km/h throws water over them, which is careless driving.`;
-  const more =
-    ahead?.length > 1
-      ? ` ${ahead.length - 1} more with people near ${ahead.length > 2 ? "are" : "is"} further along the lane.`
-      : "";
-  if (h.room && !h.shift_m)
-    return `${lead} The car's wheels miss it in the middle of the lane: keep to the middle and drive on.${more}`;
+  const lead = `${what} ${where}, ${h.width_m} m wide and about ${h.depth_cm} cm deep, reaches ${offsetText(h.lateral_m)} of the middle of the car's lane. ${who} on the sidewalk or at the kerb beside it. A wheel through it faster than ${Math.round(h.splash_mps * 3.6)} km/h throws water over them, which is careless driving.`;
+  const count = furtherPuddles(h, ahead);
+  const more = count ? ` ${count} more with people near ${count > 1 ? "are" : "is"} further along the lane.` : "";
+  if (h.room && !h.detour) return `${lead}${more}`;
   if (h.room)
-    return `${lead} There is room to keep the wheels out of it inside the lane: choose \`ease_round_puddle\` to ease ${r1(Math.abs(h.shift_m))} m ${h.shift_m < 0 ? "left" : "right"}, keeping its speed, then back to the middle. Never cross a lane line to avoid a puddle.${more}`;
-  return `${lead} There is no room to keep the wheels out of it without leaving the lane, so slow to ${Math.round(h.speed_mps * 3.6)} km/h by the time the front wheels reach it and keep to that until the rear wheels are through (\`car.target_speed\` already does).${more}`;
+    return `${lead} There is room to keep the wheels out of it inside the lane. Choose \`ease_round_puddle\` to ease ${offsetText(h.shift_m)}, then return to the middle. Never cross a lane line to avoid a puddle.${more}`;
+  return `${lead} There is no room to keep the wheels out of it without leaving the lane. If driving through it, slow to ${Math.round(h.speed_mps * 3.6)} km/h or less before the front wheels reach it and stay at or below that speed until the rear wheels are through.${more}`;
 }
 
 const PUDDLE_COACH =
-  "Puddle by the kerb, people beside it. Ease left in your lane, or slow right down, so you don’t splash them.";
+  "People beside standing water. Keep your wheels clear within your lane, or slow right down to avoid splashing them.";
 
 export default {
   checkpointShare(world, shared) {
@@ -75,7 +75,7 @@ export default {
         at: "afterMerge",
         order: 5,
         when: (score) => score.splashes,
-        text: "In the rain, watch for puddles by the kerb, at corners and over drains, and for people on the sidewalk or waiting at a bus stop beside them. Where your lane leaves room, ease left inside it so your wheels miss the puddle; where it doesn't, slow right down, below about 20 km/h, until you're through. Splashing someone is careless driving.",
+        text: "In the rain, watch for puddles by the kerb, at corners and over drains, and for people on the sidewalk or waiting at a bus stop beside them. Where your lane leaves room, ease over inside it so your wheels miss the water. Otherwise, slow right down, below about 20 km/h, until you're through. Splashing someone is careless driving.",
       },
     ],
     guidance: [
@@ -100,10 +100,10 @@ export default {
   },
   perceptionLine(snap) {
     const pd = snap.puddle_splash;
-    const text = pd
-      ? `Puddle by the kerb ${pd.starts_in_m > 0 ? `${Math.round(pd.starts_in_m)} m ahead` : "under the car"}, ${pd.people === 1 ? "someone" : `${pd.people} people`} beside it: ${pd.room ? (pd.shift_m ? `ease ${Math.abs(pd.shift_m).toFixed(1)} m ${pd.shift_m < 0 ? "left" : "right"} in the lane` : "the wheels miss it") : `${Math.round(pd.speed_mps * 3.6)} km/h through it`}`
-      : null;
-    return text ? { order: 23, label: "Puddle", text } : null;
+    if (!pd) return null;
+    const what = pd.kind === "pothole" ? "Water-filled pothole" : "Puddle by the kerb";
+    const text = `${what} ${pd.starts_in_m > 0 ? `${Math.round(pd.starts_in_m)} m ahead` : "under the car"}, ${pd.people === 1 ? "someone" : `${pd.people} people`} beside it: ${pd.room ? `ease ${offsetText(pd.shift_m)} in the lane` : `${Math.round(pd.speed_mps * 3.6)} km/h through it`}`;
+    return { order: 23, label: "Puddle", text };
   },
   perceptionRejections: {
     splashes_pedestrian: "Puddle: would splash someone",
@@ -170,7 +170,7 @@ export default {
   },
   hazard: { at: "late", run: (snap) => (snap.puddle_splash ? "puddle by the kerb" : null) },
 
-  // Over to the left inside the lane, the right wheels clear of it, and back, keeping its speed.
+  // Over inside the lane, the wheels clear of it, and back.
   candidates: {
     at: "driveways",
     run({ snap, laneUntil, inLane, target, v, limit, shifting, detour, passing, speedLabel }, out) {
@@ -180,7 +180,7 @@ export default {
           id: "ease_round_puddle",
           laneUntil,
           law: { ...inLane({ kind: "lane", vTarget: target }), detour: pd.detour },
-          steer: `ease ${Math.abs(pd.shift_m).toFixed(1)} m ${pd.shift_m < 0 ? "left" : "right"} within the lane, the wheels clear of the puddle, and back`,
+          steer: `ease ${offsetText(pd.shift_m)} within the lane, the wheels clear of the puddle, and back`,
           speed: speedLabel(target, v, limit),
         });
       }
@@ -216,7 +216,7 @@ export default {
           splashes = false;
         },
         afterLaw(car, wheelsBefore) {
-          if (wheelsBefore && !splashes) splashes = simSplashes(splashAt, wheelsBefore, wheelPoints(car), car.v);
+          if (!splashes) splashes = simSplashes(splashAt, wheelsBefore, wheelPoints(car), car.v);
         },
         reject: (c) => (splashes && c.law.kind !== "hard_brake" ? "splashes_pedestrian" : null),
         settle(candidates) {
@@ -236,19 +236,20 @@ export default {
     run(snap, state) {
       if (snap.puddle_splash) {
         const h = snap.puddle_splash;
+        const more = furtherPuddles(h, snap.puddles_ahead);
         state.puddle = {
           id: h.id,
           ...(h.starts_in_m > 0 ? { ahead_m: r1(h.starts_in_m) } : { under_car: true }),
           ...(h.kind === "pothole" ? { pothole_full_of_water: true } : { by_the_kerb: true }),
-          right_of_lane_centre_m: r1(h.lateral_m),
+          right_of_lane_centre_m: laneOffset(h.lateral_m),
           width_m: h.width_m,
           depth_cm: h.depth_cm,
           people_within_splash_reach: h.people,
           splash_speed: r1(h.splash_mps),
           ...(h.room
-            ? { room_in_lane: true, ...(h.shift_m ? { ease_to_m: r1(h.shift_m) } : { wheels_miss_it: true }) }
+            ? { room_in_lane: true, ...(h.detour ? { ease_to_m: laneOffset(h.shift_m) } : {}) }
             : { room_in_lane: false, go_through_at: r1(h.speed_mps) }),
-          ...(snap.puddles_ahead.length > 1 ? { more_ahead: snap.puddles_ahead.length - 1 } : {}),
+          ...(more ? { more_ahead: more } : {}),
         };
       }
     },
@@ -257,18 +258,13 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "ease_round_puddle" && snap.puddle_splash)
-        return `clear, eases ${Math.abs(r1(snap.puddle_splash.shift_m))} m ${snap.puddle_splash.shift_m < 0 ? "left" : "right"} inside the lane so that its wheels miss the puddle by the kerb, keeping its speed, and back`;
+        return `clear, eases ${offsetText(snap.puddle_splash.shift_m)} inside the lane so that its wheels miss the puddle by the kerb`;
       return null;
     },
   },
-  // (its wheels would go through a puddle with someone near it: it slows below its splash speed)
   slowOutcome: {
     at: "lane",
-    run(c, snap) {
-      if (c.law.slowTo && snap.puddle_splash)
-        return `clear, slows to ${r1(Math.min(...c.law.slowTo.map((x) => x.mps)))} m/s to go through the puddle without splashing anyone`;
-      return null;
-    },
+    run: (c, snap) => wheelOutcome(c, snap.puddles_ahead, "puddle"),
   },
   clause: {
     at: "driveways",
@@ -276,7 +272,7 @@ export default {
   },
   prompt: {
     at: "snowbanks",
-    text: `- In the rain, watch for puddles by the kerb with people beside them (\`puddle\`). Never splash a pedestrian. When \`puddle.room_in_lane\` is true and \`ease_to_m\` is given, choose \`ease_round_puddle\`: it moves over inside the lane so that the wheels miss it, without slowing. When \`room_in_lane\` is false, prefer a candidate whose \`end_speed\` is at or below \`car.target_speed\`, which slows to \`puddle.go_through_at\` by the time the wheels reach it. Never cross a lane line to avoid a puddle. A puddle with nobody near is just water.`,
+    text: `- In the rain, watch for puddles by the kerb with people beside them (\`puddle\`). Never splash a pedestrian. When \`puddle.room_in_lane\` is true and \`ease_to_m\` is given, choose \`ease_round_puddle\` to move over inside the lane so that the wheels miss it. When \`room_in_lane\` is false, prefer a candidate whose \`end_speed\` is at or below \`car.target_speed\`. If driving through the puddle, slow to \`puddle.go_through_at\` or less before the wheels reach it. Never cross a lane line to avoid a puddle. A puddle with nobody near is just water.`,
   },
 
   // Traffic: ease left inside the lane where that takes the wheels out of a puddle with someone within

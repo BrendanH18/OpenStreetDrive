@@ -69,7 +69,7 @@ The arena gains ways to run, stop, resume and report an evaluation from the comm
 65. "Select the drives found" selects every drive the search leaves in the custom list. Validated by: `scripts/test_k3_arena-replay_view.mjs`.
 66. "Pick 10 at random" picks ten of the listed drives at random and shows the seed (`sampleDrives`). Validated by: `scripts/test_k3_arena-replay_view.mjs`.
 67. "Copy link to this setup" puts the agents, clock, track and drives in a link, and opening it sets the evaluation up once (`writeArenaSetup`, `readArenaSetup`). Validated by: `scripts/test_k3_arena-replay_view.mjs`.
-68. An evaluation with 20 or more paid attempts starts only on a second press (`needsPaidConfirmation`). Validated by: `scripts/test_k3_arena-replay_view.mjs`.
+68. An evaluation with 20 or more paid attempts starts only on a second press within ten seconds. Validated by: `scripts/test_k3_arena-replay_view.mjs` and `check_retry_link` in `scripts/test_500_lab_arena_browser.py`.
 69. The status line shows the simulated time of the drive under way against its limit, from `onProgress`. Validated by: `scripts/test_k3_arena-replay_view.mjs`.
 70. The completion line says how long the evaluation took. Validated by: `scripts/test_k3_arena-replay_view.mjs`.
 71. Run details say how fast the attempt was computed against real time (`simRate`). Validated by: `scripts/test_k3_arena-replay_view.mjs`.

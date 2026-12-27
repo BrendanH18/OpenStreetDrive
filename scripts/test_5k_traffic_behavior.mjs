@@ -61,7 +61,7 @@ function scene() {
         [200, 0],
         [200, 200],
       ],
-      1,
+      2,
     ),
     edge(
       "right",
@@ -98,7 +98,11 @@ function scene() {
       road.lane_offsets.map((offset, idx) => ({
         edge: road.id,
         idx,
-        pts: road.pts.map(([x, y]) => (road.id === "main" || road.id === "ahead" ? [x, y - offset] : [x - offset, y])),
+        pts: road.pts.map(([x, y]) =>
+          road.id === "main" || road.id === "ahead"
+            ? [x, y - offset]
+            : [x + (road.id === "left" ? offset : -offset), y],
+        ),
       })),
     ),
     stops: [],
@@ -135,20 +139,21 @@ function test(name, expected, actual) {
 
 // Checks that exercise each code change.
 test("control lines use distance along the joined lane", 40, () => pathLine(span, 120, 60));
-test("spawn sampling uses a stable cumulative boundary with one RNG draw", "a:1", () => {
-  let draws = 0;
-  const next = pickSpawnLane(
-    [
-      { id: "a", length: 1 },
-      { id: "b", length: 3 },
-    ],
-    4,
-    () => {
+test("spawn sampling includes the boundary in the first lane and draws once per pick", "ab", () => {
+  const lanes = [
+    { id: "a", length: 1 },
+    { id: "b", length: 3 },
+  ];
+  function pick(sample) {
+    let draws = 0;
+    const next = pickSpawnLane(lanes, 4, () => {
       draws++;
-      return 0.25;
-    },
-  );
-  return `${next.id}:${draws}`;
+      return sample;
+    });
+    assert.equal(draws, 1);
+    return next.id;
+  }
+  return pick(0.25) + pick(0.25 + Number.EPSILON);
 });
 test(
   "crossing gap retains the default and the driver's headway",
@@ -186,7 +191,10 @@ test("unknown priority approach gives way to nobody", false, () => {
 });
 test("unmapped stop approach has no unsigned conflicting approach", false, () => {
   const { fleet, npc } = scene();
-  return fleet.unsignedComing(npc(), "stale");
+  const me = npc();
+  fleet.vehicles.push(new Vehicle(200, 40, -Math.PI / 2, 10));
+  assert.equal(fleet.unsignedComing(me, "main"), true);
+  return fleet.unsignedComing(me, "stale");
 });
 test("orphaned adjacency does not hide a real junction", true, () => {
   const { fleet, map } = scene();
@@ -284,7 +292,8 @@ test("traffic starts an unobstructed mid-block move for a right turn", 1, () => 
 test("ordinary traffic does not initiate a lane change while crawling", null, () => change({ speed: 2 }));
 test("curbward yielding may initiate a lane change from rest", 1, () => change({ speed: 0, curbward: true }));
 test("traffic leaves a cooldown before initiating another lane change", null, () => change({ cooldown: 0.1 }));
-test("approach distance is measured at the nose before initiating a turn lane change", null, () => change({ x: 169 }));
+test("a turn lane change is allowed with the nose 30.4 m from the signal line", 1, () => change({ x: 159 }));
+test("the nose is inside the signal cutoff while the axle and street end are clear", null, () => change({ x: 161 }));
 test("bicycles keep their own lateral movement system during a curbward request", null, () =>
   change({ kind: "bike", curbward: true }),
 );

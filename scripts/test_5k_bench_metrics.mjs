@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import {
   aggregate,
   decidedBy,
@@ -24,6 +24,21 @@ const stopped = metrics();
 stopped.record(moving(0.29), null, null, 1);
 stopped.record(moving(0.3), null, null, 1);
 assert.equal(summary(stopped).stopped_s, 1);
+// Saved measurements distinguish no excursion, a demerit and a full second off road.
+for (const [seconds, recorded] of [
+  [0, 0],
+  [0.0001, 0.0001],
+  [1 / 60, 0.017],
+  [0.26, 0.3],
+  [59 / 60, 0.983],
+  [0.9999, 0.9999],
+  [1, 1],
+  [1.26, 1.3],
+]) {
+  const result = metrics().summary({ violations: { off_road_s: seconds } }, pilot, true);
+  assert.equal(result.off_road_s, recorded);
+  assert.equal(result.pass, seconds < 1);
+}
 const speeding = metrics();
 speeding.record(moving(10 * 1.1), null, { limit: 10 }, 1);
 speeding.record(moving(11.01), null, { limit: 10 }, 1);
@@ -72,16 +87,24 @@ assert.equal(summary(following).min_ttc_s, 2);
 assert.equal(summary(following).min_headway_s, null);
 follow(4, 3, 0);
 assert.equal(summary(following).min_headway_s, 0.75);
-const braking = metrics();
-for (const v of [5, 4.5]) braking.record(moving(v), null, null, 0.1);
-assert.equal(summary(braking).hard_brakes, 0);
-braking.record(moving(4), null, null, 0.1);
-assert.equal(summary(braking).hard_brakes, 1);
-braking.record(moving(3.5), null, null, 0.1);
-assert.equal(summary(braking).hard_brakes, 1);
-braking.record(moving(3.5), null, null, 0.1);
-assert.equal(summary(braking).max_decel, -5);
-assert.equal(summary(braking).max_jerk, 50);
+// Each 0.1 s sample spans six physics ticks. Count once at 0.2 s, then only after coasting.
+function braking(speeds) {
+  const m = metrics();
+  return speeds.map((v) => {
+    for (let tick = 0; tick < 6; tick++) m.record(moving(v), null, null, 1 / 60);
+    return summary(m);
+  });
+}
+const samples = braking([5, 4.5, 4, 3.5, 3.5, 3, 2.5]);
+assert.deepEqual(
+  samples.map((s) => s.hard_brakes),
+  [0, 0, 1, 1, 1, 1, 2],
+);
+assert.equal(samples.at(-1).max_decel, -5);
+assert.equal(samples.at(-1).max_jerk, 50);
+assert.equal(braking([5, 4.5, 4.5, 4]).at(-1).hard_brakes, 0);
+assert.equal(braking([3.75, 3.4, 3.05]).at(-1).hard_brakes, 0);
+assert.equal(braking([3.75, 3.3999, 3.0498]).at(-1).hard_brakes, 1);
 const latency = metrics();
 latency.latencies.push(90, 10, 30, 20);
 assert.equal(summary(latency).latency_p50_ms, 30);
@@ -93,16 +116,12 @@ const counts = decidedByCounts(
   { model: 7, partial: 3, local: 6, fallback: 2 },
   { model: 4, partial: 2, local: 3, fallback: 2 },
 );
-assert.equal(counts.model_decisions, 3);
-assert.equal(counts.partial_decisions, 1);
-assert.equal(counts.fallback_decisions, 0);
-assert.equal(counts.model_share, 0.5);
+assertFields(counts, { model_decisions: 3, partial_decisions: 1, fallback_decisions: 0, model_share: 0.5 });
 const noDecisions = decidedByCounts({ model: 0, partial: 0, local: 0, fallback: 0 });
 assert.equal(noDecisions.local_share, null);
 assert.equal(Object.hasOwn(decidedBy({ brainName: "rules", decidedBy: {} }), "model_share"), false);
 const total = decidedByTotals([{}, counts, { model_decisions: 0, local_decisions: 0, fallback_decisions: 1 }]);
-assert.equal(total.model_share, 0.429);
-assert.equal(total.fallback_share, 0.143);
+assertFields(total, { model_share: 0.429, fallback_share: 0.143 });
 assert.equal(Object.hasOwn(decidedByTotals([{}, {}]), "local_share"), false);
 const flags = trackFields({ track: "open", flaggedChoices: { stop: 1, collision: 2 } });
 assert.equal(flags.flagged_choices, 3);
@@ -113,9 +132,7 @@ const suite = aggregate([
   { distance_m: 1000, arrived: true, pass: false, collisions: 1, at_fault: 0, avg_kmh: 20, cost_usd: 0.0000008 },
   { distance_m: 1000, arrived: true, pass: true, stop_signs: 1, avg_kmh: null, cost_usd: 0.0000008 },
 ]);
-assert.equal(suite.violations_per_km, 1);
-assert.equal(suite.avg_kmh, 20);
-assert.equal(suite.cost_usd, 0.000002);
+assertFields(suite, { violations_per_km: 1, avg_kmh: 20, cost_usd: 0.000002 });
 assert.equal(aggregate([{ collisions: 1 }]).violations_per_km, null);
 assert.equal(aggregate([]).pass_rate, 0);
 assert.equal(
@@ -133,4 +150,3 @@ assert.equal(unmatched.ranking[0].score, null);
 assert.equal(rankDrivers([]).ranking.length, 0);
 const weighted = driverScores([result("a", 144), { ...result("b", 144), tags: { length_m: 2000 } }]);
 assert.equal(weighted.time_lost_s_per_km, 24);
-console.log("Benchmark measurement thresholds and display aggregation invariants passed.");

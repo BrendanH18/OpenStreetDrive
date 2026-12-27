@@ -1,22 +1,20 @@
 """Decision-model drivers (jev/decision.py) and their setup (jev/decision_setup.py) against a mock
 System One server. No network, no real key, and never the project's own .env."""
 
-import http.client
 import json
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401  (puts the project root on sys.path)
+import helpers
 
 import server
-from jev import decision, decision_setup, llm, llm_setup, security
+from jev import decision, decision_setup, llm, llm_setup
 from jev.client import JevClient, JevError, SpendGuard
 from jev.config import PROJECT_ROOT, Settings
-from test_llm import SLACK, MockLLM
+from test_llm import SLACK, MockLLM, TokenClient, assert_decide_error, trickle_json
 
 SECRET = "sk-or-test-DECISION-secret-1357"
 STATE = {"ego": {"speed_mps": 9.5}, "nav": {"next_turn": "left"}}
@@ -285,52 +283,30 @@ class DecideTests(DecisionTestCase):
                     ],
                     environ={"K": SECRET},
                 )
-                with self.assertRaises(decision.DecisionError) as ctx:
-                    self.decide(reg, "d")
-                self.assertEqual(ctx.exception.status, status)
-                self.assertIn(fragment, str(ctx.exception))
-                self.assertNotIn(SECRET, str(ctx.exception) + json.dumps(ctx.exception.body))
+                error = assert_decide_error(self, decision.DecisionError, reg, "d", status)
+                self.assertIn(fragment, str(error))
+                self.assertNotIn(SECRET, str(error) + json.dumps(error.body))
                 self.assertEqual(reg.guard.snapshot()["live_calls"], 0)
                 self.assertIn(fragment, reg.get("d").public()["last_error"])
 
     def test_no_key_budget_and_rate_limits_stop_calls_before_they_are_made(self):
         mock = self.mock()
         reg = self.registry([{"name": "keyed", "base_url": base(mock), "model": "m", "api_key_env": "MISSING"}])
-        with self.assertRaises(decision.DecisionError) as ctx:
-            self.decide(reg, "keyed")
-        self.assertEqual(ctx.exception.status, 401)
-        self.assertIn("Connect a model", str(ctx.exception))
+        error = assert_decide_error(self, decision.DecisionError, reg, "keyed", 401)
+        self.assertIn("Connect a model", str(error))
         spent = self.registry([{"name": "d", "base_url": base(mock), "model": "m"}], budget=0.01)
         spent.guard.spent_usd = 0.02
-        with self.assertRaises(JevError) as ctx:
-            self.decide(spent, "d")
-        self.assertEqual(ctx.exception.status, 402)
+        assert_decide_error(self, JevError, spent, "d", 402)
         limited = self.registry([{"name": "d", "base_url": base(mock), "model": "m", "rpm": 1}])
         self.decide(limited, "d")
-        with self.assertRaises(JevError) as ctx:
-            self.decide(limited, "d")
-        self.assertEqual(ctx.exception.status, 429)
+        assert_decide_error(self, JevError, limited, "d", 429)
         self.assertEqual(len(mock.requests), 1)
 
     def test_the_deadline_bounds_a_trickled_reply_and_redirects_are_refused(self):
-        def trickle(h, body):
-            data = json.dumps(reply()).encode()
-            try:
-                h.send_response(200)
-                h.send_header("Content-Length", str(len(data)))
-                h.end_headers()
-                for i in range(0, len(data), 8):
-                    h.wfile.write(data[i : i + 8])
-                    h.wfile.flush()
-                    time.sleep(0.1)
-            except OSError:
-                pass
-
+        trickle = trickle_json(reply())
         reg = self.registry([{"name": "slow", "base_url": base(self.mock(trickle)), "model": "m", "timeout_s": 1}])
         started = time.monotonic()
-        with self.assertRaises(decision.DecisionError) as ctx:
-            self.decide(reg, "slow")
-        self.assertEqual(ctx.exception.status, 504)
+        assert_decide_error(self, decision.DecisionError, reg, "slow", 504)
         self.assertLess(time.monotonic() - started, 1 + SLACK)
         target = self.mock()
         source = self.mock(lambda h, body: (307, b"", {"Location": base(target) + "/v1/systemone"}))
@@ -606,7 +582,9 @@ class ModelListTests(DecisionTestCase):
         self.assertEqual(self.list_from("morph", morph), [("reflex", 0.042)])
 
     def test_fireworks_offers_its_documented_model_without_a_request_or_key(self):
-        res = decision_setup.list_models(self.s, {"provider": "fireworks"})
+        with patch.object(decision_setup, "fetch_json", side_effect=AssertionError("catalog request")) as fetch:
+            res = decision_setup.list_models(self.s, {"provider": "fireworks"})
+        fetch.assert_not_called()
         self.assertEqual(
             [(m["id"], m["price_per_mtok_input"]) for m in res["models"]], [("accounts/fireworks/models/rune", 0.042)]
         )
@@ -623,7 +601,7 @@ class ModelListTests(DecisionTestCase):
         self.assertEqual([(m["id"], m.get("name")) for m in res["models"]], [("kev-4b", "Kev 4B")])
 
 
-class ServerTests(DecisionTestCase):
+class ServerTests(TokenClient, DecisionTestCase):
     """The browser-facing routes: the session token, both pillars reloading together, no key in replies."""
 
     def setUp(self):
@@ -641,30 +619,8 @@ class ServerTests(DecisionTestCase):
         ):
             self.enterContext(patch.object(server, name, value))
 
-        class QuietHandler(server.Handler):
-            def log_message(self, _fmt, *_args):
-                pass
-
         self.enterContext(patch.object(server, "log", lambda msg: None))
-        self.httpd = server.LocalServer(("127.0.0.1", 0), QuietHandler)
-        QuietHandler.port = self.httpd.server_port
-        thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01})
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
-
-    def request(self, method, path, body=None, token=True):
-        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=5)
-        headers = {"Host": "127.0.0.1:%d" % self.httpd.server_port, "Content-Type": "application/json"}
-        if token:
-            headers[security.TOKEN_HEADER] = server.SESSION_TOKEN
-        try:
-            conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
-            resp = conn.getresponse()
-            return resp.status, resp.read()
-        finally:
-            conn.close()
+        self.httpd = helpers.start_test_server(self)
 
     def test_routes_are_post_only_and_need_the_session_token(self):
         for path in (
@@ -681,21 +637,24 @@ class ServerTests(DecisionTestCase):
 
     def test_decide_check_and_status_never_send_the_key_to_the_browser(self):
         body = {"endpoint": "mock", "tick": 1, "epoch": 0, "state": STATE, "questions": QUESTIONS}
-        status, raw = self.request("POST", "/api/decision/decide", body)
+        status, decided = self.request("POST", "/api/decision/decide", body)
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(raw)["answers"]["motion"]["choice"], "drive")
-        replies = [raw, self.request("POST", "/api/decision/check", {})[1]]
+        self.assertEqual(json.loads(decided)["answers"]["motion"]["choice"], "drive")
+        status, checked = self.request("POST", "/api/decision/check", {})
+        self.assertEqual(status, 200)
+        endpoints = json.loads(checked)["endpoints"]
+        self.assertEqual([(e["name"], e["status"]) for e in endpoints], [("mock", "ready")])
         with patch.object(
             server,
             "load_map",
             return_value={"pack": {"edges": [], "stats": {}}, "bbox": (-123.17, 49.26, -123.15, 49.27), "error": None},
         ):
-            status, raw = self.request("GET", "/api/status")
-        out = json.loads(raw)
+            status, current = self.request("GET", "/api/status")
+        self.assertEqual(status, 200)
+        out = json.loads(current)
         self.assertEqual(out["decision"]["endpoints"][0]["id"], "decision:mock")
         self.assertEqual(out["decision"]["jev"]["configured"], False)
-        replies.append(raw)
-        for raw in replies:
+        for raw in (decided, checked, current):
             self.assertNotIn(SECRET.encode(), raw)
 
     def test_reloading_after_a_save_holds_the_setup_lock(self):

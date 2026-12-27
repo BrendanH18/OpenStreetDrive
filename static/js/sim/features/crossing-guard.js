@@ -1,8 +1,7 @@
 // School crossing guards (sim/crossing-guard.js) as a feature record (sim/features/index.js,
 // docs/feature-interface.md).
-import { guardNotice } from "../crossing-guard.js";
+import { CrossingGuards, LOOK_M, STOP_M, frontToCentre, guardNotice, stopKey } from "../crossing-guard.js";
 import { r1 } from "../../common.js";
-import { CrossingGuards, LOOK_M, STOP_M, frontToCentre, stopKey } from "../crossing-guard.js";
 import { crosswalksAlong } from "../crosswalk.js";
 
 const AUDIT_GUARD_PAST_M = 2;
@@ -135,7 +134,7 @@ export default {
         at: "afterDirection",
         order: 0,
         read: (score, { world, speed }) =>
-          score.guards && world.crossingGuards?.notice()?.stop && speed > 1
+          score.guards && guardNotice(world)?.stop && speed > 1
             ? "Stop for the crossing guard, and wait until everyone is across."
             : "",
       },
@@ -145,7 +144,7 @@ export default {
     at: "end",
     order: 0,
     duration: 2500,
-    read: (world) => guardNotice(world),
+    read: guardNotice,
     style: (line) => (line.stop ? "safety" : ""),
   },
   eventBadges: {
@@ -270,9 +269,9 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.id === "stop_for_crossing_guard" && snap.crossing_guard)
-        return `clear, stops ${Math.max(0, r1(snap.crossing_guard.bumper_to_stop_m - c.sim.progress_m))} m short of where the car waits for the crossing guard, short of the crosswalk`;
+        return stopOutcome(c, snap.crossing_guard.bumper_to_stop_m, "the wait point for the crossing guard");
       return null;
     },
   },

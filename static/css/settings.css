@@ -155,7 +155,6 @@
 .garage-name strong { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .garage-name span { font-size: 12.5px; line-height: 1.45; color: var(--text-soft); }
 .settings-sheet .garage-lamps { position: relative; display: flex; width: fit-content; margin: calc(-1 * var(--lamps, 44px)) 0 8px auto; background: var(--panel-solid); box-shadow: inset 0 0 0 100px var(--fill); }
-.settings-sheet .garage-lamps[hidden] { display: none; }
 .garage-lamps button { position: relative; }
 .garage-choose { display: grid; gap: 10px; margin-top: 6px; }
 .vehicle-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
@@ -204,7 +203,6 @@
 .city-preset small { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .city-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 10px; color: var(--text-soft); }
 .settings-panel p.city-offer { margin-top: 10px; }
-.city-offer[hidden] { display: none; }
 .feature-switches-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 18px; }
 .feature-switches-tools .feature-filter { flex: 1 1 190px; min-height: var(--control); margin: 0 4px 0 0; }
 .settings-panel p.feature-count { margin-top: 8px; font-size: 12px; }
@@ -263,7 +261,7 @@
 .llm-setup input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }
 .llm-setup input[aria-invalid="true"] { border-color: var(--bad-line); }
 /* The models there are, or on the API keys tab the keys. */
-.llm-saved[hidden], .llm-field[hidden], .llm-key-saved[hidden], .llm-setup .llm-warning:empty { display: none; }
+.llm-setup .llm-warning:empty { display: none; }
 .llm-saved { margin-top: 18px; }
 .llm-saved-heading { display: flex; align-items: center; gap: 10px; min-height: var(--control); }
 .llm-saved-heading small { flex: 1; font-size: 12px; }
@@ -403,13 +401,12 @@
   .settings-sheet { --control: 44px; --nav: 216px; }
   .llm-setup { --control: 44px; }
   .llm-setup :is(.llm-provider, .model-tabs button, .toggle.primary, .llm-browse-row) { min-height: 44px; }
-  .llm-setup :is(input, select) { font-size: 16px; }
   .settings-tabs [role="tab"] { min-height: 44px; }
   .settings-sheet .segmented button { min-height: 44px; }
   .garage-lamps { --lamps: 56px; }
   .settings-sheet .check { min-height: 44px; }
   .paint-option { width: 44px; height: 44px; padding: 6px; }
-  .settings-sheet :is(select, input, .feature-filter) { font-size: 16px; }
+  :is(.settings-sheet, .llm-setup) :is(input:not([type="checkbox"]), select) { font-size: 16px; }
 }
 @media (forced-colors: active) {
   .settings-tabs [aria-selected="true"], .choices button[aria-checked="true"], .city-preset[aria-pressed="true"], .vehicle-option[aria-pressed="true"], .llm-provider[aria-checked="true"], .model-tabs [aria-selected="true"], .settings-sheet .segmented button:is([aria-checked="true"], [aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }

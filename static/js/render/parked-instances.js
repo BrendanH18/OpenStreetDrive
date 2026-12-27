@@ -145,9 +145,7 @@ class ParkedCarLOD extends BatchLOD {
     for (const object of this.objects) this.apply(object);
     this.prepareFar = () => {
       const shapes = far();
-      const slots = new Slots(cars.length, [FAR]);
-      for (const part of ["paint", "glass", "trim"])
-        slots.part(shapes[part], materials[part], mats, part === "paint" ? colors : null);
+      const slots = body(shapes, [FAR]);
       shadowPart(slots, shapes, "Far parked car shadow");
       this.sets.push(slots);
       this.add(slots);

@@ -95,9 +95,14 @@ def validate_inputs(runs):
     if comparison.is_arena_config(base_config):
         # A missing baseline field must not hide conflicts between later attempts.
         seen = {}
-        for name, _, rows in runs:
+        settings = {}
+        for name, config, rows in runs:
             for row in rows:
-                for field in (*comparison.ARENA_CONDITIONS, "track"):
+                for field in comparison.ARENA_SETTINGS:
+                    value = comparison.arena_setting(config, row, field)
+                    if value is not None and settings.setdefault(field, config.get(field, value)) != value:
+                        raise ValueError(f"{name}: {row['id']!r} repeat drive conditions differ: {field}")
+                for field in comparison.ARENA_CONDITIONS:
                     if field not in row or row[field] is None:
                         continue
                     key = (row["id"], field)

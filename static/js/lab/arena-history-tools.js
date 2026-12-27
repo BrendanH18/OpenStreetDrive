@@ -3,7 +3,15 @@
 // baseline, merging and narrowing evaluations, and storage readouts. Pure functions of validated
 // evaluations, except those that read the runs of a bundle or a file or ask the browser about storage.
 // What looks across the saved runs takes them as the history lists them, outlines or whole (lab/history.js).
-import { conditionDifferences, MAX_IMPORT_BYTES, MAX_SAVED_RUNS, runDigest, validateEvaluation } from "./history.js";
+import { suiteVersion } from "../bench/suite-version.js";
+import {
+  conditionDifferences,
+  MAX_IMPORT_BYTES,
+  MAX_SAVED_RUNS,
+  observationKey,
+  runDigest,
+  validateEvaluation,
+} from "./history.js";
 
 export const BUNDLE_SCHEMA = "jev-agent-evaluation-bundle-v1";
 
@@ -132,10 +140,10 @@ export function verdictFlips(saved) {
   const oldestFirst = [...saved].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const last = new Map();
   const flips = [];
-  for (const run of oldestFirst)
-    for (const r of finishedRows(run)) {
-      if (r.simulation_error) continue;
-      const key = JSON.stringify([r.brain, r.challenge, r.track ?? "guarded"]);
+  for (const run of oldestFirst) {
+    const observations = new Map();
+    for (const r of finishedRows(run)) if (!r.simulation_error) observations.set(observationKey(r), r);
+    for (const [key, r] of observations) {
       const before = last.get(key);
       if (before && before.r.pass !== r.pass && !conditionDifferences(r, before.r).length)
         flips.push({
@@ -147,6 +155,7 @@ export function verdictFlips(saved) {
         });
       last.set(key, { r, run });
     }
+  }
   return flips.reverse();
 }
 
@@ -172,15 +181,13 @@ export function suggestBaseline(run, saved) {
   return best;
 }
 
-// Why a saved run would not compare with an evaluation run now: an older challenge set, or results
-// saved under another engine label. An empty list means it compares.
+// Version differences in a saved evaluation. Comparability is checked per attempt.
 export function runStaleness(run, { challengeVersion, engineVersion }) {
   const reasons = [];
   if (run.challenge_version !== challengeVersion)
     reasons.push(`challenge set ${run.challenge_version}, now ${challengeVersion}`);
-  const engines = [...new Set(run.results.map((r) => r.engine_version).filter(Boolean))];
-  if (engines.length && !engines.includes(engineVersion))
-    reasons.push(`simulation ${engines.join(" / ")}, now ${engineVersion}`);
+  const engines = new Set(run.results.map((r) => r.engine_version).filter((v) => v && v !== engineVersion));
+  if (engines.size) reasons.push(`simulation ${[...engines].join(" / ")}, now ${engineVersion}`);
   return reasons;
 }
 
@@ -188,26 +195,29 @@ export function runStaleness(run, { challengeVersion, engineVersion }) {
 // newer run's where both have the same agent on the same drive. They must share a clock, a track
 // and a suite label, as one evaluation does.
 export function mergeEvaluations(a, b) {
+  if (!a.results.length || !b.results.length) throw new Error("Both evaluations need attempts to merge.");
   const [older, newer] = Date.parse(a.created_at) <= Date.parse(b.created_at) ? [a, b] : [b, a];
   const setup = (run) =>
     JSON.stringify([
       run.schema,
       [...new Set(run.results.map((r) => r.mode))],
       [...new Set(run.results.map((r) => r.track ?? "guarded"))],
-      run.suite_version ?? null,
+      suiteVersion(run),
     ]);
-  if (older.results.length && newer.results.length && setup(older) !== setup(newer))
+  if (setup(older) !== setup(newer))
     throw new Error("Only evaluations in the same format, on the same decision clock, track and suite, can be merged.");
   const key = (r) => JSON.stringify([r.challenge, r.brain]);
   const replaced = new Set(newer.results.map(key));
+  const suite_version = suiteVersion(newer);
+  const results = [...older.results.filter((r) => !replaced.has(key(r))), ...newer.results];
   return validateEvaluation({
     schema: newer.schema,
-    ...(newer.suite_version === undefined ? {} : { suite_version: newer.suite_version }),
+    suite_version,
     challenge_version: Math.max(older.challenge_version, newer.challenge_version),
     created_at: newer.created_at,
     label: "Merged evaluation",
     status: older.status === "complete" && newer.status === "complete" ? "complete" : "stopped",
-    results: [...older.results.filter((r) => !replaced.has(key(r))), ...newer.results],
+    results: results.map((r) => ({ ...r, suite_version })),
   });
 }
 
@@ -257,18 +267,19 @@ export function usageWarning(usage) {
 // Never throws: a browser without the Storage API answers { supported: false }.
 export async function requestPersistence(storage = globalThis.navigator?.storage) {
   if (!storage?.persist) return { supported: false, persisted: false };
+  let persisted = false,
+    estimate;
   try {
-    const persisted = (await storage.persisted?.()) || (await storage.persist());
-    const estimate = (await storage.estimate?.()) ?? {};
-    return {
-      supported: true,
-      persisted: Boolean(persisted),
-      usage: estimate.usage ?? null,
-      quota: estimate.quota ?? null,
-    };
+    persisted = Boolean((await storage.persisted?.()) || (await storage.persist()));
   } catch {
-    return { supported: true, persisted: false, usage: null, quota: null };
+    /* no grant confirmed */
   }
+  try {
+    estimate = await storage.estimate?.();
+  } catch {
+    /* the space figures are optional */
+  }
+  return { supported: true, persisted, usage: estimate?.usage ?? null, quota: estimate?.quota ?? null };
 }
 export function persistenceText(result) {
   if (!result.supported) return "This browser does not say whether it keeps saved evaluations.";
@@ -279,9 +290,10 @@ export function persistenceText(result) {
   return `${result.persisted ? "The browser will keep saved evaluations until you delete them." : "The browser may still clear saved evaluations when storage runs low; export the ones that matter."}${room}`;
 }
 
-// A saved run in the page address (`run`), by the time it was made, and back again.
-export const savedRunParam = (run) => run?.created_at ?? "";
+// Merges and subsets can share a timestamp. Older links used the timestamp alone.
+export const savedRunParam = (run) => (run ? `run-${runDigest(run)}` : "");
 export function findRunByParam(saved, value) {
   if (!value) return -1;
+  if (value.startsWith("run-")) return saved.findIndex((run) => savedRunParam(run) === value);
   return saved.findIndex((run) => run.created_at === value);
 }

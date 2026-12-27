@@ -1,10 +1,9 @@
-// Feature props and street furniture in few draws: mergeByMaterial (a mesh per material and render
-// state, baked into the prop's frame, animated parts kept), road closures' ends and tents, the
-// contraflow markings and signs, and street lights in one multi-draw batch per material. Also the
-// memory estimate's largest textures, the live readout's long tasks and the breakdown's surviving
-// batch instances.
+// Check street furniture after merging meshes by material and render order.
 import "./render_actor_test_support.mjs";
-import assert from "node:assert/strict";
+import { mock } from "node:test";
+import { actorWorld } from "./render_actor_fixtures.mjs";
+import assert, { assertFields, near } from "./safe_assert.mjs";
+import { profileDrawCalls, profileScene, setProfilePose } from "../static/tests/render-profile.js";
 
 const THREE = await import("three");
 const { mergeByMaterial, setMultiDraw } = await import("../static/js/render/batching.js");
@@ -103,15 +102,26 @@ const positions = (root) => {
   const world = { map: { edges: new Map([["road", edge]]) }, roadClosures: { list: [closure] } };
   const view = new RoadClosureView(scene);
   view.sync(world, 0.25);
-  const mesh = [...view.meshes.values()][0];
-  let draws = 0;
-  mesh.traverse((o) => o.isMesh && draws++);
-  // (two ends: rails, legs, lamps, posts, two sign faces, cones and bands; four tents: canopy, legs)
-  assert.ok(draws <= 2 * 8 + 4 * 2, `draws: ${draws}`);
-  const ends = mesh.children.slice(0, closure.ends.length); // (the ends come first, then the tents)
-  assert.equal(ends[0].position.x, 3);
-  const lamp = ends[0].children.find((o) => o.material?.emissive?.getHex() === 0xffa000);
-  assert.ok(lamp.userData.sources >= 2, "the end's lamps are one mesh");
+  const [mesh] = scene.children;
+  const [start, finish, ...tents] = mesh.children;
+  assert.deepEqual([start.position.x, finish.position.x], [3, 60]);
+  assert.deepEqual(
+    tents.map((t) => [t.position.x, t.position.z]),
+    [
+      [24, 2],
+      [40, -2],
+      [56, 2],
+    ],
+  );
+  for (const tent of tents) assert.deepEqual(tent.children.map((m) => m.userData.sources).sort(), [2, 5]);
+  // Each end has rails, legs, lamps, posts, two sign faces, cones and bands.
+  const [lamp, other] = [start, finish].map((end) => {
+    const parts = end.getObjectsByProperty("isMesh", true);
+    assert.ok(parts.length <= 8, `draws: ${parts.length}`);
+    return parts.find((o) => o.material.emissive?.getHex() === 0xffa000);
+  });
+  assert.equal(lamp.userData.sources, 2, "the end's lamps are one mesh");
+  assert.ok(lamp.material === other.material && lamp.material.emissiveIntensity > 0);
   view.sync(world, 0.75);
   assert.equal(lamp.material.emissiveIntensity, 0, "and flash together");
   world.roadClosures.list = [];
@@ -135,23 +145,53 @@ const positions = (root) => {
     asphalt: [-4, 4],
   };
   const map = {
-    contraflow: new Map([["e", { edge: "e", side: "right", kind: "lane" }]]),
+    contraflow: new Map(),
     edges: new Map([["e", e]]),
     inn: new Map(),
     out: new Map(),
     headingOut: () => 0,
     turnAngle: () => 0,
   };
-  const group = buildContraflow(map);
-  const meshes = group.children.filter((o) => o.isMesh);
-  assert.ok(meshes.length <= 5, `a mesh per material: ${meshes.length}`);
-  const sources = meshes.reduce((n, o) => n + (o.userData.sources ?? 1), 0);
-  assert.ok(sources >= 8, `four symbols, a line, a post and two plates: ${sources} pieces`);
-  const line = meshes.find((o) => o.geometry.hasAttribute("aMark"));
-  line.geometry.computeBoundingBox();
-  const { min, max } = line.geometry.boundingBox;
-  assert.ok(Math.abs(min.x - 3) < 0.1 && Math.abs(max.x - 117) < 0.1, "the lane line runs the street's length");
-  assert.ok(max.z - min.z < 0.3 && min.y === 0 && max.y === 0, "a thin line, flat on the road");
+  const build = (side, parking, kind = "lane") => {
+    e.parking = parking;
+    map.contraflow.set("e", { edge: "e", side, kind });
+    return buildContraflow(map);
+  };
+  // A material kept by road detail but never attached to a mesh would escape a scene census.
+  const [group, shared] = ["lane", "shared"].map((kind) => {
+    const created = mock.method(THREE.Material.prototype, "setValues").mock;
+    const block = build("right", undefined, kind);
+    created.restore();
+    const paints = created.calls.filter((call) => call.arguments[0]?.alphaMap);
+    assert.equal(paints.length, 1, `only the ${kind} symbol is allocated`);
+    const symbols = block.children.find((m) => m.material === paints[0].this);
+    assert.equal(symbols?.userData.sources, 4, "four symbols use the allocated material in one mesh");
+    const arrow = symbols.material.alphaMap.image.trace.some(([op]) => op === "fill");
+    assert.equal(arrow, kind === "lane", "a filled arrow in a lane, open chevrons on a shared street");
+    return block;
+  });
+  assert.equal(shared.children.length, 4, "sharrows need no lane stripe");
+  assert.equal(group.children.length, 5, "symbols, a line, a post and two plates");
+  group.updateMatrixWorld(true);
+  for (const side of [-1, 1]) {
+    const ray = new THREE.Raycaster(new THREE.Vector3(4, 2.3, 4.8 + side), new THREE.Vector3(0, 0, -side));
+    const hits = ray.intersectObject(group);
+    assert.ok(hits[0]?.object.material.map?.isTexture, "the ONE WAY plate covers the post from either side");
+    assert.ok(hits.some((hit) => hit.object.geometry.type === "CylinderGeometry"));
+  }
+  const parking = [1.5, 2];
+  for (const [block, centre] of [
+    [group, 2.5],
+    [build("left"), -2.5],
+    [build("right", parking), 0.5],
+    [build("left", parking), -1],
+  ]) {
+    const line = block.children.find((o) => o.geometry.hasAttribute("aMark"));
+    const { min, max } = new THREE.Box3().setFromObject(line);
+    near((min.z + max.z) / 2, centre, 1e-5, "1.5 m in from the kerb or parking lane");
+    assert.ok(Math.abs(min.x - 3) < 0.1 && Math.abs(max.x - 117) < 0.1, "the lane line runs the street's length");
+    assert.ok(max.z - min.z < 0.3 && min.y === 0 && max.y === 0, "a thin line, flat on the road");
+  }
 }
 
 // 4. Street lights: with multi-draw, both designs' poles, heads and lenses in a batch per material.
@@ -197,29 +237,31 @@ const positions = (root) => {
   assert.equal(plain.children.filter((o) => o.isInstancedMesh).length, 4, "two designs' poles and heads");
 }
 
-// 5. The memory estimate names its largest textures.
+// 5. The memory estimate names its largest textures. A broken scene must fail both profile reports.
 {
-  const { estimateGPUMemory, textureBytes } = await import("../static/js/render/gpu-memory.js");
+  const { estimateGPUMemory } = await import("../static/js/render/gpu-memory.js");
   const scene = new THREE.Scene();
   const big = new THREE.DataTexture(new Uint8Array(512 * 512 * 4), 512, 512);
   big.name = "atlas";
   const small = new THREE.DataTexture(new Uint8Array(16 * 16 * 4), 16, 16);
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({ map: small, alphaMap: big })));
   const { largest_textures: largest } = estimateGPUMemory(scene, { largest: 1 });
-  assert.deepEqual(largest, [{ name: "atlas", width: 512, height: 512, bytes: textureBytes(big) }]);
+  assert.deepEqual(largest, [{ name: "atlas", width: 512, height: 512, bytes: 512 * 512 * 4 }]);
   assert.equal("largest_textures" in estimateGPUMemory(scene), false);
 }
 
 // 6. Long tasks, where the browser reports them, show in the live readout.
 {
-  let observer = null;
+  const previous = globalThis.PerformanceObserver;
+  let observer;
   globalThis.PerformanceObserver = class {
     static supportedEntryTypes = ["longtask"];
     constructor(callback) {
       this.callback = callback;
-      observer = this;
     }
-    observe() {}
+    observe({ type, entryTypes }) {
+      if (type === "longtask" || entryTypes?.includes("longtask")) observer = this;
+    }
     disconnect() {
       this.disconnected = true;
     }
@@ -230,6 +272,7 @@ const positions = (root) => {
   const { FrameStats } = await import("../static/js/render/frame-stats.js");
   const info = { autoReset: true, render: { calls: 0, triangles: 0 }, reset() {} };
   const stats = new FrameStats({ info });
+  assert.ok(!!observer, "subscribed to long tasks");
   observer.callback({ getEntries: () => [{}, {}] });
   stats.begin();
   stats.end(0);
@@ -239,39 +282,45 @@ const positions = (root) => {
   stats.dispose();
   assert.equal(observer.disconnected, true);
   globalThis.document.createElement = realCreate;
-  delete globalThis.PerformanceObserver;
+  globalThis.PerformanceObserver = previous;
 }
 
-// 7. The breakdown counts a batch's instances that survived its culling.
+// 7. Count surviving batch instances separately in the driver's mirrors and the main view.
 {
-  globalThis.window = globalThis;
-  const { profileDrawCalls } = await import("../static/tests/render-profile.js");
   const scene = new THREE.Scene();
   const batch = new THREE.BatchedMesh(8, 24, 36, new THREE.MeshStandardMaterial());
   batch.name = "Street trees crown";
+  batch._multiDrawCount = 5;
   scene.add(batch);
-  const info = { render: { calls: 0, triangles: 0 } };
-  const sceneRT = {};
+  let target;
   const renderer = {
-    info,
-    getRenderTarget: () => sceneRT,
+    info: { render: { calls: 0, triangles: 0 } },
+    getRenderTarget: () => target,
     renderBufferDirect() {
-      info.render.calls++;
+      this.info.render.calls++;
+      this.info.render.triangles += 10;
     },
   };
   const camera = new THREE.PerspectiveCamera();
-  const view = {
-    renderer,
-    scene,
-    post: { sceneRT },
-    render() {
-      batch._multiDrawCount = 5;
-      renderer.renderBufferDirect(camera, scene, batch.geometry, batch.material, batch, null);
-    },
+  const mirrors = { centre: { camera: camera.clone() }, left: { camera: camera.clone() } };
+  const draw = (eye, rt) => {
+    target = rt;
+    renderer.renderBufferDirect(eye, scene, batch.geometry, batch.material, batch, null);
   };
-  const breakdown = profileDrawCalls({ world: { paused: false }, view });
-  assert.equal(breakdown.top[0].instances, 5);
-  assert.equal(breakdown.passes.main.instances, 5);
+  for (const post of [null, { sceneRT: {} }]) {
+    for (const due of [mirrors.centre, null, mirrors.left]) {
+      const render = () => {
+        if (due) draw(due.camera, post ? {} : null);
+        draw(camera, post?.sceneRT ?? null);
+      };
+      const view = { renderer, scene, post, mirrors, render };
+      const { passes, top } = profileDrawCalls({ world: { paused: false }, view });
+      assert.equal(top[0].instances, due ? 10 : 5);
+      assert.equal(passes.main.instances, 5);
+      assert.equal(passes.mirrors?.draws ?? 0, due ? 1 : 0);
+      assert.equal(passes.mirrors?.triangles ?? 0, due ? 10 : 0);
+    }
+  }
 }
 
 // 8. What a feature mounts without a name takes its key, so profiles can say whose draws they are;
@@ -393,21 +442,7 @@ const positions = (root) => {
   const view = { scene, camera, addScenery: (g) => scene.add(g) };
   const near = { id: "near", look: "a", x: 10, y: 0, psi: 0, v: 1, phase: 0 };
   const far = { id: "far", look: "b", x: 100, y: 0, psi: 0, v: 1, phase: 0 }; // (drawn: within 130 m)
-  const world = {
-    map: { edges: new Map(), intersections: new Map(), calming: [], rail: [], buslanes: [], transit: [] },
-    t: 0,
-    weather: "dry",
-    ego: { x: 0, y: 0, psi: 0, v: 0 },
-    parked: { list: [], activeDoors: [] },
-    crowd: { list: [near, far] },
-    contraflow: { riders: [] },
-    driveways: { cars: [] },
-    roadside: { vehicles: [] },
-    doubleParked: { vans: [] },
-    laneClosures: { zones: [] },
-    workZones: { zones: [] },
-    officers: { list: [] },
-  };
+  const world = actorWorld({ crowd: { list: [near, far] } });
   const actors = mountActorViews(view, world, { vehicles: [] });
   actors.updatePeople(1, null, 0);
   const casts = (id) => {
@@ -458,49 +493,79 @@ const positions = (root) => {
   assert.equal(decals(), 2);
 }
 
-// 12. The cyclist pose stands 10 m behind the first bicycle; the census counts the batches' room.
+// 12. Each matched pose draws the snapped eye once, after any running start.
 {
-  globalThis.window = globalThis;
-  const { setProfilePose, profileScene } = await import("../static/tests/render-profile.js");
-  const ego = { x: 0, y: 0, psi: 0 };
-  const advanced = [];
+  const ego = { x: 1, y: 2, psi: 0 };
+  const world = { ego, paused: false, t: 0, crowd: { list: [{ id: "ped_1", x: 20, y: 3, psi: 0 }] } };
+  const obstacles = {};
+  const view = {
+    camera: new THREE.PerspectiveCamera(),
+    chaseObstacles: obstacles,
+    mode: "chase",
+    setCamera(mode) {
+      this.mode = mode;
+      return mode;
+    },
+    renderer: { info: { autoReset: true } },
+  };
+  const draws = [];
   const app = {
-    world: { ego, paused: false, t: 0 },
-    view: { snapCamera: false },
+    world,
+    view,
     fleet: {
       vehicles: [
-        { id: "car_1", kind: "car", x: 5, y: 5, psi: 0 },
+        { id: "car_1", kind: "car", x: 5, y: 5, psi: 0, v: 1 },
         { id: "bike_1", kind: "bike", x: 40, y: 2, psi: Math.PI / 2 },
       ],
     },
-    advance: (s) => advanced.push(s),
+    advance(seconds) {
+      if (!world.paused) world.t += seconds;
+      else {
+        draws.push([seconds, view.chaseClearance, view.snapCamera]);
+        view.camera.position.set(ego.x, 3, -ego.y);
+        view.snapCamera = false;
+      }
+    },
   };
-  const where = setProfilePose(app, "cyclist");
-  assert.ok(Math.abs(ego.x - 40) < 1e-9 && Math.abs(ego.y - -8) < 1e-9, `${ego.x}, ${ego.y}`);
-  assert.equal(where.pose, "cyclist");
-  assert.equal(app.view.snapCamera, true);
-  assert.throws(() => setProfilePose({ ...app, fleet: { vehicles: [] } }, "cyclist"), /No bicycle/);
-  const obstacles = {};
-  app.view.chaseObstacles = obstacles;
-  app.world.crowd = { list: [{ id: "ped_1", x: 20, y: 3, psi: 0 }] };
-  app.view.camera = new THREE.PerspectiveCamera();
-  app.view.camera.position.set(-1, 3, 4);
-  for (const pose of ["spawn", "cyclist", "pedestrian"]) {
-    const ref = setProfilePose({ ...app, advance: () => assert.equal(app.view.chaseClearance, false) }, pose);
-    assert.deepEqual(ref.camera.eye, [-1, 3, 4]);
-    assert.equal(app.view.chaseClearance, undefined);
+  for (const [pose, x, y] of [
+    ["spawn", 1, 2],
+    ["cyclist", 40, -8],
+    ["pedestrian", 8, 3],
+    ["traffic", -7, 5],
+  ]) {
+    const ref = setProfilePose(app, pose);
+    assert.deepEqual(draws.splice(0), [[1 / 30, false, true]], pose);
+    assert.equal(ref.pose, pose);
+    assert.equal(ref.t, pose === "traffic" ? 1 : 0);
+    assert.deepEqual(ref.camera.eye, [x, 3, -y], pose);
+    assert.equal(view.chaseClearance, undefined);
+    assert.ok(view.chaseObstacles === obstacles);
   }
-  assert.equal(app.view.chaseObstacles === obstacles, true);
-  assert.deepEqual([ego.x, ego.y], [8, 3]);
+  app.fleet.vehicles = [];
+  assert.throws(() => setProfilePose(app, "cyclist"), /No bicycle/);
+  assert.throws(() => setProfilePose(app, "traffic"), /No ordinary moving car/);
+  assert.equal(world.paused, true);
+}
+
+// 13. The census counts batch capacity and keeps the shadow lights in scene order.
+{
   const scene = new THREE.Scene();
   const batch = new THREE.BatchedMesh(16, 8, 8, new THREE.MeshBasicMaterial());
   const id = batch.addGeometry(new THREE.PlaneGeometry());
   for (let i = 0; i < 3; i++) batch.addInstance(id);
-  scene.add(batch);
+  const sun = new THREE.DirectionalLight();
+  const lamp = new THREE.SpotLight();
+  sun.castShadow = lamp.castShadow = true;
+  lamp.name = "Headlamp";
+  lamp.visible = false;
+  lamp.shadow.mapSize.set(1024, 1024);
+  scene.add(batch, sun, new THREE.AmbientLight(), lamp);
   const census = profileScene({ view: { scene, renderer: { info: { memory: {}, programs: [] } }, multiDraw: true } });
-  assert.equal(census.batched_instances, 3);
-  assert.equal(census.batched_capacity, 16);
+  assertFields(census, { batched_instances: 3, batched_capacity: 16, lights: 3 });
+  assert.deepEqual(census.shadow_lights, [
+    { name: "DirectionalLight", map: 512, visible: true },
+    { name: "Headlamp", map: 1024, visible: false },
+  ]);
 }
 
-console.log("Prop batching checks passed.");
 process.exit(0);

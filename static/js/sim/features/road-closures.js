@@ -209,9 +209,13 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.id === "stop_for_closure" && snap.road_closed?.on_route)
-        return `clear, stops ${Math.max(0, r1(snap.road_closed.bumper_to_stop_m - c.sim.progress_m))} m short of where the car waits for a detour round the closed road`;
+        return stopOutcome(
+          c,
+          snap.road_closed.bumper_to_stop_m,
+          "where the car waits for a detour round the closed road",
+        );
       return null;
     },
   },

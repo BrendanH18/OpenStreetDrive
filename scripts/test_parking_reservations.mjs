@@ -1,38 +1,25 @@
 // Reservations made by the other free-drive features must be safe for traffic's parking planner.
 // Run with Node 22: node --experimental-default-type=module scripts/test_parking_reservations.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { freeStretches } = await import("../static/js/sim/parallel-park.js");
-const { parkerPlan } = await import("../static/js/sim/parkers.js");
-const { cloneState } = await import("../static/js/lab/recorder.js");
+import assert, { near } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { parkingStreet } from "../static/tests/straight-roads.js";
+import { pointAt, headingAt, projectPoint } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, CAR } from "../static/js/sim/vehicle.js";
+import { ParkedCars, reserveSlot } from "../static/js/sim/parking.js";
+import { freeStretches } from "../static/js/sim/parallel-park.js";
+import { parkerPlan } from "../static/js/sim/parkers.js";
+import { cloneState } from "../static/js/lab/recorder.js";
 
-const root = new URL("../data/maps/", import.meta.url),
-  key = "623b012bc8b5";
-const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-for (const name of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-  "bridges",
-]) {
-  const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-  if (url) pack[name] = JSON.parse(fs.readFileSync(url));
+function driver(fleet, lane, s) {
+  const n = new Vehicle(...pointAt(lane.pts, lane.cum, s), headingAt(lane.pts, lane.cum, s), 5);
+  n.path = new NpcPath(fleet.map, fleet.random);
+  n.path.start(lane.edge, lane.idx, s);
+  return n;
 }
-const map = new MapData(pack);
-const { ParkedCars } = await import("../static/js/sim/parking.js");
+
+const map = fixtureMap(names.kitsilano);
 const parked = new ParkedCars(map, { density: 0 });
 const moved = new Vehicle(0, 0);
 parked.add(moved);
@@ -43,7 +30,6 @@ assert.equal(parked.added.length, 1);
 assert.equal(parked.remove(moved), true);
 parked.add(moved);
 assert.equal(parked.near(moved.x, moved.y, 5).length, 1);
-console.log("✓ a moved parked car cannot be added twice and can be added again after removal");
 
 // Original failure: a driveway reserved a bay with "driveway", and taken() read its vehicle spec.
 // This is the world combination used by free drives, not a hand-written reservation fixture.
@@ -55,12 +41,8 @@ let planned = 0;
 for (const id of new Set(reserved.map((s) => s.edge))) {
   const edge = map.edges.get(id),
     lane = map.lane(id, edge.lanes - 1);
-  const p = pointAt(lane.pts, lane.cum, 2),
-    n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, 2), 5);
-  n.path = new NpcPath(map, fleet.random);
-  n.path.start(id, lane.idx, 2);
   const spaces = freeStretches(world, edge, CAR);
-  const plan = parkerPlan(world, n);
+  const plan = parkerPlan(world, driver(fleet, lane, 2));
   if (plan) planned++;
   for (const slot of reserved.filter((s) => s.edge === id)) {
     const r = slot.reserved;
@@ -81,7 +63,6 @@ for (const id of new Set(reserved.map((s) => s.edge))) {
 assert.equal(planned > 0, true, "traffic can still find parking on blocks with driveways");
 console.log(`✓ traffic parking plans around ${reserved.length} driveway reservations without throwing`);
 
-const { reserveSlot } = await import("../static/js/sim/parking.js");
 const slot = world.parked.slots.find((s) => s.curb === "right" && !s.occupant && !s.reserved);
 assert.equal(!!slot, true);
 const edge = map.edges.get(slot.edge),
@@ -91,26 +72,49 @@ reserveSlot(map, slot, owner);
 assert.equal(slot.reserved.owner === owner, true);
 assert.equal(slot.reserved.sFrom, s - owner.spec.rearOverhang - 0.5);
 assert.equal(slot.reserved.sTo, s - owner.spec.rearOverhang + owner.spec.length + 0.5);
-console.log("✓ vehicle reservations keep their previous bumper clearance");
-
-// A reservation's span belongs to the bay's own direction, including opposite-side work-zone bays.
-// The owner need not be a vehicle; readers never infer dimensions from its identity.
-const plain = new World(map, { seed: 21, pedestrians: 0, parked: 0 });
-plain.parked.slots.push(slot);
-reserveSlot(map, slot, { id: "kerb-work" }, { sFrom: 0, sTo: edge.length });
-assert.equal(freeStretches(plain, edge, CAR).length, 0);
-reserveSlot(map, slot, plain.ego, { sFrom: 0, sTo: edge.length });
-assert.equal(freeStretches(plain, edge, CAR).length > 0, true, "the car ignores its own parking reservation");
-plain.park = { slots: [slot] };
-plain.resetContactHistory();
-assert.equal(slot.reserved, null, "moving the car releases its own bays");
-console.log("✓ explicit kerb spans block other drivers and release for their owner");
 
 // Checkpoint cloning keeps owner and slot identity together, so release still finds the restored car.
-reserveSlot(map, slot, owner);
 const copy = cloneState({ slot, owner });
 assert.equal(copy.slot.reserved.owner === copy.owner, true);
 assert.equal(copy.owner === owner, false);
 assert.deepEqual([copy.slot.reserved.sFrom, copy.slot.reserved.sTo], [slot.reserved.sFrom, slot.reserved.sTo]);
-console.log("✓ checkpoint copies preserve reservation ownership and span");
+
+// On the open eastbound twin s is x. Measured along the closed lane it would be 220 - x.
+const { MAP } = parkingStreet();
+const street = new World(MAP, { pedestrians: 0, parked: 0 });
+street.parked.spawn(21, 0);
+const zone = street.workZones.place({ closed: "out", open: "in", a: 90 });
+const bay = zone.bays.find((b) => b.edge === zone.open && b.x > 70 && b.x < 90);
+assert.ok(bay?.reserved?.owner === zone.closure);
+const rear = bay.x - zone.closure.spec.rearOverhang;
+near(bay.reserved.sFrom, rear - 0.5);
+near(bay.reserved.sTo, rear + zone.closure.spec.length + 0.5);
+street.workZones.retire(zone);
+assert.equal(bay.reserved, null);
+
+// The owner need not be a vehicle. Only the owner can use the reserved kerb.
+const open = MAP.edges.get(bay.edge);
+const span = { sFrom: 0, sTo: open.length };
+reserveSlot(MAP, bay, { id: "kerb-work" }, span);
+assert.equal(freeStretches(street, open, CAR).length, 0);
+reserveSlot(MAP, bay, street.ego, span);
+assert.ok(freeStretches(street, open, CAR).length > 0, "the car ignores its own parking reservation");
+street.park = { slots: [bay] };
+street.resetContactHistory();
+assert.equal(bay.reserved, null, "moving the car releases its own bays");
+
+// The driver has only this bay 35 m ahead. A manually parked ego has no reservation.
+street.parked.slots = [bay];
+const traffic = new NpcFleet(street, { count: 0, bikes: 0 });
+const car = driver(traffic, MAP.lane(bay.edge, 0), bay.x - 35);
+traffic.vehicles.push(car);
+Object.assign(street.ego, { y: bay.y, psi: bay.psi, v: 0 });
+for (const gap of [0, 13]) {
+  street.ego.x = bay.x + gap;
+  assert.ok(traffic.maybePark() === null);
+  assert.ok(!bay.reserved && !car.parking && !car.signal, `ego ${gap} m from the bay`);
+}
+street.ego.x = bay.x + 13.1;
+assert.ok(traffic.maybePark() === car && bay.reserved?.owner === car && car.parking?.slot === bay);
+assert.equal(car.signal, "right");
 process.exit(0);

@@ -1,57 +1,19 @@
-// Contraflow cyclists on a street too narrow to pass them (sim/contraflow.js): Rue Caron, Québec City,
-// a one-way 3.2 m wide with a painted contraflow lane, across Boulevard Charest Est at sig15. The
-// merged-tree city run (Québec seed 1, s1-1) deadlocked there: a car turning in from Charest stopped in
-// the junction for a rider held at its line, a police officer could not end the all-stop with it in the
-// box, and later a rider stood nose to nose with the driven car, stopped 0.1 m short of where it meant
-// to move over. Checks:
-// - traffic turning into the street with a rider standing in its mouth waits at its own signal line
-//   (out of the box), the room it has measured on the narrow street, not the wide one it comes from;
-// - a rider held at its line with a vehicle standing face to face in its way rides off out of the car's
-//   sight (as when held up anywhere else);
-// - a rider squeezes by a vehicle standing face to face along the kerb, never touching it.
-// node --experimental-default-type=module scripts/test_contraflow_narrow.mjs
+// Québec City s1-1, Rue Caron at sig15. A 3.2 m street left a driver and a contraflow cyclist waiting
+// for each other at the kerb.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { trafficYield } = await import("../static/js/sim/contraflow.js");
-const { placeOfficer } = await import("../static/js/sim/traffic-officer.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { rng } = await import("../static/js/common.js");
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { pointAt, headingAt, projectPoint } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, CAR, BIKE } from "../static/js/sim/vehicle.js";
+import { setWeather } from "../static/js/sim/weather.js";
+import { trafficYield } from "../static/js/sim/contraflow.js";
+import { placeOfficer } from "../static/js/sim/traffic-officer.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { rng } from "../static/js/common.js";
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-function loadMap(key) {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-}
-const QC = loadMap("8e99888cb743");
+const QC = fixtureMap(names.quebec_city);
 // Charest Est (e560, signal sig15, group A) into Rue Caron (e549, contraflow); Caron's other block (e746,
 // group B) beyond the junction.
 const CHAREST = "e560",
@@ -113,13 +75,9 @@ await test("traffic turning in waits at its own signal line for a rider standing
   ]) {
     const d = trafficCar(front, v),
       y = trafficYield(w, d, front);
-    const line = lineOf(d.path, CHAREST),
-      caron = d.path.edges.find((g) => g.id === CARON).sStart;
-    assert.ok(y && y.hold !== null, `a hold from ${front} m`);
-    assert.ok(
-      y.hold <= line + 0.01,
-      `waits at the line (${line.toFixed(1)}), not at ${y.hold.toFixed(1)} past Caron's start ${caron.toFixed(1)}`,
-    );
+    const line = lineOf(d.path, CHAREST);
+    assert.ok(y?.hold > front, `hold ${y?.hold} must be ahead of the bumper at ${front} m`);
+    assert.ok(y.hold <= line + 0.01, `hold ${y.hold} must be at or before the signal line at ${line} m`);
     // (the room is the narrow street's: on Charest the car could move over far further)
     assert.ok(y.shift <= 0.5, `moves over ${y.shift.toFixed(2)} m at most`);
   }
@@ -132,9 +90,8 @@ await test("traffic already past where it could stop short of the junction still
   const d = trafficCar(112, 4),
     y = trafficYield(w, d, 112);
   assert.ok(y && y.hold !== null && y.hold > 112, "a hold ahead of it");
-  const [rx, ry] = n.path.pointAt(n.path.s);
-  const [hx, hy] = d.path.pointAt(y.hold);
-  assert.ok(Math.hypot(rx - hx, ry - hy) > 2, "short of the rider");
+  const conflict = projectPoint(d.path.pts, d.path.cum, n.front).s;
+  assert.ok(conflict - y.hold > 2, `hold ${y.hold} must be over 2 m short of the rider's front at ${conflict}`);
 });
 
 await test("a rider held at its line, a car standing face to face in its way, rides off out of the car's sight", () => {
@@ -181,7 +138,7 @@ await test("a rider squeezes by the driven car standing face to face, short of m
 });
 
 await test("a rider can use the remaining asphalt beside a stationary car centred on 81 Avenue NW", () => {
-  const map = loadMap("3e794edbefcb");
+  const map = fixtureMap(names.edmonton);
   const lane = map.lane("e261", 0);
   for (const [start, speed, obstruction, shouldPass, carAt = 100] of [
     [110, 2, null, true],
@@ -278,5 +235,4 @@ await test("a rider can use the remaining asphalt beside a stationary car centre
   }
 });
 
-console.log(`${checks} checks passed`);
 process.exit(0);

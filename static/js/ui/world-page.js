@@ -30,7 +30,6 @@ export const TIME_STEP_MIN = 5;
 // While the sky is dragged the street follows this often at most.
 const LIVE_MS = 120;
 
-// The words for an hour: the preset at that very time, or the part of the day it falls in.
 export function dayPart(hour) {
   const h24 = ((hour % 24) + 24) % 24;
   if (h24 < 5 || h24 >= 21) return "night";

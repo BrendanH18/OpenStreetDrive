@@ -1,6 +1,7 @@
 // Scene-graph captures for a renderer refactor (docs/feature-interface.md, "Running the render comparison").
 // Run `capture` in each source tree and `compare` the two files: every scene object, transform, geometry
 // buffer and material setting the feature adapter draws has to match, in the same order.
+// When copying this script into an older checkout, copy render_digest.mjs into its scripts/ directory too.
 //
 //   node --experimental-default-type=module scripts/render_parity.mjs capture OUT.json [--only ID,...]
 //   node --experimental-default-type=module scripts/render_parity.mjs compare BEFORE.json AFTER.json
@@ -10,6 +11,7 @@
 // `--multi-draw` (with capture or detail) builds the scenes as a browser with WEBGL_multi_draw draws
 // them: parked cars and moving traffic in BatchedMesh batches (render/batching.js), whose instance
 // matrices, colours, shapes and visibility the digest then covers. Compare captures made the same way.
+// `--legacy-digest` reproduces the earlier capture and detail hashes without layers, draw ranges or material switches.
 //
 // `notices` drives the same scenes for 25 seconds and checks, ten times a second, that the HUD notices
 // the records announce (emergency vehicles, buses, school buses, streetcars, level crossings, parking,
@@ -22,23 +24,53 @@
 // in snow, and Toronto), drawn the same way.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import "./render_actor_test_support.mjs";
 
-const [mode, ...args] = process.argv.slice(2);
+// The drive runner's MessageChannel stays open. Drain queued output before forcing the process to exit.
+async function finish(code, error) {
+  const stream = error ? process.stderr : process.stdout;
+  await new Promise((resolve) => stream.write(error ? `${error}\n` : "", resolve));
+  process.exit(code);
+}
+
+const [mode, ...argv] = process.argv.slice(2);
 const USAGE =
-  "Usage: render_parity.mjs capture OUT.json [--only ID,...] | compare BEFORE AFTER | detail ID | notices [--only ID,...]";
+  "Usage: render_parity.mjs capture OUT.json [--only ID,...] | compare BEFORE AFTER | " +
+  "detail ID | notices [--only ID,...]\n" +
+  "Capture and detail also take --multi-draw and --legacy-digest.";
 if (mode === "--help" || mode === "-h") {
   console.log(USAGE);
-  process.exit(0);
+  await finish(0);
 }
-const option = (name) => {
-  const i = args.indexOf(name);
-  return i < 0 ? null : args[i + 1];
-};
+let parsed;
+try {
+  parsed = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      only: { type: "string", multiple: true },
+      "multi-draw": { type: "boolean" },
+      "legacy-digest": { type: "boolean" },
+    },
+  });
+} catch (error) {
+  await finish(2, `${error.message}\n${USAGE}`);
+}
+const { positionals: args, values } = parsed;
+const drawing = mode === "capture" || mode === "detail";
+const arity = { capture: 1, detail: 1, notices: 0, compare: 2 };
+if (
+  args.length !== arity[mode] ||
+  (values.only && mode !== "capture" && mode !== "notices") ||
+  (!drawing && (values["multi-draw"] || values["legacy-digest"]))
+)
+  await finish(2, USAGE);
 
 if (mode === "compare") {
   const [before, after] = args.map((file) => JSON.parse(readFileSync(file, "utf8")));
   const ids = [...new Set([...Object.keys(before.scenes), ...Object.keys(after.scenes)])];
+  if (!ids.length) await finish(1, "No scenes to compare");
   let frames = 0,
     objects = 0,
     different = 0;
@@ -51,9 +83,12 @@ if (mode === "compare") {
       console.log(
         `✗ ${id}: ${a?.error || b?.error || (at < 0 ? "a different number of frames" : `frame ${at} (${a.frames[at].label}) differs`)}`,
       );
-    } else if (a.error) {
+    } else if (a?.error) {
       different++;
       console.log(`✗ ${id}: both trees failed: ${a.error}`);
+    } else if (!a?.frames?.length) {
+      different++;
+      console.log(`✗ ${id}: no frames to compare`);
     } else {
       frames += a.frames.length;
       objects += a.frames.at(-1).objects;
@@ -62,15 +97,12 @@ if (mode === "compare") {
   console.log(
     `${ids.length - different}/${ids.length} scenes identical (${frames} frames, ${objects} objects in the last frame of each)`,
   );
-  process.exit(different ? 1 : 0);
-}
-if (mode !== "capture" && mode !== "detail" && mode !== "notices") {
-  console.error(USAGE);
-  process.exit(2);
+  await finish(different ? 1 : 0);
 }
 
 const THREE = await import("three");
-if (args.includes("--multi-draw")) (await import("../static/js/render/batching.js")).setMultiDraw(true);
+const { objectDigest } = await import("./render_digest.mjs");
+if (values["multi-draw"]) (await import("../static/js/render/batching.js")).setMultiDraw(true);
 const views = await import("../static/js/render/feature-views.js");
 const { mountActorViews, mountFeatureViews } = views;
 // (the scenery entry point was renamed when the views moved to their features)
@@ -96,76 +128,34 @@ const STEP = 1 / 60,
   DRAW_EVERY = 6,
   SECONDS = 6;
 
-function objectDigest(object, hash) {
-  const add = (value) => hash.update(JSON.stringify(value));
-  add([
-    object.name,
-    object.type,
-    object.children.length,
-    object.position.toArray(),
-    object.quaternion.toArray(),
-    object.scale.toArray(),
-    object.visible,
-    object.castShadow,
-    object.receiveShadow,
-    object.renderOrder,
-    object.intensity,
-    object.count,
-  ]);
-  if (object.geometry) {
-    for (const [name, attribute] of Object.entries(object.geometry.attributes)) {
-      add([name, attribute.itemSize, attribute.normalized]);
-      hash.update(Buffer.from(attribute.array.buffer, attribute.array.byteOffset, attribute.array.byteLength));
-    }
-    if (object.geometry.index) hash.update(Buffer.from(object.geometry.index.array.buffer));
-    add(object.geometry.groups);
-  }
-  if (object.instanceMatrix) hash.update(Buffer.from(object.instanceMatrix.array.buffer));
-  if (object.instanceColor) hash.update(Buffer.from(object.instanceColor.array.buffer));
-  if (object.isBatchedMesh) {
-    // Each instance's pose, colour, shape and visibility (a batch's buffers hold every shape).
-    const matrix = new THREE.Matrix4(),
-      color = new THREE.Color();
-    const instances = [];
-    for (let i = 0; i < object.instanceCount; i++) {
-      const visible = object.getVisibleAt(i);
-      instances.push([
-        visible,
-        visible ? object.getGeometryIdAt(i) : -1,
-        visible ? object.getMatrixAt(i, matrix).toArray() : null,
-        visible && object._colorsTexture ? object.getColorAt(i, color).getHex() : null,
-      ]);
-    }
-    add(instances);
-  }
-  for (const material of [object.material].flat().filter(Boolean)) {
-    add([
-      material.type,
-      material.color?.getHex(),
-      material.emissive?.getHex(),
-      material.emissiveIntensity,
-      material.roughness,
-      material.metalness,
-      material.visible,
-      material.opacity,
-      material.transparent,
-      material.depthWrite,
-      material.depthTest,
-      material.side,
-      material.polygonOffset,
-      material.polygonOffsetFactor,
-      material.polygonOffsetUnits,
-      material.map?.image?.trace,
-    ]);
-  }
-}
-
 function graphDigest(scene) {
   const hash = createHash("sha256");
   let objects = 0;
   scene.traverse((object) => {
     objects++;
     objectDigest(object, hash);
+    if (values["legacy-digest"]) return;
+    const range = object.geometry?.drawRange;
+    hash.update(JSON.stringify([object.layers.mask, range?.start, range?.count]));
+    for (const material of [object.material].flat().filter(Boolean)) {
+      hash.update(
+        JSON.stringify([
+          material.vertexColors,
+          material.alphaTest,
+          material.blending,
+          material.blendSrc,
+          material.blendDst,
+          material.blendEquation,
+          material.colorWrite,
+          material.depthFunc,
+          material.fog,
+          material.toneMapped,
+          material.flatShading,
+          material.wireframe,
+          material.forceSinglePass,
+        ]),
+      );
+    }
   });
   return { digest: hash.digest("hex"), objects };
 }
@@ -173,13 +163,8 @@ function graphDigest(scene) {
 // One line per object directly in the scene, for finding where two trees part.
 function graphDetail(scene) {
   return scene.children.map((child, i) => {
-    const hash = createHash("sha256");
-    let objects = 0;
-    child.traverse((object) => {
-      objects++;
-      objectDigest(object, hash);
-    });
-    return `${i} ${child.name || child.type} ${objects} ${hash.digest("hex").slice(0, 12)}`;
+    const { objects, digest } = graphDigest(child);
+    return `${i} ${child.name || child.type} ${objects} ${digest.slice(0, 12)}`;
   });
 }
 
@@ -390,13 +375,16 @@ async function notices(ctx, legacy, announce) {
     if (k % DRAW_EVERY) continue;
     frames++;
     for (const slot of ["first", "afterCrosswalk", "parking"]) {
+      const start = before.length;
       old[slot]();
       announce(slot, world, autopilot, {}, announced, hud, fleet);
-      if (before.length !== after.length || before.at(-1) !== after.at(-1))
-        return { frames, before, after, differs: `t=${world.t.toFixed(1)} at "${slot}"` };
+      for (let i = start; i < Math.max(before.length, after.length); i++) {
+        if (before[i] !== after[i])
+          return { frames, after, differs: `t=${world.t.toFixed(1)} at "${slot}": ${before[i]} / ${after[i]}` };
+      }
     }
   }
-  return { frames, before, after, differs: null };
+  return { frames, after, differs: null };
 }
 
 const scenes = [
@@ -425,20 +413,23 @@ const scenes = [
   })),
 ];
 
-const only = mode === "detail" ? [args[0]] : option("--only")?.split(",");
+const only = mode === "detail" ? args : values.only?.flatMap((list) => list.split(",").map((id) => id.trim()));
+const selected = only ? scenes.filter((scene) => only.includes(scene.id)) : scenes;
+const unknown = only?.filter((id) => !selected.some((scene) => scene.id === id));
+if (unknown?.length) await finish(2, `Unknown scene IDs: ${JSON.stringify(unknown)}`);
+if (!selected.length) await finish(2, "No scenes selected");
 if (mode === "notices") {
   const { announceFeatureNotices } = await import("../static/js/sim/features/index.js");
   const legacy = await legacyNotices();
   const shown = new Map();
   let frames = 0,
     different = 0;
-  for (const scene of scenes) {
-    if (only && !only.includes(scene.id)) continue;
+  for (const scene of selected) {
     const result = await notices(scene.build(), legacy, announceFeatureNotices);
     frames += result.frames;
     if (result.differs) {
       different++;
-      console.log(`✗ ${scene.id}: ${result.differs}: ${result.before.at(-1)} / ${result.after.at(-1)}`);
+      console.log(`✗ ${scene.id}: ${result.differs}`);
     }
     for (const badge of result.after) shown.set(badge, (shown.get(badge) ?? 0) + 1);
   }
@@ -446,11 +437,10 @@ if (mode === "notices") {
   console.log(
     `${different ? `${different} scenes differ` : "every scene's notices match"} (${frames} frames, ${[...shown.values()].reduce((a, b) => a + b, 0)} badges of ${shown.size} kinds)`,
   );
-  process.exit(different ? 1 : 0);
+  await finish(different ? 1 : 0);
 }
 const out = { node: process.version, scenes: {} };
-for (const scene of scenes) {
-  if (only && !only.includes(scene.id)) continue;
+for (const scene of selected) {
   try {
     const { frames, details } = await drive(scene.build(), scene.conditions);
     out.scenes[scene.id] = { frames };
@@ -467,4 +457,4 @@ for (const scene of scenes) {
   }
 }
 if (mode === "capture") writeFileSync(args[0], JSON.stringify(out));
-process.exit(0);
+await finish(0);

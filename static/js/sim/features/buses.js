@@ -74,18 +74,12 @@ class Buses extends TransitRuns {
       signal,
       target = 0;
     if (t.phase === "drive") {
-      let stop = t.stops[t.next],
-        at = stop ? this.stopOnPath(n, stop, front) : null;
-      // (one it has passed, or whose street is behind it, is skipped)
-      while (stop && (at === null || at - front < -2)) {
-        stop = t.stops[++t.next];
-        at = stop ? this.stopOnPath(n, stop, front) : null;
-      }
+      const { stop, at } = this.nextStop(n, front);
       if (stop && at - front < BUS_SIGNAL_M) {
         // in to the curb where nothing is parked in the bus zone (a car parked there all the same: in its
         // lane)
         const se = this.map.edges.get(stop.edge),
-          lane = n.path.edges.find((x) => x.id === stop.edge)?.lane ?? se.lanes - 1;
+          lane = this.runEdge(n, stop.k)?.lane ?? se.lanes - 1;
         const free = this.fleet
           .parkedAlong(se)
           .every(([a, b]) => b < stop.front - BUS.length - 2 || a > stop.front + 1);
@@ -157,6 +151,20 @@ class Buses extends TransitRuns {
   }
 }
 
+// A manual driver can see the signal between snapshots. Record the planner's 3 m/s² decision
+// at first sight, even when the audit observes it first. The HUD only reads it.
+function owesBus(world, key, room, remember = true) {
+  const prior = world.busYields?.get(key);
+  if (prior !== undefined) return prior;
+  const owed = canStopFor(world.ego.v, room);
+  if (remember) {
+    const yields = (world.busYields ||= new Map());
+    if (yields.size > 20) yields.delete(yields.keys().next().value);
+    yields.set(key, owed);
+  }
+  return owed;
+}
+
 // (see AUDIT_BUS_MOVING_MPS)
 function auditBuses(world) {
   const ego = world.ego;
@@ -169,11 +177,13 @@ function auditBuses(world) {
     // (it owes the bus the right of way if it was behind it when it first saw it signal, and could stop
     // then; until it sees it, nothing is decided)
     if (!rec) {
-      if (!world.visibility.sees(ego, bus)) continue;
+      if (!world.sees(ego, bus)) continue;
+      const room = r.behind_m - BUS_YIELD_GAP_M;
+      if (r.behind_m > 0) owesBus(world, key, room);
       world.busCalls.set(
         key,
         (rec = {
-          owed: r.behind_m > 0 && r.behind_m - BUS_YIELD_GAP_M >= Math.max(0, ego.v) ** 2 / (2 * AUDIT_BUS_DECEL),
+          owed: r.behind_m > 0 && room >= Math.max(0, ego.v) ** 2 / (2 * AUDIT_BUS_DECEL),
           counted: false,
         }),
       );
@@ -196,17 +206,12 @@ function auditBuses(world) {
 // pulls out, and remembered in `world.busYields`.
 function busPullingOut(world, frontS, visible) {
   let best = null;
-  world.busYields ||= new Map();
   for (const bus of world.npcs) {
     if (!isBus(bus) || !visible.includes(bus)) continue;
     const y = busYield(world.ego, bus);
     if (!y) continue;
     const key = `${bus.id}:${bus.transit.departures}`;
-    if (!world.busYields.has(key)) {
-      if (world.busYields.size > 20) world.busYields.delete(world.busYields.keys().next().value);
-      world.busYields.set(key, canStopFor(world.ego.v, y.stop_m));
-    }
-    if (!world.busYields.get(key)) continue;
+    if (!owesBus(world, key, y.stop_m)) continue;
     if (!best || y.stop_m < best.bumper_to_stop_m)
       best = {
         id: bus.id,
@@ -230,7 +235,10 @@ export default {
     duration: 2500,
     style: "safety",
     read(world, _autopilot, _views, _previous, fleet) {
-      const bus = fleet?.buses?.list.find((b) => busYield(world.ego, b) && world.visibility.sees(world.ego, b));
+      const bus = fleet?.buses?.list.find((b) => {
+        const y = busYield(world.ego, b);
+        return y && world.sees(world.ego, b) && owesBus(world, `${b.id}:${b.transit.departures}`, y.stop_m, false);
+      });
       return bus
         ? {
             key: `${bus.id}:${bus.transit.departures}`,
@@ -310,6 +318,7 @@ export default {
   },
 
   audit: { at: "buses", run: auditBuses },
+  resetContact: (world) => world.busYields?.clear(),
 
   sense: {
     at: "buses",
@@ -384,10 +393,8 @@ export default {
   },
   outcome: {
     at: "ids",
-    run: (c, snap) =>
-      c.id === "yield_to_bus" && snap.bus
-        ? `clear, stops ${Math.max(0, r1(snap.bus.bumper_to_stop_m - c.sim.progress_m))} m behind the bus`
-        : null,
+    run: (c, snap, stopOutcome) =>
+      c.id === "yield_to_bus" && snap.bus ? stopOutcome(c, snap.bus.gap_m, "the bus's current position") : null,
   },
   clause: {
     at: "buses",

@@ -111,12 +111,8 @@ for (const [id, props, slot, expected] of [
   ["stop_for_crossing_guard", {}, "feature_stops_", -6],
   ["slow_for_ball", {}, "feature_", -4],
   ["keep", { roadside_stop: { other_lane: true, adjacent_delta: 0 } }, "feature_before_passing_", 6],
-]) {
-  const { terms } = rules.explain({ ...clear, ...props }, [candidate(id, { law: { lane: 0 } })]).scores[0];
-  const [key] = Object.keys(terms).filter((term) => term.startsWith(slot));
-  assert.ok(key);
-  assert.equal(terms[key], expected);
-}
+])
+  assert.equal(featureTerm(candidate(id, { law: { lane: 0 } }), props, slot), expected, id);
 
 for (const [reason, props] of [
   ["red", { intersection: { ...yellow, signal: "red" } }],
@@ -260,5 +256,3 @@ assert.equal(buildQuestions(clear, [keep]).local.motion.local, true);
 assert.equal(buildQuestions(clear, []).local.vector, undefined);
 const advisory = { ...keep, id: "advisory", flagged: true, reject: "runs_red" };
 assert.match(buildQuestions(clear, [keep, advisory], { track: "open" }).questions.vector.criteria.advisory, /flagged:/);
-
-console.log("Planning policy explanations and regressions passed.");

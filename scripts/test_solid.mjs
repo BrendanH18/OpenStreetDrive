@@ -1,6 +1,3 @@
-// Shapes made without Three.js (render/solid.js, render/hex-light.js) against Three.js itself, bit for bit: each
-// geometry, the moves made of them, several merged into one, and colours. A worker makes a street's cars and people
-// of these (render/shape-makers.js), so any difference would show as a car or a coat that depends on who made it.
 import assert from "./safe_assert.mjs";
 import "./k2_render_world_env.mjs";
 
@@ -70,11 +67,14 @@ for (const [name, [solid, geometry]] of Object.entries(shapes))
   for (const [move, [ours, theirs]] of Object.entries(moves))
     matches(ours(solid()), theirs(geometry()), `${name}, ${move}`);
 
-// Faces turned inside out, and a clone that shares nothing with what it was made of.
+// Faces turned inside out on a clone with its own writable buffers.
 {
   const solid = shapes.sphere[0]();
-  const { index } = solid.clone();
+  const { index } = solid;
   const copy = solid.clone().invert();
+  for (const [name, array] of Object.entries(solid.attributes))
+    assert.ok(copy.attributes[name].buffer !== array.buffer, `independent ${name}`);
+  assert.ok(copy.index.buffer !== index.buffer, "independent index");
   matches(solid, shapes.sphere[1](), "a clone's change leaves the first alone");
   for (let i = 0; i < index.length; i += 3)
     assert.ok(copy.index[i + 1] === index[i + 2] && copy.index[i + 2] === index[i + 1], "each face is wound back");
@@ -115,6 +115,12 @@ for (const grouped of [false, true])
   solid.parts = { lid: [{ start: 0, count: 24 }] };
   const geometry = geometryOf(solid);
   matches(solid, geometry, "as a geometry");
+  const box = shapes.box[1]();
+  for (const [name, expected] of Object.entries({ ...box.attributes, index: box.index })) {
+    const actual = name === "index" ? geometry.index : geometry.attributes[name];
+    assert.equal(actual.itemSize, expected.itemSize, name);
+    assert.equal(actual.count, expected.count, name);
+  }
   assert.ok(geometry.attributes.position.array === solid.attributes.position, "the very same array");
   assert.ok(geometry.userData.shaded && geometry.userData.parts === solid.parts);
 }

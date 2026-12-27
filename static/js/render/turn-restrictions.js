@@ -4,7 +4,9 @@ import { pointAt, headingAt } from "../map/mapdata.js";
 import { textureAnisotropy } from "./textures.js";
 // Render-only regulatory signs, raised above the ground. A ban that applies only at certain times has a
 // plate under it with its hours and days, as on the street ("7:00-9:00 MON-FRI").
-const STEP = 1.3; // (signs on one approach stack this far apart, room for an hours plate under each)
+const STEP = 1.3; // minimum distance between sign centres on one post
+const PLATE_HEIGHT = 0.28,
+  PLATE_STEP = PLATE_HEIGHT + 0.02;
 const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 const clockText = (m) => `${m >= 1440 ? 24 : Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, "0")}`;
 function hoursText(c) {
@@ -20,9 +22,7 @@ function hoursText(c) {
           : d.map((x) => DAYS[x]).join(" ");
   return `${clockText(c.start)}-${clockText(c.end)}${days ? ` ${days}` : ""}`;
 }
-function drawHoursPlate(c, condition, x, y) {
-  c.fillStyle = "white";
-  c.fillRect(x, y, 256, 80);
+function drawHoursPlate(c, { text, except }, x, y) {
   c.strokeStyle = "black";
   c.lineWidth = 4;
   c.strokeRect(x + 3, y + 3, 250, 74);
@@ -30,7 +30,8 @@ function drawHoursPlate(c, condition, x, y) {
   c.font = "bold 30px sans-serif";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.fillText(hoursText(condition), x + 128, y + 42, 236);
+  if (except) c.fillText("EXCEPT", x + 128, y + 25, 236);
+  c.fillText(text, x + 128, y + (except ? 56 : 42), 236);
 }
 // The arrow, drawn as strokes (fonts often lack the arrow glyphs): straight on, a left or right turn, or a U-turn.
 function drawArrow(c, kind) {
@@ -76,8 +77,6 @@ function drawSign(c, kind, x, y, height) {
   const onRed = kind.endsWith("_on_red");
   c.save();
   c.translate(x, y);
-  c.fillStyle = "white";
-  c.fillRect(0, 0, 128, height);
   c.strokeStyle = "black";
   c.lineWidth = 4;
   c.strokeRect(3, 3, 122, height - 6);
@@ -123,13 +122,12 @@ class AtlasPacker {
       page.row = 0;
     }
     if (!page || page.y + ch > ATLAS_H_MAX) {
-      page = { x: 0, y: 0, row: 0, cells: [] };
+      page = { x: 0, y: 0, row: 0 };
       this.pages.push(page);
     }
     const cell = { page: this.pages.length - 1, x: page.x + PAD, y: page.y + PAD, w, h };
     page.x += cw;
     page.row = Math.max(page.row, ch);
-    page.cells.push(cell);
     return cell;
   }
 }
@@ -145,45 +143,53 @@ export function buildRestrictions(map, records = map.restrictions) {
   const poles = [];
   const o = new THREE.Object3D();
   for (const r of records) {
-    const key = `${r.from}:${r.kind}:${r.condition ? hoursText(r.condition) : ""}`;
+    const e = map.edges.get(r.from);
+    if (!e) continue;
+    const plates = [...new Set((r.suppressed_conditions ?? []).map(hoursText))]
+      .sort()
+      .map((text) => ({ text, except: true }));
+    if (r.condition) plates.unshift({ text: hoursText(r.condition) });
+    const key = JSON.stringify([r.from, r.kind, plates]);
     if (drawn.has(key)) continue;
     drawn.add(key);
-    const level = stacked.get(r.from) || 0;
-    stacked.set(r.from, level + 1);
-    const e = map.edges.get(r.from),
-      s = Math.max(0, e.length - 15);
+    const s = Math.max(0, e.length - 15);
     const p = pointAt(e.pts, e.cum, s),
       h = headingAt(e.pts, e.cum, s);
     const onRed = r.kind.endsWith("_on_red");
-    const height = onRed ? 180 : 128;
+    const height = onRed ? 1.27 : 0.9,
+      pixels = onRed ? 180 : 128;
+    const firstPlate = onRed ? 0.8 : 0.6,
+      extra = Math.max(0, plates.length - 1) * PLATE_STEP,
+      below = plates.length ? firstPlate + extra + PLATE_HEIGHT / 2 : height / 2;
+    const previous = stacked.get(r.from);
+    const signY = previous ? Math.max(previous.y + STEP, previous.top + 0.03 + below) : 2.6 + extra;
+    stacked.set(r.from, { y: signY, top: signY + height / 2 });
     const right = (e.asphalt?.[1] || e.width / 2) + 0.8;
     // (facing the traffic coming up to it, just in front of its pole)
     const x = p[0] + Math.sin(h) * right,
       z = -p[1] + Math.cos(h) * right;
-    o.position.set(x - Math.cos(h) * 0.06, 2.6 + level * STEP, z + Math.sin(h) * 0.06);
+    o.position.set(x - Math.cos(h) * 0.06, signY, z + Math.sin(h) * 0.06);
     o.rotation.set(0, h - Math.PI / 2, 0);
     o.updateMatrix();
     const kind = r.kind;
     faces.push({
-      cell: packer.place(128, height),
+      cell: packer.place(128, pixels),
       width: 0.9,
-      height: onRed ? 1.27 : 0.9,
+      height,
       matrix: o.matrix.clone(),
-      draw: (c, cx, cy) => drawSign(c, kind, cx, cy, height),
+      draw: (c, cx, cy) => drawSign(c, kind, cx, cy, pixels),
     });
-    const signY = o.position.y;
-    const tall = level ? STEP : 2.6; // (each sign above the first carries the pole up another STEP)
+    const tall = signY - (previous?.y ?? 0);
     poles.push(new THREE.CylinderGeometry(0.035, 0.035, tall, 6).translate(x, signY - tall / 2, z));
-    if (r.condition) {
-      const condition = r.condition;
-      o.position.y -= onRed ? 0.8 : 0.6;
+    for (const [i, plate] of plates.entries()) {
+      o.position.y = signY - firstPlate - i * PLATE_STEP;
       o.updateMatrix();
       faces.push({
         cell: packer.place(256, 80),
         width: 0.9,
-        height: 0.28,
+        height: PLATE_HEIGHT,
         matrix: o.matrix.clone(),
-        draw: (c, cx, cy) => drawHoursPlate(c, condition, cx, cy),
+        draw: (c, cx, cy) => drawHoursPlate(c, plate, cx, cy),
       });
     }
   }
@@ -212,6 +218,7 @@ export function buildRestrictions(map, records = map.restrictions) {
     }
     // (filtered like the street-name plates, so a sign seen at a slant stays legible)
     const atlas = new THREE.CanvasTexture(canvas);
+    atlas.colorSpace = THREE.SRGBColorSpace;
     atlas.anisotropy = Math.min(8, textureAnisotropy());
     const mesh = new THREE.Mesh(
       mergeGeometries(geometries),

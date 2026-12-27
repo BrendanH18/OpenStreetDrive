@@ -6,7 +6,7 @@
 import { atOnce } from "../slices.js";
 import { LEAF_CUTOFF, cutoutLevels } from "./cutout.js";
 import { FACADE_STYLES, facadeFields } from "./facades.js";
-import { clamp255, hash, normalMapData, paintPixels, smoothstep, tileNoise, tileValues } from "./noise.js";
+import { hash, normalMapData, paintPixels, smoothstep, tileNoise, tileValues } from "./noise.js";
 import {
   asphaltPixels,
   asphaltSurfaceData,
@@ -44,7 +44,7 @@ export function grassPixels() {
       r += 40 * k;
       g += 16 * k;
     }
-    return [clamp255(r), clamp255(g), clamp255(b)];
+    return [r, g, b];
   });
 }
 
@@ -252,8 +252,6 @@ export function facadeDetailData(style, size = 256) {
         shade[i] = mortar ? 1.18 : (0.72 + 0.44 * tone) * (0.86 + 0.24 * n) * (0.95 + 0.1 * hash(x, y, 114));
         rough[i] = mortar ? 1 : 0.94;
       } else if (style === "curtain") {
-        height[i] = 0;
-        shade[i] = 1;
         rough[i] = 0.3;
       } else {
         const n = render(x, y);

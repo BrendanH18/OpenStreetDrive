@@ -1,6 +1,8 @@
 // What a route asks of its driver, before setting off: how long it takes, how hard it is and why. Read
 // from the route as it is driven (map/route.js: its turns, signs and lights), by Explore's planner.
 
+import { crossingOnPath, railIndex } from "../sim/rail.js";
+
 const LEVELS = Object.freeze([
   { level: "easy", label: "Easy", below: 4 },
   { level: "medium", label: "Medium", below: 9 },
@@ -20,8 +22,8 @@ export function routeFacts(route) {
     yields: 0,
     giveWay: 0,
     leftsAcross: 0,
-    zones: 0,
-    railway: 0,
+    zones: route.zoneMarks.length,
+    railway: railIndex(route.map).crossings.filter((crossing) => crossingOnPath(route.pts, route.cum, crossing)).length,
   };
   for (const { control, turn } of route.controls) {
     const lit = control.type === "signal";
@@ -33,11 +35,6 @@ export function routeFacts(route) {
     else if (control.rule === "equal") facts.giveWay++;
     if (turn === "left" && !lit && !control.all_way) facts.leftsAcross++;
   }
-  const edges = new Set(route.edges);
-  const zones = route.map.zoneSpans;
-  for (const edge of edges) if (zones?.get?.(edge)?.length) facts.zones++;
-  const tracks = route.map.rail?.crossings ?? [];
-  facts.railway = tracks.filter((crossing) => edges.has(crossing.edge)).length;
   return facts;
 }
 
@@ -63,7 +60,8 @@ export function routeDifficulty(facts) {
     .sort((a, b) => b[0] - a[0])
     .slice(0, 2)
     .map(([, reason]) => reason);
-  return { level, label, score, reasons: reasons.length ? reasons : ["Straight along quiet streets"] };
+  if (!reasons.length) reasons.push(facts.turns ? count(facts.turns, "turn") : "Straight along quiet streets");
+  return { level, label, score, reasons };
 }
 
 // Minutes at a careful pace: the limits on the way, and a wait at each light and stop.

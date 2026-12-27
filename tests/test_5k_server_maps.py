@@ -1,7 +1,5 @@
 """Map API validation, offline cache lifecycle and route suggestion checks."""
 
-from __future__ import annotations
-
 import json
 import math
 import shutil
@@ -11,13 +9,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-import helpers  # noqa: F401
+import helpers
+from test_map_tools import BBOX, NEW_OSM, STALE_RESTRICTIONS
 
 import server
 from jev import drives, maps
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm import fetch, parse
-from jev.osm.pack import synthetic_pack
+from jev.osm.cache import write_json
+from jev.osm.pack import load_pack, pack_path, synthetic_pack
+from jev.osm.restrictions import load_restrictions, restrictions_path
 
 POSITION = {"x": 4.5, "y": 8.0, "heading": 0.2}
 ROUTE = {"from": POSITION, "to": {"x": 20, "y": 45}}
@@ -164,7 +165,9 @@ class MapCacheTests(unittest.TestCase):
     def setUp(self):
         self.entries = {}
         self.locks = {}
-        self.enterContext(patch.multiple(server, _maps=self.entries, _map_locks=self.locks))
+        self.root = helpers.temp_dir(self)
+        self.enterContext(patch.multiple(server, _maps=self.entries, _map_locks=self.locks, MAPS_DIR=self.root))
+        self.enterContext(patch.object(fetch.urllib.request, "urlopen", side_effect=AssertionError("network")))
 
     def test_completed_map_load_releases_the_per_key_lock(self):
         empty = {"pack": {}, "router": None, "error": None}
@@ -289,50 +292,45 @@ class MapCacheTests(unittest.TestCase):
             read.append(parse.parse_xml(raw))
             return read[-1]
 
-        with (
-            TemporaryDirectory() as tmp,
-            patch.object(server, "MAPS_DIR", Path(tmp)),
-            patch.object(fetch, "parse_xml", side_effect=reading),
-            patch.object(fetch.urllib.request, "urlopen", side_effect=AssertionError("network")),
-        ):
-            shutil.copy(extract, tmp)
+        with patch.object(fetch, "parse_xml", side_effect=reading):
+            shutil.copy(extract, self.root)
             entry = server.load_map("kitsilano")
             self.assertIsNone(entry["error"])
             self.assertEqual(len(read), 1)
             # (the coast is built from a download of its own, never from the streets')
             self.assertNotIn("coast", entry["pack"])
-            self.assertFalse((Path(tmp) / f"{key}.coast.v1.json").exists())
+            self.assertFalse((self.root / f"{key}.coast.v1.json").exists())
             # (the committed pack has been audited since, and its crossings are of an older version)
-            built = [path for path in Path(tmp).glob("*.v1.json") if (MAPS_DIR / path.name).is_file()]
+            built = [path for path in self.root.glob("*.v1.json") if (MAPS_DIR / path.name).is_file()]
             self.assertEqual(len(built), 11)
             for path in built:
                 self.assertEqual(path.read_bytes(), (MAPS_DIR / path.name).read_bytes(), path.name)
         # What they share is still what the file holds, so no builder saw another's changes.
         self.assertTrue(vars(read[0]) == vars(parse.parse_xml(extract.read_bytes())))
 
+    def test_replacement_retries_a_failed_layer_without_reusing_old_turn_bans(self):
+        fetch.cache_path(self.root, BBOX).write_bytes(NEW_OSM)
+        write_json(restrictions_path(self.root, BBOX), STALE_RESTRICTIONS)
+        pending = pack_path(self.root, BBOX).with_suffix(".layers-pending")
+        with patch("jev.osm.restrictions.write_json", side_effect=OSError("disk full")):
+            failed = server.load_map("kitsilano")
+        self.assertTrue(failed["pack"]["synthetic"])
+        self.assertEqual(failed["error"], "disk full")
+        self.assertEqual(pending.read_bytes(), b"server")
+        self.assertEqual([e["id"] for e in load_pack(BBOX, self.root)["edges"]], ["e0", "e1"])
+        self.assertEqual(load_restrictions(BBOX, self.root), STALE_RESTRICTIONS)
+
+        with patch.object(server.time, "monotonic", return_value=failed["retry_at"]):
+            entry = server.load_map("kitsilano", refresh=True)
+        self.assertIsNone(entry["error"])
+        self.assertEqual(entry["router"].stats()["restricted_movements"], 0)
+        self.assertEqual(load_restrictions(BBOX, self.root)["restrictions"], [])
+        self.assertFalse(pending.exists())
+
     def test_ordinary_map_entry_has_no_retry_timestamp(self):
         with (
             patch.object(server, "build_pack", return_value=synthetic_pack()),
-            patch.multiple(
-                server,
-                **{
-                    f"build_{module}": Mock(return_value=None)
-                    for module in (
-                        "transit",
-                        "crossings",
-                        "zones",
-                        "rail",
-                        "buslanes",
-                        "calming",
-                        "scrambles",
-                        "restrictions",
-                        "contraflow",
-                        "driveways",
-                        "parks",
-                        "bridges",
-                    )
-                },
-            ),
+            patch.object(server, "map_layers", return_value=()),
         ):
             entry = server.load_map("victoria")
         self.assertNotIn("retry_at", entry)
@@ -351,9 +349,9 @@ class MapPreviewTests(unittest.TestCase):
 
     def test_excessive_pack_size_skips_file_open(self):
         self.write(self.preview)
-        with patch.object(maps, "MAX_PREVIEW_PACK_BYTES", 10), patch.object(maps.json, "loads") as load:
+        with patch.object(maps, "MAX_PREVIEW_PACK_BYTES", 10), patch.object(Path, "open") as open_file:
             self.assertIsNone(maps._pack_metadata(self.path))
-        load.assert_not_called()
+        open_file.assert_not_called()
 
     def test_metadata_lru_preserves_the_recently_used_path(self):
         self.write(self.preview)
@@ -480,7 +478,7 @@ class DriveSuggestionTests(unittest.TestCase):
             x = goal["x"]
             return [{"polyline": [[0, 0], [x, 0]], "edges": [], "turns": []}]
 
-        router = self.stub_lanes([(480, 0, 35), (830, 0, 35), (1250, 0, 35)], route)
+        router = self.stub_lanes([(1050, 0, 35), (1250, 0, 35), (480, 0, 35), (830, 0, 35)], route)
         listed = drives.suggested_drives(router, {"x": 0, "y": 0, "heading": 0})
         self.assertEqual([item["id"] for item in listed], ["neighbourhood", "junctions", "tour"])
         self.assertEqual([item["length_m"] for item in listed], [499, 849, 1269])
@@ -493,30 +491,13 @@ class DriveSuggestionTests(unittest.TestCase):
         self.assertEqual(len(drives.suggested_drives(router, POSITION)), 1)
 
     def test_skips_route_without_a_drivable_segment(self):
-        router = Mock()
-        router.pack = {"extent": [0, 0, 1000, 1000]}
-        router.lanes = {
-            "lane": {"length": 100.0, "pts": [[400, 400], [500, 400]], "cum": [0, 100], "edge": "edge", "idx": 0}
-        }
-        router.routes.return_value = [{"polyline": []}]
+        router = self.stub_lanes([(400, 400, 100)], lambda *_a, **_kw: [{"polyline": []}])
         self.assertEqual(drives.suggested_drives(router, POSITION), [])
         router.routes.assert_called_once()
 
     def test_stops_scanning_lanes_after_filling_route_budget(self):
-        router = Mock()
-        router.pack = {"extent": [-2000, -2000, 2000, 2000]}
-        router.lanes = {}
-        for x in range(-750, 751, 150):
-            for y in range(-750, 751, 150):
-                ident = f"edge-{x:+05d}-{y:+05d}"
-                router.lanes[ident] = {
-                    "length": 100,
-                    "pts": [[x, y], [x + 100, y]],
-                    "cum": [0, 100],
-                    "edge": ident,
-                    "idx": 0,
-                }
-        router.routes.return_value = []
+        grid = range(-750, 751, 150)
+        router = self.stub_lanes(((x, y, 100) for x in grid for y in grid), lambda *_a, **_kw: [])
         with patch.object(drives.g, "point_at", wraps=drives.g.point_at) as sample:
             self.assertEqual(drives.suggested_drives(router, {"x": 0, "y": 0, "heading": 0}), [])
         self.assertEqual(router.routes.call_count, 32)

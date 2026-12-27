@@ -6,6 +6,7 @@ const svgNode = (tag, attrs = {}) => {
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
 };
+const stroke = (d, color, attrs) => svgNode("path", { d, fill: "none", stroke: color, ...attrs });
 const clamp01 = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 // Light levels move in twentieths, so a clock that runs writes to the layer a few times a drive.
 const step = (v) => Math.round(clamp01(v) * 20) / 20;
@@ -203,28 +204,13 @@ export class Cockpit {
     this.cowl = svgNode("g", { class: "cockpit-cowl" });
     this.cowl.append(
       svgNode("path", { d: band(EDGE_L, EDGE_R, -21, 1), fill: fills.cowl }),
-      svgNode("path", {
-        d: along(EDGE_L, EDGE_R, -13),
-        fill: "none",
-        stroke: "#07090a",
+      stroke(along(EDGE_L, EDGE_R, -13), "#07090a", {
         "stroke-opacity": ".55",
         "stroke-width": "5",
         "stroke-dasharray": "2.5 9",
       }),
-      svgNode("path", {
-        d: along(EDGE_L, EDGE_R, -22.6),
-        fill: "none",
-        stroke: "#000",
-        "stroke-opacity": ".35",
-        "stroke-width": "2",
-      }),
-      svgNode("path", {
-        d: along(EDGE_L, EDGE_R, -21),
-        fill: "none",
-        stroke: "#d6e0e8",
-        "stroke-opacity": ".16",
-        "stroke-width": "1.5",
-      }),
+      stroke(along(EDGE_L, EDGE_R, -22.6), "#000", { "stroke-opacity": ".35", "stroke-width": "2" }),
+      stroke(along(EDGE_L, EDGE_R, -21), "#d6e0e8", { "stroke-opacity": ".16", "stroke-width": "1.5" }),
       svgNode("path", { d: band(EDGE_L, EDGE_R, -8, 1), fill: "#050607" }),
       this.cowlDim,
     );
@@ -248,27 +234,12 @@ export class Cockpit {
       const g = svgNode("g");
       const edge = `M${x - INNER[0]} ${PIVOT_Y - INNER[1]} L${x - OUTER[0]} ${PIVOT_Y - OUTER[1]}`;
       g.append(
-        svgNode("path", {
-          d: `M${x} ${PIVOT_Y} L${x - 70} 810 L${x - 255} 610`,
-          fill: "none",
-          stroke: "#070b10",
+        stroke(`M${x} ${PIVOT_Y} L${x - 70} 810 L${x - 255} 610`, "#070b10", {
           "stroke-width": "7",
           "stroke-linecap": "round",
         }),
-        svgNode("path", {
-          d: edge,
-          fill: "none",
-          stroke: "#090e13",
-          "stroke-width": "12",
-          "stroke-linecap": "round",
-        }),
-        svgNode("path", {
-          d: edge,
-          fill: "none",
-          stroke: "#83949d",
-          "stroke-opacity": ".35",
-          "stroke-width": "2",
-        }),
+        stroke(edge, "#090e13", { "stroke-width": "12", "stroke-linecap": "round" }),
+        stroke(edge, "#83949d", { "stroke-opacity": ".35", "stroke-width": "2" }),
       );
       sheet.append(g);
       return { sheet, g, x };
@@ -290,51 +261,15 @@ export class Cockpit {
     this.dash.append(
       svgNode("path", { d: `${along(EDGE_L, EDGE_R)} L${EDGE_R} 2600 L${EDGE_L} 2600 Z`, fill: fills.dash }),
       // the padded front edge catching the light, a soft band under a crisp lip
-      svgNode("path", {
-        d: along(EDGE_L, EDGE_R, 4),
-        fill: "none",
-        stroke: "#59626b",
-        "stroke-opacity": ".45",
-        "stroke-width": "7",
-      }),
-      svgNode("path", {
-        d: along(EDGE_L, EDGE_R, 1.6),
-        fill: "none",
-        stroke: "#9aa5ae",
-        "stroke-opacity": ".5",
-        "stroke-width": "1.6",
-      }),
+      stroke(along(EDGE_L, EDGE_R, 4), "#59626b", { "stroke-opacity": ".45", "stroke-width": "7" }),
+      stroke(along(EDGE_L, EDGE_R, 1.6), "#9aa5ae", { "stroke-opacity": ".5", "stroke-width": "1.6" }),
       ...VENTS.flatMap(([a, b]) => [
-        svgNode("path", {
-          d: along(a, b, 19),
-          fill: "none",
-          stroke: "#040506",
-          "stroke-width": "13",
-          "stroke-linecap": "round",
-        }),
-        svgNode("path", {
-          d: along(a + 4, b - 4, 19),
-          fill: "none",
-          stroke: "#2b3136",
-          "stroke-width": "8",
-          "stroke-dasharray": "1.6 4.4",
-        }),
+        stroke(along(a, b, 19), "#040506", { "stroke-width": "13", "stroke-linecap": "round" }),
+        stroke(along(a + 4, b - 4, 19), "#2b3136", { "stroke-width": "8", "stroke-dasharray": "1.6 4.4" }),
       ]),
       // where the padded top rolls over toward the driver
-      svgNode("path", {
-        d: along(EDGE_L, EDGE_R, 98),
-        fill: "none",
-        stroke: "#2c3237",
-        "stroke-opacity": ".6",
-        "stroke-width": "2.5",
-      }),
-      svgNode("path", {
-        d: along(EDGE_L, EDGE_R, 102),
-        fill: "none",
-        stroke: "#030404",
-        "stroke-opacity": ".5",
-        "stroke-width": "5",
-      }),
+      stroke(along(EDGE_L, EDGE_R, 98), "#2c3237", { "stroke-opacity": ".6", "stroke-width": "2.5" }),
+      stroke(along(EDGE_L, EDGE_R, 102), "#030404", { "stroke-opacity": ".5", "stroke-width": "5" }),
     );
     this.fills = fills;
     this.faceLight = defs.querySelector(`#${id("face")}`);
@@ -361,6 +296,10 @@ export class Cockpit {
   measure({ width, height } = this.root.getBoundingClientRect()) {
     if (!(width > 0 && height > 0)) return false;
     this.aspect = (0.625 * width) / height;
+    if (this.height !== height) {
+      this.height = height;
+      if (this.scale !== undefined) this.fitSheets();
+    }
     return true;
   }
 
@@ -411,16 +350,17 @@ export class Cockpit {
     }
   }
 
-  // The outside sheet spans the rows from the top of the cowl down, or from the first row of beads in
-  // rain. Its viewBox is cut to the same rows of the 1600 x 1000 frame as its box, so a point of the
-  // frame lands on the same pixel as in the inside sheet.
+  // Crop the outside sheet above the cowl or the first beads. Use one whole CSS pixel boundary
+  // for the box and viewBox so rounding the top and height separately cannot shift the glass.
   fitSheets() {
-    const top = this.raining ? BEADS_FROM - 10 : r1(500 + (COWL_TOP - 500) * this.scale);
-    const height = r1(1000 - top);
+    if (!this.height) return;
+    const from = this.raining ? BEADS_FROM - 10 : 500 + (COWL_TOP - 500) * this.scale;
+    const top = Math.floor((from * this.height) / 1000);
+    const y = (top * 1000) / this.height;
     const sheet = this.sheets.outside;
-    sheet.setAttribute("viewBox", `0 ${top} 1600 ${height}`);
-    sheet.style.top = `${(top / 10).toFixed(2)}%`;
-    sheet.style.height = `${(height / 10).toFixed(2)}%`;
+    sheet.setAttribute("viewBox", `0 ${y} 1600 ${1000 - y}`);
+    sheet.style.top = `${top}px`;
+    sheet.style.height = `calc(100% - ${top}px)`;
   }
 
   // Turn each blade's sheet `angle` degrees about its pivot. The turn is in the frame's units and the
@@ -457,14 +397,13 @@ export class Cockpit {
     };
     aim(this.faceLight, 23, 70);
     aim(this.sideLight, 70, 150);
-    const stroke = (d, color, width, extra = {}) =>
-      svgNode("path", { d, fill: "none", stroke: color, "stroke-width": width, ...extra });
     // (between the silhouette, 10 units out, and the glass edge; the dots only where they have room: app.css)
     const frit = () => {
       const g = svgNode("g", { class: "cockpit-frit-dots" });
       g.append(
         ...FRIT.map(([inset, size, offset]) =>
-          stroke(pillarEdge(sides, inset), "#050607", size, {
+          stroke(pillarEdge(sides, inset), "#050607", {
+            "stroke-width": size,
             "stroke-linecap": "round",
             "stroke-dasharray": `0 ${FRIT_PITCH}`,
             "stroke-dashoffset": offset,
@@ -481,9 +420,9 @@ export class Cockpit {
       svgNode("path", { d: pillarBand(sides, 60, 78, 140, 260), fill: fills.side }),
       svgNode("path", { d: pillarBand(sides, 23, 23, 60, 78), fill: fills.face }),
       svgNode("path", { d: pillarBand(sides, 23, 23, 60, 78), fill: fills.faceShade }),
-      stroke(pillarEdge(sides, 60, 78), "#07090a", "2.5"),
-      stroke(pillarEdge(sides, 26, 26), "#555e66", "2", { "stroke-opacity": ".5" }),
-      stroke(pillarEdge(sides, 21.5, 21.5), "#121518", "5"),
+      stroke(pillarEdge(sides, 60, 78), "#07090a", { "stroke-width": "2.5" }),
+      stroke(pillarEdge(sides, 26, 26), "#555e66", { "stroke-width": "2", "stroke-opacity": ".5" }),
+      stroke(pillarEdge(sides, 21.5, 21.5), "#121518", { "stroke-width": "5" }),
       ...fade(),
       frit(),
     ];

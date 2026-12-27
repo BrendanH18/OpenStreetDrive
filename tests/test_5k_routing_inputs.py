@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from test_parity import pack_of
 
+import server
 from jev import geometry as g
 from jev.routing import Router, _blend, _cells_of_polyline, _round_corner, _slice
 
@@ -86,12 +87,18 @@ class GeometryInputs(unittest.TestCase):
         self.assertEqual(g.offset_polyline([(0, 0), (4, 0)], -2), [(0, 2), (4, 2)])
         self.assertEqual(g.offset_polyline([(0, 0), (4, 0), (0, 0)], 1)[1], (4, -1))
         self.assertLessEqual(g.dist((4, 0), g.offset_polyline([(0, 0), (4, 0), (0, 0.001)], 1)[1]), 2.001)
-        self.assertEqual(g.douglas_peucker([(0, 0), (1, 1), (2, 0)], 1), [(0, 0), (2, 0)])
-        self.assertEqual(g.douglas_peucker([(0, 0), (1, 0), (0, 0)], 0.5), [(0, 0), (1, 0), (0, 0)])
         curve = g.fillet((0, 0), (2, 0), (2, 6), 7, steps=2)
         self.assertEqual(curve, [(1, 0), (1.75, 0.75), (2, 3)])
         self.assertEqual(g.fillet((2, 0), (2, 0), (2, 6), 2, steps=1), [(2, 0), (2, 2)])
         self.assertEqual(g.fillet((0, 0), (2, 0), (2, 0), 2, steps=1), [(1, 0), (2, 0)])
+
+    def test_simplification_measures_distance_to_the_finite_segment(self):
+        out_and_back = [(0, 0), (10, 0), (1, 0)]
+        for points in (out_and_back, out_and_back[::-1]):
+            self.assertEqual(g.douglas_peucker(points, 0.3), points)
+            self.assertEqual(g.douglas_peucker(points, 9), [points[0], points[-1]])
+        self.assertEqual(g.douglas_peucker([(0, 0), (1, 1), (2, 0)], 1), [(0, 0), (2, 0)])
+        self.assertEqual(g.douglas_peucker([(0, 0), (1, 0), (0, 0)], 0.5), [(0, 0), (1, 0), (0, 0)])
 
     def test_projection_sign_and_ties(self):
         self.assertEqual(g.project_point([(0, 0), (10, 0)], (2, -3))["lateral"], 3)
@@ -251,6 +258,27 @@ class RouterInputs(unittest.TestCase):
         self.assertIsNone(self.router.astar("first", 20, "next", 15, avoid={"next"}))
         self.assertNotIn("cum", self.pack["lanes"][0])
         self.assertNotIn("length", self.pack["lanes"][0])
+
+    def test_snap_grid_includes_lanes_clipping_a_cell_corner(self):
+        def check_lane(points, at, radius):
+            router = Router(pack_of({"diagonal": points}))
+            projection = g.project_point(points, at)
+            snap = router.snap(*at, max_m=radius)
+            self.assertEqual(snap["point"], projection["point"])
+            self.assertEqual(snap["distance"], projection["distance"])
+            self.assertEqual(router.snap_all(*at, max_m=radius), [snap])
+            return router
+
+        check_lane([(40, 49), (52, 61)], (46, 55), 0)
+        router = check_lane([(100, 65), (65, 100)], (49, 49), 50)
+        self.assertIsNone(router.snap(49, 49, max_m=47))
+        self.assertEqual(router.snap_all(49, 49, max_m=47), [])
+        body = {"synthetic": True, "at": {"x": 49, "y": 49}}
+        with patch.object(server, "_synthetic_router", return_value=router):
+            reply = server.api_snap(dict(body, max_m=50), {})
+            self.assertEqual((reply["snap"]["edge"], reply["snap"]["distance_m"]), ("diagonal", 47.38))
+            self.assertEqual(reply["nearby"], [reply["snap"]])
+            self.assertIsNone(server.api_snap(dict(body, max_m=47), {})["snap"])
 
     def test_distance_only_fallback_projects_each_lane_once(self):
         with patch("jev.routing.g.project_point", wraps=g.project_point) as projected:

@@ -1,4 +1,5 @@
-// Checks for static/js/bench/stats.js, bench/score-display.js and scripts/score_report.mjs (on committed runs).
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   PART_LABELS,
   meanScoreDelta,
@@ -39,9 +40,11 @@ import {
   verdictDiscordance,
   wilsonInterval,
 } from "../static/js/bench/stats.js";
+import { routeChanges, routeMatches } from "../static/js/bench/view-options.js";
 import { asHeldout, printed, savedEntry, savedPath, savedRun } from "./bench_analysis_fixtures.mjs";
+import { tempTree } from "./check_support.mjs";
 import { describeReport } from "./run_groups.mjs";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import {
   main as scoreReportMain,
   planCost,
@@ -50,7 +53,6 @@ import {
   scoreReportText,
 } from "./score_report.mjs";
 
-// 1. quantile
 assert.equal(quantile([], 0.5), null);
 assert.equal(quantile([NaN, null, Infinity], 0.5), null);
 assert.equal(quantile([10, 20, 30, 40], 0), 10);
@@ -60,7 +62,6 @@ assert.equal(quantile([10, 20, 30, 40], 1), 40);
 assert.throws(() => quantile([1, 2], -0.1), /0 to 1/);
 assert.throws(() => quantile([1, 2], 1.1), /0 to 1/);
 
-// 2. summaryStats
 assert.equal(summaryStats([]), null);
 assert.deepEqual(summaryStats([5, NaN]), { n: 1, min: 5, max: 5, mean: 5, median: 5, range: 0, sd: null });
 assert.deepEqual(summaryStats([2, 4, 4, 4, 5, 5, 7, 9]), {
@@ -73,19 +74,15 @@ assert.deepEqual(summaryStats([2, 4, 4, 4, 5, 5, 7, 9]), {
   sd: 2.138,
 });
 
-// 3. fiveNumber
 assert.equal(fiveNumber([]), null);
 assert.deepEqual(fiveNumber([1, 2, 3, 4, 5]), { min: 1, q1: 2, median: 3, q3: 4, max: 5, iqr: 2 });
 
-// 4-5. wilsonInterval & passRateText
 assert.deepEqual(wilsonInterval(0, 0), { passed: 0, n: 0, rate: null, low: null, high: null });
 const wAll = wilsonInterval(12, 12);
-assert.equal(wAll.rate, 1);
-assert.equal(wAll.high, 1);
+assertFields(wAll, { rate: 1, high: 1 });
 assert.ok(wAll.low > 0.7 && wAll.low < 1);
 const wZero = wilsonInterval(0, 12);
-assert.equal(wZero.rate, 0);
-assert.equal(wZero.low, 0);
+assertFields(wZero, { rate: 0, low: 0 });
 assert.ok(wZero.high > 0 && wZero.high < 0.3);
 const wMid = wilsonInterval(9, 12);
 assert.equal(wMid.rate, 0.75);
@@ -95,26 +92,24 @@ assert.throws(() => wilsonInterval(-1, 12), /at least 0/);
 assert.equal(passRateText(0, 0), "no drives");
 assert.equal(passRateText(9, 12), "9 of 12 passed (75%, 95% interval 47% to 91%)");
 
-// 6-7. seededRandom & bootstrapMeanInterval
-const rngA = seededRandom(42);
-const rngB = seededRandom(42);
-const drawsA = Array.from({ length: 10 }, () => rngA());
-const drawsB = Array.from({ length: 10 }, () => rngB());
-assert.deepEqual(drawsA, drawsB);
-assert.ok(drawsA.every((x) => x >= 0 && x < 1));
+const draws = (seed) => Array.from({ length: 10 }, seededRandom(seed));
+const stream = draws(42);
+assert.deepEqual(stream, draws(42));
+assert.notDeepEqual(stream, draws(43));
+assert.ok(stream.every((x) => x >= 0 && x < 1));
 
 assert.equal(bootstrapMeanInterval([]), null);
 const boot1 = bootstrapMeanInterval([50], { seed: 7, resamples: 200 });
 assert.deepEqual(boot1, { n: 1, mean: 50, low: 50, high: 50, level: 0.95 });
-const bootA = bootstrapMeanInterval([10, 20, 30, 40, 50], { seed: 9, resamples: 500 });
-const bootB = bootstrapMeanInterval([10, 20, 30, 40, 50], { seed: 9, resamples: 500 });
-assert.deepEqual(bootA, bootB);
-assert.equal(bootA.mean, 30);
-assert.ok(bootA.low < 30 && bootA.high > 30);
+const interval = (seed) => bootstrapMeanInterval([10, 20, 30, 40, 50], { seed, resamples: 500 });
+const boot = interval(9);
+assert.deepEqual(boot, interval(9));
+assert.notDeepEqual(boot, interval(7));
+assert.equal(boot.mean, 30);
+assert.ok(boot.low < 30 && boot.high > 30);
 assert.throws(() => bootstrapMeanInterval([1, 2], { level: 1 }), /between 0 and 1/);
 assert.throws(() => bootstrapMeanInterval([1, 2], { resamples: 0 }), /above 0/);
 
-// 8-10. signTest, pairedDifference, verdictDiscordance
 assert.equal(signTest(0, 0), 1);
 assert.equal(signTest(5, 5), 1);
 assert.equal(signTest(10, 0), 0.002);
@@ -124,10 +119,7 @@ assert.throws(() => signTest(-1, 2), /whole number/);
 assert.equal(pairedDifference([null], [1]), null);
 assert.throws(() => pairedDifference([1], [1, 2]), /same length/);
 const pd = pairedDifference([80, 75, 90, 85, 70, 88], [70, 65, 80, 85, 60, 78], { seed: 3, resamples: 500 });
-assert.equal(pd.n, 6);
-assert.equal(pd.a_higher, 5);
-assert.equal(pd.b_higher, 0);
-assert.equal(pd.ties, 1);
+assertFields(pd, { n: 6, a_higher: 5, b_higher: 0, ties: 1 });
 assert.ok(pd.mean > 8 && pd.low > 0 && pd.p < 0.07);
 
 const vd = verdictDiscordance([
@@ -139,23 +131,23 @@ const vd = verdictDiscordance([
 assert.deepEqual(vd, { n: 4, both_pass: 1, both_fail: 1, only_a: 2, only_b: 0, p: 0.5 });
 assert.throws(() => verdictDiscordance([[1, true]]), /two booleans/);
 
-// 11. fisherExact
 assert.equal(fisherExact(0, 0, 5, 5), 1);
 assert.equal(fisherExact(12, 12, 12, 12), 1);
 assert.ok(fisherExact(12, 12, 2, 12) < 0.001);
 assert.throws(() => fisherExact(5, 4, 1, 2), /exceed/);
 
-// 12-13. effectSize & rangeGap
 assert.equal(effectSize([1], [1, 2]), null);
 assert.equal(effectSize([5, 5], [5, 5]), null);
-const d = effectSize([10, 12, 14], [4, 6, 8]);
-assert.equal(d, 3);
+assert.equal(effectSize([10, 12, 14], [4, 6, 8]), 3);
+assert.equal(effectSize([75, 75.1], [74, 74.1]), 14.14);
+assert.equal(effectSize([74, 74.1], [75, 75.1]), -14.14);
+assert.equal(effectSize([0.1, 0.1, 0.1], [0.2, 0.2, 0.2]), null);
+
 assert.deepEqual(rangeGap({ min: 10, max: 12 }, { min: 6, max: 8 }), { overlap: false, higher: "a", gap: 2 });
 assert.deepEqual(rangeGap({ min: 4, max: 6 }, { min: 9, max: 11 }), { overlap: false, higher: "b", gap: 3 });
 assert.deepEqual(rangeGap({ min: 5, max: 9 }, { min: 8, max: 12 }), { overlap: true, higher: null, gap: 0 });
 assert.throws(() => rangeGap({ min: 5, max: 3 }, { min: 1, max: 2 }), /in order/);
 
-// 14-15. histogram & sparkBar
 const hist = histogram([0, 5, 100, 120, -5], { min: 0, max: 100, bins: 5 });
 assert.equal(hist.length, 5);
 assert.equal(hist[0].count, 3);
@@ -164,7 +156,6 @@ assert.equal(sparkBar([0, 1, 4, 8, 0]), "·▁▄█·");
 assert.equal(sparkBar([0, 0, 0]), "···");
 assert.throws(() => histogram([1], { min: 10, max: 10 }), /exceed/);
 
-// 16-17. spearman & drivesNeeded
 assert.equal(spearman([1, 2], [1, 2]), null);
 assert.equal(spearman([5, 5, 5], [1, 2, 3]), null);
 assert.equal(spearman([1, 2, 3, 4], [10, 20, 30, 40]), 1);
@@ -177,7 +168,7 @@ const nNeeded = drivesNeeded(0.9, 0.7);
 assert.ok(Number.isInteger(nNeeded) && nNeeded >= 50 && nNeeded <= 70);
 assert.throws(() => drivesNeeded(-0.1, 0.5), /0 to 1/);
 
-// 18. unroundedScores (scores.js unchanged formula version)
+// Display changes leave the scoring formula unchanged.
 assert.equal(SCORES_VERSION, 1);
 const cleanDrive = {
   arrived: true,
@@ -194,28 +185,21 @@ const cleanDrive = {
   min_headway_s: 3.0,
   safety_brakes: 0,
 };
-const rawClean = unroundedScores(cleanDrive);
-assert.equal(rawClean.score, 100);
+assert.equal(unroundedScores(cleanDrive).score, 100);
 assert.equal(driveScores(cleanDrive).score, 100);
 
-// 19-21. scoreLoss, scoreLossText, weakestPart, weakestPartText
-const lossClean = scoreLoss(cleanDrive);
-assert.equal(lossClean.lost, 0);
+assert.equal(scoreLoss(cleanDrive).lost, 0);
 assert.equal(scoreLossText(cleanDrive), "lost nothing");
 assert.equal(weakestPart(cleanDrive), null);
 assert.equal(weakestPartText(cleanDrive), "");
 
 const roughDrive = {
-  arrived: true,
-  progress: 1,
-  distance_m: 1000,
-  tags: { length_m: 1000 },
+  ...cleanDrive,
   time_s: 144,
   stopped_s: 54,
   rms_jerk: 5.0,
   hard_brakes: 2,
   max_lat_accel: 3.0,
-  collisions: 0,
   min_ttc_s: 2.5,
   min_headway_s: 1.5,
   safety_brakes: 1,
@@ -232,8 +216,7 @@ assert.equal(weakestPartText(roughDrive), "pace");
 
 const collidedDrive = { ...cleanDrive, collisions: 1, arrived: false, progress: 0.6 };
 const lossColl = scoreLoss(collidedDrive);
-assert.equal(lossColl.progress, 40);
-assert.equal(lossColl.margin, 20);
+assertFields(lossColl, { progress: 40, margin: 20 });
 assert.equal(lossColl.parts.collision, 20);
 assert.equal(weakestPart(collidedDrive).part, "progress");
 
@@ -243,17 +226,14 @@ assert.equal(weakestPart(collidedArrived).detail, "collision");
 assert.equal(weakestPartText(collidedArrived), "margin (collision)");
 assert.equal(PART_LABELS.collision, "collision");
 
-// 22. paceParts & pacePartsText
 assert.deepEqual(paceParts(roughDrive), { stopped_share: 0.375, moving_kmh: 40 });
 assert.equal(pacePartsText(roughDrive), "stopped 38% of the time, 40.0 km/h while moving");
 assert.deepEqual(paceParts({ time_s: 100, distance_m: 500 }), { stopped_share: null, moving_kmh: null });
 assert.equal(pacePartsText({ time_s: 100, distance_m: 500 }), "");
 
-// 23-25. scoreSpread, scoreDistribution, partMeans
 const runResults = [cleanDrive, roughDrive, collidedArrived, { ...cleanDrive, stopped: true }];
 const spread = scoreSpread(runResults);
-assert.equal(spread.score.n, 3);
-assert.equal(spread.score.max, 100);
+assertFields(spread.score, { n: 3, max: 100 });
 assert.ok(spread.score.min < 70);
 
 const dist = scoreDistribution(runResults, { bins: 10 });
@@ -268,7 +248,6 @@ assert.ok(habits.length === 6);
 assert.ok(habits[0].mean <= habits[habits.length - 1].mean);
 assert.deepEqual(partMeans([]), []);
 
-// 26. scoreDeltaParts & scoreDeltaText
 const delta = scoreDeltaParts(roughDrive, cleanDrive);
 assert.ok(delta.score > 30);
 assert.equal(delta.largest, "pace");
@@ -276,30 +255,50 @@ assert.ok(Math.abs(delta.progress + delta.pace + delta.comfort + delta.margin - 
 assert.ok(scoreDeltaText(roughDrive, cleanDrive).startsWith(`+${delta.score.toFixed(1)}: `));
 assert.equal(scoreDeltaText(cleanDrive, cleanDrive), "unchanged");
 
+// The displayed scores straddle a rounding boundary. The raw drop still governs the gate.
+const slow = { ...cleanDrive, id: "s1-1", pass: true, time_s: 289.8 };
+const faster = { ...slow, time_s: 289.7 };
+const baseline = [{ id: slow.id, pass: true, score: driveScores(slow).score }];
+assert.equal(routeChanges([faster], baseline).get(slow.id).score_delta, 0.1);
+assert.equal(scoreDeltaText(slow, faster), "+0.1: pace +0.1");
+assert.equal(scoreDeltaText(cleanDrive, { ...cleanDrive, time_s: 72.1, rms_jerk: 1.01 }), "-0.1");
+const drop = meanScoreDelta([[faster, slow]]);
+assert.equal(drop.max_drop, 0.1);
+assert.ok(drop.exact_max_drop > 0 && drop.exact_max_drop < 0.003);
+
 // The mean change over pairs, route kinds and unusual scores
 const change = meanScoreDelta([
   [roughDrive, cleanDrive],
   [cleanDrive, cleanDrive],
 ]);
 assert.equal(change.mean, Math.round(delta.score * 5) / 10);
-assert.equal(change.largest, "pace");
-assert.equal(change.max_drop, 0);
+assertFields(change, { largest: "pace", max_drop: 0 });
 assert.ok(meanScoreDeltaText(change).startsWith("mean score +"));
 assert.equal(meanScoreDelta([]), null);
 
-const kinds = routeKinds([
-  { ...cleanDrive, pass: true, tags: { length_m: 400, signals: 0, stops: 1, lefts: 0 } },
-  { ...roughDrive, pass: false, tags: { length_m: 950, signals: 2, stops: 1, lefts: 0 } },
-]);
+// Each group's search must find exactly its members, including the length boundaries.
+assert.equal(routeKinds([cleanDrive]).length, 1); // Only length is tagged. Omit empty groups.
+const routes = [
+  { ...cleanDrive, id: "a", pass: true, tags: { length_m: 499, signals: 0, stops: 1, lefts: 0 } },
+  { ...roughDrive, id: "b", pass: false, tags: { length_m: 500, signals: 0, stops: 0, lefts: 1 } },
+  { ...cleanDrive, id: "c", pass: true, tags: { length_m: 899, signals: 1, stops: 1, lefts: 0 } },
+  { ...roughDrive, id: "d", pass: false, tags: { length_m: 900, signals: 2, stops: 0, lefts: 0 } },
+];
 assert.deepEqual(
-  kinds.map((row) => `${row.group} ${row.passed}/${row.n}`),
+  routeKinds(routes).map(({ group, passed, n, find }) => {
+    const ids = routes.filter((r) => routeMatches(find, r, r)).map((r) => r.id);
+    return `${group} ${passed}/${n} ${ids.join(",")}`;
+  }),
   [
-    "under 500 m 1/1",
-    "900 m or more 0/1",
-    "no signals 1/1",
-    "with signals 0/1",
-    "with stop signs 1/2",
-    "no left turns 1/2",
+    "under 500 m 1/1 a",
+    "500 to 899 m 1/2 b,c",
+    "900 m or more 0/1 d",
+    "no signals 1/2 a,b",
+    "with signals 1/2 c,d",
+    "no stop signs 0/2 b,d",
+    "with stop signs 2/2 a,c",
+    "no left turns 2/3 a,c,d",
+    "with left turns 0/1 b",
   ],
 );
 assert.equal(scoreOutliers([cleanDrive, roughDrive]), null);
@@ -308,7 +307,6 @@ assert.deepEqual(
   scoreOutliers([...usual, { ...roughDrive, id: "s1-9" }]).drives.map((row) => row.id),
   ["s1-9"],
 );
-
 // The exact interval of a count (Garwood's tabulated values) and the pass rates a number of drives can tell apart.
 assert.deepEqual(countInterval(0), { low: 0, high: 3.69 });
 assert.deepEqual(countInterval(4), { low: 1.09, high: 10.24 });
@@ -317,10 +315,14 @@ const reach = detectableRates(0.9, 12);
 assert.deepEqual(reach, { lower: 0.37, higher: null });
 assert.ok(drivesNeeded(0.9, 0.37) <= 12 && drivesNeeded(0.9, 0.38) > 12);
 assert.ok(detectableRates(0.5, 100).higher > 0.6);
+assert.equal(detectableRates(0.996, 2000).higher, 1);
+assert.equal(detectableRates(0.004, 2000).lower, 0);
+assert.deepEqual(detectableRates(0.29, 100_000), { lower: 0.28, higher: 0.3 });
 
 // score_report.mjs on Jev's 7 of 12 in the dry city.
 const JEV = "20261203-233248-jev";
-const jev = scoreReport(savedEntry(JEV), { top: 3 });
+const jevEntry = savedEntry(JEV);
+const jev = scoreReport(jevEntry, { top: 3 });
 assert.deepEqual([jev.distribution.quartiles.min, jev.distribution.quartiles.max], [15.9, 57.6]);
 const lost = Object.values(jev.mean_loss).reduce((sum, part) => sum + part, 0);
 assert.ok(Math.abs(lost + jev.scores.score - 100) < 0.3, `${lost} lost and ${jev.scores.score} kept`);
@@ -345,15 +347,16 @@ const RULES = "20261127-090850-rules";
 assert.equal(scoreReport(savedEntry(RULES)).answers, null);
 for (const heading of [/## Score attribution: jev/, /Component \| Mean points lost/, /Passed, but close/])
   assert.match(scoreReportMarkdown(jev), heading);
-const oneDrive = scoreReport(savedEntry(JEV), { only: ["s1-1"] });
+const oneDrive = scoreReport(jevEntry, { only: ["s1-1"] });
 assert.equal(oneDrive.drives, 1);
-assert.throws(() => scoreReport(savedEntry(JEV), { only: ["s1-99"] }), /Unknown drive ID/);
+assert.throws(() => scoreReport(jevEntry, { only: ["s1-99"] }), /Unknown drive ID/);
 // A newer arena report records no stopped time (nothing is said of it); an older one records no scores at all.
 const arena = scoreReport(savedEntry("2026-11-21/rules-arena"));
 assert.ok(arena.drives === 62 && !scoreReportText(arena).includes("stopped"));
 assert.ok(arena.outliers.drives.length > 0);
 assert.match(scoreReportText(arena), /unusual scores \(outside [\d.]+ to [\d.]+\): [a-z-]+ [\d.]+/);
-assert.throws(() => scoreReport(savedEntry("2026-11-20/claude-haiku-arena")), /records no scores/);
+const unscored = savedEntry("2026-11-20/claude-haiku-arena");
+assert.throws(() => scoreReport(unscored), /records no scores/);
 
 // --compare: what moved each score, between runs of the same drives under the same conditions.
 const [before, after] = ["20261112-190003-rules", "20261114-210003-rules"];
@@ -361,34 +364,49 @@ const moved = scoreReport(savedEntry(after), { compare: savedEntry(before) }).co
 assert.equal(moved.matched, 12);
 assert.match(`${moved.top_gains[0]?.text} ${moved.top_drops[0]?.text}`, /(pace|comfort|margin) [+-]/);
 assert.throws(() => scoreReport(savedEntry(after), { compare: savedEntry(RULES) }), /differ in their weather/);
-const two = savedRun(after);
-two.results = two.results.slice(0, 2);
-const few = describeReport(two, "few");
+const run = savedRun(after);
+const few = describeReport({ ...run, results: run.results.slice(0, 2) }, "few");
 assert.throws(() => scoreReport(savedEntry(before), { compare: few }), /differ in their drives/);
 assert.equal(scoreReport(savedEntry(before), { compare: few, anyConditions: true }).comparison.matched, 2);
 
+const price = ["--plan-size", "0.9,0.7", "--cost-from"];
+const second = join(tempTree(), "second.json");
 // Held-out runs are read whole and in aggregate: no route, no kind of route.
-const held = scoreReport(describeReport(asHeldout(savedRun(JEV)), "heldout.json"));
+const whole = asHeldout(jevEntry.report);
+const entry = describeReport(whole, "heldout.json");
+const held = scoreReport(entry);
 assert.deepEqual([held.top_losses, held.close_calls, held.route_kinds, held.outliers], [[], [], [], null]);
 assert.ok(!/s10[123]-/.test(scoreReportText(held) + scoreReportMarkdown(held)));
-assert.throws(() => scoreReport(describeReport(asHeldout(savedRun(JEV)), "h"), { only: ["s101-1"] }), /aggregate only/);
-const part = asHeldout(savedRun(JEV));
-part.results = part.results.slice(0, 1);
-assert.throws(() => scoreReport(describeReport(part, "part")), /only some of the held-out routes/);
+assert.throws(() => scoreReport(entry, { only: ["s101-1"] }), /aggregate only/);
+assert.throws(() => scoreReport(unscored, { compare: entry }), /drop --compare/);
+const partial = /only some of the held-out routes/;
+const [first, ...rest] = whole.results;
+for (const results of [[first], [{ ...first, stopped: true }, ...rest]]) {
+  const report = { ...whole, results };
+  assert.throws(() => scoreReport(describeReport(report, "part")), partial);
+  writeFileSync(second, JSON.stringify(report));
+  assert.throws(() => scoreReportMain([...price, second]), partial);
+}
 
 // Planning a comparison: the drives it takes, what they cost and what fewer can show.
-const plan = printed(scoreReportMain, ["--plan-size", "0.9,0.7", "--cost-from", savedPath(JEV)]).text;
+const plan = printed(scoreReportMain, [...price, savedPath(JEV)]).text;
 assert.match(plan, /different drives needed per driver: 62/);
 assert.match(plan, /12-route suites per driver, each with its own seed: 6/);
 assert.match(plan, /at jev's saved rate: \$9\.91 and 4\.3 hours per driver/);
-const uncosted = savedRun(JEV);
-uncosted.results = uncosted.results.map(({ cost_usd: _cost, ...result }) => result);
+writeFileSync(second, JSON.stringify(whole));
+assert.equal(printed(scoreReportMain, [...price, second]).text, plan);
+const uncosted = {
+  ...jevEntry.report,
+  results: jevEntry.report.results.map(({ cost_usd: _cost, ...result }) => result),
+};
 assert.equal(planCost({ drives_per_driver: 62 }, describeReport(uncosted, "uncosted")).cost_usd, null);
 assert.match(printed(scoreReportMain, ["--plan-size", "0.8,0.8"]).text, /no sample size/);
 assert.equal(
   printed(scoreReportMain, ["--detect", "0.9,12"]).text,
   "12 drives of each driver tell 90% apart from 37% or lower.\n",
 );
+assert.equal(
+  printed(scoreReportMain, ["--detect", "0.996,2000"]).text,
+  "2000 drives of each driver tell 99.6% apart from 98% or lower and from 100% or higher.\n",
+);
 assert.throws(() => scoreReportMain(["--detect", "90,12"]), /0 to 1/);
-
-console.log("test_k3_bench-analysis_stats: ok");

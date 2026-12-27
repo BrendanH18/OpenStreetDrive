@@ -1,6 +1,8 @@
 // A minimal DOM for the third-thousand you-vs-models checks (scripts/test_k3_you-vs-models_*.mjs):
 // enough for common.js `h()` to build a tree a check can search, and a clipboard and a download to
 // read back. Import it before any module under static/js/ui/.
+import assert from "node:assert/strict";
+
 export class Element {
   constructor(tag = "", text = "") {
     this.tag = tag;
@@ -65,8 +67,21 @@ export class Element {
 
 // The text last copied, the links clicked for a download and the blobs behind them.
 export const copied = [];
-export const clicked = [];
+const clicked = [];
 export const blobs = [];
+
+export function downloadCsv(button, filename) {
+  const links = clicked.length;
+  const count = blobs.length;
+  button.listeners.click();
+  assert.equal(blobs.length, count + 1);
+  assert.equal(clicked.length, links + 1);
+  const { tag, attributes } = clicked.at(-1);
+  assert.equal(tag, "a");
+  assert.equal(attributes.href, `blob:${blobs.length}`);
+  assert.equal(attributes.download, filename);
+  return blobs.at(-1).text();
+}
 
 globalThis.Node = Element;
 globalThis.document = {

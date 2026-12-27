@@ -1,32 +1,14 @@
 """Read-only views of the published results: --list prints the generated rows without writing them."""
 
-from __future__ import annotations
-
-import importlib.util
 import json
-import sys
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
-from pathlib import Path
 
-import helpers  # noqa: F401  (puts the repository on sys.path)
-
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("build_results_500", ROOT / "scripts" / "build_results.py")
-build_results = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = build_results
-spec.loader.exec_module(build_results)
+from helpers import ROOT, run as run_cli
+from scripts import build_results
 
 
 def run(argv):
-    out, err = StringIO(), StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
-        try:
-            status = build_results.main(argv)
-        except SystemExit as exit:
-            status = exit.code
-    return status, out.getvalue(), err.getvalue()
+    return run_cli(build_results.main, *argv)
 
 
 class ListRowsTest(unittest.TestCase):

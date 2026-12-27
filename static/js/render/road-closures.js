@@ -34,31 +34,29 @@ const stripes = () =>
     },
     128,
   );
+
+function signFrame(ctx, n, fill, font) {
+  ctx.fillStyle = "#111111";
+  ctx.fillRect(0, n * 0.22, n, n * 0.56);
+  ctx.fillStyle = fill;
+  ctx.fillRect(n * 0.03, n * 0.25, n * 0.94, n * 0.5);
+  ctx.fillStyle = "#111111";
+  ctx.font = `bold ${n * font}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+}
+
 // "ROAD CLOSED": black on white, with a black border.
 const closedSign = () =>
   texture("road-closed", (ctx, n) => {
-    ctx.fillStyle = "#111111";
-    ctx.fillRect(0, n * 0.22, n, n * 0.56);
-    ctx.fillStyle = "#f8f8f4";
-    ctx.fillRect(n * 0.03, n * 0.25, n * 0.94, n * 0.5);
-    ctx.fillStyle = "#111111";
-    ctx.font = `bold ${n * 0.17}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    signFrame(ctx, n, "#f8f8f4", 0.17);
     ctx.fillText("ROAD", n / 2, n * 0.38);
     ctx.fillText("CLOSED", n / 2, n * 0.62);
   });
 // "DETOUR" with an arrow: black on orange.
 const detourSign = (dir) =>
   texture(`detour-${dir}`, (ctx, n) => {
-    ctx.fillStyle = "#111111";
-    ctx.fillRect(0, n * 0.22, n, n * 0.56);
-    ctx.fillStyle = "#ff7a1a";
-    ctx.fillRect(n * 0.03, n * 0.25, n * 0.94, n * 0.5);
-    ctx.fillStyle = "#111111";
-    ctx.font = `bold ${n * 0.15}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    signFrame(ctx, n, "#ff7a1a", 0.15);
     ctx.fillText("DETOUR", n / 2, n * 0.37);
     const y = n * 0.6,
       s = dir === "left" ? -1 : 1;

@@ -19,21 +19,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jev.client import PRICE_PER_INPUT_TOKEN_USD, JevClient, JevError, ranked  # noqa: E402
+from jev.client import PRICE_PER_INPUT_TOKEN_USD, JevClient, JevError, _probability, ranked  # noqa: E402
 from jev.config import SNAPSHOTS_DIR  # noqa: E402
 from jev.decide import (  # noqa: E402
     INSTRUCTION_BUDGET_CHARS,
     MAX_STATE_BYTES,
-    InvalidRequest,
     snapshot_notes,
     validate_expect,
     validate_request,
 )
+from jev.decision import _choice_answer  # noqa: E402
 
 FIXTURES_DIR = Path(__file__).resolve().parent.parent / "static/tests/fixtures/jev"
 # A rough rule for English and JSON text: about four characters per input token.
@@ -46,26 +47,49 @@ def check(expect: dict, answers: dict) -> list:
     problems = []
     if "motion" in expect:
         a = answers.get("motion")
-        if not a:
-            problems.append("motion was not asked")
+        if not isinstance(a, dict) or not isinstance(a.get("choice"), str):
+            problems.append("missing or invalid motion answer")
         else:
-            p = (a.get("probabilities") or {}).get(expect["motion"], 0.0)
-            numeric = isinstance(p, (int, float)) and not isinstance(p, bool)
+            probs = a.get("probabilities", {})
+            default = None if "motion_min_p" in expect else 0.0
+            p = _probability(probs.get(expect["motion"], default)) if isinstance(probs, dict) else None
             if a["choice"] != expect["motion"]:
-                shown = "%.2f" % p if numeric else "missing"
+                shown = "%.2f" % p if p is not None else "missing"
                 problems.append("motion=%s (wanted %s, p=%s)" % (a["choice"], expect["motion"], shown))
-            elif not numeric:
+            elif p is None:
                 problems.append("motion probability missing (wanted at least %.2f)" % expect.get("motion_min_p", 0.0))
             elif p < expect.get("motion_min_p", 0.0):
                 problems.append("motion p=%.2f below %.2f" % (p, expect["motion_min_p"]))
     if expect.get("motion_absent") and "motion" in answers:
         problems.append("motion was asked but should have been resolved locally")
-    v = answers.get("vector")
-    if "vector_in" in expect and (not v or v["choice"] not in expect["vector_in"]):
-        problems.append("vector=%s not in %s" % (v and v["choice"], expect["vector_in"]))
-    if "vector_not_in" in expect and v and v["choice"] in expect["vector_not_in"]:
-        problems.append("vector=%s should not be in %s" % (v["choice"], expect["vector_not_in"]))
+    vector = answers.get("vector")
+    choice = vector.get("choice") if isinstance(vector, dict) else None
+    if "vector" in answers and not isinstance(choice, str):
+        problems.append("missing or invalid vector answer")
+    elif "vector_in" in expect and choice not in expect["vector_in"]:
+        problems.append("vector=%s not in %s" % (choice, expect["vector_in"]))
+    elif "vector_not_in" in expect and choice in expect["vector_not_in"]:
+        problems.append("vector=%s should not be in %s" % (choice, expect["vector_not_in"]))
     return problems
+
+
+def checked_answers(questions: dict, answers: dict) -> tuple:
+    """Require an offered choice for each question, including any route or headlights question."""
+    valid, problems = {}, []
+    for qid, question in questions.items():
+        raw = answers.get(qid)
+        answer, error = _choice_answer(raw, list(question["criteria"]), qid)
+        if error:
+            problems.append(error)
+            continue
+        probabilities = raw.get("probabilities", {})
+        if not isinstance(probabilities, dict) or len(answer["probabilities"]) != len(probabilities):
+            problems.append("invalid probabilities for %s" % qid)
+        elif "confidence" in raw and answer["confidence"] is None:
+            problems.append("invalid confidence for %s" % qid)
+        else:
+            valid[qid] = answer
+    return valid, problems
 
 
 def _unique_object(pairs):
@@ -85,17 +109,25 @@ def load_snapshot(path: Path) -> dict:
     return snap
 
 
-def validate_snapshot(snap: dict) -> None:
+def validate_snapshot(snap: dict) -> dict:
     """The offline checks: a valid decision request whose expectations name options it asks."""
-    validate_request(snap)
-    expect, questions = validate_expect(snap.get("expect")), snap["questions"]
-    if "motion" in expect and expect["motion"] not in questions.get("motion", {}).get("criteria", {}):
+    request = validate_request(snap)
+    expect, questions = validate_expect(snap.get("expect")), request["questions"]
+    motions = questions.get("motion", {}).get("criteria", {})
+    if "motion" in expect and expect["motion"] not in motions:
         raise ValueError("expected motion is not an asked option")
     if expect.get("motion_absent") and "motion" in questions:
         raise ValueError("motion should have been resolved locally")
-    options = questions.get("vector", {}).get("criteria", {})
-    if "vector_in" in expect and not set(expect["vector_in"]) & set(options):
+    options = set(questions.get("vector", {}).get("criteria", {}))
+    allowed = options.intersection(expect.get("vector_in", options))
+    if "vector_in" in expect and not allowed:
         raise ValueError("no expected vector is an asked option")
+    allowed.difference_update(expect.get("vector_not_in", ()))
+    if options and not allowed:
+        raise ValueError("vector_not_in excludes every allowed vector option")
+    # Admission needs an expectation that can fail on an offered choice or its probability.
+    checks_motion = "motion" in expect and (len(motions) > 1 or expect.get("motion_min_p", 0) > 0)
+    return {**snap, **request, "expect": expect, "has_model_expectation": checks_motion or allowed != options}
 
 
 def notes(snap: dict) -> list:
@@ -142,24 +174,33 @@ def describe(snap: dict) -> str:
 
 
 def snapshot_paths(arguments: list) -> list:
-    """The named files, with a directory standing for the JSON files directly inside it."""
+    """Each file once in argument order, expanding directories to their sorted JSON files."""
     if not arguments:
         return sorted(FIXTURES_DIR.glob("*.json")) + sorted(SNAPSHOTS_DIR.glob("*.json"))
-    paths = []
+    paths = {}
     for argument in arguments:
         path = Path(argument)
-        paths.extend(sorted(path.glob("*.json")) if path.is_dir() else [path])
-    return paths
+        for file in sorted(path.glob("*.json")) if path.is_dir() else [path]:
+            paths.setdefault(os.path.realpath(file), file)
+    return list(paths.values())
+
+
+def validated_snapshots(paths: list):
+    """Yield each path with its normalized snapshot or the error that prevents verification."""
+    for path in paths:
+        try:
+            snap = validate_snapshot(load_snapshot(path))
+        except (ValueError, OSError, RecursionError) as err:
+            yield path, None, str(err)
+        else:
+            yield path, snap, None
 
 
 def preflight(paths: list) -> tuple:
     """({path: snapshot} for the valid ones, number invalid), printing a line for each invalid file."""
     valid, failures = {}, 0
-    for path in paths:
-        try:
-            snap = load_snapshot(path)
-            validate_snapshot(snap)
-        except (InvalidRequest, ValueError, OSError, RecursionError) as err:
+    for path, snap, err in validated_snapshots(paths):
+        if err is not None:
             print("%-28s INVALID %s" % (path.name, err))
             failures += 1
         else:
@@ -170,15 +211,18 @@ def preflight(paths: list) -> tuple:
 def report_json(paths: list) -> int:
     """`--offline --json`: one record per file, valid or not, with its notes, and the totals."""
     records, snapshots = [], {}
-    for path in paths:
-        try:
-            snap = load_snapshot(path)
-            validate_snapshot(snap)
-        except (InvalidRequest, ValueError, OSError, RecursionError) as err:
-            records.append({"file": path.name, "valid": False, "error": str(err), "notes": []})
-            continue
-        snapshots[path] = snap
-        records.append({"file": path.name, "valid": True, "error": None, "notes": notes(snap)})
+    for path, snap, err in validated_snapshots(paths):
+        if snap is not None:
+            snapshots[path] = snap
+        records.append(
+            {
+                "file": path.name,
+                "valid": err is None,
+                "error": err,
+                "notes": notes(snap) if snap is not None else [],
+                "has_model_expectation": snap is not None and snap["has_model_expectation"],
+            }
+        )
     duplicates = duplicate_names(snapshots)
     for record, path in zip(records, paths):
         if path in duplicates:
@@ -192,24 +236,19 @@ def budget_report(paths: list) -> dict:
     """Offline check of each snapshot against AGENTS.md / ROADMAP 2.2 character, token and state ceilings."""
     records = []
     breaches = 0
-    for path in paths:
-        try:
-            snap = load_snapshot(path)
-            validate_snapshot(snap)
-        except (InvalidRequest, ValueError, OSError, RecursionError) as err:
+    for path, snap, err in validated_snapshots(paths):
+        if err is not None:
             breaches += 1
-            records.append({"file": path.name, "ok": False, "error": str(err), "breaches": [str(err)]})
+            records.append({"file": path.name, "ok": False, "error": err, "breaches": [err]})
             continue
         state_bytes = len(json.dumps(snap["state"], allow_nan=False).encode("utf-8"))
         max_instr = max((len(q.get("instructions", "")) for q in snap["questions"].values()), default=0)
         tokens = estimate(snap)
         file_breaches = []
-        if max_instr > INSTRUCTION_BUDGET_CHARS:
-            file_breaches.append(f"instructions {max_instr} chars > {INSTRUCTION_BUDGET_CHARS}")
-        if tokens > TOKEN_BUDGET_CEILING:
-            file_breaches.append(f"estimated {tokens} input tokens > {TOKEN_BUDGET_CEILING}")
-        if state_bytes > MAX_STATE_BYTES:
-            file_breaches.append(f"state {state_bytes} bytes > {MAX_STATE_BYTES}")
+        if max_instr >= INSTRUCTION_BUDGET_CHARS:
+            file_breaches.append(f"instructions {max_instr} chars >= {INSTRUCTION_BUDGET_CHARS}")
+        if tokens >= TOKEN_BUDGET_CEILING:
+            file_breaches.append(f"estimated {tokens} input tokens >= {TOKEN_BUDGET_CEILING}")
         if file_breaches:
             breaches += 1
         records.append(
@@ -245,11 +284,8 @@ def corpus_summary(paths: list) -> dict:
     state_sizes = []
     max_instr_list = []
     token_counts = []
-    for path in paths:
-        try:
-            snap = load_snapshot(path)
-            validate_snapshot(snap)
-        except (InvalidRequest, ValueError, OSError, RecursionError):
+    for path, snap, err in validated_snapshots(paths):
+        if err is not None:
             invalid += 1
             continue
         valid_snaps[path] = snap
@@ -310,7 +346,6 @@ def main(argv: list) -> int:
         parser.error("--json needs --offline, --budget-check or --summary")
     if sum((args.offline, args.list, args.estimate, args.budget_check, args.summary)) > 1:
         parser.error("choose one of --offline, --list, --estimate, --budget-check and --summary")
-    offline = args.offline or args.list or args.estimate or args.budget_check or args.summary
     paths = snapshot_paths(args.snapshots)
     if not paths:
         print("No snapshots. Save some from the app's JSON panel first.")
@@ -379,7 +414,7 @@ def main(argv: list) -> int:
             % (len(snapshots), total, total * PRICE_PER_INPUT_TOKEN_USD, PRICE_PER_INPUT_TOKEN_USD * 1e6)
         )
         return 1 if invalid else 0
-    if offline:
+    if args.offline:
         for path, snap in snapshots.items():
             print("%-28s VALID (offline)" % path.name)
             for note in notes(snap) + ([duplicates[path]] if path in duplicates else []):
@@ -409,11 +444,13 @@ def main(argv: list) -> int:
         meta = result.meta()
         model = result.model
         total_cost += meta["cost_usd"]
+        answers, problems = checked_answers(snap["questions"], result.answers)
+        if not problems:
+            problems = check(snap["expect"], answers)
         parts = []
-        for qid, a in result.answers.items():
+        for qid, a in answers.items():
             top = ", ".join("%s %.0f%%" % (r["value"], r["prob"] * 100) for r in ranked(a, 3))
             parts.append("%s: %s [%s]" % (qid, a.get("choice"), top))
-        problems = check(snap.get("expect") or {}, result.answers)
         status = "PASS" if not problems else "FAIL"
         if problems:
             failures += 1

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
+from statistics import median
 from typing import Optional
 
 from .. import geometry as g
@@ -79,19 +80,19 @@ def render_stats(stats: dict) -> str:
 
 
 def sample_trips(router, trips: int) -> list:
-    """`trips` deterministic start and destination poses spread over the map: lane midpoints paired
-    across the sorted lane list, so the same map always gives the same trips."""
+    """Sample up to `trips` distinct ordered pairs of lane midpoints across the sorted lane list."""
     lanes = [router.lanes[key] for key in sorted(router.lanes) if router.lanes[key]["length"] >= 20]
     n = len(lanes)
     if n < 2 or trips <= 0:
         return []
     step = max(1, n // trips)
     out = []
-    for i in range(trips):
-        a = lanes[(i * step) % n]
-        b = lanes[(i * step + n // 2 + i) % n]
-        if a is b:
-            continue
+    for i in range(min(trips, n * (n - 1))):
+        start = (i * step) % n
+        # When starts repeat every n trips, the cycle of n - 1 nonzero offsets
+        # advances by one for each return to the same start.
+        offset = 1 + (n // 2 - 1 + i) % (n - 1)
+        a, b = lanes[start], lanes[(start + offset) % n]
         sx, sy = g.point_at(a["pts"], a["length"] / 2, a["cum"])
         heading = g.heading_at(a["pts"], a["length"] / 2, a["cum"])
         gx, gy = g.point_at(b["pts"], b["length"] / 2, b["cum"])
@@ -113,13 +114,12 @@ def route_check(router, trips: int = 40) -> dict:
         else:
             reason = router.no_route_reason(start, goal)
             failures.append({"from_edge": from_edge, "to_edge": to_edge, "reason": reason})
-    lengths.sort()
     return {
         "trips": len(sampled),
         "routed": found,
         "failures": failures,
-        "median_m": lengths[len(lengths) // 2] if lengths else None,
-        "longest_m": lengths[-1] if lengths else None,
+        "median_m": median(lengths) if lengths else None,
+        "longest_m": max(lengths, default=None),
         "slowest_ms": round(slowest, 1),
         "ok": found == len(sampled) and bool(sampled),
     }

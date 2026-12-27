@@ -9,6 +9,7 @@ import {
   CALL_M,
   EMERGENCY_NAMES,
   EV_BOX_M,
+  EV_PULLED_M,
   FOLLOW_M,
   IN_WAY_M,
   closestOnPath,
@@ -62,30 +63,20 @@ const EV_OVERSHOOT_M = 1.5; // how far a short stop overshoots
 const STILL_MPS = 0.3;
 const STILL_RUN_M = 0.3;
 
-// How far right of its lane's centre (`center`, a route offset) the car can pull over to a stop `run` m ahead of
-// its front beside cars standing at the kerb (kerbCars) and keep the forward simulations' margin from them (brain/
-// candidates.js: 0.3 m, over their 3 s): `want`, or the furthest of every PARKED_STEP_M less, down to where it is,
-// that the controller steers it to clear of them, as the pull-over does (braking at EV_STOP_DECEL, finishing its
-// move as it stops when `tight`, no faster than `vMax`). Moving over angles the body, and the shorter the run
-// the more, so its corners swing out beyond where its middle goes: Kitsilano city, seed 1, s1-3 (West 8th
-// Avenue), parked cars 0.73 m from the car's side left it 0.36 m of room (parkedRoom), and a pull-over aimed
-// 0.3 m right swung into a parked car's margin from 7.9 m out at the call and from 3.8 m out where the car had
-// stopped: every forward simulation of it was rejected, and the car stood unmoved in its lane as an ambulance
-// passed. `want` itself with nothing at the kerb, or no route.
 const PARKED_STEP_M = 0.05;
 const PARKED_MARGIN_M = 0.3;
 const PARKED_HORIZON_S = 3;
 const PARKED_DT = 0.1;
-export function parkedReach(world, want, run, { center = 0, tight = false, vMax = EV_CLEAR_MPS } = {}) {
+
+// Compare steering laws from the same pose, against the same parked bodies. A corner of
+// the car can swing into their clearance margin even when its final position fits.
+function pullOverSweep(world, p, run, center, vMax, laneWidth = Infinity) {
   const { ego, route } = world;
-  if (!route || !Number.isFinite(want) || !Number.isFinite(run)) return want;
   const reach = Math.max(0, run) + ego.spec.length + 2 * Math.max(0, ego.v) * PARKED_HORIZON_S;
   const kerb = kerbCars(world, ego.x, ego.y, reach + 6).filter((c) => typeof c?.obb === "function");
-  if (!kerb.length) return want;
-  const p = route.project(ego.x, ego.y, route.hint);
-  if (!p || !Number.isFinite(p.s)) return want;
+  const stayInLane = Number.isFinite(laneWidth);
   const boxes = kerb.map((c) => c.obb());
-  const clear = (offset) => {
+  const sweep = (offset, tight, dt, seconds = PARKED_HORIZON_S) => {
     const car = ego.clone();
     const law = {
       kind: "lane",
@@ -96,21 +87,71 @@ export function parkedReach(world, want, run, { center = 0, tight = false, vMax 
       stopDecel: EV_STOP_DECEL,
       ...(tight ? { steerAtStop: true } : {}),
     };
-    let s = p.s,
-      hint = p.index;
-    for (let k = 1; k <= Math.round(PARKED_HORIZON_S / PARKED_DT); k++) {
-      applyLaw(car, law, route, s, PARKED_DT, world);
-      const q = route.project(car.x, car.y, hint);
-      hint = q.index;
-      s = q.s;
-      const box = car.obb();
-      if (boxes.some((b) => obbOverlap(box, b, PARKED_MARGIN_M))) return false;
+    let q = p;
+    for (let k = 1; k <= Math.round(seconds / dt); k++) {
+      applyLaw(car, law, route, q.s, dt, world);
+      q = route.project(car.x, car.y, q.index);
+      if (stayInLane) {
+        for (const [x, y] of car.corners()) {
+          const corner = route.project(x, y, q.index);
+          if (Math.abs(corner.lateral + route.frameMove(p.s, corner.s) - center) > laneWidth / 2) return null;
+        }
+      }
+      if (boxes.length) {
+        const box = car.obb();
+        if (boxes.some((b) => obbOverlap(box, b, PARKED_MARGIN_M))) return null;
+      }
     }
-    return true;
+    return { car, lateral: q.lateral + route.frameMove(p.s, q.s) - center };
   };
+  return { sweep, open: !boxes.length && !stayInLane };
+}
+
+// How far right of its lane's centre the car can pull over beside parked cars in the
+// run to its stop. A pedestrian hold can also require staying within this lane.
+export function parkedReach(
+  world,
+  want,
+  run,
+  { center = 0, tight = false, vMax = EV_CLEAR_MPS, laneTarget = want, laneWidth = Infinity, beyond = null } = {},
+) {
+  const { ego, route } = world;
+  if (!route || !Number.isFinite(want) || !Number.isFinite(run)) return want;
+  const p = route.project(ego.x, ego.y, route.hint);
+  if (!p || !Number.isFinite(p.s)) return want;
+  const { sweep, open } = pullOverSweep(world, p, run, center, vMax, laneWidth);
+  if (open) return want;
+  const stayInLane = Number.isFinite(laneWidth);
+  // Match the candidates' clearance check. Steering reverses quickly in a short stop,
+  // so check the lane and compare final axle positions at the drive's 60 Hz.
+  const clear = (offset) =>
+    sweep(offset, tight, stayInLane ? 1 / 60 : PARKED_DT) &&
+    (beyond === null || sweep(offset, tight, 1 / 60)?.lateral > beyond);
   const here = p.lateral - center;
-  for (let offset = want; offset > Math.max(0, here) - 1e-9; offset -= PARKED_STEP_M) if (clear(offset)) return offset;
+  // Try the exact kerb limit first. Keep the audit's grid anchored at the lane target.
+  // In a short run between lane lines, a 5 cm step can skip the last reachable centimetres.
+  if (want < laneTarget && clear(want)) return want;
+  const step = stayInLane ? 0.01 : PARKED_STEP_M;
+  const lower = Math.max(Math.max(0, here) - 1e-9, beyond ?? -Infinity);
+  for (let offset = laneTarget; offset > lower; offset -= step) {
+    if (offset <= want && clear(offset)) return offset;
+  }
   return Math.max(0, Math.min(want, here));
+}
+
+// A rounded right turn can use up the steering room after a junction. Ordinary
+// pursuit then straightens early and leaves the rear axle short of the target.
+// Check both paths through the stop at 60 Hz and the candidate's usual 3 s sweep.
+function finishRightTurn(world, p, run, center, offset, vMax) {
+  const { sweep } = pullOverSweep(world, p, run, center, vMax);
+  const stopped = (tight) => {
+    const car = sweep(offset, tight, 1 / 60, run / vMax + PARKED_HORIZON_S)?.car;
+    return car?.v === 0 ? world.map.nearestLane(car.x, car.y, car.psi) : null;
+  };
+  const ordinary = stopped(false);
+  if (!ordinary || ordinary.lateral >= EV_PULLED_M || !sweep(offset, true, PARKED_DT)) return false;
+  const tight = stopped(true);
+  return tight?.lane === ordinary.lane && tight.lateral >= EV_PULLED_M;
 }
 
 // How far right of its lane's centre a car held short has to be for a lane change to count as begun: past the 0.3 m
@@ -188,14 +229,19 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
       // giving that up), over a signal's line where it is, and over a stop sign's line using what room
       // there is up to the junction, and up to where it would wait to look, to pull over. Moving off
       // through a light that is not red, it is on its way through: it clears the junction, as below.
-      const inside = Math.min(sNode - half, sNode - EV_BOX_M - 0.5),
+      // A rounded turn can pass well to one side of the node. The route still locates the crossing
+      // street, but entry into the box depends on the physical front bumper's distance to the node.
+      const [fx, fy] = ego.front,
+        node = map.nodes.get(e.to),
+        toBox = Math.hypot(fx - node.x, fy - node.y) - EV_BOX_M - 0.5;
+      const inside = Math.min(sNode - half, sNode - EV_BOX_M - 0.5, frontS + toBox),
         halt = (v * v) / (2 * EV_FIRM_DECEL);
       const through =
         line?.control?.type === "signal" &&
         v > 0.5 &&
         intersection?.id === line.control.id &&
         intersection.signal !== "red";
-      if (frontS > short && frontS + halt <= inside && halt <= EV_OVERSHOOT_M && !through) {
+      if (frontS > short && frontS + halt <= sNode - half && halt <= toBox && halt <= EV_OVERSHOOT_M && !through) {
         const over = !!line && frontS > line.sRoute;
         const room =
           over && line.control?.type === "signal"
@@ -283,9 +329,10 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   // say), with less than half the steering distance left, finishes its move within the stop, as one
   // planned short does. With more room the ordinary pursuit still gets over (Kitsilano city rain s1-9,
   // begun 6.2 m short), and the shorter one can swing the car's nose into the parked cars' margin; with
-  // less it stops short (06:30 s1-4 on Vine Street, begun 3.6 m short: 0.17 m over). One begun keeps its
-  // ordinary pursuit, even if dropped for a moment.
-  if (executing?.candidate?.id === "pull_over") plan.begun = true;
+  // less it stops short (06:30 s1-4 on Vine Street, begun 3.6 m short: 0.17 m over). Dropping a pull-over
+  // for a moment does not make it a late start.
+  const pulling = executing?.candidate?.id === "pull_over";
+  if (pulling) plan.begun = true;
   if (!plan.tight && !plan.begun && world.t - plan.since >= EV_LATE_S && plan.stop - frontS < EV_STEER_M / 2)
     plan.tight = true;
   // well past the stop (overshot it, beyond what a short stop overshoots): stop where the car can,
@@ -293,15 +340,17 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   if (frontS > plan.stop + EV_OVERSHOOT_M)
     plan.stop = Math.min(route.length - 1, frontS + (v > 0.3 ? (v * v) / (2 * EV_FIRM_DECEL) : 0));
   // The physical call owns drive-on authorization, including whether the car yielded first.
-  // (but one drawing alongside to go round after all can turn across the car's nose: until it is past, the
-  // car keeps still where it is)
+  // A vehicle drawing alongside can turn across the car's nose even after authorizing it
+  // to drive on. From rest, starting a pull-over can also swing the tail into one passing
+  // from behind. Hold the car where it is until the vehicle clears it.
+  const lead = emergencyLead(world, ev);
   const at0 = ego.toLocal(ev.x, ev.y),
     evSpec = ev.spec || ego.spec;
   const alongside =
     at0.ahead + evSpec.length - evSpec.rearOverhang > -ego.spec.rearOverhang &&
     at0.ahead - evSpec.rearOverhang < ego.spec.length - ego.spec.rearOverhang &&
     Math.abs(at0.right) < ALONGSIDE_M;
-  if (emergencyLead(world, ev) && alongside) {
+  if (alongside && (lead || (ego.v === 0 && call.relation === "behind"))) {
     return {
       id: ev.id,
       kind: EMERGENCY_NAMES[ev.kind] || ev.kind,
@@ -319,7 +368,6 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
       alongside: true,
     };
   }
-  const lead = emergencyLead(world, ev);
   // (held short of it: the plan stays, for once the way is clear)
   const held = Number.isFinite(hold) && hold < plan.stop,
     stop = held ? Math.max(frontS, hold) : plan.stop;
@@ -334,7 +382,8 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   }
   // pulled over: into the parking lane where nothing is parked (nor waiting to pull out) from 10 m
   // behind the stop to 5 m on
-  const i = route.laneEdgeAt(stop - ego.spec.length / 2),
+  const middle = Math.max(0, stop - ego.spec.length / 2),
+    i = route.laneEdgeAt(middle),
     e = map.edges.get(route.edges[i]);
   const at = route.pointAt(stop),
     h = route.headingAt(stop);
@@ -363,29 +412,67 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   const cross = lane.shift ? 0 : Math.max(0, furthest - lane.index);
   const across = cross * e.lane_width,
     curb = lane.shift || lane.index + cross >= lane.lanes - 1;
-  let offset = across + pullOverOffset(e, e.lanes - 1, ego.spec.width, curb && !lane.shift && free);
+  const laneTarget = across + pullOverOffset(e, e.lanes - 1, ego.spec.width, curb && !lane.shift && free);
+  let offset = laneTarget;
   // (beside cars parked close to a narrow lane's line, only as far over as they leave room: sim/emergency.js)
   if (plan.waits) offset = 0;
   else if (!free && !across) {
-    const mid = route.offsetPointAt(
-      Math.max(0, stop - (ego.spec.length - ego.spec.rearOverhang) + ego.spec.length / 2),
-      lane.center,
-    );
+    const mid = route.offsetPointAt(middle, lane.center);
     offset = Math.max(0, Math.min(offset, parkedRoom(world, mid[0], mid[1], h, ego.spec)));
   }
-  // (and beside cars at the kerb its body passes on the way, only as far as it can get clear of them in the run it
-  // has: worked out when the call comes, again from where it stands still short of its stop, held there, say, and
-  // whenever the stop moves, as when a hold is taken up or let go: a cap worked out for a 4 m run to a child in the
-  // road kept a car 0.1 m over for the 5 m it then had to its stop on Kitsilano city s1-3, too little to yield)
+  // Braking for a line or a queue can slow the car faster than planned. Keep that
+  // speed reduction for the rest of the pull-over so it cannot accelerate back
+  // to the old approach speed when the way clears.
+  const startSpeed = plan.speed ?? v;
+  const scheduled = startSpeed - EV_STOP_DECEL * Math.max(0, world.t - (plan.since ?? world.t));
+  if (v < scheduled) plan.earlySpeedDrop = Math.max(plan.earlySpeedDrop ?? 0, scheduled - v);
+  const maxSpeed = Math.min(Math.max(2, startSpeed), Math.max(EV_CLEAR_MPS, scheduled - (plan.earlySpeedDrop ?? 0)));
+  // Recheck the reach as the car rolls up to a pedestrian. Steering to the same offset in the shrinking run
+  // can swing a corner into a parked car's margin and rule out the pull-over. Also recheck when the car stands
+  // still short of its stop or the stop moves. On Kitsilano city s1-3 a cap for a 4 m run to a child kept the
+  // car 0.1 m over for the 5 m it then had to its own stop, too little to yield.
   const run = Math.max(0, stop - frontS);
   if (!lead && !across && !plan.waits) {
-    const still = Math.abs(ego.v) < STILL_MPS && run > STILL_RUN_M && run < (plan.parked?.run ?? 0) - STILL_RUN_M;
-    if (!plan.parked || still || plan.parked.held !== held || Math.abs(plan.parked.stop - stop) > STILL_RUN_M) {
+    const turning = plan.parked?.retry && pulling;
+    const shorter =
+      (held || turning || Math.abs(ego.v) < STILL_MPS) &&
+      run > STILL_RUN_M &&
+      run < (plan.parked?.run ?? 0) - STILL_RUN_M;
+    if (!plan.parked || shorter || plan.parked.held !== held || Math.abs(plan.parked.stop - stop) > STILL_RUN_M) {
       const vMax = Math.min(Math.max(2, plan.speed ?? v), Math.max(EV_CLEAR_MPS, plan.speed ?? v));
-      const reach = parkedReach(world, offset, run, { center: lane.center, tight: !!plan.tight || held, vMax });
-      plan.parked = { run, stop, held, cap: reach < offset - 1e-9 ? reach : Infinity };
+      let reach = parkedReach(world, offset, run, {
+        center: lane.center,
+        tight: !!plan.tight || held,
+        vMax,
+        laneTarget,
+        laneWidth: held && !curb ? e.lane_width : Infinity,
+      });
+      // Tight steering can swing the nose into a parked car's margin. If ordinary pursuit
+      // also falls short, start the turn tight and try easing off once the car has moved.
+      let retry = false;
+      if (plan.tight && !held && (turning || (!plan.begun && run >= EV_STEER_M / 2)) && reach < offset - 1e-9) {
+        const startTight = !turning && reach > p.lateral - lane.center && reach < EV_PULLED_M && offset > EV_PULLED_M;
+        const beyond = startTight ? EV_PULLED_M : reach;
+        const smooth = parkedReach(world, offset, run, { center: lane.center, vMax, laneTarget, beyond });
+        if (smooth > reach) {
+          reach = smooth;
+          plan.tight = false;
+        } else retry = startTight;
+      }
+      plan.parked = { run, stop, held, cap: reach < offset - 1e-9 ? reach : Infinity, retry };
     }
     offset = Math.min(offset, plan.parked.cap);
+    // Recheck once if the last steering distance includes a right turn. Measure
+    // the turn up to the rear axle's stop, not where the front bumper stops.
+    const pursuing = pulling && !lane.shift && !executing.law?.detour && !executing.law?.steerAtStop;
+    const finishing = plan.parked.run >= EV_STEER_M && run < EV_STEER_M && run > 0;
+    if (plan.clearing && !held && !plan.tight && pursuing && finishing && offset >= EV_PULLED_M) {
+      const end = p.s + run;
+      if (map.classifyTurn(wrap(route.headingAt(end) - route.headingAt(end - EV_STEER_M))) === "right") {
+        plan.parked.run = run;
+        plan.tight = finishRightTurn(world, p, run, lane.center, offset, maxSpeed);
+      }
+    }
   }
   return {
     id: ev.id,
@@ -400,13 +487,8 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     steer_at_stop: !!plan.tight || held,
     ...(held && !lead ? { held: true } : {}),
     ...(plan.waits && !lead ? { waits: true } : {}),
-    // A car already slow or stopped only crawls forward to steer over; the extra steering room
-    // must not make it hold its observation speed indefinitely. Slow at the stopping
-    // deceleration to a crawl while steering over, even if clearing leaves a longer run.
-    max_speed_mps: Math.min(
-      Math.max(2, plan.speed ?? v),
-      Math.max(EV_CLEAR_MPS, (plan.speed ?? v) - EV_STOP_DECEL * Math.max(0, world.t - (plan.since ?? world.t))),
-    ),
+    // Leave room to crawl forward and steer even when the call found the car stopped.
+    max_speed_mps: maxSpeed,
     clearing: plan.clearing,
     lead,
   };

@@ -1,9 +1,5 @@
-// The CI shards (scripts/ci_shard.mjs, .github/workflows/demo.yml): every scripts/test_*.mjs runs in
-// exactly one shard, the workflow's matrix lists every shard the plan has, and the run time is spread
-// evenly.
-// node --experimental-default-type=module scripts/test_ci_shard.mjs
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { measuredTimes, plan, testFiles } from "./ci_shard.mjs";
@@ -33,14 +29,18 @@ for (const job of [node, browser]) {
 }
 
 // every file in exactly one shard, for the workflow's count and for others
-const files = testFiles(),
-  times = measuredTimes();
-assert.ok(files.includes("test_ci_shard.mjs") && files.length > 100, "found the Node checks");
+const names = readdirSync(`${root}scripts`);
+const files = names
+  .filter(
+    (name) => /^test_.*\.mjs$/.test(name) && statSync(`${root}scripts/${name}`, { throwIfNoEntry: false })?.isFile(),
+  )
+  .sort();
+const times = measuredTimes();
+assert.deepEqual(testFiles(), files, "the runner discovers every Node check");
 for (const n of [1, 2, count, count + 1, 9]) {
   const shards = plan(files, times, n);
   const all = shards.flatMap((s) => s.files);
-  assert.equal(all.length, files.length, `${n} shards: each file once`);
-  assert.deepEqual([...all].sort(), files, `${n} shards: every file`);
+  assert.deepEqual(all.sort(), files, `${n} shards: each file once`);
   if (n <= files.length)
     assert.ok(
       shards.every((s) => s.files.length > 0),
@@ -108,7 +108,7 @@ const defaults = pages.match(/^GROUPS\s*=\s*\[([^\]]+)\]/m)[1];
 const groups = [...defaults.matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
 const legs = matrixLegs(browser);
 assert.equal(new Set(legs.map((leg) => leg.title)).size, legs.length, "browser job names are unique");
-const standalone = readdirSync(`${root}scripts`).filter(
+const standalone = names.filter(
   (name) => /^test_.*_browser\.py$/.test(name) && name !== "test_shader_precompile_browser.py",
 );
 const scripts = legs.flatMap((leg) => leg.script.split("\n"));

@@ -45,28 +45,12 @@ export function setDeadZone(value) {
 // Stick steering response: "linear" maps travel straight to steering; "fine" softens the centre
 // (precise small corrections) and still reaches full lock at full travel.
 export const STEER_RESPONSES = Object.freeze(["linear", "fine"]);
-const RESPONSE_KEY = "jev-gamepad-steer-response";
-let steerResponse = "linear";
-try {
-  const saved = globalThis.localStorage?.getItem(RESPONSE_KEY);
-  if (STEER_RESPONSES.includes(saved)) steerResponse = saved;
-} catch {
-  // Storage can be unavailable in private browsing.
-}
-export const getSteerResponse = () => steerResponse;
-export function setSteerResponse(value) {
-  if (!STEER_RESPONSES.includes(value)) return steerResponse;
-  steerResponse = value;
-  try {
-    globalThis.localStorage?.setItem(RESPONSE_KEY, value);
-  } catch {
-    // Retain the setting for this session.
-  }
-  return steerResponse;
-}
+const steerResponse = savedChoice("jev-gamepad-steer-response", STEER_RESPONSES, "linear");
+export const getSteerResponse = steerResponse.get;
+export const setSteerResponse = steerResponse.set;
 // Steering from a dead-zoned stick value (-1 to 1) under a response curve; odd, monotonic and
 // exact at 0 and ±1.
-export function steerCurve(v, response = steerResponse) {
+export function steerCurve(v, response = getSteerResponse()) {
   if (!Number.isFinite(v)) return 0;
   const a = Math.min(1, Math.abs(v));
   if (response !== "fine") return Math.sign(v) * a;
@@ -178,6 +162,7 @@ export const PAD_ACTION_LABELS = Object.freeze({
   lastNotice: "Last notice again",
   tripStatus: "Read out distance and time left",
 });
+const validAction = (action) => typeof action === "string" && Object.hasOwn(PAD_ACTION_LABELS, action);
 // A stored button table, checked: only remappable buttons, only known actions, each action on at
 // most one button ("none" leaves a button free). Anything else falls back to the defaults.
 export function validateButtonActions(raw) {
@@ -188,7 +173,8 @@ export function validateButtonActions(raw) {
   const used = new Set();
   for (const button of REMAPPABLE_BUTTONS) {
     const action = Object.hasOwn(raw, button) ? raw[button] : (BUTTON_ACTIONS[button] ?? "none");
-    if (!Object.hasOwn(PAD_ACTION_LABELS, action)) errors.push(`button ${button}: unknown action ${String(action)}`);
+    if (!validAction(action))
+      errors.push(`button ${button}: unknown action ${typeof action === "string" ? action : typeof action}`);
     else if (action !== "none" && used.has(action)) errors.push(`button ${button}: ${action} is on two buttons`);
     else {
       if (action !== "none") used.add(action);
@@ -196,12 +182,12 @@ export function validateButtonActions(raw) {
     }
   }
   for (const key of Object.keys(raw))
-    if (!REMAPPABLE_BUTTONS.includes(Number(key))) errors.push(`button ${key} cannot be remapped`);
+    if (!REMAPPABLE_BUTTONS.some((button) => String(button) === key)) errors.push(`button ${key} cannot be remapped`);
   return errors.length ? { actions: defaults, errors } : { actions, errors };
 }
 // A table with `action` on `button`; the button that had it before takes the old action (a swap).
 export function assignButton(actions, button, action) {
-  if (!REMAPPABLE_BUTTONS.includes(button) || !Object.hasOwn(PAD_ACTION_LABELS, action)) return actions;
+  if (!REMAPPABLE_BUTTONS.includes(button) || !validAction(action)) return actions;
   const next = { ...actions };
   const previous = next[button] ?? "none";
   if (action !== "none")
@@ -325,23 +311,25 @@ export function pressedEdges(previous, buttons) {
   return { edges, held: now };
 }
 
-// The pad to drive with: the first connected one, preferring the standard layout.
 export const padId = (pad) => `${pad.index ?? 0}:${pad.id ?? ""}`;
+
+export const deviceName = (pad, fallback) =>
+  String(pad?.id || fallback)
+    .split("(")[0]
+    .trim()
+    .slice(0, 32) || fallback;
 
 // What to tell the driver when a pad connects: its name, the main controls, and a warning when the
 // browser does not know its layout (its buttons may not sit where the help says).
-export function connectMessage(pad) {
-  const name =
-    String(pad?.id || "pad")
-      .split("(")[0]
-      .trim()
-      .slice(0, 32) || "pad";
+export function connectMessage(pad, actions = BUTTON_ACTIONS) {
+  const name = deviceName(pad, "pad");
   const family = padFamily(pad);
   const n = (button) => buttonName(button, family);
   const [go, stop] = getPedalLayout() === "swapped" ? [BUTTON.LT, BUTTON.RT] : [BUTTON.RT, BUTTON.LT];
+  const pilot = REMAPPABLE_BUTTONS.find((button) => actions[button] === "autopilot");
   const layout =
     pad?.mapping === "standard"
-      ? `${n(go)} go, ${n(stop)} brake, ${n(BUTTON.Y)} autopilot`
+      ? `${n(go)} go, ${n(stop)} brake${pilot == null ? "" : `, ${n(pilot)} autopilot`}`
       : "unknown layout, buttons may differ";
   return `GAMEPAD CONNECTED · ${name} · ${layout}`;
 }
@@ -532,10 +520,10 @@ export class GamepadInput {
   navigateFrom(pad, edges, entering = false) {
     if (!this.navigate) return;
     const now = this.now();
+    const buttons = pad.buttons || [];
+    const dpad = [BUTTON.UP, BUTTON.DOWN, BUTTON.LEFT, BUTTON.RIGHT].find((i) => buttonHeld(buttons[i]));
+    const direction = dpad ?? stickDirection(pad.axes);
     if (entering) {
-      const buttons = pad.buttons || [];
-      const held = [BUTTON.UP, BUTTON.DOWN, BUTTON.LEFT, BUTTON.RIGHT].find((i) => buttonHeld(buttons[i]));
-      const direction = held ?? stickDirection(pad.axes);
       this.navHeld = direction == null ? null : { button: direction, next: Infinity };
       return;
     }
@@ -544,9 +532,6 @@ export class GamepadInput {
         continue;
       this.navigate(NAVIGATION[i]);
     }
-    const buttons = pad.buttons || [];
-    const dpad = [BUTTON.UP, BUTTON.DOWN, BUTTON.LEFT, BUTTON.RIGHT].find((i) => buttonHeld(buttons[i]));
-    const direction = dpad ?? stickDirection(pad.axes);
     if (direction == null) {
       this.navHeld = null;
       return;
@@ -565,11 +550,8 @@ export class GamepadInput {
     let claim = null;
     const seen = new Set();
     // pickPad keeps to standard layouts while one is connected, so only such a pad may claim then.
-    const standardLive = pads.some(
-      (pad) => pad && pad.connected !== false && pad.mapping === "standard" && !this.ignore?.(pad),
-    );
+    const standardLive = pads.some((pad) => pad.mapping === "standard");
     for (const pad of pads) {
-      if (!pad || pad.connected === false || this.ignore?.(pad)) continue;
       const id = padId(pad);
       seen.add(id);
       if (id === this.pad) continue;
@@ -588,7 +570,7 @@ export class GamepadInput {
     this.waitForNeutral = true;
     this.resampleButtons = true;
   }
-  poll() {
+  poll(allowActions = true) {
     let pad = null;
     let pads = [];
     const now = this.now();
@@ -601,20 +583,21 @@ export class GamepadInput {
       pad = null;
     }
     const id = pad ? padId(pad) : null;
+    this.rawAxes = pad ? Array.from(pad.axes || []) : null;
     if (id !== this.pad) {
       const before = this.pad;
-      const stillThere = !!before && pads.some((p) => padId(p) === before);
+      const previous = before && pads.find((p) => padId(p) === before);
       this.pad = id;
       this.others.delete(id);
-      if (before && stillThere) this.others.set(before, true);
+      if (previous) this.others.set(before, anyHeld(previous));
       this.waitForNeutral ||= this.blocked() || before !== null;
       this.resampleButtons = false;
       this.navHeld = null;
       this.held = pad ? pressedEdges([], pad.buttons).held : [];
       const driving = now - this.lastDriveAt < DRIVING_RECENT_MS;
       this.lastDriveAt = -Infinity;
-      if (before && !stillThere && this.onDisconnect) this.onDisconnect(before, { driving });
-      if (pad && this.onConnect) this.onConnect(pad, { switched: !!stillThere });
+      if (before && !previous && this.onDisconnect) this.onDisconnect(before, { driving });
+      if (pad && this.onConnect) this.onConnect(pad, { switched: !!previous });
       this.state = { ...IDLE };
       return this.state; // (the buttons already held as it appears fire nothing)
     }
@@ -622,18 +605,17 @@ export class GamepadInput {
       this.state = { ...IDLE };
       return this.state;
     }
-    this.rawAxes = Array.from(pad.axes || []);
     const { edges, held } = pressedEdges(this.held, pad.buttons);
     const resample = this.resampleButtons;
     this.resampleButtons = false;
     this.held = held;
-    if (this.look && this.canLook()) {
+    if (allowActions && this.look && this.canLook()) {
       const turn = lookDelta(pad, dt);
       if (turn) this.look(turn.dx, turn.dy);
     }
     if (this.blocked()) {
       // (Input releases every source on each blocked frame, so a release does not mean "entering")
-      const entering = !this.wasBlocked;
+      const entering = !this.wasBlocked || !allowActions;
       this.wasBlocked = true;
       this.waitForNeutral = true;
       this.state = { ...IDLE };
@@ -650,7 +632,7 @@ export class GamepadInput {
     }
     this.state = state;
     if (state.steer || state.throttle || state.brake || state.hardBrake) this.lastDriveAt = now;
-    if (resample) return state;
+    if (resample || !allowActions) return state;
     this.act(edges);
     return this.state;
   }

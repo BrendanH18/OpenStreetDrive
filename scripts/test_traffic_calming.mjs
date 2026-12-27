@@ -1,18 +1,12 @@
-// Speed humps, tables, cushions and bumps: the devices on the map and along a route, their shape, who
-// slows for them, the driven car's sensing and target speed, traffic slowing, closed-loop Rules, the
-// audit of hard hits and its metrics, what models are told, nothing at all with the option off, and
-// the "Over the humps" challenge with Rules and the cautious agent.
-// node --experimental-default-type=module scripts/test_traffic_calming.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, BIKE, BUS } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
+const { step } = await import("./drive_steps.mjs");
 const { rng } = await import("../static/js/common.js");
 const { DEVICES, HIT_OVER_MPS, calmingNotice, liftAt, pathCalmLimit, riseAt, slowsFor } = await import(
   "../static/js/sim/traffic-calming.js"
@@ -28,36 +22,7 @@ const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/eva
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -4;
-  return new MapData(pack);
-};
-const OTTAWA = load("d25b07def0d2");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const OTTAWA = fixtureMap("d25b07def0d2", { utc: -4 });
 const idle = { enabled: false, step() {} };
 // Gloucester Street, Centretown: one-way, 50 km/h, a speed hump about 85 m along each block (Bank to
 // Kent, then Kent to Lyon).
@@ -67,9 +32,8 @@ const lane = OTTAWA.lane(BLOCK, 0),
   next = OTTAWA.lane(NEXT, 0);
 const hump = OTTAWA.calmingSpans.get(BLOCK)[0];
 
-function street({ calming = true, seed = 3 } = {}) {
-  setWeather("dry");
-  const world = new World(OTTAWA, { seed, parked: 0, pedestrians: 0, calming });
+function street({ calming = true, seed = 3, weather = "dry" } = {}) {
+  const world = new World(OTTAWA, { seed, parked: 0, pedestrians: 0, calming, weather });
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
   world.placeOnLane(lane, 4);
   world.route = new Route(routeFromLanes(OTTAWA, [lane, next], 4, 150), OTTAWA, world.ego.spec);
@@ -101,9 +65,6 @@ function crossingSpeed(ctx, n, max_s = 30) {
   let before = null;
   for (let i = 0; i < 60 * max_s; i++) {
     step(ctx);
-    if (ctx.autopilot.firing) {
-      /* lockstep below */
-    }
     const c = Math.cos(n.psi),
       s = Math.sin(n.psi),
       ahead = (hx - n.x) * c + (hy - n.y) * s - n.spec.wheelbase;
@@ -142,11 +103,11 @@ await test("each kind has its shape: a hump peaks at its centre, a table is flat
 });
 
 await test("cars slow for every kind; cyclists for none; buses straddle cushions but not humps", () => {
-  assert.equal(slowsFor(CAR, { kind: "hump" }), true);
-  assert.equal(slowsFor(CAR, { kind: "cushion" }), true);
-  assert.equal(slowsFor(BIKE, { kind: "hump" }), false);
-  assert.equal(slowsFor(BUS, { kind: "hump" }), true);
-  assert.equal(slowsFor(BUS, { kind: "cushion" }), false);
+  for (const kind of ["hump", "table", "bump", "cushion"]) {
+    assert.equal(slowsFor(CAR, { kind }), true, `car on ${kind}`);
+    assert.equal(slowsFor(BIKE, { kind }), false, `bike on ${kind}`);
+    assert.equal(slowsFor(BUS, { kind }), kind !== "cushion", `bus on ${kind}`);
+  }
   const path = new NpcPath(OTTAWA, rng(1));
   const at = hump.s - 25;
   path.start(BLOCK, 0, at, [[NEXT, 0]]);
@@ -170,6 +131,8 @@ await test("the car senses the next hump, and its limit and target come down to 
   const over = buildSnapshot(world, null);
   assert.equal(over.traffic_calming.over, true);
   assert.ok(Math.abs(over.limit - DEVICES.hump.mps) < 1e-6);
+  assert.ok(Math.abs(over.target.v * 3.6 - 30) < 1e-6);
+  assert.equal(calmingNotice(world).text, "SPEED HUMP · 30 KM/H");
   const off = street({ calming: false }).world;
   off.placeOnLane(lane, hump.s - 30);
   off.ego.v = 13.9;
@@ -304,10 +267,8 @@ await test("Over the humps: Rules and the cautious agent cross both humps withou
   for (const brain of ["rules", "cautious"]) {
     const r = await evaluateChallenge(OTTAWA, ch, { brain });
     assert.equal(r.pass, true, `${brain}: ${r.failures}`);
-    assert.equal(r.hump_hits, 0);
-    assert.equal(r.collisions, 0);
+    assertFields(r, { hump_hits: 0, collisions: 0 });
   }
 });
 
-console.log(`${checks} checks passed`);
 process.exit(0);

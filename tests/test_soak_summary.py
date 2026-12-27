@@ -1,21 +1,13 @@
 """The soak summary reads each job's own matrix and keeps Markdown rows intact."""
 
-from __future__ import annotations
-
-import importlib.util
 import json
-import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
-from pathlib import Path
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location(
-    "soak_summary", Path(__file__).resolve().parents[1] / "scripts" / "soak_summary.py"
-)
-soak_summary = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(soak_summary)
+from helpers import temp_dir
+from scripts import soak_summary
 
 
 class SoakSummaryTest(unittest.TestCase):
@@ -52,15 +44,27 @@ class SoakSummaryTest(unittest.TestCase):
   park-night:
     strategy:
       matrix:
+        a: [1]
         include:
-          - { weather: fog, label: 'fog overnight' }
+          - { a: 1, weather: fog, label: 'fog overnight' }
+          - { a: 2, label: dawn }
+          - { a: 2, label: dusk }
     env:
       LEG: "city ${{ matrix.label }}"
+  excluded:
+    strategy:
+      matrix:
+        a: [1]
+        exclude:
+          - { a: 1 }
+    env:
+      LEG: excluded-${{ matrix.a }}
 """
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "soak.yml"
-            path.write_text(workflow)
-            self.assertEqual(soak_summary.expected_legs(path), ["soak-0", "soak-1", "city fog overnight"])
+        path = temp_dir(self) / "soak.yml"
+        path.write_text(workflow)
+        self.assertEqual(
+            soak_summary.expected_legs(path), ["soak-0", "soak-1", "city fog overnight", "city dawn", "city dusk"]
+        )
 
     def test_tally_works_with_bench_reports_and_soak_legs(self):
         bench = {
@@ -131,36 +135,34 @@ class SoakSummaryTest(unittest.TestCase):
                 soak_summary.leg_failures(data)
 
     def test_incomplete_artifacts_are_reported_without_suppressing_good_legs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "leg.txt").write_text("root", encoding="utf-8-sig")
-            (root / "run.json").write_text(json.dumps({"results": [{"id": "ok", "pass": True}]}), encoding="utf-8-sig")
-            for name in ("a", "b", "broken", "blank", "unlabelled"):
-                (root / name).mkdir()
-            for name in ("a", "b"):
-                (root / name / "leg.txt").write_text("duplicate")
-            (root / "broken" / "run.json").write_text("{")
-            (root / "blank" / "leg.txt").write_text(" ")
-            (root / "unlabelled" / "leg.txt").write_bytes(b"\xff")
-            (root / "unlabelled" / "run.json").write_text(json.dumps({"harness_error": "reached 100%\nstopped"}))
-            summary = root / "summary.md"
-            stdout = StringIO()
-            with (
-                patch.object(soak_summary, "expected_legs", return_value=["root", "missing"]),
-                patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary)}),
-                redirect_stdout(stdout),
-            ):
-                self.assertEqual(soak_summary.main(root), 0)
-            markdown = summary.read_text()
-            for expected in (
-                "2 readable, 2 missing, 2 unreadable, 1 routes",
-                "| root | 1 | passed |",
-                "| blank | - | no result",
-                "| broken | - | unreadable run.json",
-                "| duplicate | - | multiple artifacts claim this leg (a, b)",
-                "| missing | - | no result",
-                "| unlabelled | 0 | harness error: reached 100%<br>stopped",
-            ):
-                self.assertIn(expected, markdown)
-            self.assertIn("unreadable leg.txt", stdout.getvalue())
-            self.assertIn("reached 100%25 stopped", stdout.getvalue())
+        root = temp_dir(self)
+        (root / "leg.txt").write_text("root", encoding="utf-8-sig")
+        (root / "run.json").write_text(json.dumps({"results": [{"id": "ok", "pass": True}]}), encoding="utf-8-sig")
+        for name in ("a", "b", "broken", "blank", "unlabelled"):
+            (root / name).mkdir()
+        for name in ("a", "b"):
+            (root / name / "leg.txt").write_text("duplicate")
+        (root / "broken" / "run.json").write_text("{")
+        (root / "blank" / "leg.txt").write_text(" ")
+        (root / "unlabelled" / "leg.txt").write_bytes(b"\xff")
+        (root / "unlabelled" / "run.json").write_text(json.dumps({"harness_error": "reached 100%\nstopped"}))
+        summary = root / "summary.md"
+        with (
+            patch.object(soak_summary, "expected_legs", return_value=["root", "missing"]),
+            patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary)}),
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            self.assertEqual(soak_summary.main(root), 0)
+        markdown = summary.read_text()
+        for expected in (
+            "2 readable, 2 missing, 2 unreadable, 1 routes",
+            "| root | 1 | passed |",
+            "| blank | - | no result",
+            "| broken | - | unreadable run.json",
+            "| duplicate | - | multiple artifacts claim this leg (a, b)",
+            "| missing | - | no result",
+            "| unlabelled | 0 | harness error: reached 100%<br>stopped",
+        ):
+            self.assertIn(expected, markdown)
+        self.assertIn("unreadable leg.txt", stdout.getvalue())
+        self.assertIn("reached 100%25 stopped", stdout.getvalue())

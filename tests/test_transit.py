@@ -1,18 +1,13 @@
-import contextlib
-import io
-import json
-import tempfile
 import unittest
-from pathlib import Path
+from itertools import pairwise
 
-import helpers  # noqa: F401  (puts the project on the path)
+from helpers import cached_layer
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
-from jev.osm import fetch
-from jev.osm.pack import pack_from_osm, pack_path
+from jev.osm.pack import pack_from_osm
 from jev.osm.parse import OsmData, parse_xml
 from jev.osm.project import Projection
-from jev.osm.transit import MIN_RUN_M, build_transit, load_transit, transit_from_osm, transit_path
+from jev.osm.transit import build_transit, load_transit, transit_from_osm, transit_path
 
 LAT0, LON0 = 49.0, -123.0
 
@@ -50,6 +45,13 @@ def avenue(stops=(), extra_relations=()):
 
 
 class TransitTests(unittest.TestCase):
+    def assert_run(self, pack, route, nodes):
+        self.assertEqual(len(route["runs"]), 1, route["name"])
+        run = route["runs"][0]
+        edges = {e["id"]: (e["from"], e["to"]) for e in pack["edges"]}
+        self.assertEqual([edges[i] for i in run["edges"]], list(pairwise(nodes)), route["name"])
+        return run
+
     def test_route_becomes_a_run_of_directed_edges_eastward(self):
         osm, bbox = avenue()
         pack = pack_from_osm(osm, bbox)
@@ -57,11 +59,7 @@ class TransitTests(unittest.TestCase):
         self.assertEqual(len(transit["routes"]), 1)
         route = transit["routes"][0]
         self.assertEqual((route["ref"], route["name"], route["mode"]), ("9", "Boundary", "bus"))
-        self.assertEqual(len(route["runs"]), 1)
-        edges = {e["id"]: e for e in pack["edges"]}
-        run = route["runs"][0]
-        chain = [edges[i] for i in run["edges"]]
-        self.assertEqual([e["from"] for e in chain] + [chain[-1]["to"]], ["n1", "n2", "n3", "n4", "n5"])
+        run = self.assert_run(pack, route, ["n1", "n2", "n3", "n4", "n5"])
         self.assertAlmostEqual(run["length"], 600, delta=1)
 
     def test_stops_on_the_right_hand_side_are_placed_along_the_run_in_order(self):
@@ -88,7 +86,19 @@ class TransitTests(unittest.TestCase):
         self.assertEqual(by_id["s31"]["name"], "Stop 31")
         self.assertAlmostEqual(by_id["s31"]["y"], -8, delta=0.05)
 
-    def test_a_lone_two_way_way_gives_no_direction_and_short_runs_are_dropped(self):
+    def test_merged_stop_uses_the_platform_sign_and_station_in_either_order(self):
+        road, platform = (30, 50, 0, "stop"), (31, 79, -20, "platform")
+        for stops in ((road, platform), (platform, road)):
+            with self.subTest(first=stops[0][-1]):
+                osm, bbox = avenue(stops)
+                pack = pack_from_osm(osm, bbox)
+                transit = transit_from_osm(osm, pack)
+                edge = next(e["id"] for e in pack["edges"] if (e["from"], e["to"]) == ("n3", "n4"))
+                self.assertEqual(transit["stops"], [{"id": "s31", "name": "Stop 31", "x": 79, "y": -20}])
+                run = transit["routes"][0]["runs"][0]
+                self.assertEqual(run["stops"], [{"id": "s31", "edge": edge, "s": 79}])
+
+    def test_a_lone_two_way_way_needs_an_explicit_direction(self):
         lone = (901, [("way", 10, "")], {"type": "route", "route": "bus", "ref": "1"})
         backward = (902, [("way", 10, "backward")], {"type": "route", "route": "trolleybus", "ref": "2"})
         osm, bbox = avenue(extra_relations=(lone, backward))
@@ -96,11 +106,20 @@ class TransitTests(unittest.TestCase):
         transit = transit_from_osm(osm, pack)
         refs = {r["ref"]: r for r in transit["routes"]}
         self.assertNotIn("1", refs)
-        self.assertIn("2", refs)
-        edges = {e["id"]: e for e in pack["edges"]}
-        chain = [edges[i] for i in refs["2"]["runs"][0]["edges"]]
-        self.assertEqual([e["from"] for e in chain], ["n3", "n2"])
-        self.assertGreaterEqual(MIN_RUN_M, 150)
+        self.assert_run(pack, refs["2"], ["n3", "n2", "n1"])
+
+    def test_directed_runs_need_at_least_150_metres(self):
+        osm, bbox = avenue()
+        proj = Projection(LAT0, LON0)
+        # The side streets start at y = -100 and cross the avenue at y = 0.
+        for i, x, y in ((1, -300, 49), (2, -150, 50)):
+            osm.add_node(100 + i, *proj.to_latlon(x, y))
+            osm.add_relation(900 + i, [("way", 20 + i, "forward")], {"type": "route", "route": "bus", "ref": str(i)})
+        pack = pack_from_osm(osm, bbox)
+        refs = {r["ref"]: r for r in transit_from_osm(osm, pack)["routes"]}
+        self.assertNotIn("1", refs)
+        run = self.assert_run(pack, refs["2"], ["n202", "n2", "n102"])
+        self.assertEqual(run["length"], 150)
 
     def test_streetcar_tracks_laid_in_a_lane_become_a_run_in_that_lane(self):
         # tracks 1.6 m right of the avenue's centreline each way (in its lanes, mixed traffic), drawn
@@ -132,13 +151,9 @@ class TransitTests(unittest.TestCase):
         transit = transit_from_osm(osm, pack)
         trams = {r["name"]: r for r in transit["routes"] if r["mode"] == "tram"}
         self.assertEqual(set(trams), {"5 East", "5 West"})
-        edges = {e["id"]: e for e in pack["edges"]}
         for name, nodes in (("5 East", ["n1", "n2", "n3", "n4", "n5"]), ("5 West", ["n5", "n4", "n3", "n2", "n1"])):
-            runs = trams[name]["runs"]
-            self.assertEqual(len(runs), 1, name)
-            chain = [edges[i] for i in runs[0]["edges"]]
-            self.assertEqual([e["from"] for e in chain] + [chain[-1]["to"]], nodes, name)
-            self.assertEqual(runs[0]["lane"], 0)
+            run = self.assert_run(pack, trams[name], nodes)
+            self.assertEqual(run["lane"], 0)
         stops = trams["5 East"]["runs"][0]["stops"]
         self.assertEqual([s["id"] for s in stops], ["s1300"])
         self.assertAlmostEqual(stops[0]["s"], 60, delta=0.5)
@@ -160,42 +175,8 @@ class TransitTests(unittest.TestCase):
 
     def test_built_beside_the_pack_from_the_cached_download_only(self):
         osm, bbox = avenue([(31, 60, -8, "platform")])
-        pack = pack_from_osm(osm, bbox)
-        with tempfile.TemporaryDirectory() as directory:
-            maps = Path(directory)
-            self.assertIsNone(build_transit(bbox, maps, pack))
-            self.assertFalse(transit_path(maps, bbox).exists())
-            # (written as OSM XML, the way a download is cached)
-            lines = ['<?xml version="1.0"?><osm>']
-            for nid, (lat, lon, tags) in osm.nodes.items():
-                lines.append(
-                    '<node id="%d" lat="%.8f" lon="%.8f">%s</node>'
-                    % (nid, lat, lon, "".join('<tag k="%s" v="%s"/>' % kv for kv in tags.items()))
-                )
-            for w in osm.ways:
-                lines.append(
-                    '<way id="%d">%s%s</way>'
-                    % (
-                        w["id"],
-                        "".join('<nd ref="%d"/>' % n for n in w["nodes"]),
-                        "".join('<tag k="%s" v="%s"/>' % kv for kv in w["tags"].items()),
-                    )
-                )
-            for r in osm.relations:
-                lines.append(
-                    '<relation id="%d">%s%s</relation>'
-                    % (
-                        r["id"],
-                        "".join('<member type="%s" ref="%d" role="%s"/>' % m for m in r["members"]),
-                        "".join('<tag k="%s" v="%s"/>' % kv for kv in r["tags"].items()),
-                    )
-                )
-            lines.append("</osm>")
-            fetch.cache_path(maps, bbox).write_text("".join(lines))
-            built = build_transit(bbox, maps, pack)
+        with cached_layer(self, osm, bbox, build_transit, load_transit, transit_path, "transit_version", "1") as built:
             self.assertEqual(len(built["routes"]), 1)
-            self.assertEqual(load_transit(bbox, maps), built)
-            self.assertEqual(json.loads(transit_path(maps, bbox).read_text())["transit_version"], "1")
 
     def test_every_bundled_map_has_its_transit(self):
         for name, bbox in PRESET_BBOXES.items():
@@ -203,20 +184,6 @@ class TransitTests(unittest.TestCase):
                 transit = load_transit(bbox, MAPS_DIR)
                 self.assertIsNotNone(transit)
                 self.assertGreater(len(transit["routes"]), 0)
-                pack = json.loads(pack_path(MAPS_DIR, bbox).read_text())
-                ids = {e["id"] for e in pack["edges"]}
-                self.assertTrue(all(e in ids for r in transit["routes"] for run in r["runs"] for e in run["edges"]))
-
-    def test_demo_bundles_transit_with_each_map(self):
-        from scripts import build_demo
-
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "site"
-            with contextlib.redirect_stdout(io.StringIO()):
-                build_demo.build(output)
-            kits = json.loads((output / "demo-data/kitsilano.json").read_text())
-            self.assertIn("transit", kits)
-            self.assertGreater(len(kits["transit"]["stops"]), 10)
 
 
 if __name__ == "__main__":

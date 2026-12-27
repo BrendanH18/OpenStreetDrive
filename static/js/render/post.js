@@ -123,9 +123,9 @@ const displayShader = {
 };
 
 export const QUALITY = {
-  low: { post: false, ao: false, pixelRatio: 1, shadowMap: 2048, reflectionScale: 0.25 },
+  low: { post: false, ao: false, pixelRatio: 1, shadowMap: 1024, reflectionScale: 0.25 },
   high: { post: true, ao: false, pixelRatio: 1, shadowMap: 2048, reflectionScale: 0.25 },
-  ultra: { post: true, ao: true, pixelRatio: 2, shadowMap: 4096, reflectionScale: 0.5 },
+  ultra: { post: true, ao: true, pixelRatio: 2, shadowMap: 2048, reflectionScale: 0.5 },
 };
 
 // The depth prepass draws every opaque, depth-writing surface with one colourless material.
@@ -164,9 +164,6 @@ export class PostFX {
     this.prepassMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     this.prepassHidden = [];
     this.prepassSwapped = [];
-    this.prepassCulled = [];
-    this.forward = new THREE.Vector3();
-    this.eye = new THREE.Vector3();
     this.setAO(ao);
 
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.45, 1.0);
@@ -186,8 +183,6 @@ export class PostFX {
       gl_FragColor = mix`,
     );
     this.bloomClear = new THREE.Color();
-    this.noBloom = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-    this.noBloom.needsUpdate = true;
     // SMAA detects edges in display space. Keep one RGBA8 input for all three SMAA passes.
     this.displayRT = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
     this.display = new THREE.RawShaderMaterial({
@@ -206,8 +201,6 @@ export class PostFX {
     });
     this.displayQuad = new FullScreenQuad(this.display);
     this.smaa = new SMAAPass();
-    this.smaa._edgesRT.depthBuffer = false;
-    this.smaa._weightsRT.depthBuffer = false;
     this.smaa.setSize(w, h);
     this.smaa.renderToScreen = true;
     namePassMaterials(this);
@@ -234,8 +227,8 @@ export class PostFX {
 
     // AO at half resolution, in world units: a meter or so of reach darkens the ground under cars,
     // the foot of every wall, and the corners of eaves and window reveals.
-    this.ao = new GTAOPass(this.scene, this.camera, Math.ceil(w / 2), Math.ceil(h / 2));
-    this.ao.setGBuffer(this.depthRT.depthTexture);
+    const { width, height, depthTexture } = this.depthRT;
+    this.ao = new GTAOPass(this.scene, this.camera, width, height, { depthTexture });
     this.ao.updateGtaoMaterial({
       radius: 1.5,
       distanceExponent: 1.5,
@@ -386,7 +379,7 @@ export class PostFX {
       source = this.blendRT;
     }
     const u = this.display.uniforms;
-    u.tBloom.value = this.renderBloom(r, source) ?? this.noBloom;
+    u.tBloom.value = this.renderBloom(r, source);
     u.tDiffuse.value = source.texture;
     u.toneMappingExposure.value = r.toneMappingExposure;
     u.seed.value = (u.seed.value + 1) % 64;
@@ -473,6 +466,5 @@ export class PostFX {
     this.smaa.dispose();
     this.disposeAO();
     this.bloom.dispose();
-    this.noBloom.dispose();
   }
 }

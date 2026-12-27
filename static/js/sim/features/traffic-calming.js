@@ -1,6 +1,14 @@
-import { calmingNotice } from "../traffic-calming.js";
 import { r1 } from "../../common.js";
-import { CALM_EARLY_M, HIT_OVER_MPS, calmingAhead, deviceOf, pathCalmLimit, slowsFor } from "../traffic-calming.js";
+import {
+  CALM_EARLY_M,
+  HIT_OVER_MPS,
+  approachSpeed,
+  calmingAhead,
+  calmingNotice,
+  deviceOf,
+  pathCalmLimit,
+  slowsFor,
+} from "../traffic-calming.js";
 import { comfort } from "../vehicle.js";
 import { current as weather } from "../weather.js";
 
@@ -8,8 +16,8 @@ import { current as weather } from "../weather.js";
 // from which the car slows to it comfortably by CALM_EARLY_M before it; in poor weather, no faster than
 // the weather allows.
 function calmingSpeed(tc) {
-  const lim = tc.speed_mps * Math.min(weather.speed, 1);
-  return tc.over ? lim : Math.sqrt(lim * lim + 2 * comfort().decel * 0.6 * Math.max(0, tc.starts_in_m - CALM_EARLY_M));
+  if (tc.over) return tc.speed_mps;
+  return approachSpeed(tc.speed_mps, tc.starts_in_m - CALM_EARLY_M, comfort().decel * 0.6);
 }
 
 // Crossing a speed hump, table, cushion or bump with the front axle faster than its speed plus
@@ -101,10 +109,11 @@ export default {
     run(world, snap) {
       if (!world.calming || !snap.route || !snap.routeProj) return;
       const spec = world.ego.spec;
-      const c = calmingAhead(snap.route, snap.routeProj.s, snap.ego.front_m, spec.rearOverhang);
+      const c = calmingAhead(snap.route, snap.routeProj.s, snap.ego.front_m, spec.rearOverhang, weather.speed);
       if (!c || !slowsFor(spec, c)) return;
       snap.traffic_calming = c;
-      snap.limit = Math.min(snap.limit, calmingSpeed(c));
+      // desiredSpeed scales the limit for weather. The crossing speed already includes that factor.
+      snap.limit = Math.min(snap.limit, calmingSpeed(c) / Math.min(1, weather.speed));
     },
   },
   target: {

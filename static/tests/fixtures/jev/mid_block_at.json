@@ -54,7 +54,7 @@
         "max_lateral_accel": 0,
         "progress_m": 0,
         "lane": "centered",
-        "outcome": "clear, but closes to 1.1 m of a car"
+        "outcome": "clear, but only 1.1 m of room ahead"
       },
       {
         "id": "hard_brake",
@@ -67,7 +67,7 @@
         "max_lateral_accel": 0,
         "progress_m": 0,
         "lane": "centered",
-        "outcome": "clear, but closes to 1.1 m of a car"
+        "outcome": "clear, but only 1.1 m of room ahead"
       }
     ],
     "rejected": {
@@ -87,8 +87,8 @@
       "type": "choice",
       "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. A pedestrian is crossing mid-block, outside a crosswalk right in front of the car: hold still until they have cleared the car's path. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "keep_lane_stop": "hold lane, stop, +0 m, clear, but closes to 1.1 m of a car",
-        "hard_brake": "hold lane, brake hard, +0 m, clear, but closes to 1.1 m of a car"
+        "keep_lane_stop": "hold lane, stop, +0 m, clear, but only 1.1 m of room ahead",
+        "hard_brake": "hold lane, brake hard, +0 m, clear, but only 1.1 m of room ahead"
       }
     }
   },

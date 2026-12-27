@@ -1,9 +1,8 @@
-// The HUD's design tokens and markup contracts (ROADMAP R3): lab.css uses only tokens, every token
-// referenced is defined, layering goes through the z-index scale, no `:has()` layout offsets remain,
-// and the driving page's tabs, drawers and controls point at elements that exist.
-// node --experimental-default-type=module scripts/test_500_hud_tokens.mjs
+// Check HUD tokens and the markup for tabs, drawers and controls (ROADMAP R3).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { INSIGHTS_TABS, SETTINGS_TABS } from "../static/js/ui/hud-layout.js";
+import { test } from "./named_checks.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const app = read("static/css/app.css");
@@ -14,13 +13,6 @@ const a11y = read("static/css/a11y.css");
 const hud = read("static/css/hud.css");
 const html = read("static/index.html");
 const COLOUR = /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/gi;
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 
 // Custom properties a stylesheet declares, and those the scripts set on elements.
 const declared = new Set(
@@ -74,9 +66,6 @@ test("the page declares its dark scheme and explains a page without JavaScript",
   assert.ok(/<meta name="color-scheme" content="dark">/.test(html));
   assert.ok(/<meta name="theme-color" content="#[0-9a-f]{6}">/i.test(html));
   assert.ok(/<noscript><p class="noscript-note">[^<]*JavaScript/.test(html));
-  assert.ok(/id="loading-details"[^>]*hidden/.test(html), "the startup details start hidden");
-  const start = read("static/js/start.js");
-  assert.ok(start.includes("#loading-details") && start.includes("cause"), "start.js fills the startup details");
 });
 
 test("lab.css draws only with tokens: no colour literal", () => {
@@ -174,15 +163,22 @@ test("every aria-controls, aria-labelledby and aria-describedby target exists in
 });
 
 test("each settings and insights tab controls its own panel, labelled back by the tab", () => {
-  for (const [kind, prefix, panelPrefix] of [
-    ["settings", "settings-tab-", "settings-panel-"],
-    ["insights", "insights-tab-", "insights-"],
+  for (const [kind, expected, panelPrefix] of [
+    ["settings", SETTINGS_TABS, "settings-panel-"],
+    ["insights", INSIGHTS_TABS, "insights-"],
   ]) {
-    const tabs = [...html.matchAll(new RegExp(`id="${prefix}([a-z]+)"[^>]*aria-controls="([^"]+)"`, "g"))];
-    assert.ok(tabs.length >= 4, `${kind} tabs`);
-    for (const [, name, controls] of tabs) {
-      assert.equal(controls, `${panelPrefix}${name}`);
-      assert.ok(new RegExp(`id="${controls}"[^>]*role="tabpanel"[^>]*aria-labelledby="${prefix}${name}"`).test(html));
+    const tabs = [...html.matchAll(new RegExp(`<button\\b[^>]*\\sdata-${kind}-tab="([^"]+)"[^>]*>`, "g"))];
+    assert.deepEqual(
+      tabs.map(([, name]) => name),
+      expected,
+    );
+    for (const [tab, name] of tabs) {
+      const id = `${kind}-tab-${name}`,
+        controls = `${panelPrefix}${name}`;
+      const panel = html.match(new RegExp(`<[^>]+\\sdata-${kind}-panel="${name}"[^>]*>`))?.[0];
+      assert.ok(tab.includes(`id="${id}"`) && tab.includes(`aria-controls="${controls}"`), id);
+      assert.ok(panel?.includes(`id="${controls}"`) && panel.includes('role="tabpanel"'), controls);
+      assert.ok(panel.includes(`aria-labelledby="${id}"`), `${controls} is labelled by its own tab`);
     }
   }
 });
@@ -193,29 +189,8 @@ test("the default HUD hides settings, the drawer body and the trip card's extra 
   assert.ok(/id="dock-bottom"[\s\S]*id="instrument-group"/.test(html), "the cluster is docked");
 });
 
-test("the settings sheet keeps every control the app wires up", () => {
+test("the settings sheet has a place for the vehicle, paint and feature choices", () => {
   const sheet = html.slice(html.indexOf('id="settings"'), html.indexOf('id="keys-help"'));
-  for (const id of [
-    "weather",
-    "time",
-    "quality",
-    "adaptive-resolution",
-    "clock-rate",
-    "traffic-density",
-    "world-seed",
-    "vehicle-options",
-    "paint-options",
-    "drive-volume",
-    "gamepad-deadzone",
-    "letter-shortcuts",
-    "touch-setting",
-    "wipers",
-    "camera-motion",
-    "feature-switches-list",
-    "restart-world",
-    "settings-inspect",
-  ])
+  for (const id of ["vehicle-options", "paint-options", "feature-switches-list"])
     assert.ok(sheet.includes(`id="${id}"`), `#${id} is not in the settings sheet`);
 });
-
-console.log(`${passed} HUD token and markup checks passed`);

@@ -54,6 +54,12 @@ registry: import the new module there and add it to `MODULES` in lab order;
    and one field describing the hazard's site (for example `geese: { edge, s, sigma }`). It must be
    deterministic: `test_drive_lab.mjs` builds it twice and compares.
 
+   For a front-bumper distance, use the chosen vehicle's length minus its rear overhang,
+   as in [the amber lessons](../static/js/lab/challenges/shared/amber.js). The compact's
+   front is 3.36 m ahead of its rear axle. The published starts for *Find your gap*, *Room
+   to park*, *Both ways*, *Reverse lights* and *Goose crossing* use the traffic car's 3.60 m
+   instead, so their stated distances are approximate.
+
 3. **Installing it** (the module's `install`, called by `installChallenge(world, fleet, challenge, scenario)`): places the hazard's
    actors from the scenario's field and merges their ids into `world.challenge`. Set
    `world.challenge.triggered` once the hazard is under way; the evaluation records the `hazard`
@@ -63,10 +69,10 @@ registry: import the new module there and add it to `MODULES` in lab order;
 4. **Stepping it, if needed** (the module's `step`, called by `stepChallenge(world, fleet)`; the default is `stepAuthored`): for a hazard that has to react to the
    car while the drive runs, such as a trigger distance or an actor that hands over to ordinary traffic.
 
-`setupChallenge` in `static/js/lab/evaluation.js` builds every challenge world, in the app, the
-arena and the tests alike: it turns the challenge's feature flags into `World` options
-(`geese: !!challenge.geese`), sets the clock from `time`, builds the scenario, then installs it.
-A new feature flag is added there.
+`setupChallenge` in `static/js/lab/evaluation.js` builds every challenge world in the app,
+the arena and the tests. It passes registered `World` options through by key, sets the clock
+from `time`, builds the scenario, then installs it. Set a flag or count on the challenge itself.
+Only the older `hidden` flag needs a translation to the `hazards` option.
 
 ## A worked example: "Goose crossing"
 
@@ -87,15 +93,17 @@ Its scripted parts are in the same module:
 - `gooseSites(map, street)` finds the site from the map's data rather than hard-coding coordinates:
   a span of the parks layer with a park on both sides, on a two-way street with one lane each way,
   with a straight run-up long enough to start in.
-- `geeseScenario(map, challenge)` starts the car from a standstill `GS_START_M` short of the
-  crossing, routes it `GS_GOAL_M` past, and returns `geese: { edge, s, sigma }`. It throws a clear
+- `geeseScenario(map, challenge)` aims to start `GS_START_M` short of the crossing and leaves
+  at least 1 m of lane behind the rear axle. It routes the car `GS_GOAL_M` past the crossing
+  and returns `geese: { edge, s, sigma }`. It throws a clear
   error if the site is missing, so a map change cannot silently move the challenge.
 - `placeGeese(world, spec)` stops the world's own geese from appearing (`geese.target = 0`), places
   one authored gaggle that sets off once the car's front is `GS_TRIGGER_M` away, with one adult
   scripted to stand in the car's lane for `GS_STOP_S`, and returns `{ gaggleId, stopperId, at,
   triggered: true }`.
 
-The module exports the hooks the registry calls, and one line joins it to the World options:
+The module exports the hooks the registry calls. Its `geese: true` setting above enables the
+registered World option automatically.
 
 ```js
 // static/js/lab/challenges/goose-crossing.js
@@ -104,8 +112,6 @@ export function install(world, fleet, challenge, scenario) {
   Object.assign(world.challenge, placeGeese(world, scenario.geese));
 }
 // static/js/lab/challenges.js: import it and list it in MODULES
-// setupChallenge (lab/evaluation.js), in the World options
-geese: !!challenge.geese,
 ```
 
 Its checks live with the feature, in `scripts/test_geese.mjs`: Rules and the cautious agent stop
@@ -169,7 +175,7 @@ A new challenge touches these places; tick each before asking for review.
 
 - [ ] `static/js/lab/challenges/<id>.js`: `challenge`, `scenario`, and `install` or `step` if it needs them
 - [ ] `static/js/lab/challenges.js`: imported and in `MODULES`, in lab order (`scripts/test_challenge_modules.mjs`)
-- [ ] `static/js/lab/evaluation.js`: a new feature flag turned into its `World` option in `setupChallenge`
+- [ ] Set registered `World` options on the challenge by key and check them with `scripts/test_feature_exit.mjs`
 - [ ] The feature's own `scripts/test_<feature>.mjs`: passes with Rules and the cautious agent, fails the mistake
 - [ ] `data/snapshots/<case>.json`: the saved model case, checked offline (`uv run scripts/verify_jev.py --offline`)
 - [ ] [The challenge list](challenges.md) and the [Drive Lab guide](drive-lab.md): a row, a section and the count

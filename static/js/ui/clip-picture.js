@@ -35,16 +35,22 @@ export function clipSize(width, height, aspect, maxEdge = Infinity) {
   return ratio >= 1 ? { width: long, height: short } : { width: short, height: long };
 }
 
-// Measure the actual string, including the ellipsis. Keep accents, emoji pairs and joined emoji together.
+// Keep accents, flags and joined emoji together. One extra character tells us a paste overflowed.
 let segmenter;
-function fitCaption(ctx, text, room) {
-  if (text.length <= CAPTION_MAX && ctx.measureText(text).width <= room) return text;
+export function captionLetters(text) {
   if (Intl.Segmenter) segmenter ??= new Intl.Segmenter();
   const letters = [];
   for (const part of segmenter?.segment(text) ?? text) {
     letters.push(part.segment ?? part);
     if (letters.length > CAPTION_MAX) break;
   }
+  return letters;
+}
+
+// Measure the actual string, including the ellipsis.
+function fitCaption(ctx, text, room) {
+  if (text.length <= CAPTION_MAX && ctx.measureText(text).width <= room) return text;
+  const letters = captionLetters(text);
   if (letters.length <= CAPTION_MAX && ctx.measureText(text).width <= room) return text;
   const shortened = (n) => `${letters.slice(0, n).join("").trimEnd()}…`;
   let low = 0,

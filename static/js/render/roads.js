@@ -60,8 +60,7 @@ import {
   paintBlend,
   paintMaterial,
 } from "./road-marks.js";
-export { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, roadFrame, streetAge } from "./road-surface.js";
-export { paintMaterial } from "./road-marks.js";
+export { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, roadFrame, streetAge, paintMaterial };
 import { glowsAtNight } from "./atmosphere.js";
 import { hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
@@ -177,6 +176,21 @@ export function laneFrame(e, twin = null) {
   return { base: 0, width: w, left: Number.isInteger(twin?.lanes) && twin.lanes > 0 ? twin.lanes : 0, right };
 }
 
+// Every layer over the same asphalt uses the street's direction, stop lines and wear.
+export function asphaltAttributes(e, twin) {
+  const frame = laneFrame(e, twin),
+    age = streetAge(e),
+    road = roadFrame(e, twin);
+  const lo = e.asphalt && e.asphalt[0] - GUTTER,
+    hi = e.asphalt && e.asphalt[1] + GUTTER;
+  return (lat, s) => ({
+    aLane: [(lat - frame.base) / frame.width, frame.left, frame.right],
+    aCurb: e.asphalt ? [lat - lo, hi - lat] : ROAD_ATTRIBUTES.aCurb,
+    aAge: age,
+    aRoad: road(s),
+  });
+}
+
 // The paint follows the heading at the crossing. Project the actual mitred
 // corners onto that axis so the worn snow lines up on bends too. Cut a short
 // piece of the same asphalt ribbon, including the gutter. Its extra row at
@@ -251,15 +265,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
     const path = new RibbonPath(e.pts);
     const lo = e.asphalt[0] - GUTTER,
       hi = e.asphalt[1] + GUTTER;
-    const frame = laneFrame(e, st.twin);
-    const age = streetAge(e);
-    const road = roadFrame(e, st.twin);
-    const attrs = (lat, s) => ({
-      aLane: [(lat - frame.base) / frame.width, frame.left, frame.right],
-      aCurb: [lat - lo, hi - lat],
-      aAge: age,
-      aRoad: road(s),
-    });
+    const attrs = asphaltAttributes(e, st.twin);
     asphalt.ribbon(path, lo, hi, 0, { scale: ASPHALT_TILE, attrs });
     crossingTreads(treads, e, path, lo, hi, attrs, openings.get(e.id).crossings);
     const [blvd, side] = streetOf(e);
@@ -403,11 +409,9 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   for (const c of map.crosswalks || []) {
     const e = map.edges.get(c.edge);
     if (!e) continue;
-    const { white } = edgeChunk(e);
-    if (c.markings === "lines")
-      for (const s of [c.s - 1.5, c.s + 1.5]) stopBar(white, e, s, e.asphalt[0], e.asphalt[1], 0.3);
-    else crosswalk(white, e, c.s - 1.5, c.s + 1.5);
-    tactilePads(edgeChunk(e).tactile, e, c.s - 1.5, c.s + 1.5);
+    const { white, tactile } = edgeChunk(e);
+    markCrossing(white, e, c);
+    tactilePads(tactile, e, c.s - 1.5, c.s + 1.5);
   }
 
   // Chunks share their layer materials, but cull independently in the view and shadow passes.
@@ -497,12 +501,12 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   yield;
   // Every regulatory sign's post is the same galvanised steel and every back the same grey, so all
   // of them merge into one post mesh and one back mesh for the map (a draw each, not one per kind).
-  // Their printed faces (stop, crosswalk and each zone kind) share one atlas and one mesh.
-  const hardware = { posts: [], backs: [], faces: [] };
-  buildStopSigns(map, group, stopText, hardware);
-  buildYieldSigns(map, group, hardware);
-  buildCrosswalkSigns(map, group, hardware);
-  buildZoneSigns(map, group, hardware);
+  // Their printed faces (stop, yield, crosswalk and each zone kind) share one atlas and one mesh.
+  const hardware = { posts: [], backs: [], faces: new Map() };
+  buildStopSigns(map, hardware, stopText);
+  buildYieldSigns(map, hardware);
+  buildCrosswalkSigns(map, hardware);
+  buildZoneSigns(map, hardware);
   yield;
   if (shadows) {
     hardware.posts.forEach((post, i) => shadows.add(shadowGeometry([post, hardware.backs[i]]), IDENTITY));
@@ -619,15 +623,6 @@ export function manholeLids(e, from, to, crossings = [], space = null, report = 
 function drawLids(cover, e, from, to, crossings, space) {
   for (const { x, y } of manholeLids(e, from, to, crossings, space))
     cover.disc(x, y, LID_R / LID_SHARE, 0, { segments: 20, uvRect: [0.5, 0, 0.5, 1] });
-}
-
-// Sign faces are retroreflective: at night they shine back the headlights, so they stay legible.
-function retroreflective(material, day = 0.05, night = 0.45) {
-  if (material.map) {
-    material.emissive.setRGB(1, 1, 1);
-    material.emissiveMap = material.map;
-  } else material.emissive.copy(material.color);
-  return glowsAtNight(material, day, night);
 }
 
 // (a feature that paints the road adds its marking the same way)
@@ -756,6 +751,12 @@ function sharkTeeth(white, e, s, left, right) {
     const tip = [p[0] + rx * (lat + base / 2) - fx * depth, p[1] + ry * (lat + base / 2) - fy * depth];
     markPolygon(white, [a, tip, b], 0.92);
   }
+}
+
+export function markCrossing(white, e, { s, markings }) {
+  if (markings === "lines") {
+    for (const at of [s - 1.5, s + 1.5]) stopBar(white, e, at, e.asphalt[0], e.asphalt[1], 0.3);
+  } else crosswalk(white, e, s - 1.5, s + 1.5);
 }
 
 // Continental crosswalk: bars parallel to traffic across the whole roadway.
@@ -1034,38 +1035,26 @@ function octagon(r, facing) {
   return g;
 }
 
-function buildStopSigns(map, group, text = "STOP", hardware = null) {
+// Keep each post paired with its back for the shadow batch. The face atlas groups by cached texture.
+function collectSigns(hardware, signs, pole, face, back, textureFor) {
+  for (const sign of signs) {
+    const matrix = placement(sign.x, sign.y, 0, sign.heading);
+    hardware.posts.push(placed(pole, matrix));
+    hardware.backs.push(placed(back, matrix));
+    const texture = textureFor(sign);
+    if (!hardware.faces.has(texture)) hardware.faces.set(texture, []);
+    hardware.faces.get(texture).push(placed(face, matrix));
+  }
+  for (const g of [pole, face, back]) g.dispose();
+}
+
+function buildStopSigns(map, hardware, text) {
   const signs = sceneryFor(map).stopSigns;
   if (!signs.length) return;
   const pole = new THREE.CylinderGeometry(0.035, 0.035, 2.35, 8).translate(0, 1.175, 0);
   const face = octagon(0.38, -1).translate(-0.07, 2.25, 0);
   const back = octagon(0.38, 1).translate(-0.06, 2.25, 0);
-  const poles = [],
-    faces = [],
-    backs = [];
-  for (const { x, y, heading: h } of signs) {
-    const matrix = placement(x, y, 0, h);
-    poles.push(placed(pole, matrix));
-    faces.push(placed(face, matrix));
-    backs.push(placed(back, matrix));
-  }
-  addHardware(group, hardware, poles, backs);
-  addFaces(group, hardware, stopSignTexture(text), faces, "Stop sign faces");
-  for (const g of [pole, face, back]) g.dispose();
-}
-
-// A kind of sign's printed faces join the map's atlas mesh, or get a mesh of their own without it.
-function addFaces(group, hardware, texture, geos, name, extra = {}) {
-  if (hardware) {
-    if (geos.length) hardware.faces.push({ texture, geos });
-    return;
-  }
-  addMerged(
-    group,
-    geos,
-    retroreflective(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.45, ...extra })),
-    name,
-  );
+  collectSigns(hardware, signs, pole, face, back, () => stopSignTexture(text));
 }
 
 // The printed faces of every kind of sign drawn into one atlas, a 256-texel cell each (the
@@ -1100,92 +1089,57 @@ export function signFaceAtlas(textures) {
   return { texture: atlas, rects };
 }
 
-// `faces`: [{ texture, geos }], each face's geometries placed and textured over the whole texture.
 function addSignFaces(group, faces) {
-  if (!faces.length) return;
-  const textures = [...new Set(faces.map((f) => f.texture))];
-  const { texture, rects } = signFaceAtlas(textures);
+  if (!faces.size) return;
+  const { texture, rects } = signFaceAtlas([...faces.keys()]);
   const geos = [];
-  for (const face of faces) {
-    const [u0, v0, u1, v1] = rects.get(face.texture);
-    for (const g of face.geos) {
+  for (const [source, placedFaces] of faces) {
+    const [u0, v0, u1, v1] = rects.get(source);
+    for (const g of placedFaces) {
       const uv = g.getAttribute("uv");
       for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
       geos.push(g);
     }
   }
-  const material = retroreflective(new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 0.45 }));
+  // Sign faces shine back the headlights at night.
+  const material = new THREE.MeshStandardMaterial({
+    map: texture,
+    alphaTest: 0.5,
+    roughness: 0.45,
+    emissive: 0xffffff,
+    emissiveMap: texture,
+  });
+  glowsAtNight(material, 0.05, 0.45);
   addMerged(group, geos, material, "Sign faces");
-}
-
-// A sign's posts and backs join the map's shared hardware meshes, or get their own without them.
-function addHardware(group, hardware, posts, backs) {
-  if (hardware) {
-    hardware.posts.push(...posts);
-    hardware.backs.push(...backs);
-    return;
-  }
-  addMerged(group, posts, signPostMaterial(), "Sign posts");
-  addMerged(group, backs, signBackMaterial(), "Sign backs");
 }
 
 // Crosswalk signs at marked crosswalks between junctions (map/scenery.js places them): a square
 // sign on a post at the curb, facing the traffic coming toward the crosswalk.
-function buildCrosswalkSigns(map, group, hardware = null) {
+function buildCrosswalkSigns(map, hardware) {
   const signs = sceneryFor(map).crosswalkSigns;
   if (!signs.length) return;
   // Keep the full walking figure legible above a parked truck from the hood camera.
   const pole = new THREE.CylinderGeometry(0.035, 0.035, 2.98, 8).translate(0, 1.49, 0);
   const face = new THREE.PlaneGeometry(0.78, 0.78).rotateY(-Math.PI / 2).translate(-0.07, 2.67, 0);
   const back = new THREE.PlaneGeometry(0.78, 0.78).rotateY(Math.PI / 2).translate(-0.06, 2.67, 0);
-  const poles = [],
-    faces = [],
-    backs = [];
-  for (const { x, y, heading: h } of signs) {
-    const matrix = placement(x, y, 0, h);
-    poles.push(placed(pole, matrix));
-    faces.push(placed(face, matrix));
-    backs.push(placed(back, matrix));
-  }
-  addHardware(group, hardware, poles, backs);
-  addFaces(group, hardware, crosswalkSignTexture(), faces, "Crosswalk sign faces");
-  for (const g of [pole, face, back]) g.dispose();
+  collectSigns(hardware, signs, pole, face, back, crosswalkSignTexture);
 }
 
 // School and playground zone signs where each zone starts and ends (map/scenery.js places them): a
-// square face on a post at the curb, facing the traffic going into the zone, one mesh per sign face.
-function buildZoneSigns(map, group, hardware = null) {
+// square face on a post at the curb, facing the traffic going into the zone.
+function buildZoneSigns(map, hardware) {
   const signs = sceneryFor(map).zoneSigns;
   if (!signs.length) return;
   const pole = new THREE.CylinderGeometry(0.035, 0.035, 2.6, 8).translate(0, 1.3, 0);
   const face = new THREE.PlaneGeometry(0.8, 0.8).rotateY(-Math.PI / 2).translate(-0.07, 2.3, 0);
   const back = new THREE.PlaneGeometry(0.62, 0.62).rotateY(Math.PI / 2).translate(-0.06, 2.3, 0);
-  const poles = [],
-    backs = [],
-    faces = new Map();
-  for (const { x, y, heading: h, kind, end } of signs) {
-    const matrix = placement(x, y, 0, h);
-    poles.push(placed(pole, matrix));
-    backs.push(placed(back, matrix));
-    const key = `${kind}:${end}`;
-    if (!faces.has(key)) faces.set(key, []);
-    faces.get(key).push(placed(face, matrix));
-  }
-  for (const [key, geos] of faces) {
-    const [kind, end] = key.split(":");
-    addFaces(group, hardware, zoneSignTexture(kind, end === "true"), geos, "Zone sign faces", {
-      transparent: true,
-      alphaTest: 0.5,
-    });
-  }
-  addHardware(group, hardware, poles, backs);
-  for (const g of [pole, face, back]) g.dispose();
+  collectSigns(hardware, signs, pole, face, back, ({ kind, end }) => zoneSignTexture(kind, end));
 }
 
 // Yield signs at roundabout entries: a white inverted triangle with a red border, on a post at the
 // right curb just before the yield line. The face is one triangle printed from the sign-face atlas
 // (one draw for every sign's face, not a red and a white mesh), with a grey back like the others.
-function buildYieldSigns(map, group, hardware = null) {
+function buildYieldSigns(map, hardware) {
   const signs = sceneryFor(map).yieldSigns;
   if (!signs.length) return;
   const r = 0.45;
@@ -1220,16 +1174,5 @@ function buildYieldSigns(map, group, hardware = null) {
   const pole = new THREE.CylinderGeometry(0.035, 0.035, 2.3, 8).translate(0, 1.15, 0);
   const face = tri(-0.07, -1);
   const back = tri(-0.06, 1);
-  const poles = [],
-    faces = [],
-    backs = [];
-  for (const { x, y, heading: h } of signs) {
-    const matrix = placement(x, y, 0, h);
-    poles.push(placed(pole, matrix));
-    faces.push(placed(face, matrix));
-    backs.push(placed(back, matrix));
-  }
-  addHardware(group, hardware, poles, backs);
-  addFaces(group, hardware, yieldSignTexture(), faces, "Yield sign faces");
-  for (const g of [pole, face, back]) g.dispose();
+  collectSigns(hardware, signs, pole, face, back, yieldSignTexture);
 }

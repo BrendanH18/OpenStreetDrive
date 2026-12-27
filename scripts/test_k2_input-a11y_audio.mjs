@@ -1,10 +1,5 @@
-// Sound design (static/js/ui/audio-cues.js and drive-audio.js) against a fake Web Audio graph: wind,
-// tyre squeal, the Doppler shift on the siren, the parking sensor and its gap, relay ticks panned to
-// their side, the handover, arrival, shutter and test cues, the car volume, mono output, a pause that
-// silences the world and not an arrival, and frames that make no new nodes. The engine, the street and
-// the short sounds are in test_audio_voices.mjs, test_audio_scene.mjs and test_audio_bank.mjs.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_audio.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { mock } from "node:test";
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -133,8 +128,7 @@ audio.setVoiceDuck(false);
 frame({ v: 10 });
 // Mono folds everything to one channel before the limiter.
 audio.setMono(true);
-assert.equal(audio.master.channelCount, 1);
-assert.equal(audio.master.channelCountMode, "explicit");
+assertFields(audio.master, { channelCount: 1, channelCountMode: "explicit" });
 audio.setMono(false);
 assert.equal(audio.master.channelCount, 2);
 // The indicator ticks from its own side.
@@ -168,22 +162,32 @@ const back = (at, gap) => {
   c.currentTime = at;
   audio.update({ v: -1, spec }, "dry", false, false, Object.assign(scene, { rearGap: gap }));
 };
+const heard = (name, total) => {
+  assert.equal(played(), total, name);
+  assert.ok(nodes.at(-1).buffer === audio.bank.get(name), name);
+};
 c.currentTime = 9;
 frame({ v: 0 });
 let before = played();
 back(10, 1.5);
-assert.equal(played(), before + 1, "a beep");
+heard("sensor", before + 1);
 assert.equal(audio.sensorGap, 1.5);
-back(10.1, 1.5);
+back(10.48, 1.5);
 assert.equal(played(), before + 1, "not before its interval");
 back(10.7, 1.5);
-assert.equal(played(), before + 2, "after it");
+heard("sensor", before + 2);
 back(10.8, 0.2);
+assert.equal(played(), before + 2);
 assert.ok(audio.sensorTone.level.gain.value > 0, "a steady tone when very close");
 assert.ok(reaches(audio.sensorTone.level, mix.signals), "the parking tone is a signal");
 back(10.9, null);
+heard("reverse", before + 3);
 assert.equal(audio.sensorTone.level.gain.value, 0);
 assert.equal(audio.sensorGap, null, "nothing behind: the reversing beeper instead");
+back(11.79, null);
+assert.equal(played(), before + 3, "no second reverse beep before 0.9 s");
+back(11.81, null);
+heard("reverse", before + 4);
 frame({ v: 2 }, { rearGap: 0.2 });
 assert.equal(audio.sensorTone.level.gain.value, 0, "only while reversing");
 
@@ -191,8 +195,9 @@ assert.equal(audio.sensorTone.level.gain.value, 0, "only while reversing");
 c.currentTime = 20;
 before = played();
 assert.equal(audio.handover(true), true);
+heard("autopilotOn", before + 1);
 assert.equal(audio.handover(false), true, "each way has its own tone");
-assert.equal(played(), before + 2);
+heard("autopilotOff", before + 2);
 assert.equal(audio.arrival(), true);
 assert.equal(audio.notice(), false, "a notice waits for the arrival to ring out");
 c.currentTime = 30;
@@ -227,16 +232,40 @@ assert.ok(birds.length <= 3 && birds.every((n) => n.kind === "source"), `${birds
 assert.ok(count("gain") + count("filter") + count("oscillator") + count("panner") < 140, "a bounded desk");
 
 // A pause silences the world at once, and an arrival is heard all the same.
+const timers = [];
+const timer = mock.method(globalThis, "setTimeout", (fire) => timers.push(fire));
+const fireAfter = (seconds) => {
+  c.currentTime += seconds;
+  assert.equal(timers.length, 1, "one pending suspension");
+  timers.shift()();
+};
 frame({ v: 12 }, { paused: true });
 assert.equal(mix.world.gain.value, 0);
 assert.ok(audio.activeGain > 0);
-c.currentTime += 5;
 before = played();
 assert.equal(audio.arrival(true), true);
-assert.equal(played(), before + 1, "the clean finish, under the report");
-await new Promise((resolve) => setTimeout(resolve, 700));
+heard("finish", before + 1);
+fireAfter(0.7);
 assert.equal(c.state, "running", "the device waits for it to ring out");
+fireAfter(4);
+assertFields(c, { suspends: 1, state: "suspended" });
+
+// The settings test wakes a paused device for the chime and the slightly longer rev.
+assert.equal(audio.test(), true);
+assert.equal(c.state, "running");
+heard("speeding", before + 2);
+assert.equal(mix.world.gain.value, 1);
+for (let i = 0; i < 30; i++) frame({ v: 0 }, { paused: true });
+assert.ok(audio.engine.pull.osc.frequency.value > idle * 1.5, "the engine revs during the test");
+fireAfter(1);
+assert.equal(c.state, "running", "the rev is still audible");
+fireAfter(0.8);
+assertFields(c, { suspends: 2, state: "suspended" });
+frame({ v: 0 }, { paused: true });
+assert.equal(mix.world.gain.value, 0);
+timer.mock.restore();
 frame({ v: 12 });
+assert.equal(c.state, "running", "resuming the drive wakes the device");
 assert.equal(mix.world.gain.value, 1, "and the world comes back");
 document.hidden = true;
 document.dispatchEvent(new Event("visibilitychange"));
@@ -251,7 +280,4 @@ assert.deepEqual(toggles, [true, false]);
 back(100, 0.2);
 assert.equal(audio.sensorTone.level.gain.value, 0, "sound off silences the tone");
 
-console.log(
-  "Engine, wind, squeal, cabin, Doppler, parking sensor, panned relay, cues, group volumes, pause and mono passed.",
-);
 process.exit(0);

@@ -1,50 +1,23 @@
-// Feature records that locate a street's marks along the driven car's route (where it waits, the way
-// round, a merge point) far along a long route. Summed edge lengths (Route.edgeStarts) drift from the
-// route's own polyline at every rounded corner, by tens of metres a kilometre in; a mark projected onto
-// the polyline more than 15 m from that estimate was refused as another visit of the route, and the
-// drifted estimate used instead. The records now place marks from the polyline (Route.edgeArc,
-// edgePointArc, edgeEndingAfter; laneEdgeAt for the street the car is on), as the contraflow record
-// does (test_contraflow_exit). Each route below is one the router plans into the record's test street
-// from a kilometre or so away. Checks, on each:
-// - the route drifts more than 15 m by that street, and edgeArc puts the street's points on the polyline;
-// - a double-parked van: where the car waits (on the polyline, not 36 m past it) and the time the way
-//   round needs, from where the car's front is along the street;
-// - a work zone with a flagger: the stop line on the polyline;
-// - a lane closure: the merge point on the polyline;
-// - a cyclist to pass: seen just after the car turns into its street, and the way round on the polyline.
-// node --experimental-default-type=module scripts/test_route_edge_drift.mjs
+// Rounded corners make Route.edgeStarts drift from the actual polyline. A long route exposes features
+// looking up stops, merges and spawns in the wrong coordinates.
 import assert from "./safe_assert.mjs";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint, onStreet } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { oppositeOf, passTime } = await import("../static/js/sim/double-parked.js");
-const { marksOn } = await import("../static/js/sim/work-zone.js");
-const { curbOffset } = await import("../static/js/sim/roadside.js");
-const { planPass, ridingIn } = await import("../static/js/sim/cyclist-pass.js");
-const { Route } = await import("../static/js/map/route.js");
-const { routeFromLanes } = await import("../static/js/demo/routing.js");
+import { fixtureMap, names, v1Map } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { pointAt, headingAt, projectPoint, onStreet } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, CAR, BIKE } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { setWeather } from "../static/js/sim/weather.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { oppositeOf, passTime } from "../static/js/sim/double-parked.js";
+import { marksOn } from "../static/js/sim/work-zone.js";
+import { curbOffset } from "../static/js/sim/roadside.js";
+import { planPass, ridingIn } from "../static/js/sim/cyclist-pass.js";
+import { Route } from "../static/js/map/route.js";
+import { routeFromLanes } from "../static/js/demo/routing.js";
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
 const FRONT = CAR.length - CAR.rearOverhang;
 
 // A route as the router plans it: these edges, in these lanes, from `start` along the first.
@@ -84,7 +57,7 @@ function drifts(r, i, lane) {
 }
 
 // Toronto, into Brunswick Avenue (e137, two-way, one lane each way) from 1 km away; 36 m of drift by then.
-const TOR = load("4a96d42cb3f2");
+const TOR = v1Map(names.toronto);
 const TOR_EDGES = ["e90", "e101", "e99", "e281", "e227", "e125", "e126", "e130", "e132", "e96", "e137", "e114"],
   TOR_LANES = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
   BRUNSWICK = "e137",
@@ -143,7 +116,7 @@ await test("a work zone far along the route: the stop line on the polyline", () 
 });
 
 // Calgary, into 14 Avenue SW (e592, one-way, two lanes) in its right lane; 22 m of drift by then.
-const CAL = load("a53c5bcf6438");
+const CAL = v1Map(names.calgary);
 const CAL_EDGES = ["e384", "e544", "e141", "e239", "e237", "e592", "e594"],
   CAL_LANES = [1, 2, 2, 0, 0, 1, 1],
   AVE14 = "e592",
@@ -175,7 +148,7 @@ await test("a lane closure far along the route: the merge point on the polyline"
 
 // Kitsilano, into West 10th Avenue (e127, the bikeway: two-way, one lane each way) from 1.3 km away;
 // 22 m of drift by then.
-const KITS = load("623b012bc8b5");
+const KITS = fixtureMap(names.kitsilano);
 const KITS_EDGES = [
     "e462",
     "e613",
@@ -203,7 +176,6 @@ await test("a cyclist to pass just after the car turns into its street far along
   setWeather("dry");
   const w = new World(KITS, { seed: 3, parked: 0, pedestrians: 0, passCyclists: true });
   const fleet = new NpcFleet(w, { count: 0, bikes: 0, seed: 5 });
-  w.npcs = fleet.vehicles;
   w.route = route(KITS, KITS_EDGES, KITS_LANES, 75, w.ego.spec);
   const e = KITS.edges.get(W10),
     lane = KITS.lane(W10, 0);
@@ -222,9 +194,6 @@ await test("a cyclist to pass just after the car turns into its street far along
       w.parked.add(car);
     }
   }
-  w.parked.nextDoor = 1e9;
-  fleet.nextPark = 1e9;
-  fleet.nextPull = 1e9;
   // (the cyclist out in the lane, its rear wheel 32 m along the street)
   const side = e.lane_width / 2 - 0.75,
     bs = ((32 + BIKE.rearOverhang) * lane.length) / e.length,
@@ -271,5 +240,3 @@ await test("no module finds the car's street from summed edge lengths (Route.edg
     .filter((f) => /\.edgeIndexAt\(/.test(fs.readFileSync(new URL(f, dir), "utf8")));
   assert.equal(users.join(", "), "");
 });
-
-console.log(`${checks} checks passed`);

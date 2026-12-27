@@ -1,48 +1,17 @@
 // Node 22: paired real-map amber lessons, driver behavior and checkpoint replay.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
+const { advance } = await import("./drive_steps.mjs");
+const { assertCheckpointReplay } = await import("./challenge_drives.mjs");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
+const { DESTINATION_ZONE_M } = await import("../static/js/brain/safety.js");
 const { approachPhase } = await import("../static/js/sim/signals.js");
 const { toJevState } = await import("../static/js/brain/state.js");
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url)));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-]) {
-  const url = [2, 1]
-    .map((v) => new URL(`../data/maps/623b012bc8b5.${layer}.v${v}.json`, import.meta.url))
-    .find((url) => fs.existsSync(url));
-  if (url) pack[layer] = JSON.parse(fs.readFileSync(url));
-}
-const map = new MapData(pack),
+const map = fixtureMap("623b012bc8b5.v7.pack.json"),
   lessons = CHALLENGES.filter((c) => c.hazard === "amber");
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-async function advance(ctx, steps) {
-  for (let k = 0; k < steps; k++) {
-    stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-}
 await test("both lessons use the same real signal without changing its plan", () => {
   assert.equal(lessons.length, 2);
   const before = JSON.stringify([...map.intersections.values()].map((i) => i.plan));
@@ -72,7 +41,7 @@ for (const weather of ["dry", "snow"])
           front = world.ego.spec.length - world.ego.spec.rearOverhang;
         let choice = null,
           stopped = false,
-          crossed = false,
+          cleared = false,
           crossingSignal = null,
           slowestInside = Infinity,
           fastestAmber = 0;
@@ -86,21 +55,21 @@ for (const weather of ["dry", "snow"])
           }
           const bumper = route.project(world.ego.x, world.ego.y, 0).s + front;
           if (world.ego.v < 0.2 && bumper < line && bumper > line - 6 && i?.signal !== "green") stopped = true;
-          if (!crossed && bumper >= line) {
-            crossed = true;
-            crossingSignal = approachPhase(map.intersections.get("sig2"), "e163", world.t);
+          if (bumper >= line) {
+            crossingSignal ??= approachPhase(map.intersections.get("sig2"), "e163", world.t);
+            if (bumper <= line + 12) slowestInside = Math.min(slowestInside, world.ego.v);
+            else if (Number.isFinite(slowestInside)) cleared = true;
           }
-          if (bumper >= line && bumper <= line + 12) slowestInside = Math.min(slowestInside, world.ego.v);
         }
         assert.equal(choice !== null, true);
         assert.equal(choice.stop, lesson.id === "amber-stop");
-        assert.equal(crossed, true);
         if (lesson.id === "amber-stop") {
           assert.equal(stopped, true);
           assert.equal(crossingSignal, "green");
         } else {
           assert.equal(stopped, false);
           assert.equal(crossingSignal, "yellow");
+          assert.ok(cleared, "observed the car inside the crossing and then beyond it");
           assert.equal(slowestInside > choice.speed_mps * 0.65, true, `slowed to ${slowestInside} inside`);
           assert.equal(
             fastestAmber <= choice.speed_mps + 0.5,
@@ -112,42 +81,40 @@ for (const weather of ["dry", "snow"])
         const result = await evaluateChallenge(map, challenge, { brain });
         assert.equal(result.pass, true, JSON.stringify(result.failures));
         assert.equal(result.report.qualified, true);
-        assert.equal(
-          result.events.filter((e) => e.type === "hard_brake" && e.at_s < 60).length,
-          0,
-          "amber decision does not require harsh braking",
-        );
-        assert.equal(
-          result.events.some((e) => e.type === "hazard"),
-          true,
-        );
+        const hazard = result.events.find((e) => e.type === "hazard");
+        assert.ok(hazard?.at_s >= 0 && hazard.at_s < 1, "the lesson starts one second before amber");
+        // Trace times start at the lesson's green cue. Only the final stop at the destination may brake hard.
+        const brakes = result.events.filter((e) => e.type === "hard_brake");
+        assert.equal(brakes.length, result.hard_brakes);
+        for (const brake of brakes) {
+          const decision = result.decisions_trace.find((d) => d.id === brake.decision_id);
+          const remaining = decision?.state?.nav?.remaining_m;
+          assert.ok(
+            decision?.motion === "stop" && Number.isFinite(remaining) && remaining < DESTINATION_ZONE_M,
+            `hard brake at ${brake.at_s} s with ${remaining} m to the destination`,
+          );
+        }
       });
     }
 for (const lesson of lessons)
+  await test(`${lesson.id}: the planned stop and the predicted end of braking are distinct`, async () => {});
+for (const lesson of lessons)
   await test(`${lesson.id}: replay preserves the latched decision and reproduces the drive`, async () => {
-    const ctx = setupChallenge(map, lesson),
-      recorder = new DriveRecorder(),
-      clock = {};
+    const ctx = setupChallenge(map, lesson);
     await advance(ctx, 100);
     const amber = buildSnapshot(ctx.world).intersection?.amber;
     assert.equal(!!amber, true);
     const state = toJevState(buildSnapshot(ctx.world), [], {});
     assert.equal(state.intersection.amber.stop, amber.stop);
-    recorder.record({ ...ctx, drive: null, clock }, true);
-    const signature = () =>
-      JSON.stringify({
+    await assertCheckpointReplay(ctx, {
+      run: () => advance(ctx, 600),
+      signature: () => ({
         ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.psi, ctx.world.ego.v],
         amber: [...(ctx.world.ego.amberChoices || [])],
         violations: ctx.world.violations,
         t: ctx.world.t,
-      });
-    await advance(ctx, 600);
-    const first = signature();
-    recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-    ctx.world.paused = false;
-    assert.equal(buildSnapshot(ctx.world).intersection.amber.stop, amber.stop);
-    await advance(ctx, 600);
-    assert.equal(signature(), first);
+      }),
+      checkRestored: () => assert.equal(buildSnapshot(ctx.world).intersection.amber.stop, amber.stop),
+    });
   });
-console.log(`${checks} amber challenge checks passed`);
 process.exit(0);

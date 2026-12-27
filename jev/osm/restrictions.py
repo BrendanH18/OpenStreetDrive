@@ -7,7 +7,7 @@ Red-only bans are kept in `red_turns`, never in the router's `restrictions` list
 
 import re
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
 
 KINDS = {
     "no_left_turn",
@@ -69,7 +69,9 @@ def _routable(record):
     """A restriction record has the fields the router's index reads."""
     return (
         isinstance(record.get("from"), str)
+        and bool(record["from"])
         and isinstance(record.get("kind"), str)
+        and record["kind"].startswith(("only_", "no_"))
         and isinstance(record.get("to"), list)
         and all(isinstance(edge, str) for edge in record["to"])
     )
@@ -86,13 +88,9 @@ def load_restrictions(bbox, maps_dir, *, log=lambda _msg: None):
 
 def build_restrictions(bbox, maps_dir, pack, force=False, log=lambda _: None, *, load_osm=None):
     p = restrictions_path(maps_dir, bbox)
-    if not force:
-        cached = load_restrictions(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_restrictions, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     layer = restrictions_from_osm(osm, pack)
     write_json(p, layer)
     log(

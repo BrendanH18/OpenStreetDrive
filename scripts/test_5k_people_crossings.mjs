@@ -1,8 +1,5 @@
-import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
+import assert, { assertFields } from "./safe_assert.mjs";
 
-const start = performance.now();
-globalThis.document = { querySelector: () => null };
 const { Crowd, Pedestrian, crosswalkConflict, kerbConflict } = await import("../static/js/sim/pedestrians.js");
 const {
   canStopShort,
@@ -156,8 +153,7 @@ assert.equal(ped.y, beforeHold);
 ped.held = false;
 ped.frozen = 0.2;
 crowd.step(0.1);
-assert.equal(ped.frozen, 0.1);
-assert.equal(ped.v, 0);
+assertFields(ped, { frozen: 0.1, v: 0 });
 ped.frozen = 0;
 
 const route = {
@@ -294,9 +290,11 @@ assert.equal(
   false,
   "a clear line to either side keeps the person visible",
 );
-assert.equal(hiddenByTraffic(observer, { x: 100, y: 0 }, [roadside]), false);
+assert.equal(hiddenByTraffic(observer, { x: 75, y: 0 }, [], [roadside]), true, "blocked at 80 m");
+assert.equal(hiddenByTraffic(observer, { x: 75.01, y: 0 }, [], [roadside]), false, "beyond daylight sight range");
 assert.equal(hiddenByTraffic(observer, walker, [{ ...roadside, parked: false, kind: "bike" }]), false);
-assert.equal(hiddenByTraffic(observer, { x: NaN, y: 0 }, []), false);
+const unprobed = { ...roadside, obb: () => assert.fail("invalid sight lines must not query blockers") };
+assert.equal(hiddenByTraffic(observer, { x: NaN, y: 0 }, [], [unprobed]), false);
 
 const path = new RiderPath();
 assert.equal(path.add("empty", [], false, null, ""), false);
@@ -391,8 +389,11 @@ assert.equal(enabled.made, 0);
 assert.throws(() => enabled.step(NaN), /Invalid contraflow step/);
 enabled.step(0);
 assert.equal(enabled.made, 0);
-assert.equal(enabled.place({ edge: edge.id, v: 0, v0: 4 })?.kind, "bike");
-assert.equal(enabled.near(0, 0, -1).length, 0);
+const bike = enabled.place({ edge: edge.id, v: 0, v0: 4 });
+assert.equal(bike?.kind, "bike");
+assert.equal(enabled.near(bike.x, bike.y, -1).length, 0);
+assert.equal(enabled.near(bike.x, bike.y, Infinity).length, 0);
+assert.equal(enabled.near(bike.x, bike.y, 1)[0] === bike, true);
 assert.equal(enabled.extend({ path: new RiderPath() }), false);
 const noCenterline = new ContraflowRiders(
   { ...world, map: { ...map, edges: new Map([[edge.id, { ...edge, pts: null }]]) } },
@@ -472,5 +473,4 @@ assert.equal(entriesAhead(map, legs, 20, 30)[0].start, 25);
 assert.equal(entriesAhead(map, legs, 20, 0).length, 0);
 assert.equal(entriesAhead(map, legs, 28, 20).length, 0, "a contraflow entry already behind the bumper is ignored");
 
-console.log(`Pedestrian and cyclist boundaries checked in ${((performance.now() - start) / 1000).toFixed(3)} s`);
 process.exit(0);

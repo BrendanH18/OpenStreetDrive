@@ -10,7 +10,6 @@ body.photo-mode canvas#view:active { cursor: grabbing; }
   outline: none; color: var(--text); background: var(--bg);
   padding: 4px max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
-.photo-panel[hidden], .photo-panel [hidden] { display: none; }
 .photo-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: center; }
 .photo-done { justify-self: start; }
 .photo-hide { justify-self: end; }
@@ -49,7 +48,6 @@ body.photo-mode canvas#view:active { cursor: grabbing; }
 .photo-thumb-remove { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; padding: 0; font-size: 13px; line-height: 20px; color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); cursor: pointer; }
 .photo-capture { min-height: 44px; margin-left: 8px; padding-inline: 22px; white-space: nowrap; }
 .photo-reveal { position: fixed; right: var(--gap); bottom: calc(var(--gap) + env(safe-area-inset-bottom)); z-index: var(--z-photo); background: var(--panel-solid); opacity: 0.35; transition: opacity var(--quick); }
-.photo-reveal[hidden] { display: none; }
 .photo-reveal:is(:hover, :focus-visible) { opacity: 1; }
 
 /* Over the picture: its guides, what a crop leaves out, its border and stamp, and where the lens was focused. */
@@ -66,17 +64,15 @@ body.photo-mode canvas#view:active { cursor: grabbing; }
     linear-gradient(transparent calc(50% - 0.5px), #fff7 0 calc(50% + 0.5px), transparent 0) center / 48px 48px no-repeat;
 }
 /* (a crop guide shades what the crop would cut: a centred box of the crop's shape) */
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait, .photo-guide-cinema) { display: grid; place-items: center; background: none; }
-.photo-grid[hidden] { display: none; }
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait)::before {
-  content: ""; block-size: 100%; max-inline-size: 100%; aspect-ratio: 1; outline: 1px solid #fff9; box-shadow: 0 0 0 100vmax #0007;
-}
-.photo-grid.photo-guide-portrait::before { aspect-ratio: 4 / 5; }
-.photo-grid.photo-guide-cinema::before {
-  content: ""; inline-size: 100%; max-block-size: 100%; aspect-ratio: 2.39; outline: 1px solid #fff9; box-shadow: 0 0 0 100vmax #0009;
+.photo-grid:is(.photo-guide-square, .photo-guide-portrait, .photo-guide-cinema) { container-type: size; display: grid; place-items: center; background: none; }
+.photo-guide-square { --crop-ratio: 1; }
+.photo-guide-portrait { --crop-ratio: 4 / 5; }
+.photo-guide-cinema { --crop-ratio: 2.39; --crop-shade: #0009; }
+.photo-grid:is(.photo-guide-square, .photo-guide-portrait, .photo-guide-cinema)::before {
+  content: ""; inline-size: min(100cqw, 100cqh * var(--crop-ratio)); aspect-ratio: var(--crop-ratio);
+  outline: 1px solid #fff9; box-shadow: 0 0 0 100vmax var(--crop-shade, #0007);
 }
 .photo-mount { box-sizing: content-box; border: 0 solid; }
-.photo-mount[hidden], .photo-mount [hidden], .photo-spot[hidden] { display: none; }
 .photo-stamp { position: absolute; inset: auto auto 1.1em 1.1em; max-width: 90%; color: #fff; font-weight: 600; line-height: 1; white-space: nowrap; text-shadow: 0 0 0.35em #000c; }
 .photo-stamp[data-corner$="right"] { inset-inline: auto 1.1em; }
 .photo-stamp[data-corner^="top"] { inset-block: 1.1em auto; }
@@ -91,26 +87,21 @@ body.photo-mode canvas#view:active { cursor: grabbing; }
 }
 @media (max-width: 620px) {
   .photo-panel { padding-inline: 10px; }
-  /* (every group in reach: the tabs take a line of their own) */
-  .photo-top { grid-template-columns: 1fr auto; }
   .photo-top .button { padding-inline: 10px; }
-  .photo-panel .tab-strip { grid-row: 2; grid-column: 1 / -1; }
-  .photo-hide { grid-column: 2; }
-  .photo-panel .tab-strip { gap: 0; }
-  .photo-panel .tab-strip [role="tab"] { flex: 1 1 auto; min-width: 44px; padding-inline: 2px; }
+  .photo-panel .tab-strip [role="tab"] { padding-inline: 2px; }
   .photo-group, .photo-row { gap: 2px 14px; }
 }
 /* A phone on its side: the dock stands beside the picture. */
 @media (min-width: 600px) and (max-height: 540px) {
   .photo-panel { inset: 0 0 0 auto; box-sizing: border-box; width: 336px; max-height: none; padding: 6px max(10px, env(safe-area-inset-right)) 10px 10px; }
-  .photo-panel .tab-strip { gap: 0; }
-  .photo-panel .tab-strip [role="tab"] { flex: 1 1 auto; min-width: 44px; padding-inline: 0; font-size: 13px; }
-  .photo-top { grid-template-columns: 1fr auto; }
-  .photo-panel .tab-strip { grid-row: 2; grid-column: 1 / -1; }
-  .photo-hide { grid-column: 2; }
+  .photo-panel .tab-strip [role="tab"] { padding-inline: 0; font-size: 13px; }
   .photo-body { padding-top: 8px; }
 }
 @media (max-width: 620px), (max-height: 540px) {
+  .photo-top { grid-template-columns: 1fr auto; }
+  .photo-panel .tab-strip { grid-row: 2; grid-column: 1 / -1; gap: 0; }
+  .photo-panel .tab-strip [role="tab"] { flex: 1 1 auto; min-width: 44px; }
+  .photo-hide { grid-column: 2; }
   .photo-row { width: 100%; }
   .photo-slider { grid-template-columns: 74px minmax(0, 1fr) 48px; width: 100%; }
   .photo-focus { width: 100%; }

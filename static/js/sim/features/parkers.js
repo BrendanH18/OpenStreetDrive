@@ -207,7 +207,7 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "wait_for_parker" && snap.parking_ahead)
-        return `clear, stops ${Math.max(0, r1(snap.parking_ahead.bumper_to_stop_m - c.sim.progress_m))} m ahead, well back from the car parking, and waits`;
+        return `clear, ends ${r1(c.sim.progress_m)} m ahead, giving the car room to park`;
       return null;
     },
   },

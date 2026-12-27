@@ -21,16 +21,13 @@
 // they are. What it measures, and why the tailgater leaves before the bus:
 // docs/validation/compound-drive-2026-11-26.md.
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
-import { CAR, Vehicle } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory, approachPhase } from "../../sim/signals.js";
+import { pointAt, headingAt } from "../../map/mapdata.js";
+import { approachPhase } from "../../sim/signals.js";
 import { WEATHER } from "../../sim/weather.js";
-import { getVehicleModel } from "../../sim/vehicle-models.js";
-import { commitTailgater } from "../../sim/tailgaters.js";
-import { ONCOMING_TRIGGER_M, releaseOncoming, releaseThrough } from "./shared/kit.js";
+import { ONCOMING_TRIGGER_M, releaseOncoming, releaseThrough, routeTags } from "./shared/kit.js";
 import { busStopFront } from "../../sim/bus.js";
 import { placeBus } from "./bus-pulling-out.js";
+import { placeTailgater } from "./on-your-bumper.js";
 
 export const challenge = {
   id: "rush-hour",
@@ -145,13 +142,7 @@ export function scenario(map, challenge) {
         cars: THROUGH.map((c) => ({ ...c, start: [c.edge, map.edges.get(c.edge).length - c.back, []] })),
       },
     },
-    tags: {
-      length_m: Math.round(cumulative(route.polyline).at(-1)),
-      signals: lanes.filter((l) => l.edgeRef.control?.type === "signal").length,
-      stops: lanes.filter((l) => l.edgeRef.control?.type === "stop").length,
-      lefts: route.turns.filter((t) => t.dir === "left").length,
-      rights: route.turns.filter((t) => t.dir === "right").length,
-    },
+    tags: routeTags(map, route),
   };
 }
 
@@ -160,35 +151,6 @@ function lineOf(map, edge, idx) {
   const e = map.edges.get(edge),
     lane = map.lane(edge, idx);
   return pointAt(lane.pts, lane.cum, (e.control.s_line * lane.length) / e.length);
-}
-
-function placeTailgater(world, fleet, scenario) {
-  const { edge, lane: idx, gap, on } = scenario.compound.tailgater,
-    map = world.map,
-    lane = map.lane(edge, idx);
-  const s = scenario.start.s - getVehicleModel("compact").spec.rearOverhang - gap - (CAR.length - CAR.rearOverhang);
-  const p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), scenario.compound.speed, CAR);
-  Object.assign(car, {
-    id: "challenge_tailgater",
-    color: 0x1a1c20,
-    v0: map.edges.get(edge).limit,
-    driver: { aMax: 1.8, b: 2.4, s0: 2, T: 1.1, react: 0.5, lcRate: 1 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
-    frozen: 0,
-    waiting: 0,
-    lcCooldown: 1e6,
-  });
-  car.path.start(
-    edge,
-    idx,
-    s,
-    on.map((id) => [id, map.edges.get(id).lanes - 1]),
-  );
-  fleet.vehicles.push(car);
-  commitTailgater(world, car);
-  return car.id;
 }
 
 export function install(world, fleet, _challenge, scenario) {
@@ -208,11 +170,13 @@ export function install(world, fleet, _challenge, scenario) {
     throw new Error("The compound drive's light at Vine Street must turn amber on cue.");
   world.ego.v = setup.speed;
   const bus = placeBus(world, fleet, setup.bus);
+  const plan = setup.tailgater.on.map((id) => [id, map.edges.get(id).lanes - 1]);
+  const tailgater = placeTailgater(world, fleet, scenario.start, setup.tailgater, setup.speed, plan);
   const state = world.challenge;
   Object.assign(state, {
     at: [inter.x, inter.y],
     compound: {
-      tailgaterId: placeTailgater(world, fleet, scenario),
+      tailgaterId: tailgater.id,
       amberAt: world.t + AMBER_IN_S,
       busId: bus.busId,
       bus: bus.at,

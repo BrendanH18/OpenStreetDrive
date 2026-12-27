@@ -81,48 +81,73 @@ def recorded_answers(queues, driver):
     return {**attempts, "choices": {field: dict(sorted(counts.items())) for field, counts in choices.items()}}
 
 
-def publication(key, index):
+def published_report(key, index, *, for_outcomes=False):
+    """Pair the historical report and leaderboard drives in report order without opening the tape."""
     driver, track, filename = REPORTS[key]
     report = Path("data/results") / filename
     date = report.parent.name
     recording = Path("data/recordings") / f"{report.stem}-{date}.json.gz"
     matches = [row for row in index["rows"] if row.get("recording") == recording.as_posix()]
     if len(matches) != 1:
+        if for_outcomes:
+            raise ValueError(f"{key}: expected one published result for {recording}")
         raise ValueError(f"{recording}: expected one published results row")
     row = matches[0]
-    source = results.LEGACY_REPLAY_SOURCES[recording.name]
-    tape = results.read_recording(results.ROOT / recording)
     summary, reported = results.check_arena_shape(results.read_json(results.ROOT / report))
+    report_track = summary.get("track", "guarded")
+    if for_outcomes and report_track is None:
+        report_track = "guarded"
+    if not (
+        {report.as_posix(), recording.as_posix()}.issubset(row["sources"])
+        and row["replay_source_commit"] == results.LEGACY_REPLAY_SOURCES[recording.name]
+        and row["driver"] == summary["brain"] == driver
+        and row["track"] == report_track == track
+        and (not for_outcomes or row["suite_version"] == results.LEGACY_SUITE)
+        and row["date"] == date
+        and row["engine"] == summary["engine"]
+        and summary["set"] == "all"
+    ):
+        if for_outcomes:
+            raise ValueError(f"{key}: report and leaderboard provenance disagree")
+        raise ValueError(f"{recording}: publication, report and recording provenance disagree")
+    listed = {drive["id"]: drive for drive in row["drives"]}
+    expected = results.full_set_ids(row["suite_version"])
+    if not (
+        len(listed) == len(row["drives"]) == row["total"] == len(expected)
+        and listed.keys() == expected == {drive["challenge"] for drive in reported}
+        and row["passed"] == summary["passed"]
+    ):
+        if for_outcomes:
+            raise ValueError(f"{key}: report and leaderboard rosters disagree")
+        raise ValueError(f"{recording}: publication, report and recording drive sets disagree")
+    paired = {audit["challenge"]: (audit, listed[audit["challenge"]]) for audit in reported}
+    return report, row, paired
+
+
+def publication(key, index):
+    report, row, paired = published_report(key, index)
+    recording = row["recording"]
+    driver, track = row["driver"], row["track"]
+    tape = results.read_recording(results.ROOT / recording)
     header = tape["header"]
     arena = header["arena"]
     if not (
-        {report.as_posix(), recording.as_posix()}.issubset(row["sources"])
-        and row["replay_source_commit"] == source
-        and row["driver"] == header["driver"] == summary["brain"] == driver
-        and row["track"] == arena.get("track", "guarded") == summary.get("track", "guarded") == track
-        and row["date"] == date == header["recorded_at"][:10]
-        and row["engine"] == header["engine"] == summary["engine"]
-        and arena["set"] == summary["set"] == "all"
+        header["driver"] == driver
+        and arena.get("track", "guarded") == track
+        and row["date"] == header["recorded_at"][:10]
+        and row["engine"] == header["engine"]
+        and arena["set"] == "all"
         and row["suite_version"] == header.get("suite_version", results.LEGACY_SUITE)
         and tape["format"] == "jev-model-recording/1"
     ):
         raise ValueError(f"{recording}: publication, report and recording provenance disagree")
 
     ids = arena["ids"]
-    listed = {drive["id"]: drive for drive in row["drives"]}
-    expected = results.full_set_ids(row["suite_version"])
-    if not (
-        len(listed) == len(row["drives"]) == row["total"] == len(ids) == len(expected)
-        and set(listed) == set(ids) == tape["results"].keys() == tape["drives"].keys() == expected
-        and {drive["challenge"] for drive in reported} == expected
-        and row["passed"] == summary["passed"]
-    ):
+    if not (len(ids) == len(paired) and set(ids) == paired.keys() == tape["results"].keys() == tape["drives"].keys()):
         raise ValueError(f"{recording}: publication, report and recording drive sets disagree")
     drives = []
-    for audit in reported:
-        drive_id = audit["challenge"]
+    for drive_id, (audit, published) in paired.items():
         result = tape["results"][drive_id]
-        published = listed[drive_id]
         fields = ("challenge", "map", "pass", "failures", "time_s", "decisions", "fallbacks")
         if track == "open":
             fields += ("flagged_choices", "flagged_by_check")
@@ -152,10 +177,10 @@ def publication(key, index):
         "model": row["model"],
         "engine": row["engine"],
         "track": track,
-        "date": date,
+        "date": row["date"],
         "suite_version": row["suite_version"],
-        "source_commit": source,
-        "recording": recording.as_posix(),
+        "source_commit": row["replay_source_commit"],
+        "recording": recording,
         "report": report.as_posix(),
         "drives": drives,
     }

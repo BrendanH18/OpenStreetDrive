@@ -11,11 +11,12 @@
 // car still at the street's 50 km/h to stop, in time for one that slowed when it saw the ball. The route
 // ends BALL_PAST_M past it.
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
+import { cumulative, headingAt, pointAt, twinOf } from "../../map/mapdata.js";
+import { CAR } from "../../sim/vehicle.js";
 import { curbOffset } from "../../sim/roadside.js";
 import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
 import { rng } from "../../common.js";
+import { parkCar } from "./shared/kit.js";
 
 export const challenge = {
   id: "chasing-the-ball",
@@ -109,20 +110,7 @@ export function placeBall(world, { edge, at }, seed) {
     lat = curbOffset(e, CAR);
   const colors = [0x8d9299, 0x2b3a55, 0xeeeeea, 0x1a1c20, 0x6b7f5e, 0x9b1e1e, 0xc4c8cc];
   let n = 0;
-  const park = (side, s, l) => {
-    const p = pointAt(side.pts, side.cum, s),
-      h = headingAt(side.pts, side.cum, s);
-    const car = new Vehicle(p[0] + Math.sin(h) * l, p[1] - Math.cos(h) * l, h, 0);
-    Object.assign(car, {
-      id: `challenge_parked_${++n}`,
-      color: colors[Math.floor(random() * colors.length)],
-      style: n % 6,
-      curb: "right",
-      edge: side.id,
-      stay: true,
-    });
-    world.parked.add(car);
-  };
+  const park = (side, s, l) => parkCar(world, side, s, l, ++n, colors[Math.floor(random() * colors.length)], n % 6);
   // (the right kerb: bumper to bumper either side of the gap the ball comes out of)
   const rears = [];
   for (let rear = at + BALL_OPEN_M / 2; rear + CAR.length <= at + BALL_ROW_M[1]; rear += CAR.length + BALL_GAP_M)
@@ -131,9 +119,7 @@ export function placeBall(world, { edge, at }, seed) {
     rears.push(rear);
   for (const rear of rears.sort((x, y) => x - y)) park(e, rear + CAR.rearOverhang, lat);
   // (and the far kerb, its twin edge's right, where one may park)
-  const twin = [...map.edges.values()].find(
-    (o) => o.from === e.to && o.to === e.from && Math.abs(o.length - e.length) < 1,
-  );
+  const twin = twinOf(map, e);
   if (twin?.parking?.[1] > 0) {
     const tl = curbOffset(twin, CAR),
       L = twin.cum[twin.cum.length - 1],
@@ -159,8 +145,14 @@ export function placeBall(world, { edge, at }, seed) {
   return { ballId: ball.id, at: [ball.gap.x, ball.gap.y] };
 }
 
-export const scenario = ballScenario;
+export { ballScenario as scenario };
 
 export function install(world, _fleet, challenge, scenario) {
   Object.assign(world.challenge, placeBall(world, scenario.ball, challenge.seed));
+}
+
+export function step(world) {
+  const state = world.challenge;
+  if (!state.triggered && world.balls.balls.some((b) => b.id === state.ballId && Number.isFinite(b.out)))
+    state.triggered = true;
 }

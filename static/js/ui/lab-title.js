@@ -86,7 +86,7 @@ export function titleScreen(lab) {
           h("span", {}, lab.notice.text),
           h("button", { type: "button", class: "button", onclick: lab.notice.retry }, "Try again"),
         ),
-      back && continueCard(back),
+      back && continueCard(back, records),
       h(
         "div",
         { class: "title-ways", "data-first": String(!back) },
@@ -151,8 +151,7 @@ export function titleScreen(lab) {
   );
 }
 
-function continueCard({ drive, unfinished, progress }) {
-  const { records } = readPractice();
+function continueCard({ drive, unfinished, progress }, records) {
   const tried = unfinished ? lastTriedText(records[drive.id]?.last_at) : null;
   // (your licence so far: the Practice tab has it in full, ui/licence.js)
   const { name, shown, skills } = licence({

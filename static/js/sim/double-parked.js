@@ -25,17 +25,17 @@
 //
 // In a free drive one van stands at a time, somewhere 150 to 450 m from the car where it cannot see
 // it, for 1 to 3 minutes, by day and out of fog (deliveries are made by day, and in poor sight the car
-// could not see far enough to go round). Then, once nobody is going round it, it leaves: out of the car's sight it
-// goes; in sight, it switches its hazards off and drives away as traffic (sim/npc.js driveOffVans).
+// could not see far enough to go round). Once its time is up and nobody is going round it, a visible
+// van joins traffic (double-parked-traffic.js). Out of sight it retires beyond LEAVE_M.
 // `?vans=0` takes them off. Vans stop only on straight blocks without a marked crosswalk, a bus or
 // streetcar route, or a level crossing, clear of the junctions at each end, and never on the block of
 // a work zone or a vehicle stopped at the roadside.
 
 import { ParkedVehicle } from "./traffic-vehicle.js";
 import { CAR, DELIVERY_VAN } from "./vehicle.js";
-import { pointAt, headingAt, onStreet, projectPoint } from "../map/mapdata.js";
+import { offsetPoint as at, headingAt, onStreet, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
-import { railIndex } from "./rail.js";
+import { siteExclusions } from "./work-zone.js";
 import { DAYLIGHT_RANGE_M } from "./visibility.js";
 import { current as weather } from "./weather.js";
 import { crewInRoad } from "./collection-truck.js";
@@ -91,11 +91,7 @@ export function oppositeOf(map, e) {
 const siteCache = new WeakMap();
 export function vanSites(map) {
   if (siteCache.has(map)) return siteCache.get(map);
-  const routed = new Set();
-  for (const route of map.transit?.routes || [])
-    for (const run of route.runs || []) for (const id of run.edges || []) routed.add(id);
-  for (const c of railIndex(map).crossings) for (const on of c.edges) routed.add(on.edge);
-  const crossed = new Set((map.crosswalks || []).map((c) => c.edge));
+  const { routed, crossed } = siteExclusions(map);
   const sites = [];
   for (const e of map.edges.values()) {
     if (e.oneway || e.lanes !== 1 || e.ring || routed.has(e.id) || crossed.has(e.id)) continue;
@@ -116,13 +112,6 @@ export function vanSites(map) {
   sites.sort((a, b) => String(a.edge).localeCompare(String(b.edge)));
   siteCache.set(map, sites);
   return sites;
-}
-
-// A point `lat` metres right of edge `e`'s centre line, `s` along it.
-function at(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
 }
 
 // How long a driver at `v` takes to cover `d` metres going round, pulling away at PASS_ACCEL up to
@@ -247,6 +236,55 @@ export function queuedAhead(world, d, frontS, driver, others) {
   return null;
 }
 
+const laneCenter = (e) => e.lane_offsets?.[0] ?? e.lane_width / 2;
+
+function registerStop({ world, vans }, { id, van, edge, rear, wait, stay, truck = false, name }) {
+  const e = world.map.edges.get(edge),
+    o = oppositeOf(world.map, e),
+    laneC = laneCenter(e),
+    oLane = o ? laneCenter(o) : laneC;
+  const front = rear + van.spec.length,
+    mid = rear + van.spec.length / 2,
+    [x, y] = at(e, mid, laneC);
+  const d = {
+    id,
+    van,
+    edge,
+    opposite: o?.id ?? null,
+    rear,
+    front,
+    x,
+    y,
+    heading: truck ? headingAt(e.pts, e.cum, mid) : van.psi,
+    // (from the van's lane's centre to the oncoming one's, in the van's edge's frame)
+    detour: {
+      id,
+      from: rear - LEAD_M,
+      full: rear - 1,
+      back: front + 2,
+      to: front + RETURN_M,
+      shift: -(laneC + oLane),
+    },
+    wait: rear - wait,
+    left: stay,
+    held: truck,
+    leaving: false,
+    stayed: [],
+    ...(truck ? { truck, name } : {}),
+  };
+  // Cars at either curb stay put so no door swings open and nobody pulls out along the way round.
+  for (const c of world.parked.list) {
+    if (c === van || c.stay || (c.edge !== e.id && c.edge !== o?.id)) continue;
+    const p = projectPoint(e.pts, e.cum, [c.x, c.y], null);
+    if (p && p.s > d.detour.from - HELD_M && p.s < d.detour.to + HELD_M) {
+      c.stay = true;
+      d.stayed.push(c);
+    }
+  }
+  vans.push(d);
+  return d;
+}
+
 export class DoubleParked {
   constructor(world, { count = 0, seed = 1 } = {}) {
     this.world = world;
@@ -343,16 +381,12 @@ export class DoubleParked {
   // left, held (a challenge keeps it there), leaving }.
   place({ edge, rear, stay = Infinity, color = null }) {
     const world = this.world,
-      map = world.map,
-      e = map.edges.get(edge),
-      o = oppositeOf(map, e),
+      e = world.map.edges.get(edge),
       spec = DELIVERY_VAN,
       n = ++this.made;
-    const laneC = e.lane_offsets?.[0] ?? e.lane_width / 2,
-      oLane = o ? (o.lane_offsets?.[0] ?? o.lane_width / 2) : laneC;
     const s = rear + spec.rearOverhang,
       h = headingAt(e.pts, e.cum, s),
-      [x, y] = at(e, s, laneC + LANE_SIDE_M);
+      [x, y] = at(e, s, laneCenter(e) + LANE_SIDE_M);
     const van = new ParkedVehicle(x, y, h, 0, spec);
     const id = `van_${n}`;
     Object.assign(van, {
@@ -365,45 +399,7 @@ export class DoubleParked {
       color: color ?? COLORS[(n - 1) % COLORS.length],
     });
     world.parked.add(van);
-    const front = rear + spec.length,
-      [cx, cy] = at(e, rear + spec.length / 2, laneC);
-    const d = {
-      id,
-      van,
-      edge,
-      opposite: o?.id ?? null,
-      rear,
-      front,
-      x: cx,
-      y: cy,
-      heading: h,
-      // (from the van's lane's centre to the oncoming one's, in the van's edge's frame)
-      detour: {
-        id,
-        from: rear - LEAD_M,
-        full: rear - 1,
-        back: front + 2,
-        to: front + RETURN_M,
-        shift: -(laneC + oLane),
-      },
-      wait: rear - WAIT_M,
-      left: stay,
-      held: false,
-      leaving: false,
-      stayed: [],
-    };
-    // (the cars parked along the way round, at either curb, stay put while it is there: no door swings
-    // open into it, and nobody pulls out into it)
-    for (const c of world.parked.list) {
-      if (c === van || c.stay || (c.edge !== e.id && c.edge !== o?.id)) continue;
-      const p = projectPoint(e.pts, e.cum, [c.x, c.y], null);
-      if (p && p.s > d.detour.from - HELD_M && p.s < d.detour.to + HELD_M) {
-        c.stay = true;
-        d.stayed.push(c);
-      }
-    }
-    this.vans.push(d);
-    return d;
+    return registerStop(this, { id, van, edge, rear, wait: WAIT_M, stay });
   }
 
   // Garbage truck `truck` (sim/collection-truck.js), stopped in the lane of edge `edge` with its rear
@@ -411,52 +407,16 @@ export class DoubleParked {
   // traffic, and stays so): drivers wait `wait` metres behind its rear, clear of its crew. `held`, so
   // that it leaves when the truck does (release).
   placeTruck(truck, { edge, rear, wait, name }) {
-    const world = this.world,
-      map = world.map,
-      e = map.edges.get(edge),
-      o = oppositeOf(map, e),
-      spec = truck.spec;
-    const laneC = e.lane_offsets?.[0] ?? e.lane_width / 2,
-      oLane = o ? (o.lane_offsets?.[0] ?? o.lane_width / 2) : laneC;
-    const front = rear + spec.length,
-      [cx, cy] = at(e, rear + spec.length / 2, laneC),
-      id = `stop_${truck.id}_${++this.made}`;
-    const d = {
-      id,
+    return registerStop(this, {
+      id: `stop_${truck.id}_${++this.made}`,
       van: truck,
       edge,
-      opposite: o?.id ?? null,
       rear,
-      front,
-      x: cx,
-      y: cy,
-      heading: headingAt(e.pts, e.cum, rear + spec.length / 2),
-      detour: {
-        id,
-        from: rear - LEAD_M,
-        full: rear - 1,
-        back: front + 2,
-        to: front + RETURN_M,
-        shift: -(laneC + oLane),
-      },
-      wait: rear - wait,
-      left: Infinity,
-      held: true,
-      leaving: false,
-      stayed: [],
+      wait,
+      stay: Infinity,
       truck: true,
       name,
-    };
-    for (const c of world.parked.list) {
-      if (c.stay || (c.edge !== e.id && c.edge !== o?.id)) continue;
-      const p = projectPoint(e.pts, e.cum, [c.x, c.y], null);
-      if (p && p.s > d.detour.from - HELD_M && p.s < d.detour.to + HELD_M) {
-        c.stay = true;
-        d.stayed.push(c);
-      }
-    }
-    this.vans.push(d);
-    return d;
+    });
   }
 
   // A truck's record, once it drives on (its vehicle stays in traffic).
@@ -468,9 +428,7 @@ export class DoubleParked {
 
   retire(d) {
     this.world.parked.remove(d.van);
-    for (const c of d.stayed) c.stay = false;
-    const i = this.vans.indexOf(d);
-    if (i >= 0) this.vans.splice(i, 1);
+    this.release(d);
   }
 
   // The vans standing on edge `edgeId`.

@@ -1,7 +1,3 @@
-// Node 22: node --experimental-default-type=module scripts/test_checkpoint_sharing.mjs
-// The rewind recorder's copies (static/js/lab/checkpoint-copier.js): each is what cloneState makes of the same
-// state, though it keeps the parts of the copy before that have not changed; nothing that happens later alters
-// one that is stored; and rewinding to one, twice, drives on exactly as the drive did from there.
 import assert, { same } from "./safe_assert.mjs";
 import { CheckpointCopier } from "../static/js/lab/checkpoint-copier.js";
 import { cloneState, DriveRecorder } from "../static/js/lab/recorder.js";
@@ -11,8 +7,10 @@ import { stepWorld } from "../static/js/sim/step.js";
 import { WorldClock } from "../static/js/sim/world-clock.js";
 import { rng } from "../static/js/common.js";
 import { drive as cityDrive } from "./k2_sim_brain_fixture.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 
 const held = (value) => value !== null && (typeof value === "object" || typeof value === "function");
+const stream = (fn) => typeof fn.clone === "function" && typeof fn.getState === "function";
 
 // Where two object graphs first differ, in shape, values, key order, kinds of property or which references
 // are to the same object, as text; null when they are alike. `shared`: objects both must hold themselves.
@@ -40,7 +38,9 @@ function difference(a, b, shared = new Set()) {
     const [x, y, path] = queue[i];
     if (Object.getPrototypeOf(x) !== Object.getPrototypeOf(y)) return `${path}: prototype`;
     if (typeof x === "function") {
-      if (x !== y && x.getState?.() !== y.getState?.()) return `${path}: random stream`;
+      if (x === y) continue;
+      if (!stream(x) || !stream(y)) return `${path}: callback`;
+      if (x.getState() !== y.getState()) return `${path}: random stream`;
       continue;
     }
     if (x instanceof Map || x instanceof Set) {
@@ -63,13 +63,6 @@ function difference(a, b, shared = new Set()) {
   return problem;
 }
 
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
-
 // (an array with nothing at all at `at`, not even undefined)
 function withHole(list, at) {
   delete list[at];
@@ -83,6 +76,8 @@ await test("the comparison used here tells graphs apart", () => {
     return a;
   };
   same(difference(loop(), loop()), null);
+  assert.ok(difference({ plain: () => 1 }, { plain: () => 1 }));
+  assert.ok(difference(rng(1), rng(2)));
   for (const edit of [
     (a) => (a.n = -0),
     (a) => (a.list[1] = undefined),
@@ -244,10 +239,13 @@ await test("2,000 rounds of random edits to a tangled graph: every copy is clone
         () => (nodes[Math.floor(random() * nodes.length)] = { id: round, x: 0, to: n, list: [], map: new Map() }),
       ])();
     }
-    kept.push([copier.copy(root, shared), cloneState(root, shared)]);
+    const copy = copier.copy(root, shared),
+      reference = cloneState(root, shared);
+    same(difference(reference, copy), null, `round ${round}`);
+    if ((round + 1) % 20 === 0)
+      for (const [old, expected] of kept) same(difference(expected, old), null, `retained copy at round ${round}`);
+    kept.push([copy, reference]);
     if (kept.length > 60) kept.splice(Math.floor(random() * 60), 1);
-    if (round % 20 === 0)
-      for (const [copy, reference] of kept) same(difference(reference, copy), null, `round ${round}`);
   }
 });
 
@@ -285,8 +283,11 @@ const intact = (run, label) => {
   for (const [frame, reference] of run.references)
     same(difference(reference, frame.state, frame.shared), null, `${label}: the checkpoint at ${frame.t.toFixed(1)} s`);
 };
-const digest = (run) =>
-  JSON.stringify([worldDigest(run.ctx.world).parts, run.ctx.fleet.random.getState(), run.score().snapshot()]);
+const digest = (run, startedAt) => {
+  const score = run.score().snapshot();
+  if (startedAt !== undefined) score.started_at = startedAt;
+  return JSON.stringify([worldDigest(run.ctx.world).parts, run.ctx.fleet.random.getState(), score]);
+};
 
 for (const weather of ["dry", "snow"]) {
   const run = await recorded({ weather, seconds: 24 });
@@ -341,20 +342,14 @@ for (const weather of ["dry", "snow"]) {
       first.findIndex((value, i) => value !== second[i]),
       -1,
     );
-    // (and the drive as it went before it was ever rewound)
+    // A fresh drive differs only in the wall-clock time at which its score began.
     const fresh = await recorded({ weather, seconds: 0 });
     while (fresh.ctx.world.tick < start.state.world.tick) await fresh.step();
-    const original = [];
     for (let k = 0; k < steps; k++) {
       await fresh.step();
-      original.push(JSON.stringify(worldDigest(fresh.ctx.world).parts));
+      same(digest(fresh, start.state.drive.startedAt), first[k], `fresh drive at tick ${fresh.ctx.world.tick}`);
     }
-    same(
-      first.findIndex((value, i) => JSON.stringify(JSON.parse(value)[0]) !== original[i]),
-      -1,
-    );
   });
 }
 
-console.log(`${checks} checkpoint sharing checks passed`);
 process.exit(0);

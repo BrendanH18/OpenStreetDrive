@@ -1,11 +1,9 @@
 """data/results.json and the README's results table must match the committed records (ROADMAP 2.7)."""
 
-from __future__ import annotations
-
-import importlib.util
 import gzip
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 import zlib
@@ -14,13 +12,9 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401  (puts the repository on sys.path)
+from helpers import ROOT, temp_dir
 from jev.config import PRESET_BBOXES
-
-ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("build_results", ROOT / "scripts" / "build_results.py")
-build_results = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(build_results)
+from scripts import build_results
 
 
 class ResultsTest(unittest.TestCase):
@@ -75,21 +69,34 @@ class ResultsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "drives or a stop reason"):
             build_results._check_run_shape({**run, "results": []})
 
-    def test_generation_refuses_legacy_run_with_repeated_route(self):
+    def test_legacy_run_validation_matches_generation(self):
         row = {"id": "r1", "pass": True, "decisions": 1}
         run = {
             "name": "20261119-000000-rules",
             "saved_at": "2026-11-19T00:00:00Z",
-            "config": {"brain": "rules", "map": "kitsilano", "count": 2, "seed": 1},
+            "config": {"brain": "rules", "map": "kitsilano", "count": 1, "seed": 1},
             "summary": {},
-            "results": [row, dict(row)],
+            "results": [row],
         }
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / f"{run['name']}.json"
+        root = temp_dir(self)
+        path = root / f"{run['name']}.json"
+        with (
+            patch.multiple(build_results, RESULTS=root, SUBMISSIONS=root, RECORDINGS=root),
+            patch.object(build_results, "committed_runs", return_value=[path]),
+        ):
             path.write_text(json.dumps(run))
-            with patch.object(build_results, "committed_runs", return_value=[path]):
-                with self.assertRaisesRegex(ValueError, "repeats route ID 'r1'"):
-                    build_results.run_rows({})
+            [published] = build_results.run_rows({})
+            self.assertEqual((published["preset"], published["weather"]), ("bare", "dry"))
+            self.assertEqual(build_results.validate_all(), [])
+            for field, value in (("features", []), ("weather", {}), ("weather", "hail")):
+                with self.subTest(field=field, value=value), patch.dict(run["config"], {field: value}):
+                    path.write_text(json.dumps(run))
+                    with self.assertRaisesRegex(ValueError, f"{path.name}.*config {field}") as error:
+                        build_results.run_rows({})
+                    self.assertEqual(build_results.validate_all(), [str(error.exception)])
+            path.write_text(json.dumps(dict(run, results=[row, dict(row)])))
+            with self.assertRaisesRegex(ValueError, "repeats route ID 'r1'"):
+                build_results.run_rows({})
 
     def test_published_drive_keeps_measured_flagged_choices(self):
         result = {"challenge": "flagger", "map": "kitsilano", "pass": True, "time_s": 36}
@@ -175,32 +182,37 @@ class ResultsTest(unittest.TestCase):
         self.assertNotIn("comparison_score_inputs", original)
         with self.assertRaisesRegex(ValueError, "disagree with the recording"):
             build_results.published_drive(result, comparison=dict(comparison, result_sha="different"))
-        with self.assertRaisesRegex(ValueError, "invalid driven-corridor"):
-            build_results.published_drive(result, comparison=dict(comparison, score_inputs=dict(inputs, time_s=-1)))
+        for progress, sample in ((0, None), (1, 0)):
+            valid = dict(inputs, progress=progress, min_ttc_s=sample, min_headway_s=sample)
+            drive = build_results.published_drive(result, comparison=dict(comparison, score_inputs=valid))
+            self.assertEqual(drive["comparison_score_inputs"], valid)
+        for key, value in (
+            ("time_s", -1),
+            ("progress", -0.1),
+            ("progress", 2),
+            ("min_ttc_s", -1),
+            ("min_headway_s", -1),
+        ):
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "invalid driven-corridor"):
+                build_results.published_drive(result, comparison=dict(comparison, score_inputs={**inputs, key: value}))
 
     def test_check_fails_when_the_file_is_stale(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            stale = Path(tmp) / "results.json"
-            data = json.loads(build_results.render(self.data))
-            data["rows"][0]["passed"] -= 1
-            stale.write_text(json.dumps(data))
-            original = build_results.OUTPUT
-            build_results.OUTPUT = stale
-            try:
-                self.assertEqual(build_results.main(["--check"]), 1)
-            finally:
-                build_results.OUTPUT = original
+        stale = temp_dir(self) / "results.json"
+        data = json.loads(build_results.render(self.data))
+        data["rows"][0]["passed"] -= 1
+        stale.write_text(json.dumps(data))
+        with patch.object(build_results, "OUTPUT", stale):
+            self.assertEqual(build_results.main(["--check"]), 1)
 
     def test_diff_reports_drift_without_rewriting_the_output(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            stale = Path(tmp) / "results.json"
-            stale.write_text("{}\n")
-            report = StringIO()
-            with patch.object(build_results, "OUTPUT", stale), redirect_stdout(report), redirect_stderr(StringIO()):
-                self.assertEqual(build_results.main(["--diff"]), 1)
-            self.assertIn("@@ ", report.getvalue())
-            self.assertIn("-{}", report.getvalue())
-            self.assertEqual(stale.read_text(), "{}\n")
+        stale = temp_dir(self) / "results.json"
+        stale.write_text("{}\n")
+        report = StringIO()
+        with patch.object(build_results, "OUTPUT", stale), redirect_stdout(report), redirect_stderr(StringIO()):
+            self.assertEqual(build_results.main(["--diff"]), 1)
+        self.assertIn("@@ ", report.getvalue())
+        self.assertIn("-{}", report.getvalue())
+        self.assertEqual(stale.read_text(), "{}\n")
 
     def test_validate_all_reports_bad_files_together(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -239,7 +251,7 @@ class ResultsTest(unittest.TestCase):
                 )
             )
             inconsistent_run = root / "inconsistent-variant.json"
-            config = {"brain": "rules", "map": "kitsilano", "hour": 0}
+            config = {"brain": "jev", "map": "kitsilano", "hour": 0}
             inconsistent_run.write_text(
                 json.dumps(
                     {
@@ -255,9 +267,10 @@ class ResultsTest(unittest.TestCase):
                 gzip.compress(
                     json.dumps(
                         {
-                            "header": {"driver": "rules", "bench": config},
+                            "format": "jev-model-recording/1",
+                            "header": {"driver": config["brain"], "bench": config},
                             "results": {"route": {"pass": False}},
-                            "drives": {},
+                            "drives": {"route": {}},
                         }
                     ).encode()
                 )
@@ -275,6 +288,7 @@ class ResultsTest(unittest.TestCase):
                 self.assertEqual(build_results.main(["--validate-all"]), 1)
             messages = errors.getvalue()
             self.assertIn("7 error(s)", messages)
+            self.assertIn("disagrees with the driver, config or verdicts", messages)
             for name in (
                 "bad-results.json",
                 "bad-submissions.json",
@@ -288,51 +302,50 @@ class ResultsTest(unittest.TestCase):
 
     def test_readme_keeps_the_newest_city_run(self):
         row = next(r for r in self.data["rows"] if r["suite"] == "city" and r["map"] == build_results.HOME_MAP)
-        newer = {**row, "date": "2099-01-01", "passed": 99}
-        older = {**row, "date": "2098-01-01", "passed": 42}
-        text = build_results.readme_cohort(self.data, [newer, older])
-        self.assertIn(f"99/{row['total']}", text)
-        self.assertNotIn(f"42/{row['total']}", text)
+        newer = dict(row, date="2099-01-01", passed=99, sources=["b.json"])
+        for date, source in (("2098-01-01", "c.json"), ("2099-01-01", "a.json")):
+            older = dict(row, date=date, passed=42, sources=[source])
+            for pair in ([newer, older], [older, newer]):
+                text = build_results.readme_cohort(self.data, pair)
+                self.assertIn(f"99/{row['total']}", text)
+                self.assertNotIn(f"42/{row['total']}", text)
 
     def test_uncommitted_and_variant_runs_are_not_published(self):
         # data/runs/ is gitignored, so any saved benchmark lands there; held-out and other variant
         # runs are reported apart. Neither may change the published rows.
         # (a run from before suite labels: an unlabelled variant is left out without a manifest check,
         # where a numbered or custom run whose config disagrees with its manifest is an error)
-        runs = [json.loads(p.read_text()) for p in build_results.committed_runs()]
+        committed = build_results.committed_runs()
+        runs = [json.loads(p.read_text()) for p in committed]
         run = max((r for r in runs if "suite_version" not in r), key=lambda r: r["name"])
         run["name"] = "99991231-235959-" + run["name"]
         for r in run["results"]:
             r["pass"] = False
-        local = build_results.RUNS / "99991231-235959-uncommitted-test.json"
-        local.write_text(json.dumps(run))
-        try:
-            self.assertNotIn(local.resolve(), [p.resolve() for p in build_results.committed_runs()])
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=build_results.RUNS, prefix="99991231-235959-", suffix=".json", delete=False
+        ) as saved:
+            local = Path(saved.name)
+            self.addCleanup(local.unlink, missing_ok=True)
+            json.dump(run, saved)
+        self.assertNotIn(local.resolve(), [p.resolve() for p in build_results.committed_runs()])
+        self.assertEqual(build_results.build()["rows"], self.data["rows"])
+        heldout = temp_dir(self) / "heldout.json"
+        with patch.object(build_results, "committed_runs", return_value=[*committed, heldout]):
+            # (hour 0 and cover row 0 are variants too, though 0 == False in Python; an open-track run
+            # never takes a guarded run's place)
+            for variant in (
+                {"heldout": True},
+                {"hour": 0},
+                {"cover": 0},
+                {"park": True},
+                {"without": ["geese"]},
+                {"track": "open"},
+            ):
+                heldout.write_text(json.dumps(dict(run, config=dict(run["config"], **variant))))
+                self.assertEqual(build_results.build()["rows"], self.data["rows"], variant)
+            partial = dict(run, manifest={"suite": {"only": True}})
+            heldout.write_text(json.dumps(partial))
             self.assertEqual(build_results.build()["rows"], self.data["rows"])
-        finally:
-            local.unlink()
-        with tempfile.TemporaryDirectory() as tmp:
-            heldout = Path(tmp) / "heldout.json"
-            original = build_results.committed_runs
-            build_results.committed_runs = lambda: original() + [heldout]
-            try:
-                # (hour 0 and cover row 0 are variants too, though 0 == False in Python; an open-track run
-                # never takes a guarded run's place)
-                for variant in (
-                    {"heldout": True},
-                    {"hour": 0},
-                    {"cover": 0},
-                    {"park": True},
-                    {"without": ["geese"]},
-                    {"track": "open"},
-                ):
-                    heldout.write_text(json.dumps(dict(run, config=dict(run["config"], **variant))))
-                    self.assertEqual(build_results.build()["rows"], self.data["rows"], variant)
-                partial = dict(run, manifest={"suite": {"only": True}})
-                heldout.write_text(json.dumps(partial))
-                self.assertEqual(build_results.build()["rows"], self.data["rows"])
-            finally:
-                build_results.committed_runs = original
 
     def test_custom_selected_and_variant_benchmarks_are_individual_rows(self):
         original = json.loads((build_results.RUNS / "20261121-075044-rules.json").read_text())
@@ -395,12 +408,8 @@ class ResultsTest(unittest.TestCase):
                     summary["track"] = "open"
                 result = {"challenge": "door-zone", "map": "kitsilano", "pass": True, "failures": [], "time_s": 60}
                 (day / f"partial-{track}.json").write_text(json.dumps({"summary": summary, "results": [result]}))
-            original = build_results.RESULTS
-            build_results.RESULTS = Path(tmp)
-            try:
+            with patch.object(build_results, "RESULTS", Path(tmp)):
                 rows = build_results.challenge_rows({})
-            finally:
-                build_results.RESULTS = original
         self.assertEqual(sorted(r["suite"] for r in rows), ["pilot", "pilot"])
         self.assertEqual(len(build_results.full_set_ids()), 62)
 
@@ -427,6 +436,7 @@ class ResultsTest(unittest.TestCase):
         }
         run["manifest"] = manifest
         recording = {
+            "format": "jev-model-recording/1",
             "header": {
                 "manifest": dict(manifest),
                 "driver": "jev",
@@ -438,6 +448,9 @@ class ResultsTest(unittest.TestCase):
             "results": {"door-zone": dict(results[0], seed=1042)},
         }
         self.assertEqual(build_results.checked_manifest(path, run, "2099-01-01", recording), manifest)
+        with patch.dict(recording, format="jev-local-recording/1"):
+            with self.assertRaisesRegex(ValueError, "model runs need a model recording"):
+                build_results.checked_manifest(path, run, "2099-01-01", recording)
         with patch.dict(recording["header"], driver="llm:other"):
             with self.assertRaisesRegex(ValueError, "recording driver disagrees"):
                 build_results.checked_manifest(path, run, "2099-01-01", recording)
@@ -457,6 +470,7 @@ class ResultsTest(unittest.TestCase):
         numbered_result = dict(results[0], suite_version="v1", seed=1042, version=1)
         numbered_run = dict(run, suite_version="v1", manifest=numbered_manifest, results=[numbered_result])
         numbered_tape = {
+            **recording,
             "header": dict(recording["header"], suite_version="v1", manifest=numbered_manifest),
             "results": {"door-zone": dict(numbered_result)},
         }
@@ -582,6 +596,8 @@ class ResultsTest(unittest.TestCase):
             "manifest": manifest,
         }
         tape = {
+            "format": "jev-model-recording/1",
+            "drives": {drive: {} for drive in ids},
             "header": {
                 "driver": "jev",
                 "suite_version": "v1",
@@ -595,8 +611,24 @@ class ResultsTest(unittest.TestCase):
             "scenarios": scenarios,
         }
         path = ROOT / "data/runs/20990101-000000-jev.json"
+        saved = temp_dir(self) / "tape.json"
+        saved.write_text(json.dumps(tape))
+        facts = build_results.recording_facts(saved)
+        self.assertNotIn("drives", facts)
+        for change, message in (
+            ({"format": "unknown"}, "unsupported recording format"),
+            ({"drives": {drive: {} for drive in ids[1:]}}, "different drive IDs"),
+            ({"header": dict(tape["header"], driver="rules")}, "model driver ID"),
+            ({"header": dict(tape["header"], kind="llm")}, "driver and kind disagree"),
+            ({"header": dict(tape["header"], endpoint=None)}, "endpoint must be an object"),
+            ({"header": dict(tape["header"], endpoint=[])}, "endpoint must be an object"),
+            ({"header": dict(tape["header"], endpoint={"id": "llm:other"})}, "endpoint and driver IDs disagree"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                saved.write_text(json.dumps({**tape, **change}))
+                build_results.recording_facts(saved)
         with patch.dict(build_results.CANONICAL, v1=dict(definition, bench=dict(bench, route_sha=route_sha))):
-            self.assertEqual(build_results.checked_manifest(path, run, "2099-01-01", tape), manifest)
+            self.assertEqual(build_results.checked_manifest(path, run, "2099-01-01", facts), manifest)
             with patch.dict(tape, scenarios=None):
                 with self.assertRaisesRegex(ValueError, "benchmark recording settings or scenarios disagree"):
                     build_results.checked_manifest(path, run, "2099-01-01", tape)
@@ -612,11 +644,8 @@ class ResultsTest(unittest.TestCase):
             if r["driver"] == "rules" and r["suite"] == "challenges"
         ]
         original = build_results.challenge_rows
-        build_results.challenge_rows = lambda drivers: original(drivers) + newer
-        try:
+        with patch.object(build_results, "challenge_rows", side_effect=lambda drivers: original(drivers) + newer):
             rows = build_results.build()["rows"]
-        finally:
-            build_results.challenge_rows = original
         first = next(r for r in rows if r["driver"] == "rules" and r["suite"] == "challenges")
         self.assertEqual((first["date"], first["passed"]), ("2099-01-01", 0))
 
@@ -672,6 +701,7 @@ class ResultsTest(unittest.TestCase):
                     "engine": summary["engine"],
                     "suite_version": "custom",
                     "arena": {"set": "all", "ids": [drive_id], "track": "open"},
+                    "behaviors": {drive_id: {"questionDriven": False, "timeoutMs": None}},
                     "maps": {"kitsilano": sha},
                 },
                 "drives": {drive_id: {}},
@@ -710,25 +740,36 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(set(build_results.MAP_NAMES), set(PRESET_BBOXES))
 
     def test_rows_name_committed_sources(self):
+        tracked = set(subprocess.check_output(["git", "ls-files", "-z", "--", "data"], cwd=ROOT, text=True).split("\0"))
         for row in self.data["rows"]:
             self.assertLessEqual(row["passed"], row["total"])
             self.assertEqual(row["passed"] == row["total"], not row["failed"], row["sources"])
-            for source in row["sources"] + ([row["recording"]] if row["recording"] else []):
+            if row["recording"] is not None:
+                self.assertIn(row["recording"], row["sources"])
+            for source in row["sources"]:
+                self.assertIn(source, tracked)
                 self.assertTrue((ROOT / source).is_file(), source)
             self.assertIn(row["driver"], self.data["drivers"])
 
     def test_published_challenge_results(self):
-        rows = {(r["driver"], r["suite"]): r for r in self.data["rows"]}
         # docs/model-results.md: the 60 challenges and the 2 road tests, 11 November 2026.
-        for driver, passed in (("rules", 62), ("cautious", 62), ("jev", 62), ("llm:deepseek", 61)):
-            row = rows[(driver, "challenges")]
+        expected = {"rules": 62, "cautious": 62, "jev": 62, "llm:deepseek": 61}
+        cohort = [
+            r
+            for r in self.data["rows"]
+            if r["suite"] == "challenges" and r["suite_version"] == "legacy" and r["date"] == "2026-11-11"
+        ]
+        self.assertCountEqual((r["driver"] for r in cohort), expected)
+        rows = {r["driver"]: r for r in cohort}
+        for driver, passed in expected.items():
+            row = rows[driver]
             self.assertEqual((row["passed"], row["total"]), (passed, 62), driver)
-        self.assertEqual([f["id"] for f in rows[("llm:deepseek", "challenges")]["failed"]], ["double-parked"])
-        self.assertEqual(rows[("jev", "challenges")]["model"], "jev-1.14.0")
-        self.assertEqual(rows[("jev", "challenges")]["model_decisions"], 12096)
-        self.assertEqual(round(rows[("llm:deepseek", "challenges")]["cost_usd"], 2), 2.55)
-        self.assertIsNotNone(rows[("jev", "challenges")]["recording"])
-        self.assertIsNone(rows[("rules", "challenges")]["recording"])
+        self.assertEqual([f["id"] for f in rows["llm:deepseek"]["failed"]], ["double-parked"])
+        self.assertEqual(rows["jev"]["model"], "jev-1.14.0")
+        self.assertEqual(rows["jev"]["model_decisions"], 12096)
+        self.assertEqual(round(rows["llm:deepseek"]["cost_usd"], 2), 2.55)
+        self.assertIsNotNone(rows["jev"]["recording"])
+        self.assertIsNone(rows["rules"]["recording"])
 
     def test_city_rows_are_the_newest_runs(self):
         rules = [r for r in self.data["rows"] if r["suite"] == "city" and r["driver"] == "rules"]
@@ -737,26 +778,18 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(len(city), 4 + 11)
         snow = next(r for r in city if r["map"] == "kitsilano" and r["weather"] == "snow")
         self.assertEqual(snow["sources"], ["data/runs/20261114-210004-rules.json"])
-        # Suite v2 (27 November 2026): the four Kitsilano weather legs, each a complete suite member.
-        v2 = {r["weather"]: r for r in rules if r["suite_version"] == "v2"}
-        self.assertEqual(sorted(v2), ["dry", "fog", "rain", "snow"])
-        self.assertEqual({(r["map"], r["passed"], r["total"]) for r in v2.values()}, {("kitsilano", 12, 12)})
-        self.assertEqual(v2["snow"]["sources"], ["data/runs/20261127-091927-rules.json"])
-        # Suite v3 (5 December 2026): the same four legs after the city traffic fixes.
-        v3 = {r["weather"]: r for r in rules if r["suite_version"] == "v3"}
-        self.assertEqual(sorted(v3), ["dry", "fog", "rain", "snow"])
-        self.assertEqual({(r["map"], r["passed"], r["total"]) for r in v3.values()}, {("kitsilano", 12, 12)})
-        self.assertEqual(v3["snow"]["sources"], ["data/runs/20261205-223318-rules.json"])
-        # Suite v4 (6 December 2026): the same four legs after the other-maps soak fixes.
-        v4 = {r["weather"]: r for r in rules if r["suite_version"] == "v4"}
-        self.assertEqual(sorted(v4), ["dry", "fog", "rain", "snow"])
-        self.assertEqual({(r["map"], r["passed"], r["total"]) for r in v4.values()}, {("kitsilano", 12, 12)})
-        self.assertEqual(v4["snow"]["sources"], ["data/runs/20261206-212324-rules.json"])
-        # Suite v5 (7 December 2026): the same four legs after the third round of city fixes.
-        v5 = {r["weather"]: r for r in rules if r["suite_version"] == "v5"}
-        self.assertEqual(sorted(v5), ["dry", "fog", "rain", "snow"])
-        self.assertEqual({(r["map"], r["passed"], r["total"]) for r in v5.values()}, {("kitsilano", 12, 12)})
-        self.assertEqual(v5["snow"]["sources"], ["data/runs/20261207-111033-rules.json"])
+        for version, source in (
+            ("v2", "20261127-091927"),  # 27 November, lane-join parity
+            ("v3", "20261205-223318"),  # 5 December, city traffic fixes
+            ("v4", "20261206-212324"),  # 6 December, other-maps soak fixes
+            ("v5", "20261207-111033"),  # 7 December, third round of city fixes
+        ):
+            with self.subTest(version=version):
+                rows = [r for r in rules if r["suite_version"] == version]
+                self.assertCountEqual((r["weather"] for r in rows), ["dry", "fog", "rain", "snow"])
+                self.assertEqual({(r["map"], r["passed"], r["total"]) for r in rows}, {("kitsilano", 12, 12)})
+                snow = next(r for r in rows if r["weather"] == "snow")
+                self.assertEqual(snow["sources"], [f"data/runs/{source}-rules.json"])
         # Each custom run has its own row, including both dates for cities with refreshed references.
         custom = [r for r in rules if r["suite_version"] == "custom"]
         self.assertCountEqual((r["map"] for r in custom if r["date"] == "2026-11-27"), PRESET_BBOXES.keys())

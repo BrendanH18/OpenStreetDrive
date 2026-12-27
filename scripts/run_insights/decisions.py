@@ -3,6 +3,7 @@
 from functools import partial
 from math import isfinite
 
+from .outcomes import route_sort_key
 from .profiles import ranking_summary
 
 SOURCES = ("model_decisions", "local_decisions", "fallback_decisions")
@@ -30,13 +31,9 @@ def _rate(rows, numerator, denominator, scale=1):
     }
 
 
-def _route_sort_key(route_id):
-    return (route_id is None, "" if route_id is None else str(route_id))
-
-
 def _ranks(rows, field):
     measured = _measured(rows, field)
-    ordered = sorted(measured, key=lambda row: (-row[field], *_route_sort_key(row.get("id"))))
+    ordered = sorted(measured, key=lambda row: (-row[field], *route_sort_key(row.get("id"))))
     routes = [{"id": row.get("id"), field: row[field]} for row in ordered]
     return {
         "routes": routes,
@@ -133,7 +130,7 @@ def _tail_inflation(rows):
         ratio = _ratio(row["latency_p95_ms"], row["latency_p50_ms"])
         if ratio is not None and isfinite(ratio):
             out.append({"id": row.get("id"), "p95_over_p50": ratio})
-    out.sort(key=lambda item: (-item["p95_over_p50"], *_route_sort_key(item["id"])))
+    out.sort(key=lambda item: (-item["p95_over_p50"], *route_sort_key(item["id"])))
     return {
         "routes": out,
         "unavailable": len(rows) - len(out),

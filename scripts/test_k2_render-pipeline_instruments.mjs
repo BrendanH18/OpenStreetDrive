@@ -1,13 +1,13 @@
-// Frame-time and memory instrumentation: the GPU-memory estimate, the `?stats=1` readout's slow
-// frames, hitches, mirror share and memory lines, the draw-call breakdown's pass classification
-// (every shadow cascade, Ultra's prepass) and labels, and the startup shader precompile.
+// Frame timing and GPU memory estimates from the stats readout.
 import "./render_actor_test_support.mjs";
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 const THREE = await import("three");
 const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, megabytes } = await import(
   "../static/js/render/gpu-memory.js"
 );
+const multisampled = new THREE.WebGLRenderTarget(100, 50, { type: THREE.HalfFloatType, samples: 4 });
+const extensions = { has: (name) => name === "WEBGL_multisampled_render_to_texture" };
 
 // 1. Texture, target and geometry sizes.
 {
@@ -20,8 +20,12 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   assert.equal(texelBytes(half), 8);
   const red = new THREE.DataTexture(new Float32Array(16), 4, 4, THREE.RedFormat, THREE.FloatType);
   assert.equal(texelBytes(red), 4);
-  const target = new THREE.WebGLRenderTarget(100, 50, { type: THREE.HalfFloatType, samples: 4 });
-  assert.equal(targetBytes(target), 100 * 50 * 8 + 100 * 50 * 8 * 4 + 100 * 50 * 4 * 4, "resolve, samples and depth");
+  const target = multisampled;
+  assert.equal(targetBytes(target), 300000, "the resolve framebuffer has its own depth buffer");
+  const implicit = { extensions };
+  assert.equal(targetBytes(target, implicit), 280000, "implicit resolve shares the multisample depth buffer");
+  implicit.properties = new Map([[target, { __useRenderToTexture: false }]]);
+  assert.equal(targetBytes(target, implicit), 300000, "the target can opt out of implicit resolve");
   const flat = new THREE.WebGLRenderTarget(10, 10, { depthBuffer: false });
   assert.equal(targetBytes(flat), 400);
   assert.equal(targetBytes(null), 0);
@@ -61,12 +65,21 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
     reflection: { rt: target },
     post: {
       sceneRT: flat,
-      displayRT: flat,
-      bloom: { renderTargetBright: flat, renderTargetsHorizontal: [flat], renderTargetsVertical: [flat] },
-      smaa: { _edgesRT: flat, _weightsRT: flat },
+      displayRT: flat.clone(),
+      bloom: {
+        renderTargetBright: flat.clone(),
+        renderTargetsHorizontal: [flat.clone()],
+        renderTargetsVertical: [flat.clone()],
+      },
+      smaa: { _edgesRT: flat.clone(), _weightsRT: flat.clone() },
     },
   };
-  assert.equal(viewTargets(fakeView).filter(Boolean).length, 8);
+  const viewBytes = () => estimateGPUMemory(scene, { targets: viewTargets(fakeView) }).target_bytes;
+  const withoutAO = viewBytes();
+  assert.equal(withoutAO, targetBytes(target) + 7 * targetBytes(flat));
+  const gtaoRenderTarget = new THREE.WebGLRenderTarget(17, 9, { type: THREE.HalfFloatType, depthBuffer: false });
+  fakeView.post.ao = { gtaoRenderTarget, pdRenderTarget: gtaoRenderTarget.clone() };
+  assert.equal(viewBytes() - withoutAO, 2 * 17 * 9 * 8, "occlusion and denoising each keep an RGBA16F target");
 }
 
 // 2. The live readout: slow frames, hitches, the mirror's share and the memory line.
@@ -96,9 +109,9 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   };
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
-  const view = { scene };
   const { FramePasses } = await import("../static/js/render/frame-passes.js");
-  const renderer = { info, shadowMap: { render() {} } };
+  const renderer = { info, extensions, shadowMap: { render() {} } };
+  const view = { scene, renderer };
   const stats = new FrameStats(renderer, { view, every: 500, memoryEvery: 2000 });
   let frameId = 0;
   const frame = (now, calls, mirror = 0) => {
@@ -139,16 +152,19 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   assert.equal(typeof snap.gpu_memory_bytes, "number");
   snap.draw_calls = 0;
   assert.equal(stats.snapshot().draw_calls, 300, "a copy, not the readout's own");
-  // Over the budget, the draw line says so.
-  for (let i = 0; i < 40; i++) frame((t += 16), DRAW_BUDGET + 1, 0);
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()));
+  view.reflection = { rt: multisampled };
+  frame(t + 500, DRAW_BUDGET + 1);
   assert.match(
     stats.el.textContent.split("\n")[1],
     new RegExp(`^${DRAW_BUDGET + 1} draws {2}0.00 M tris {2}over ${DRAW_BUDGET}$`),
   );
-  // Memory refreshes on its own slower clock.
-  const sampled = stats.memoryAt;
-  for (let i = 0; i < 40; i++) frame((t += 16), 300, 0);
-  assert.ok(stats.memoryAt === sampled || stats.memoryAt - sampled >= 2000);
+  frame(t + 1000, 300);
+  frame(t + 1500, 300);
+  assert.equal(stats.memory.geometries, 1, "the readout keeps the previous sample between memory refreshes");
+  frame(t + 2000, 300);
+  assert.equal(stats.memory.geometries, 2, "the first refresh due includes the new mesh");
+  assert.equal(stats.memory.target_bytes, 280000, "the readout uses the renderer's multisample mode");
   assert.ok(!stats.el.textContent.includes("mirror"), "no mirror line in a dry frame");
   stats.dispose();
   assert.equal("frameStats" in view, false);
@@ -244,10 +260,7 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   const record = shadowed.snapshot();
   assert.equal(record.frame_id, frameId);
   assert.equal(record.cascade_mask, 5, "an update left pending never ran");
-  assert.equal(record.mirror_triangles, 3000);
-  assert.equal(record.shadow_draws, 40);
-  assert.equal(record.draw_calls, 280);
-  assert.equal(record.triangles, 28000);
+  assertFields(record, { mirror_triangles: 3000, shadow_draws: 40, draw_calls: 280, triangles: 28000 });
   assert.match(shadowed.toCSV(), /frame_id,cascade_mask,main_draws,main_triangles/);
   shadowed.dispose();
   globalThis.document.createElement = realCreate;
@@ -323,9 +336,8 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   // Triangles by pass and by label: the box has 12, the cylinder 96 and the plane 2.
   assert.equal(breakdown.passes.shadow.triangles, 36);
   assert.equal(breakdown.passes.main.triangles, 12 + new THREE.CylinderGeometry().index.count / 3 + 2);
-  assert.equal(breakdown.top.find((row) => row.label === "Sign posts").triangles, 12 * 6);
+  assert.equal(breakdown.top.find((row) => row.label === "Sign posts")?.triangles, 12 * 6);
   const labels = breakdown.top.map((row) => row.label);
-  assert.ok(labels.includes("Sign posts"));
   assert.ok(labels.includes("PlaneGeometry SpriteMaterial < car-sedan"), labels.join(" | "));
   const unnamed = labels.find((l) => l.startsWith("Mesh CylinderGeometry MeshStandardMaterial in #"));
   assert.ok(unnamed?.endsWith("Group: Sign posts"), unnamed);
@@ -380,8 +392,7 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   assert.deepEqual(profile.draw_calls_range, [3, 5]);
   assert.equal(profile.draw_calls_mean, 3.75);
   assert.deepEqual(profile.triangles_range, [36, 60]);
-  assert.equal(profile.triangles_mean, 45);
-  assert.equal(profile.subtree_triangles_mean, 45);
+  assertFields(profile, { triangles_mean: 45, subtree_triangles_mean: 45 });
   assert.equal(profile.samples[3].subtree.passes.shadow.triangles, 36);
   assert.equal(profile.subtree_draws_mean, 3.75);
   assert.equal(view.lastFrame.subtree, undefined);
@@ -495,5 +506,4 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   assert.equal(await view.precompile(), false);
 }
 
-console.log("Render instrumentation checks passed.");
 process.exit(0);

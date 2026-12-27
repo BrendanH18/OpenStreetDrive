@@ -22,11 +22,7 @@
 .bench-go #run { flex: none; min-width: 168px; min-height: 50px; }
 .bench-said { flex: 1 1 auto; display: grid; gap: 6px; min-width: 0; color: var(--text-soft); font-size: 13.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #bench-progress { display: block; width: 100%; height: 6px; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--fill-strong); appearance: none; }
-#bench-progress::-webkit-progress-bar { background: var(--fill-strong); }
-#bench-progress::-webkit-progress-value { background: var(--accent); }
-#bench-progress::-moz-progress-bar { background: var(--accent); }
 
-.bench [hidden] { display: none !important; }
 .bench-results-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 18px; }
 .bench-results-head h2 { margin: 0; margin-inline-end: auto; }
 .bench-results-head label:not(.toggle) { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--faint); font-size: 13px; }
@@ -71,9 +67,6 @@
 .bench-count { margin-inline-start: auto; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
 .bench-reasons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--text-soft); font-size: 13px; }
 .table-wrap { max-height: 76vh; overflow: auto; border-block: 1px solid var(--border); }
-.table-sort { border: 0; padding: 0; background: none; color: inherit; cursor: pointer; font: inherit; }
-[aria-sort="ascending"] > .table-sort::after { content: " ▲"; }
-[aria-sort="descending"] > .table-sort::after { content: " ▼"; }
 #results { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 #results td.pass { color: var(--good); font-weight: 600; }
 #results td.failed { color: var(--bad); font-weight: 600; }

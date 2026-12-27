@@ -15,6 +15,16 @@ import { TONE_GLSL, toneMap } from "../js/render/tone.js";
 
 const SIZE = 64;
 
+export function checkWebGL(check, gl, stage) {
+  const errors = [];
+  while (errors.length < 10) {
+    const error = gl.getError();
+    if (error === gl.NO_ERROR) break;
+    errors.push(error);
+  }
+  check(`WebGL is clean ${stage}`, errors.length === 0, { errors });
+}
+
 // Draw a scene and return a reader of linear pixels at normalized (0..1) screen positions.
 function shoot(renderer, scene, camera, width = SIZE, height = SIZE, type = THREE.UnsignedByteType) {
   const target = new THREE.WebGLRenderTarget(width, height, { type });
@@ -182,9 +192,8 @@ function checkCascades(check, renderer) {
 
 function checkSky(check, renderer) {
   const material = skyMaterial();
-  material.depthTest = false;
-  const scene = new THREE.Scene();
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), material));
+  const sphere = new THREE.SphereGeometry(50, 32, 16);
+  const scene = new THREE.Scene().add(new THREE.Mesh(sphere, material));
   const look = (a, dir) => {
     setSkyUniforms(material.uniforms, a);
     const camera = new THREE.PerspectiveCamera(10, 1, 0.1, 200);
@@ -213,6 +222,7 @@ function checkSky(check, renderer) {
     );
     checkNightSky(check, renderer, scene, material.uniforms);
   } finally {
+    sphere.dispose();
     material.dispose();
   }
 }
@@ -337,9 +347,6 @@ function checkNightSky(check, renderer, scene, uniforms) {
       }
     return { mean: sum / SIZE ** 2, peak };
   };
-  const clouds = uniforms.cloudCover.value,
-    cirrus = uniforms.cirrusCover.value,
-    moon = uniforms.moonDir.value.clone();
   uniforms.cloudCover.value = uniforms.cirrusCover.value = 0;
   uniforms.moonDir.value.set(0, -1, 0);
   const pole = new THREE.Vector3(...MILKY_WAY_POLE);
@@ -361,49 +368,52 @@ function checkNightSky(check, renderer, scene, uniforms) {
   const lights = patch(plane.dir, 3, plane.time),
     after = patch(plane.dir, 3, plane.time + 15);
   check("an airliner's lights cross it", lights.peak > after.peak + 25);
-  uniforms.cloudCover.value = clouds;
-  uniforms.cirrusCover.value = cirrus;
-  uniforms.moonDir.value.copy(moon);
+}
+
+// A red road on green grass. A cleared pixel is a gap too.
+const missingRoad = ([r, g]) => r < 160 || g > 60;
+function withRoad(base, road, camera, measure) {
+  const grass = new THREE.Mesh(base, new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
+  grass.rotation.x = -Math.PI / 2;
+  const street = new THREE.Mesh(road, new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+  const scene = new THREE.Scene().add(groundLayer(grass, LAYER.grass), groundLayer(street, LAYER.asphalt));
+  camera.layers.enableAll();
+  try {
+    return measure(scene);
+  } finally {
+    for (const mesh of [street, grass]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+  }
 }
 
 // A street laid on the grass base, seen from a chase camera at places across a map. `geometry`: the base.
 export function hiddenStreet(renderer, geometry) {
-  const scene = new THREE.Scene();
-  const grass = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
-  grass.rotation.x = -Math.PI / 2;
-  const street = new THREE.Mesh(
-    new THREE.PlaneGeometry(1400, 1400, 70, 70).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xff0000 }),
-  );
-  scene.add(groundLayer(grass, LAYER.grass), groundLayer(street, LAYER.asphalt));
+  const road = new THREE.PlaneGeometry(1400, 1400, 70, 70).rotateX(-Math.PI / 2);
   const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 6000);
-  camera.layers.enableAll();
-  let hidden = 0;
-  for (const x of [-600, -247, 93, 412])
-    for (const z of [-500, -93, 220, 560])
-      for (const [dx, dz] of [
-        [20, 0],
-        [0, -20],
-      ]) {
-        camera.position.set(x, 3, z);
-        camera.lookAt(x + dx, 0, z + dz);
-        camera.updateMatrixWorld();
-        const read = shoot(renderer, scene, camera);
-        // (the lower part of the picture, all of it street)
-        for (let u = 0.05; u < 1; u += 0.1) for (const v of [0.05, 0.2, 0.35]) if (read(u, v)[1] > 60) hidden++;
-      }
-  geometry.dispose();
-  for (const mesh of [street, grass]) mesh.material.dispose();
-  street.geometry.dispose();
-  return hidden;
+  return withRoad(geometry, road, camera, (scene) => {
+    let hidden = 0;
+    for (const x of [-600, -247, 93, 412])
+      for (const z of [-500, -93, 220, 560])
+        for (const [dx, dz] of [
+          [20, 0],
+          [0, -20],
+        ]) {
+          camera.position.set(x, 3, z);
+          camera.lookAt(x + dx, 0, z + dz);
+          camera.updateMatrixWorld();
+          const read = shoot(renderer, scene, camera);
+          // (the lower part of the picture, all of it street)
+          for (let u = 0.05; u < 1; u += 0.1) for (const v of [0.05, 0.2, 0.35]) if (missingRoad(read(u, v))) hidden++;
+        }
+    return hidden;
+  });
 }
 
 // West 8th at 10.5 s in the crossing drive. This long strip and low camera exposed a green band
 // directly above the dash. Keep the mesh, base grid, projection and raster size of that frame.
 function checkHoodPavement(check, renderer) {
-  const scene = new THREE.Scene();
-  const grass = new THREE.Mesh(grassGeometry(7452.86), new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
-  grass.rotation.x = -Math.PI / 2;
   const road = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(-617.365723, 0, -2.17759),
     new THREE.Vector3(-975.795471, 0, -1.490978),
@@ -411,28 +421,15 @@ function checkHoodPavement(check, renderer) {
     new THREE.Vector3(-975.564514, 0, -12.689022),
   ]);
   road.setIndex([0, 1, 2, 0, 3, 1]);
-  const street = new THREE.Mesh(road, new THREE.MeshBasicMaterial({ color: 0xff0000 }));
-  scene.add(groundLayer(grass, LAYER.grass), groundLayer(street, LAYER.asphalt));
   const camera = new THREE.PerspectiveCamera(64, 800 / 500, 0.3, 6000);
-  camera.layers.enableAll();
   camera.position.set(-796.734842, 1.19, -3.439984);
   camera.quaternion.set(-0.013333, 0.696539, 0.012948, 0.717279);
-  try {
+  withRoad(grassGeometry(7452.86), road, camera, (scene) => {
     const read = shoot(renderer, scene, camera, 800, 500);
     let gaps = 0;
-    for (const u of [0.4, 0.5, 0.6]) {
-      for (let row = 5; row <= 38; row++) {
-        const [r, g] = read(u, row / 100);
-        if (r < 160 || g > 60) gaps++;
-      }
-    }
-    check("unbroken asphalt ahead of the hood on West 8th", gaps === 0);
-  } finally {
-    for (const mesh of [street, grass]) {
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-    }
-  }
+    for (const u of [0.4, 0.5, 0.6]) for (let row = 5; row <= 38; row++) if (missingRoad(read(u, row / 100))) gaps++;
+    check("unbroken asphalt ahead of the hood on West 8th", gaps === 0, { gaps });
+  });
 }
 
 // A populated draw range can still be completely invisible when the
@@ -498,6 +495,7 @@ function checkLanePaint(check, renderer) {
   scene.background = new THREE.Color(0x000000);
   const daylight = new THREE.AmbientLight(0xffffff, Math.PI);
   const [red, letters] = group.children;
+  const mask = letters.material.alphaMap;
   const street = groundLayer(new THREE.Mesh(red.geometry, asphaltMaterial()), LAYER.asphalt);
   scene.add(group, daylight, street);
   const camera = new THREE.PerspectiveCamera(58, 1.6, 0.3, 100);
@@ -580,19 +578,14 @@ function checkLanePaint(check, renderer) {
     // it, without the alpha mask, should have the snow colour everywhere,
     // including spots where paint has worn through to asphalt: over black
     // and over white, the two pictures give its opacity and its own colour.
-    const mask = letters.material.alphaMap;
     letters.material.alphaMap = null;
     letters.material.needsUpdate = true;
     letters.material.userData.snow.value = 1.4;
-    const background = scene.background;
     street.visible = red.visible = false;
     const [onBlack, onWhite] = [0x000000, 0xffffff].map((color) => {
       scene.background = new THREE.Color(color);
       return shoot(renderer, scene, above, 256, 256, THREE.FloatType);
     });
-    scene.background = background;
-    street.visible = red.visible = true;
-    letters.material.alphaMap = mask;
     let white = 1,
       thinnest = 1,
       thickest = 0;
@@ -610,6 +603,7 @@ function checkLanePaint(check, renderer) {
   } finally {
     restore();
     reflection.strength.value = wet;
+    letters.material.alphaMap = mask;
     street.material.dispose();
     for (const mesh of group.children) {
       mesh.geometry.dispose();
@@ -675,9 +669,7 @@ function checkFog(check, renderer) {
 export function runRenderLightTests(check, renderer) {
   checkTone(check, renderer);
   const gl = renderer.getContext();
-  for (let i = 0; i < 10 && gl.getError() !== gl.NO_ERROR; i++) {
-    /* drain earlier errors */
-  }
+  checkWebGL(check, gl, "after tone mapping");
   checkNightLights(check, renderer);
   checkBeamEdges(check, renderer);
   checkCascades(check, renderer);
@@ -685,9 +677,10 @@ export function runRenderLightTests(check, renderer) {
   checkHoodPavement(check, renderer);
   checkTireMarks(check, renderer);
   checkLanePaint(check, renderer);
-  check("the grass base hides none of a street near the camera", hiddenStreet(renderer, grassGeometry(7452)) === 0);
+  const gaps = hiddenStreet(renderer, grassGeometry(7452));
+  check("the grass base hides none of a street near the camera", gaps === 0, { gaps });
   checkFog(check, renderer);
-  check("lighting, shadow, sky and fog fixtures draw without WebGL errors", gl.getError() === gl.NO_ERROR);
+  checkWebGL(check, gl, "after lighting, shadow, sky and fog fixtures");
   const broken = renderer.info.programs?.filter((p) => p.diagnostics && p.diagnostics.runnable === false) ?? [];
   check("every shader program the renderer built links", broken.length === 0);
 }

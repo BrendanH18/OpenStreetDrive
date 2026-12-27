@@ -126,10 +126,8 @@ export function stepFreshGreen(world) {
   if (!state.triggered && world.t >= state.freshGreen.greenAt) state.triggered = true;
 }
 
-export const scenario = freshGreenScenario;
+export { freshGreenScenario as scenario, stepFreshGreen as step };
 
 export function install(world, fleet, _challenge, scenario) {
   installFreshGreen(world, fleet, scenario);
 }
-
-export const step = (world) => stepFreshGreen(world);

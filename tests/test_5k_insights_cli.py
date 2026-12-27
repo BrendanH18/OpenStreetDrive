@@ -6,11 +6,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 from scripts.inspect_run import format_output, load_run
 
 
@@ -28,9 +27,7 @@ SAMPLE = ROOT / "data/runs/20261120-120000-rules.json"
 
 class InspectorCLITests(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.dir = Path(directory.name)
+        self.dir = helpers.temp_dir(self)
         self.before = self.save("before.json", ROWS)
 
     def save(self, name, rows, config=BENCH, **metadata):
@@ -40,11 +37,12 @@ class InspectorCLITests(unittest.TestCase):
 
     def cli(self, *args, input_text=None, code=0, error=None):
         result = subprocess.run([sys.executable, CLI, *args], input=input_text, capture_output=True)
-        self.assertEqual(result.returncode, code, result.stderr.decode())
+        stderr = result.stderr.decode()
+        self.assertEqual(result.returncode, code, stderr)
         if error:
-            self.assertIn(error, result.stderr.decode())
-        self.assertNotIn(b"Traceback", result.stderr)
-        return result.stdout.decode()
+            self.assertIn(error, stderr)
+        self.assertNotIn("Traceback", stderr)
+        return stderr if code else result.stdout.decode()
 
     def test_new_filters_and_inclusive_bounds(self):
         ranked = "motion-duration"
@@ -107,6 +105,9 @@ class InspectorCLITests(unittest.TestCase):
             ],
         )
         self.cli("--list-changes", "--route", "a", code=2, error="does not take run selection")
+        for flag in ("--top", "--expected-repeats"):
+            with self.subTest(flag=flag):
+                self.cli("--list", flag, "0", code=2, error="does not take run selection")
         self.cli("--list-repeats", "--repeat", self.before, code=2, error="does not take saved runs")
 
     def test_repeat_cli_reports_and_selection(self):
@@ -213,20 +214,13 @@ class InspectorCLITests(unittest.TestCase):
         ):
             with self.subTest(error=error):
                 malformed.write_bytes(content)
-                self.assertIn(str(malformed) + ":", self.bad_input(malformed, error))
+                self.assertIn(f"{malformed}:", self.cli(malformed, code=2, error=error))
 
         # The decoder's native nesting limit varies by Python version.
         malformed.write_bytes(b'{"results":[]}')
         with patch("scripts.inspect_run.json.loads", side_effect=RecursionError("maximum recursion depth exceeded")):
             with self.assertRaisesRegex(ValueError, f"{malformed.name}: maximum recursion depth"):
                 load_run(malformed)
-
-    def bad_input(self, path, error):
-        result = subprocess.run([sys.executable, CLI, path], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 2)
-        self.assertIn(error, result.stderr)
-        self.assertNotIn("Traceback", result.stderr)
-        return result.stderr
 
     def test_ingest_stop_metadata_and_heldout_guards(self):
         path = self.save("stopped.json", [], stopped="budget exhausted")

@@ -1,18 +1,17 @@
 """Third-thousand batch (06, python): the map inspection command, build plans and route diagnosis in words."""
 
-from __future__ import annotations
-
-import contextlib
-import io
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
+from jev import geometry
 from jev.config import MAPS_DIR, PRESET_BBOXES
+from jev.drives import destinations
 from jev.osm import fetch, inspect
 from jev.osm.pack import pack_path
 from scripts import diagnose_route, fetch_map, inspect_map
@@ -21,13 +20,9 @@ BBOX = PRESET_BBOXES["kitsilano"]
 
 
 def run(command, *argv):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            code = command.main(["fetch_map.py", *argv] if command is fetch_map else list(argv))
-        except SystemExit as exc:
-            code = exc.code
-    return code, out.getvalue(), err.getvalue()
+    if command is fetch_map:
+        return helpers.run(command.main, "fetch_map.py", *argv)
+    return helpers.run(command.main, *argv)
 
 
 def report(name, *argv, area="kitsilano"):
@@ -72,6 +67,17 @@ class MapReportTests(unittest.TestCase):
         for row in rows("uncontrolled"):
             self.assertEqual(found[row["node"]]["controls"], [])
 
+        points = {"w": (-50, 0), "j": (0, 0), "e": (50, 0), "s": (0, -50)}
+        nodes = [{"id": name, "x": x, "y": y} for name, (x, y) in points.items()]
+        edges = [
+            helpers.street(a + b, a, b, (points[a], points[b]), name=street, cls="primary")
+            for a, b, street in (("w", "j", "Main"), ("j", "e", "Main"), ("s", "j", "First"))
+        ]
+        view = inspect.MapView({"nodes": nodes, "edges": edges}, {})
+        self.assertEqual([row["node"] for row in inspect.uncontrolled(view)["rows"]], ["j"])
+        edges[0]["control"] = {"type": "stop"}
+        self.assertEqual(inspect.uncontrolled(view)["rows"], [])
+
     def test_sharp_turns_are_the_ones_over_the_routers_limit(self):
         found = rows("sharp-turns")
         self.assertTrue(found)
@@ -89,9 +95,16 @@ class MapReportTests(unittest.TestCase):
     def test_roundabouts_name_entries_without_a_yield_line(self):
         yields = {record["edge"] for record in self.pack["yields"]}
         found = rows("roundabouts")
-        self.assertEqual(len(found), len(self.pack["roundabouts"]))
-        for row in found:
-            self.assertFalse(set(row["entries_without_yield"]) & yields)
+        self.assertCountEqual([r["roundabout"] for r in found], [r["id"] for r in self.pack["roundabouts"]])
+        missing = {row["roundabout"]: row["entries_without_yield"] for row in found}
+        for entries in missing.values():
+            self.assertTrue(yields.isdisjoint(entries))
+        removed, *remaining = self.pack["yields"]
+        view = inspect.MapView({**self.pack, "yields": remaining}, self.view.layers)
+        ring = removed["roundabout"]
+        missing[ring] = sorted([*missing[ring], removed["edge"]])
+        changed = inspect.roundabouts(view)["rows"]
+        self.assertEqual({r["roundabout"]: r["entries_without_yield"] for r in changed}, missing)
 
     def test_layer_reports_list_every_record(self):
         self.assertEqual(len(rows("crosswalks")), len(self.view.layers["crossings"]["crossings"]))
@@ -128,7 +141,10 @@ class MapReportTests(unittest.TestCase):
         self.assertAlmostEqual(sum(row["share"] for row in rows("sizes")), 1, delta=0.02)
 
     def test_blocks_and_corner_find_a_street_by_part_of_its_name(self):
-        self.assertTrue(all(row["street"] == "Macdonald Street" for row in rows("blocks", "macdonald")))
+        blocks = rows("blocks", "macdonald")
+        self.assertEqual({row["street"] for row in blocks}, {"Macdonald Street"})
+        expected = [eid for eid, edge in self.edges.items() if edge.get("name") == "Macdonald Street"]
+        self.assertCountEqual([row["edge"] for row in blocks], expected)
         found = rows("corner", "West Broadway", "Macdonald Street")
         self.assertEqual([row["controls"] for row in found], [["signal"]])
         code, _, err = run(inspect_map, "corner", "Foo", "Bar", "--map", "kitsilano")
@@ -149,7 +165,50 @@ class MapReportTests(unittest.TestCase):
         near = {row["edge"] for row in rows("reach", "e120", "--within", "20")}
         far = {row["edge"] for row in rows("reach", "e120", "--within", "60")}
         self.assertLess(near, far)
-        self.assertEqual(len(rows("drives", "e120")), 3)
+        edge = self.edges["e120"]
+        midpoint = edge["length"] / 2
+        x, y = geometry.point_at(edge["pts"], midpoint)
+        start = {"x": x, "y": y, "heading": geometry.heading_at(edge["pts"], midpoint)}
+        router = self.view.router
+        tried = destinations(router, start)
+        reachable = []
+        for x, y in tried.values():
+            if routes := router.routes(start, {"x": x, "y": y}, k=1):
+                reachable.append(tuple(round(v, 1) for v in routes[0]["polyline"][-1]))
+        drives = report("drives", "e120")
+        summary = {"from_edge": "e120", "destinations_tried": len(tried), "reachable": len(reachable)}
+        self.assertEqual(drives["summary"], summary)
+        self.assertEqual(len(drives["rows"]), 3)
+        self.assertEqual(len({(d["x"], d["y"]) for d in drives["rows"]}), 3)
+        for drive in drives["rows"]:
+            self.assertIn((drive["x"], drive["y"]), reachable)
+            self.assertTrue(router.routes(start, drive, k=1), drive["drive"])
+
+    def test_reach_prices_the_remaining_centreline_on_both_lanes_of_a_bend(self):
+        edge = helpers.street(pts=((0, 0), (100, 0), (100, 100)), lanes=2, limit=10)
+        lanes = [
+            {"edge": "e0", "idx": i, "pts": geometry.offset_polyline(edge["pts"], offset)}
+            for i, offset in enumerate((-1.6, 1.6))
+        ]
+        view = inspect.MapView({"nodes": [], "edges": [edge], "lanes": lanes}, {})
+        for x, lane_s in ((98.4, 195.8), (101.6, 202.2)):
+            with self.subTest(x=x):
+                at = (x, 99, math.pi / 2)
+                self.assertEqual(inspect.near(view, at)["rows"][0]["s"], lane_s)
+                self.assertEqual(inspect.reach(view, at, 0.05)["rows"], [])
+                self.assertEqual(inspect.reach(view, at, 0.1)["rows"][0]["seconds"], 0.1)
+                self.assertEqual(inspect.reach(view, (x, 100, math.pi / 2), 0)["rows"][0]["seconds"], 0)
+
+    def test_near_filters_and_sorts_before_rounding_to_metres(self):
+        crossing = self.view.layers["crossings"]["crossings"][0]
+        places = [dict(crossing, id=i, x=x, y=0) for i, x in enumerate((200.4, 1.3, 0.7, 200))]
+        view = inspect.MapView(self.pack, {"crossings": {"crossings": places}})
+        for radius, expected in (("200", [(2, 1), (1, 1), (3, 200)]), ("0.75", [(2, 1)])):
+            with self.subTest(radius=radius):
+                args = inspect_map.arguments(["crosswalks", "--near", "0,0", "--radius", radius])
+                found = inspect_map.run(view, args)
+                self.assertEqual([(r["crosswalk"], r["away_m"]) for r in found["rows"]], expected)
+                self.assertEqual(found["summary"], {f"within {radius} m": len(expected), "on the whole map": 4})
 
     def test_filters_and_formats(self):
         found = report("junctions", "--near", "West Broadway & Macdonald Street", "--radius", "150")
@@ -158,8 +217,12 @@ class MapReportTests(unittest.TestCase):
         self.assertTrue(away and away[-1] <= 150)
         self.assertEqual(found["summary"]["within 150 m"], len(away))
         out = run(inspect_map, "crosswalks", "--map", "kitsilano", "--geojson")[1]
+        features = json.loads(out)["features"]
+        crossings = self.view.layers["crossings"]["crossings"]
+        self.assertTrue(crossings)
+        self.assertCountEqual([f["properties"]["crosswalk"] for f in features], [c["id"] for c in crossings])
         west, south, east, north = BBOX
-        for feature in json.loads(out)["features"]:
+        for feature in features:
             lon, lat = feature["geometry"]["coordinates"]
             self.assertTrue(west - 0.01 < lon < east + 0.01 and south - 0.01 < lat < north + 0.01)
         everywhere = json.loads(run(inspect_map, "uncontrolled", "--all", "--json")[1])
@@ -174,7 +237,7 @@ class BuildPlanTests(unittest.TestCase):
         self.assertIn("replace the street pack", forced)
 
     def test_a_new_area_downloads_or_reads_the_saved_download(self):
-        with tempfile.TemporaryDirectory() as root, patch.object(fetch, "fetch_osm_xml") as download:
+        with tempfile.TemporaryDirectory() as root, patch.object(fetch, "fetch_osm") as download:
             argv = ["--maps-dir", root, "kitsilano", "--dry-run"]
             self.assertIn("download a new OpenStreetMap extract", run(fetch_map, *argv)[1])
             self.assertEqual(run(fetch_map, *argv, "--offline")[0], 1)
@@ -184,12 +247,17 @@ class BuildPlanTests(unittest.TestCase):
         download.assert_not_called()
 
     def test_list_shows_custom_maps_and_saved_downloads(self):
-        with tempfile.TemporaryDirectory() as root:
-            box = (-123.2, 49.2, -123.1, 49.3)
-            pack_path(Path(root), box).write_text(json.dumps({"bbox": box}))
-            fetch.cache_path(Path(root), box).write_text("<osm/>")
-            _, out, notes = run(fetch_map, "--list", "--maps-dir", root)
-        self.assertIn("custom          -123.2,49.2,-123.1,49.3", out)
+        root = helpers.temp_dir(self)
+        box = (-123.2, 49.2, -123.1, 49.3)
+        valid = pack_path(root, box)
+        for prefix, invalid in (("!short", box[:3]), ("!reversed", (*box[2:], *box[:2]))):
+            valid.with_name(prefix + valid.name).write_text(json.dumps({"bbox": invalid}))
+        valid.write_text(json.dumps({"bbox": box}))
+        fetch.cache_path(root, box).write_text("<osm/>")
+        code, out, notes = run(fetch_map, "--list", "--maps-dir", str(root))
+        self.assertEqual(code, 0, notes)
+        custom = [line.split()[1] for line in out.splitlines() if line.startswith("custom ")]
+        self.assertEqual(custom, ["unreadable", "unreadable", "-123.2,49.2,-123.1,49.3"])
         self.assertIn("raw downloads   1 files", notes)
 
     def test_a_refused_box_says_why(self):

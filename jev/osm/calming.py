@@ -27,9 +27,9 @@ from typing import Callable, List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
 from .crossings import _snap
-from .graph import is_drivable
+from .graph import drivable_node_ids
 from .parse import OsmData
 from .project import Projection
 
@@ -62,13 +62,9 @@ def build_calming(
     """The cached devices for a bbox, built from its raw OSM download if that is on disk (it is never
     downloaded here). None when there is neither."""
     path = calming_path(maps_dir, bbox)
-    if not force:
-        cached = load_calming(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_calming, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     calming = calming_from_osm(osm, pack)
     log("map: built %s (%d speed humps, tables, cushions and bumps)" % (path.name, len(calming["devices"])))
     write_json(path, calming)
@@ -86,13 +82,9 @@ def kind_of(tags: dict) -> Optional[str]:
 def calming_from_osm(osm: OsmData, pack: dict) -> dict:
     origin = pack.get("origin") or {}
     proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
-    on_road = set()
-    for w in osm.ways:
-        if is_drivable(w["tags"], include_service=False):
-            on_road.update(w["nodes"])
     edges = [e for e in pack["edges"] if not e.get("ring")]
     kept: List[dict] = []
-    for nid in sorted(on_road):
+    for nid in sorted(drivable_node_ids(osm)):
         if nid not in osm.nodes:
             continue
         lat, lon, tags = osm.nodes[nid]

@@ -200,7 +200,6 @@ export function troubleDrives(data, version) {
             rows: misses.map((entry) => entry.run.row),
           });
       }
-      if (!failed.length) return;
       const entry = found.get(id) ?? { id, map, failed: [], passed: [] };
       entry.failed.push(...failed);
       for (const driver of passed) if (!entry.passed.some((d) => d.id === driver.id)) entry.passed.push(driver);
@@ -208,10 +207,11 @@ export function troubleDrives(data, version) {
     });
   }
   // (a driver that failed on one track and passed on the other is listed with the failures only)
-  for (const entry of found.values())
+  const trouble = [...found.values()].filter((entry) => entry.failed.length);
+  for (const entry of trouble)
     entry.passed = entry.passed.filter((driver) => !entry.failed.some((d) => d.id === driver.id));
   const misses = (entry) => entry.failed.reduce((sum, driver) => sum + driver.failed, 0);
-  return [...found.values()].sort((a, b) => misses(b) - misses(a));
+  return trouble.sort((a, b) => misses(b) - misses(a));
 }
 
 const REASONS = { timeout: "ran out of time", collision: "collision" };

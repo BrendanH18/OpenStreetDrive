@@ -17,7 +17,6 @@ import { wrap } from "../world.js";
 import { doubleParkedModel } from "../double-parked-model.js";
 import { doubleParkedTraffic } from "../double-parked-traffic.js";
 
-// One pass lasts while the front bumper is alongside the detour.
 function auditPass(world) {
   const vans = world.doubleParked.vans;
   if (!vans.length) {

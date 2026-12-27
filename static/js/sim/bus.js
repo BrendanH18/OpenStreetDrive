@@ -103,8 +103,8 @@ export function curbShift(edge, laneIdx, width = BUS.width) {
 export function busRelation(o, bus) {
   const t = bus?.transit;
   if (!t || !o || o === bus || typeof bus.toLocal !== "function") return null;
-  const heading = o.psi - bus.psi;
-  if (!Number.isFinite(heading) || Math.abs(wrapAngle(heading % (2 * Math.PI))) > Math.PI / 6) return null;
+  const heading = wrapAngle(o.psi - bus.psi);
+  if (!Number.isFinite(heading) || Math.abs(heading) > Math.PI / 6) return null;
   const os = o.spec || CAR,
     bs = bus.spec || BUS;
   // (Vehicle.toLocal throws on a point that is not finite: an invalid position has no relation)
@@ -112,8 +112,9 @@ export function busRelation(o, bus) {
   const l = bus.toLocal(o.x, o.y);
   if (!Number.isFinite(l.ahead) || !Number.isFinite(l.right) || l.ahead < -LOOK_BEHIND_M || l.ahead > bs.length + 5)
     return null;
-  const front = l.ahead + Math.cos(heading) * (os.length - os.rearOverhang),
-    rear = front - os.length;
+  const cos = Math.cos(heading),
+    front = l.ahead + cos * (os.length - os.rearOverhang),
+    rear = l.ahead - cos * os.rearOverhang - (Math.abs(Math.sin(heading)) * (os.width ?? CAR.width)) / 2;
   const across = l.right + (t.shift ?? 0);
   if (!Number.isFinite(front) || !Number.isFinite(rear) || !Number.isFinite(across)) return null;
   const laneWidth = Number.isFinite(t.laneWidth) && t.laneWidth > 0 ? t.laneWidth : 3.5;

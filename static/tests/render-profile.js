@@ -220,6 +220,8 @@ export function profileDrawCalls(app = window.__jev, { top = 40, members = null 
       if (i >= 0) cascadeMask |= 1 << i;
       return "shadow";
     }
+    // The driver's mirrors use their own targets with post-processing and the main canvas on Low.
+    if (camera === view.mirrors?.centre?.camera || camera === view.mirrors?.left?.camera) return "mirrors";
     if (target && target === view.reflection?.rt) return "reflection";
     if (target && target === view.post?.depthRT) return "prepass";
     if (view.post ? target === view.post.sceneRT : target === null) return "main";
@@ -335,8 +337,13 @@ export function setProfilePose(app = window.__jev, pose = "spawn") {
     Object.assign(ego, { x: target.x - Math.cos(psi) * gap, y: target.y - Math.sin(psi) * gap, psi, v: 0, a: 0 });
   };
   if (pose === "traffic") {
+    const paused = world.paused;
     world.paused = false;
-    app.advance(1);
+    try {
+      app.advance(1);
+    } finally {
+      world.paused = paused;
+    }
     const car = fleet?.vehicles?.find((v) => /^car_\d+$/.test(v.id ?? "") && v.v > 0.2);
     if (!car) throw new Error("No ordinary moving car to stand behind");
     behind(car, 12);
@@ -356,8 +363,8 @@ export function setProfilePose(app = window.__jev, pose = "spawn") {
   // A console call should release the camera back to the driver afterwards.
   const clearance = view.chaseClearance;
   view.chaseClearance = false;
-  view.chase?.reset();
   try {
+    view.chase?.reset();
     app.advance(1 / 30);
   } finally {
     view.chaseClearance = clearance;
@@ -381,9 +388,15 @@ export function profileScene(app = window.__jev) {
     batchedCapacity = 0;
   const materials = new Set(),
     geometries = new Set();
+  // Each shadow-casting light and the size of its map (the sun's cascades, the driven car's headlamp).
+  const shadows = [];
   view.scene.traverse((o) => {
     counts.objects++;
-    if (o.isLight) counts.lights++;
+    if (o.isLight) {
+      counts.lights++;
+      if (o.castShadow && o.shadow)
+        shadows.push({ name: o.name || o.type, map: o.shadow.mapSize.x, visible: o.visible });
+    }
     if (o.isLOD) counts.lods++;
     if (o.isSprite && o.layers.mask === 0) counts.batch_sources++;
     if (!o.isMesh) return;
@@ -406,12 +419,6 @@ export function profileScene(app = window.__jev) {
     .map((program) => ({ name: program.name, used: program.usedTimes }))
     .sort((a, b) => b.used - a.used)
     .slice(0, 10);
-  // Each shadow-casting light and the size of its map (the sun's cascades, the driven car's headlamp).
-  const shadows = [];
-  view.scene.traverse((o) => {
-    if (o.isLight && o.castShadow && o.shadow)
-      shadows.push({ name: o.name || o.type, map: o.shadow.mapSize.x, visible: o.visible });
-  });
   return {
     ...counts,
     shadow_lights: shadows,
@@ -428,46 +435,49 @@ export function profileScene(app = window.__jev) {
   };
 }
 
-// The GPU memory the scene and the view's render targets hold (render/gpu-memory.js), loaded from
-// the page's own origin so this module also works when it is loaded from a blob (render_profile.py).
-// Null on a tree without the estimator.
-export async function profileMemory(app = window.__jev) {
-  if (!app) throw new Error("Open the simulator and wait for it to load first");
+// render_profile.py loads this file from a blob. Resolve optional modules on the page's own tree.
+async function renderModule(file) {
+  if (!globalThis.location) return null;
+  const url = new URL(`js/render/${file}`, location.origin);
   try {
-    const { estimateGPUMemory, viewTargets } = await import(new URL("/js/render/gpu-memory.js", location.origin).href);
-    const info = app.view.renderer.info;
-    return {
-      ...estimateGPUMemory(app.view.scene, { targets: viewTargets(app.view), largest: 8 }),
-      renderer: { ...info.memory, programs: info.programs?.length ?? null },
-    };
-  } catch {
-    return null;
+    return await import(url.href);
+  } catch (error) {
+    // import() does not distinguish an older tree's missing file from a broken module or dependency.
+    if ((await fetch(url, { method: "HEAD" })).status === 404) return null;
+    throw error;
   }
 }
 
-// What the scene inspection finds in the live scene (render/scene-inspection.js, with the GPU's own
-// texture size limit): the counts by level and code and the first issues listed. Loaded from the
-// page's origin like profileMemory; null on a tree without the inspection.
+// The GPU memory the scene and the view's render targets hold, or null on a tree without the estimator.
+export async function profileMemory(app = window.__jev) {
+  if (!app) throw new Error("Open the simulator and wait for it to load first");
+  const memory = await renderModule("gpu-memory.js");
+  if (!memory) return null;
+  const { view } = app;
+  const info = view.renderer.info;
+  return {
+    ...memory.estimateGPUMemory(view.scene, { view, targets: memory.viewTargets(view), largest: 8 }),
+    renderer: { ...info.memory, programs: info.programs?.length ?? null },
+  };
+}
+
+// The scene's issue counts and most severe issues first, or null on a tree without the inspector.
 export async function profileInspection(app = window.__jev, { list = 20 } = {}) {
   if (!app) throw new Error("Open the simulator and wait for it to load first");
-  try {
-    const { inspectScene } = await import(new URL("/js/render/scene-inspection.js", location.origin).href);
-    const gl = app.view.renderer.getContext();
-    const report = inspectScene(app.view.scene, {
-      view: app.view,
-      maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
-    });
-    return {
-      meshes: report.meshes,
-      errors: report.errors,
-      warnings: report.warnings,
-      notes: report.notes,
-      counts: report.counts,
-      issues: report.issues.slice(0, list),
-    };
-  } catch {
-    return null;
-  }
+  const inspection = await renderModule("scene-inspection.js");
+  if (!inspection) return null;
+  const { view } = app;
+  const gl = view.renderer.getContext();
+  const report = inspection.inspectScene(view.scene, { view, maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) });
+  const order = { error: 0, warning: 1, note: 2 };
+  return {
+    meshes: report.meshes,
+    errors: report.errors,
+    warnings: report.warnings,
+    notes: report.notes,
+    counts: report.counts,
+    issues: report.issues.sort((a, b) => order[a.level] - order[b.level]).slice(0, list),
+  };
 }
 
 // The cost of the same moment from each camera: draw calls and triangles of one frame per view
@@ -496,10 +506,13 @@ export function profileCameras(app = window.__jev, { modes = null } = {}) {
       rows.push({ mode, draw_calls: info.render.calls, triangles: info.render.triangles });
     }
   } finally {
-    view.setCamera(before);
-    app.advance(1 / 30);
-    world.paused = paused;
-    info.autoReset = autoReset;
+    try {
+      view.setCamera(before);
+      app.advance(1 / 30);
+    } finally {
+      world.paused = paused;
+      info.autoReset = autoReset;
+    }
   }
   return rows;
 }

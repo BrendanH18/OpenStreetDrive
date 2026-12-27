@@ -37,15 +37,16 @@ CHECKS = (
     ("low", "dry", None, True, "school-bus"),
 )
 
-# Programs the first frames may link, each with why. The first frame builds the traffic's multi-draw
-# batches (render/traffic-cars.js, MultiDrawTraffic.flush) from the cars it finds in view, with a
-# white clone per paint and a glow material per lamp colour; the batches do not exist when the
-# precompile runs, and building them earlier would build them from cars the first frame has not
-# placed yet.
+# makeBatches prepares the fleet and the driven car before precompile. Other actors can join later.
 EXCUSED = (
     (
-        "multi-draw traffic batches the first frame builds",
-        lambda item: item["object_kind"] == "batched" and item["object"].startswith("moving traffic "),
+        "traffic batches introduced after precompile",
+        lambda item: (
+            item["object_kind"] == "batched"
+            and item["object"].startswith("moving traffic ")
+            and not item["in_scene_at_precompile"]
+            and not item["had_programs"]
+        ),
     ),
 )
 
@@ -64,15 +65,16 @@ MIRROR_VIEWS = {
 HOOK_PRECOMPILE = """async () => {
   const { SceneView } = await import('/js/render/scene.js');
   const proto = SceneView.prototype;
-  if (proto.__probed) return;
-  proto.__probed = true;
   const original = proto.precompile;
   window.__probe = { precompile: [] };
   proto.precompile = function (...args) {
     const r = this.renderer;
-    const materials = new Set();
-    this.scene.traverse((o) => { for (const m of [o.material].flat()) if (m) materials.add(m); });
-    const record = { before: r.info.programs.length, materials, start: performance.now(),
+    const prepared = new Set();
+    this.scene.traverse((o) => {
+      if (o.isBatchedMesh) prepared.add(o); // shadow passes can use an override material
+      for (const m of [o.material].flat()) if (m) prepared.add(m);
+    });
+    const record = { before: r.info.programs.length, prepared, start: performance.now(),
       parallel: !!r.extensions.has('KHR_parallel_shader_compile') };
     window.__probe.precompile.push(record);
     const result = original.apply(this, args);
@@ -138,7 +140,7 @@ ARM = """([params, flagsA, flagsB]) => {
     stack.push('shadow');
     try { return shadowRender.apply(this, arguments); } finally { stack.pop(); }
   };
-  const precompiled = window.__probe?.precompile?.at(-1)?.materials ?? new Set();
+  const precompiled = window.__probe.precompile.at(-1)?.prepared ?? new Set();
   const keysOf = (material) => {
     const programs = r.properties.get(material)?.programs;
     return programs ? [...programs.values()].filter((p) => initial.has(p)).map((p) => p.cacheKey) : [];
@@ -196,7 +198,7 @@ ARM = """([params, flagsA, flagsB]) => {
           object: path(object),
           object_kind: object?.isBatchedMesh ? 'batched' : object?.isInstancedMesh ? 'instanced'
             : object?.isPoints ? 'points' : object?.isLine ? 'line' : object?.isSprite ? 'sprite' : 'mesh',
-          in_scene_at_precompile: precompiled.has(material),
+          in_scene_at_precompile: precompiled.has(material) || precompiled.has(object),
           had_programs: (prior.get(material) ?? []).length,
           differs: differences(material, program.cacheKey),
         });
@@ -208,9 +210,7 @@ ARM = """([params, flagsA, flagsB]) => {
   window.__probe.sync = () => { for (const p of r.info.programs) known.add(p); };
   const pre = window.__probe.precompile ?? [];
   return { programs: r.info.programs.length,
-    precompile: pre.map(({ before, sync_after, after, ok, ms, parallel }) => ({ before, sync_after, after, ok, ms, parallel })),
-    quality: view.quality, weather: app.world.weather, multi_draw: !!view.multiDraw,
-    parallel: !!r.extensions.has('KHR_parallel_shader_compile') };
+    precompile: pre.map(({ before, sync_after, after, ok, ms, parallel }) => ({ before, sync_after, after, ok, ms, parallel })) };
 }"""
 
 FIRST_DRAW = """() => {
@@ -267,16 +267,18 @@ TAKE_SEAT = """async (views) => {
   };
   if (ahead) watch(view.mirrors);
   view.setCamera('driver');
-  let most = 0, frames = 0;
+  let most = 0, frames = 0, glide = false;
   while (frames < 200 && !(view.mirrors?.shown && frames > 20)) {
     passes.length = 0;
     app.advance(1 / 60);
     most = Math.max(most, passes.length);
+    if (!view.mirrors?.shown && passes.some(p => p.draws > 0 && p.triangles > 0)) glide = true;
     frames++;
   }
-  if (!ahead) watch(view.mirrors);
+  const shown = !!view.mirrors?.shown;
+  if (!ahead && shown) watch(view.mirrors);
   const seen = {};
-  for (const [name, pose] of Object.entries(views)) {
+  for (const [name, pose] of Object.entries(shown ? views : {})) {
     if (pose) Object.assign(app.world.ego, { x: pose[0], y: pose[1], psi: pose[2], v: 0 });
     view.snapCamera = true;
     app.advance(0); // (the detail and the traffic for the new place)
@@ -285,7 +287,7 @@ TAKE_SEAT = """async (views) => {
     for (let i = 0; passes.length < 2 && i < 8; i++) app.advance(0);
     seen[name] = passes.slice();
   }
-  return { ahead, frames, most, seen, linked: window.__probe.found.slice(linked) };
+  return { ahead, shown, glide, frames, most, seen, linked: window.__probe.found.slice(linked) };
 }"""
 
 
@@ -350,6 +352,30 @@ def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=No
     return page, errors, messages
 
 
+def case_settings(page, quality, weather, multi_draw, time_of_day, challenge=None):
+    # Keep independent expectations for the two clocks in CHECKS. Diagnostic cases also accept
+    # arbitrary named, fractional and HH:MM times, interpreted from the request, not the page URL.
+    hour = {None: 15.5, "night": 22.5}.get(time_of_day)
+    if hour is None:
+        hour = page.evaluate("t => import('/js/sim/world-clock.js').then(m => m.parseHour(t, null))", time_of_day)
+    return {
+        "requested": {
+            "quality": quality,
+            "weather": weather,
+            "multi_draw": multi_draw,
+            "hour": hour,
+            "challenge": challenge,
+        },
+        "time": time_of_day,
+        **page.evaluate("""() => {
+          const {view, world, clock} = window.__jev;
+          return {quality: view.quality, weather: world.weather, multi_draw: !!view.multiDraw,
+            hour: clock.hour, challenge: world.challenge?.id ?? null, route: !!world.route,
+            parallel: !!view.renderer.extensions.has('KHR_parallel_shader_compile')};
+        }"""),
+    }
+
+
 def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, challenge=None, changes=False):
     started = time.monotonic()
     page, errors, messages = open_case(
@@ -358,13 +384,12 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
     try:
         page.evaluate(HOOK_PRECOMPILE)
         page.wait_for_function("!!window.__jev?.advance", polling=250, timeout=TIMEOUT_MS)
+        settings = case_settings(page, quality, weather, multi_draw, time_of_day, challenge)
         armed = page.evaluate(ARM, [PARAMS, FLAGS_A, FLAGS_B])
         first = page.evaluate(FIRST_DRAW)
         second = page.evaluate(NEXT_DRAW, ["() => {}", 0.02])
         record = {
-            "requested": {"quality": quality, "weather": weather, "multi_draw": multi_draw},
-            "time": time_of_day,
-            "challenge": challenge,
+            **settings,
             **armed,
             "after_first_draw": first["programs"],
             "missed": first["found"],
@@ -423,13 +448,8 @@ def run_timing(browser, url, quality, weather, *, multi_draw=True, time_of_day=N
             timeout=TIMEOUT_MS,
         )
         startup = page.evaluate("window.__jev.view.frameStats.startup")
-        parallel = page.evaluate("window.__jev.view.renderer.extensions.has('KHR_parallel_shader_compile')")
         return {
-            "quality": quality,
-            "weather": weather,
-            "time": time_of_day,
-            "multi_draw": multi_draw,
-            "parallel": parallel,
+            **case_settings(page, quality, weather, multi_draw, time_of_day),
             "first_frame_complete_ms": page.evaluate("window.__firstFrame.complete_ms"),
             "timing": startup["timing"],
             "page_errors": errors[:10],
@@ -505,9 +525,8 @@ def launch(p, chromium=None):
 
 
 def describe(record):
-    time_of_day = f":{record['time']}" if record["time"] else ""
     challenge = f" {record['challenge']}" if record["challenge"] else ""
-    return f"{record['quality']}:{record['weather']}{time_of_day}{challenge} multi_draw={record['multi_draw']}"
+    return f"{record['quality']}:{record['weather']}:{record['hour']:g}{challenge} multi_draw={record['multi_draw']}"
 
 
 def report(record):
@@ -537,53 +556,68 @@ def report(record):
             print(f"  {name.replace('_', ' ')}:", record[name])
 
 
+def link_failures(when, items):
+    unexplained = [item for item in items if not excuse(item)]
+    if not unexplained:
+        return []
+    return [f"{when} linked {len(unexplained)} program(s) the precompile left out:"] + [
+        f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
+        for (pass_, why), materials in sorted(summarise(unexplained).items())
+    ]
+
+
 def seat_failures(record, seat):
     out = []
     if not seat["ahead"]:
         out.append("the driver's seat was not made ready before it was asked for")
-    unexplained = [item for item in seat["linked"] if not excuse(item)]
-    if unexplained:
-        out.append(f"the way into the driver's seat linked {len(unexplained)} program(s):")
-        out += [
-            f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
-            for (pass_, why), materials in sorted(summarise(unexplained).items())
-        ]
+    if not seat["shown"]:
+        out.append("the driver's seat never became visible")
+    if not seat["glide"] or seat["most"] < 1:
+        out.append("no mirror drew during the glide into the driver's seat")
+    out += link_failures("the way into the driver's seat", seat["linked"])
     if seat["most"] > 1:
         out.append(f"a frame on the way into the driver's seat drew {seat['most']} mirrors")
-    if not record["multi_draw"]:
-        return out  # (a browser without it draws each kind of tree and car on the whole map or not at all)
     dry_day, otherwise = MIRROR_BUDGET[record["quality"]]
     budget = dry_day if record["weather"] == "dry" and not record["time"] else otherwise
-    out += [
-        f"the {drawn['mirror']} mirror draws {drawn['triangles']:,} triangles at {place}, over its {budget:,}"
-        for place, passes in seat["seen"].items()
-        for drawn in passes
-        if drawn["triangles"] > budget
-    ]
+    for place in MIRROR_VIEWS:
+        passes = seat["seen"].get(place, [])
+        if sorted(p["mirror"] for p in passes) != ["centre", "left"]:
+            out.append(f"expected one centre and one left mirror pass at {place}, got {passes}")
+        for drawn in passes:
+            if not (drawn["draws"] > 0 and drawn["triangles"] > 0):
+                out.append(f"empty mirror pass at {place}: {drawn}")
+            elif record["multi_draw"] and drawn["triangles"] > budget:
+                out.append(
+                    f"the {drawn['mirror']} mirror draws {drawn['triangles']:,} triangles at {place}, over its {budget:,}"
+                )
+    return out
+
+
+def settings_failures(record):
+    out = []
+    for setting, wanted in record["requested"].items():
+        actual = record[setting]
+        if setting == "hour" and wanted is not None and abs(actual - wanted) < 1e-9:
+            continue
+        if actual != wanted:
+            out.append(f"requested {setting}={wanted}, got {actual}")
+    if record["requested"]["challenge"] and not record["route"]:
+        out.append("the challenge has no active route")
+    if record["page_errors"]:
+        out.append(f"page errors: {record['page_errors']}")
     return out
 
 
 # What a checked case got wrong: a program the first two frames linked that EXCUSED does not explain,
 # a precompile that failed or never ran, a page error, a GL error or a WebGL message in the console.
 def failures(record):
-    out = []
-    for setting, wanted in record["requested"].items():
-        if record[setting] != wanted:
-            out.append(f"requested {setting}={wanted}, got {record[setting]}")
+    out = settings_failures(record)
     if not record["precompile"] or not all(run["ok"] for run in record["precompile"]):
         out.append(f"the startup precompile did not finish: {record['precompile']}")
-    for frame, items in (("first", record["missed"]), ("second", record["second_frame"])):
-        unexplained = [item for item in items if not excuse(item)]
-        if unexplained:
-            out.append(f"the {frame} frame linked {len(unexplained)} program(s) the precompile left out:")
-            out += [
-                f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
-                for (pass_, why), materials in sorted(summarise(unexplained).items())
-            ]
+    out += link_failures("the first frame", record["missed"])
+    out += link_failures("the second frame", record["second_frame"])
     if seat := record.get("seat"):
         out += seat_failures(record, seat)
-    if record["page_errors"]:
-        out.append(f"page errors: {record['page_errors']}")
     if record["webgl_messages"]:
         out.append(f"WebGL messages: {record['webgl_messages']}")
     if record["gl_error"]:
@@ -600,7 +634,7 @@ def checked_cases(group=None):
     return [case for case in CHECKS if group is None or group == ("dry" if case[1] == "dry" else "wet")]
 
 
-def main(argv=None):
+def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default="http://localhost:8322")
     selection = parser.add_mutually_exclusive_group()
@@ -608,27 +642,37 @@ def main(argv=None):
     selection.add_argument("--cases", nargs="+", help="QUALITY:WEATHER[:TIME] to report on instead of the checks")
     parser.add_argument("--no-multi-draw", action="store_true", help="with --cases: hide WEBGL_multi_draw")
     parser.add_argument("--changes", action="store_true", help="with --cases: also list what later changes link")
-    parser.add_argument("--timing", type=int, default=0, help="with --cases: startup timing only, this many runs each")
+    parser.add_argument("--timing", type=int, help="with --cases: startup timing only, this many runs each")
     parser.add_argument("--out", type=Path, help="write the records as JSON")
     parser.add_argument("--chromium", help="a Chromium executable instead of Playwright's")
     args = parser.parse_args(argv)
-    checking = args.cases is None
-    if checking:
+    if args.timing is not None and args.timing <= 0:
+        parser.error("--timing must be a positive integer")
+    if args.cases is None:
         cases = checked_cases(args.check_group)
         if not cases:
             parser.error(f"no checks for {args.check_group}")
     else:
         cases = []
         for case in args.cases:
-            quality, weather, *rest = case.split(":")
+            parts = case.split(":", 2)
+            if len(parts) < 2 or not all(parts):
+                parser.error(f"expected QUALITY:WEATHER[:TIME], got {case!r}")
+            quality, weather, *rest = parts
             cases.append((quality, weather, rest[0] if rest else None, not args.no_multi_draw, None))
+    return args, cases
+
+
+def main(argv=None):
+    args, cases = parse_args(argv)
+    checking = args.cases is None
     from playwright.sync_api import sync_playwright
 
     records, problems = [], []
     with sync_playwright() as p:
         browser = launch(p, args.chromium)
         for quality, weather, time_of_day, multi_draw, challenge in cases:
-            if args.timing and not checking:
+            if args.timing is not None and not checking:
                 for run in range(args.timing):
                     # (a fresh browser each run: no program or HTTP cache carried between runs)
                     browser.close()
@@ -636,10 +680,13 @@ def main(argv=None):
                     record = run_timing(
                         browser, args.url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day
                     )
+                    if issues := settings_failures(record):
+                        problems += [f"{describe(record)} run {run + 1}: {issue}" for issue in issues]
+                        break
                     records.append({**record, "run": run + 1})
                     t = record["timing"]
                     print(
-                        f"== {quality}:{weather} run {run + 1} multi_draw={multi_draw} "
+                        f"== {describe(record)} run {run + 1} "
                         f"programs {t['programs_before_draw']} -> {t['programs_after_draw']} "
                         f"shaders {t['phases_ms'].get('shaders')} ms submit {t['phases_ms'].get('frame_render')} ms "
                         f"first frame {t['first_frame_ms']} ms, complete {record['first_frame_complete_ms']} ms, "
@@ -659,8 +706,8 @@ def main(argv=None):
             )
             records.append(record)
             report(record)
-            if checking:
-                problems += [f"{describe(record)}: {problem}" for problem in failures(record)]
+            issues = failures(record) if checking else settings_failures(record)
+            problems += [f"{describe(record)}: {problem}" for problem in issues]
         browser.close()
     if args.out:
         args.out.write_text(json.dumps([compact(record) for record in records], indent=1, default=str) + "\n")

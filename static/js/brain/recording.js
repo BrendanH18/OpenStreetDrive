@@ -348,11 +348,12 @@ export class DriveTape {
     const key = this.key(path, body);
     this.stats.calls++;
     const n = this.cursor.get(key) || 0;
-    const outcome = Object.hasOwn(this.answers, key) ? this.answers[key][n] : undefined;
+    const answers = Object.hasOwn(this.answers, key) ? this.answers[key] : [];
+    const outcome = answers[n];
     this.cursor.set(key, n + 1);
     if (!outcome) {
       this.stats.missing++;
-      throw new Error(`not in recording: ${key}${n ? ` (asked ${n + 1} times, recorded ${n})` : ""}`);
+      throw new Error(`not in recording: ${key}${n ? ` (asked ${n + 1} times, recorded ${answers.length})` : ""}`);
     }
     this.stats.served++;
     if (outcome.timeout) throw new DOMException("Decision timed out", "AbortError");

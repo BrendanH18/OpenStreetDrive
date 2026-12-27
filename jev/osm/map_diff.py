@@ -28,6 +28,7 @@ COLLECTION_KEYS = {
     "bridges": {"spans": ("edge",)},
     "buslanes": {"lanes": ("edge", "lane")},
     "calming": {"devices": ("id",)},
+    "coast": {"sea": ("id",), "shores": ("id",), "quays": ("id",), "piers": ("id",)},
     "contraflow": {"edges": ("edge",)},
     "crossings": {"crossings": ("id",)},
     "driveways": {"driveways": ("id",)},
@@ -252,15 +253,26 @@ def span_points(points, start, end):
     ]
 
 
+def _closed_ring(points):
+    return points if points[0] == points[-1] else [*points, points[0]]
+
+
 def mapped_geometry(kind, collection, record, edges):
     """Find a spatial representation in the source's projected coordinates."""
     scope = (kind, collection)
-    if scope in {("pack", "edges"), ("pack", "lanes"), ("pack", "buildings"), ("rail", "tracks")}:
-        points = record["pts"]
-        if scope == ("pack", "buildings"):
-            ring = points if points[0] == points[-1] else [*points, points[0]]
-            return "Polygon", [ring]
-        return "LineString", points
+    if scope in {("pack", "edges"), ("pack", "lanes"), ("rail", "tracks"), ("coast", "shores"), ("coast", "quays")}:
+        return "LineString", record["pts"]
+    if scope == ("pack", "buildings"):
+        return "Polygon", [_closed_ring(record["pts"])]
+    if scope in {("coast", "sea"), ("coast", "piers")}:
+        rings = [record["outer"], *record["holes"]] if collection == "sea" else [record["ring"]]
+        polygon = []
+        for i, points in enumerate(rings):
+            ring = _closed_ring(points)
+            # GeoJSON winds the outer ring counter-clockwise and holes clockwise.
+            clockwise = g.polygon_area(ring) < 0
+            polygon.append(ring if clockwise == (i > 0) else ring[::-1])
+        return "Polygon", polygon
     if type(record.get("x")) in (int, float) and type(record.get("y")) in (int, float):
         return "Point", [record["x"], record["y"]]
     if scope == ("parks", "areas"):
@@ -271,7 +283,7 @@ def mapped_geometry(kind, collection, record, edges):
             for points in rings:
                 area = g.polygon_area(points)
                 if area:
-                    ring = points if points[0] == points[-1] else [*points, points[0]]
+                    ring = _closed_ring(points)
                     polygons.append([ring if area > 0 else ring[::-1]])
             if polygons:
                 return ("Polygon", polygons[0]) if len(polygons) == 1 else ("MultiPolygon", polygons)

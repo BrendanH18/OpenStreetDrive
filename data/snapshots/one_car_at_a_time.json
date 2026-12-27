@@ -4,10 +4,10 @@
     "driving_style": "cautious city driver: obeys limits, stops fully at stop signs, keeps a safe gap, smooth steering, takes turns slowly",
     "units": "meters, m/s, seconds. right/ahead are relative to the car; negative ahead is behind.",
     "car": {
-      "speed": 4,
-      "limit": 3.7,
+      "speed": 3.8,
+      "limit": 3.4,
       "speed_vs_limit": "at",
-      "target_speed": 2.3,
+      "target_speed": 2.1,
       "target_reason": "snow",
       "speed_vs_target": "above target"
     },
@@ -23,52 +23,52 @@
         "id": "challenge_parked_1",
         "kind": "parked car",
         "right": 2.1,
-        "ahead": 20.2,
+        "ahead": 20.3,
         "signal": null
       },
       {
         "id": "challenge_parked_18",
         "kind": "parked car",
         "right": -5.1,
-        "ahead": 22.6,
+        "ahead": 22.7,
         "signal": null
       },
       {
         "id": "challenge_parked_2",
         "kind": "parked car",
         "right": 2.1,
-        "ahead": 27.3,
+        "ahead": 27.4,
         "signal": null
       },
       {
         "id": "challenge_parked_17",
         "kind": "parked car",
         "right": -5.1,
-        "ahead": 29,
+        "ahead": 29.1,
         "signal": null
       },
       {
         "id": "challenge_parked_3",
         "kind": "parked car",
         "right": 2.2,
-        "ahead": 34.3,
+        "ahead": 34.4,
         "signal": null
       },
       {
         "id": "challenge_parked_16",
         "kind": "parked car",
         "right": -5,
-        "ahead": 35.7,
+        "ahead": 35.8,
         "signal": null
       }
     ],
     "nav": {
       "next_turn": "left",
       "turn_in_m": 180.5,
-      "remaining_m": 204.8,
+      "remaining_m": 204.9,
       "destination": {
         "right": -25,
-        "ahead": 180.9
+        "ahead": 181
       },
       "on_route": true,
       "turn_street": "Rue Marie-Anne Est"
@@ -85,22 +85,22 @@
       "narrowing": {
         "one_car_at_a_time": true,
         "length_m": 60,
-        "starts_in_m": 13.6,
+        "starts_in_m": 13.7,
         "turn": "oncoming",
         "oncoming": {
           "id": "challenge_oncoming",
           "in_it": true
         },
         "wait": true,
-        "wait_in_m": 11.6,
-        "slow_to": 3.7
+        "wait_in_m": 11.7,
+        "slow_to": 3.4
       }
     },
     "traffic": [
       {
         "id": "challenge_oncoming",
         "right": -2.5,
-        "ahead": 43.4,
+        "ahead": 43.5,
         "speed": 3.4,
         "heading": "oncoming",
         "moving": true
@@ -111,64 +111,64 @@
         "id": "wait_for_oncoming_narrowing",
         "steer": "hold lane",
         "speed": "stop short of the stretch narrowed by snowbanks and let the oncoming car through",
-        "end_speed": 2.4,
+        "end_speed": 2.5,
         "vs_target": "at target",
         "max_accel": 0,
-        "max_decel": 1.1,
-        "max_lateral_accel": 0.1,
-        "progress_m": 9.4,
+        "max_decel": 0.9,
+        "max_lateral_accel": 0,
+        "progress_m": 9.3,
         "lane": "centered",
-        "outcome": "clear, waits 2.2 m ahead, short of the stretch narrowed by snowbanks, for the oncoming car's turn"
+        "outcome": "clear, ends 9.3 m ahead, yielding to the oncoming car at the snowbanks"
       },
       {
         "id": "keep_lane_limit",
         "steer": "hold lane",
-        "speed": "limit 3.7",
-        "end_speed": 3.7,
+        "speed": "limit 3.4",
+        "end_speed": 3.4,
         "vs_target": "above target",
         "max_accel": 0,
-        "max_decel": 0.4,
-        "max_lateral_accel": 0.1,
-        "progress_m": 11.3,
+        "max_decel": 0.5,
+        "max_lateral_accel": 0,
+        "progress_m": 10.4,
         "lane": "centered",
         "outcome": "clear"
       },
       {
         "id": "keep_lane_target",
         "steer": "hold lane",
-        "speed": "slow to 2.3",
-        "end_speed": 2.3,
+        "speed": "slow to 2.1",
+        "end_speed": 2.1,
         "vs_target": "at target",
         "max_accel": 0,
         "max_decel": 1.9,
         "max_lateral_accel": 0,
-        "progress_m": 8,
+        "progress_m": 7.4,
         "lane": "centered",
         "outcome": "clear"
       },
       {
         "id": "keep_lane_cautious",
         "steer": "hold lane",
-        "speed": "slow to 1.7",
-        "end_speed": 1.7,
+        "speed": "slow to 1.6",
+        "end_speed": 1.6,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 2.3,
         "max_lateral_accel": 0,
-        "progress_m": 6.6,
+        "progress_m": 6.2,
         "lane": "centered",
         "outcome": "clear"
       },
       {
         "id": "keep_lane_slow",
         "steer": "hold lane",
-        "speed": "slow to 1.0",
-        "end_speed": 1,
+        "speed": "slow to 0.8",
+        "end_speed": 0.8,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 2.5,
         "max_lateral_accel": 0,
-        "progress_m": 5.2,
+        "progress_m": 4.7,
         "lane": "centered",
         "outcome": "clear"
       },
@@ -181,59 +181,59 @@
         "max_accel": 0,
         "max_decel": 2.5,
         "max_lateral_accel": 0,
-        "progress_m": 3.8,
+        "progress_m": 3.4,
         "lane": "centered",
         "outcome": "clear"
       },
       {
         "id": "left_0.5_target",
         "steer": "shift 0.5 m left",
-        "speed": "slow to 2.3",
-        "end_speed": 2.3,
+        "speed": "slow to 2.1",
+        "end_speed": 2.1,
         "vs_target": "at target",
         "max_accel": 0,
-        "max_decel": 1.9,
+        "max_decel": 2,
         "max_lateral_accel": 1.4,
-        "progress_m": 8,
+        "progress_m": 7.4,
         "lane": "slightly left",
         "outcome": "clear"
       },
       {
         "id": "right_0.5_target",
         "steer": "shift 0.5 m right",
-        "speed": "slow to 2.3",
-        "end_speed": 2.3,
+        "speed": "slow to 2.1",
+        "end_speed": 2.1,
         "vs_target": "at target",
         "max_accel": 0,
-        "max_decel": 1.9,
+        "max_decel": 2,
         "max_lateral_accel": 1.4,
-        "progress_m": 8,
+        "progress_m": 7.4,
         "lane": "slightly right",
         "outcome": "clear"
       },
       {
         "id": "left_1_target",
         "steer": "shift 1 m left",
-        "speed": "slow to 2.3",
-        "end_speed": 2.3,
+        "speed": "slow to 2.1",
+        "end_speed": 2.1,
         "vs_target": "at target",
         "max_accel": 0,
-        "max_decel": 1.8,
+        "max_decel": 1.9,
         "max_lateral_accel": 1.5,
-        "progress_m": 8,
+        "progress_m": 7.4,
         "lane": "far left",
         "outcome": "clear"
       },
       {
         "id": "right_1_target",
         "steer": "shift 1 m right",
-        "speed": "slow to 2.3",
-        "end_speed": 2.3,
+        "speed": "slow to 2.1",
+        "end_speed": 2.1,
         "vs_target": "at target",
         "max_accel": 0,
-        "max_decel": 1.8,
+        "max_decel": 1.9,
         "max_lateral_accel": 1.5,
-        "progress_m": 8,
+        "progress_m": 7.4,
         "lane": "far right",
         "outcome": "clear"
       },
@@ -246,7 +246,7 @@
         "max_accel": 0,
         "max_decel": 2,
         "max_lateral_accel": 0,
-        "progress_m": 4.8,
+        "progress_m": 4.3,
         "lane": "centered",
         "outcome": "clear"
       }
@@ -265,17 +265,17 @@
       "type": "choice",
       "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. 14 m ahead is a 60 m stretch of Avenue Laval where snowbanks have pushed the parked cars out from both kerbs, leaving room for only one moving car at a time. Drivers take turns: whoever is already in the stretch, or too close to stop short of it, goes first, then whoever got to their end of it first. It is the turn of the car coming the other way, which is already in the stretch: stop short of the stretch and wait there until it is through (`wait_for_oncoming_narrowing`, stopping 12 m ahead). Never enter while it is their turn. Conditions: snow, packed snow on the road. Grip is reduced, so `car.target_speed` sits below the limit and braking needs more room. Objects beyond 40 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Parked cars may conceal people or open doors. A visible open door, parking maneuver or pull-out requires extra clearance or slowing; assess the listed candidate outcomes. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "wait_for_oncoming_narrowing": "hold lane, stop short of the stretch narrowed by snowbanks and let the oncoming car through, +9.4 m, clear, waits 2.2 m ahead, short of the stretch narrowed by snowbanks, for the oncoming car's turn",
-        "keep_lane_limit": "hold lane, limit 3.7, +11.3 m, clear",
-        "keep_lane_target": "hold lane, slow to 2.3, +8 m, clear",
-        "keep_lane_cautious": "hold lane, slow to 1.7, +6.6 m, clear",
-        "keep_lane_slow": "hold lane, slow to 1.0, +5.2 m, clear",
-        "keep_lane_stop": "hold lane, stop, +3.8 m, clear",
-        "left_0.5_target": "shift 0.5 m left, slow to 2.3, +8 m, clear",
-        "right_0.5_target": "shift 0.5 m right, slow to 2.3, +8 m, clear",
-        "left_1_target": "shift 1 m left, slow to 2.3, +8 m, clear",
-        "right_1_target": "shift 1 m right, slow to 2.3, +8 m, clear",
-        "hard_brake": "hold lane, brake hard, +4.8 m, clear"
+        "wait_for_oncoming_narrowing": "hold lane, stop short of the stretch narrowed by snowbanks and let the oncoming car through, +9.3 m, clear, ends 9.3 m ahead, yielding to the oncoming car at the snowbanks",
+        "keep_lane_limit": "hold lane, limit 3.4, +10.4 m, clear",
+        "keep_lane_target": "hold lane, slow to 2.1, +7.4 m, clear",
+        "keep_lane_cautious": "hold lane, slow to 1.6, +6.2 m, clear",
+        "keep_lane_slow": "hold lane, slow to 0.8, +4.7 m, clear",
+        "keep_lane_stop": "hold lane, stop, +3.4 m, clear",
+        "left_0.5_target": "shift 0.5 m left, slow to 2.1, +7.4 m, clear",
+        "right_0.5_target": "shift 0.5 m right, slow to 2.1, +7.4 m, clear",
+        "left_1_target": "shift 1 m left, slow to 2.1, +7.4 m, clear",
+        "right_1_target": "shift 1 m right, slow to 2.1, +7.4 m, clear",
+        "hard_brake": "hold lane, brake hard, +4.3 m, clear"
       }
     }
   },

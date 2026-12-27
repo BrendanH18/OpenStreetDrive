@@ -3,7 +3,7 @@
 // the scores themselves: computed from a saved result when shown, never written into one, and the
 // formulas (SCORES_VERSION) are untouched.
 import { comfortParts, driverScores, driveScores, marginParts, unroundedScores } from "./scores.js";
-import { fiveNumber, histogram, pairedDifference, sparkBar, summaryStats, wilsonInterval } from "./stats.js";
+import { bootstrapMeanInterval, fiveNumber, histogram, sparkBar, summaryStats, wilsonInterval } from "./stats.js";
 
 const round = (x, d = 1) => (Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
 
@@ -131,8 +131,8 @@ export function scoreDistribution(results, { bins = 10 } = {}) {
   };
 }
 
-// The mean of each measurement behind comfort and margin over a run, 0 to 1 (1 is best), lowest
-// first: which habit costs this driver most. Collided drives count for the collision alone.
+// The mean fraction retained for each comfort and margin measure, lowest first, before weighting.
+// Drives with collisions count towards comfort only, since a collision zeroes the entire margin.
 export function partMeans(results) {
   const driven = results.filter((result) => !result.stopped);
   if (!driven.length) return [];
@@ -159,12 +159,11 @@ export function partMeans(results) {
 export function scoreDeltaParts(before, after) {
   const a = scoreLoss(before);
   const b = scoreLoss(after);
-  const raw = unroundedScores(after).score - unroundedScores(before).score;
   const parts = Object.fromEntries(LOSS_KEYS.map((key) => [key, round(a[key] - b[key])]));
   const [largest] = LOSS_KEYS.filter((key) => parts[key] !== 0).sort(
     (x, y) => Math.abs(parts[y]) - Math.abs(parts[x]) || LOSS_KEYS.indexOf(x) - LOSS_KEYS.indexOf(y),
   );
-  return { score: round(raw), ...parts, largest: largest ?? null };
+  return { score: round(b.score - a.score), ...parts, largest: largest ?? null };
 }
 
 // "+6.2: margin +4.0, pace +2.2" or "unchanged".
@@ -174,7 +173,8 @@ export function scoreDeltaText(before, after) {
   const parts = LOSS_KEYS.filter((key) => delta[key] !== 0)
     .sort((x, y) => Math.abs(delta[y]) - Math.abs(delta[x]))
     .map((key) => `${key} ${signed(delta[key])}`);
-  return parts.length ? `${signed(delta.score)}: ${parts.join(", ")}` : "unchanged";
+  if (!parts.length) return delta.score ? signed(delta.score) : "unchanged";
+  return `${signed(delta.score)}: ${parts.join(", ")}`;
 }
 
 // The routes of a run by what they ask for, from the tags the suite gives each route: its length,
@@ -222,9 +222,10 @@ export function scoreOutliers(results, idOf = (result) => result.id ?? result.ch
     .map((result) => ({ id: idOf(result), score: driveScores(result).score }))
     .filter((row) => Number.isFinite(row.score));
   if (scored.length < 4) return null;
-  const { q1, q3, iqr } = fiveNumber(scored.map((row) => row.score));
-  const low = round(q1 - 1.5 * iqr);
-  const high = round(q3 + 1.5 * iqr);
+  // Integer tenths keep the interpolated quartiles and fences exact, including ties at a fence.
+  const { q1, q3, iqr } = fiveNumber(scored.map((row) => row.score * 10));
+  const low = (q1 - 1.5 * iqr) / 10;
+  const high = (q3 + 1.5 * iqr) / 10;
   return {
     low,
     high,
@@ -242,11 +243,8 @@ export function meanScoreDelta(pairs, { seed = 1 } = {}) {
   const average = (key) => round(deltas.reduce((sum, delta) => sum + delta[key], 0) / deltas.length);
   const parts = Object.fromEntries(LOSS_KEYS.map((key) => [key, average(key)]));
   const [largest] = LOSS_KEYS.filter((key) => parts[key] !== 0).sort((a, b) => Math.abs(parts[b]) - Math.abs(parts[a]));
-  const { mean, low, high } = pairedDifference(
-    deltas.map((delta) => delta.score),
-    deltas.map(() => 0),
-    { seed },
-  );
+  const changes = deltas.map((delta) => delta.score);
+  const { mean, low, high } = bootstrapMeanInterval(changes, { seed });
   return {
     drives: pairs.length,
     mean: round(mean),
@@ -254,7 +252,7 @@ export function meanScoreDelta(pairs, { seed = 1 } = {}) {
     high: round(high),
     parts,
     largest: largest ?? null,
-    max_drop: Math.max(0, ...deltas.map((delta) => -delta.score)),
+    max_drop: Math.max(0, -Math.min(...changes)),
     // The same drop before rounding to the displayed tenth, for gates that compare against a limit.
     exact_max_drop: Math.max(
       0,

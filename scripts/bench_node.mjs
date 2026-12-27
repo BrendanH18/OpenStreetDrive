@@ -32,6 +32,7 @@ import {
   simulationSpeed,
 } from "./bench_selection.mjs";
 import { WEATHER } from "../static/js/sim/weather.js";
+import { buildHeldoutSuite, heldoutPlan, isHeldoutRun } from "../static/js/bench/heldout.js";
 import { progressText } from "../static/js/bench/progress.js";
 import { rerunSelection } from "./rerun_selection.mjs";
 import { CUSTOM_SUITE, replaySuiteVersion, setRecordingSuiteVersion } from "../static/js/bench/suite-version.js";
@@ -43,10 +44,12 @@ import {
   jsonDifferences,
   parseOptions,
   readJson,
+  reserveStop,
   wholeNumber,
   writeArtifact,
 } from "./cli_tools.mjs";
 
+const ROUTE_FILTERS = ["only", "only-failed", "match", "skip", "start-at", "limit", ...SELECTION_OPTIONS];
 const OPTIONS = [
   "map",
   "count",
@@ -56,8 +59,6 @@ const OPTIONS = [
   "weather",
   "features",
   "port",
-  "only",
-  "match",
   "order",
   "json",
   "check",
@@ -75,18 +76,14 @@ const OPTIONS = [
   "replay",
   "heldout",
   "track",
-  "skip",
-  "start-at",
-  "limit",
   "checkpoint",
   "summary",
   "baseline",
-  "only-failed",
   "list-format",
   "jobs",
   "max-failures",
   "max-minutes",
-  ...SELECTION_OPTIONS,
+  ...ROUTE_FILTERS,
 ];
 
 const USAGE = [
@@ -103,8 +100,8 @@ const USAGE = [
   "  --hour <0..24>            simulated hour of day",
   "  --without <a,b>           disable city features",
   "  --cover <N>               city pairwise covering row index",
-  "  --heldout <0|1>           run the map's held-out routes",
-  "  --diagnostics <0|1>       include incident diagnostics",
+  "  --heldout <0|1>           run the map's whole held-out suite without filters, early stops or replay",
+  "  --diagnostics <0|1>       include incident diagnostics on tuned routes",
   "  --only <id,id>            run only selected scenarios",
   "  --match <glob,glob>       select scenario IDs matching any glob pattern",
   "  --order <suite|longest|shortest>  route order before --limit (default: suite)",
@@ -112,7 +109,7 @@ const USAGE = [
   "  --json <path[.gz]>        write full JSON report, compressed with a .gz suffix",
   "  --check <0|1|replay|baseline>  exit 1 on failure, replay drift, or a difference from --baseline",
   "  --min-score <N>           exit 1 if the run's mean display score is below N (0 to 100)",
-  "  --score-breakdown         print score distribution, costliest habits and per-route weakest parts",
+  "  --score-breakdown         print score distribution, mean retention by measure and per-route weakest parts",
   "  --baseline <path|newest>  compare each route with a saved run under the same conditions",
   "  --record <path[.gz]>      record model answers",
   "  --replay <path[.gz]>      replay from a model recording",
@@ -145,15 +142,6 @@ const USAGE = [
   "  --help, -h                show this help",
 ].join("\n");
 
-function replayResultDiffs(recorded, actual, recordingModule, maxDiffs = 12) {
-  return jsonDifferences(
-    recordingModule.comparableResult(recorded),
-    recordingModule.comparableResult(actual),
-    recordingModule.canonicalJson,
-    { limit: maxDiffs },
-  );
-}
-
 process.on("uncaughtException", (error) => {
   console.error(`Benchmark error: ${error.message}`);
   process.exitCode = 1;
@@ -164,6 +152,16 @@ const fail = (message) => {
   console.error(message);
   process.exit(1);
 };
+
+function requireReplayCoverage(recording, ids) {
+  const routes = new Set(ids);
+  for (const field of ["results", "drives"]) {
+    const recorded = Object.keys(recording[field] ?? {});
+    if (recorded.length !== routes.size || recorded.some((id) => !routes.has(id)))
+      fail(`The recording's scenarios and ${field} have different route IDs.`);
+  }
+}
+
 let parsed;
 try {
   parsed = parseOptions(process.argv.slice(2), OPTIONS, [
@@ -279,8 +277,17 @@ if (args.list && (args["min-score"] !== undefined || args["score-breakdown"]))
   fail("--list only plans the suite. Drop --min-score and --score-breakdown.");
 if (args["only-failed"] && (only || match || args.replay || args.trace || args["trace-from"]))
   fail("--only-failed selects the routes itself: drop --only, --match, --replay and --trace.");
-// (held-out routes are never rerun to debug them: docs/rules-baseline.md)
-if (args["only-failed"] && args.heldout === "1") fail("--only-failed cannot rerun held-out routes.");
+const filters = ROUTE_FILTERS.filter((name) => args[name] !== undefined);
+const partial = filters.length > 0 || order !== "suite";
+if (isHeldoutRun({ heldout: args.heldout === "1", seed: args.seed })) {
+  if (args["only-failed"]) fail("--only-failed cannot rerun held-out routes.");
+  if (args.trace) fail("--trace cannot use a held-out seed.");
+  const restricted = ["score-breakdown", "fail-fast", "max-failures", "max-minutes"];
+  const given = [...filters, ...restricted.filter((name) => args[name] !== undefined)];
+  if (args.diagnostics === "1") given.push("diagnostics");
+  if (order !== "suite") given.push("order");
+  if (given.length) fail(`Held-out routes take no ${given.map((name) => `--${name}`).join(", ")}.`);
+}
 if (args["fail-fast"] && (args.trace || args.list))
   fail("--fail-fast needs a suite to drive: drop --trace and --list.");
 if (args["fail-fast"] && args["max-failures"]) fail("Choose either --fail-fast or --max-failures.");
@@ -305,10 +312,7 @@ if (jobs > 1 && !args.list && serialGiven.length)
   fail(`--jobs drives routes on separate threads: drop it or ${serialGiven.join(", ")}.`);
 if (args["trace-from"] && args["require-count"]) fail("--require-count requires suite generation.");
 if (args.trace && args.checkpoint) fail("--checkpoint is unavailable with --trace.");
-if (
-  args.trace &&
-  ((args.brain || "rules") !== "rules" || args.heldout === "1" || args.record || args.replay || args.json)
-)
+if (args.trace && ((args.brain || "rules") !== "rules" || args.record || args.replay || args.json))
   fail("--trace needs a tuned Rules drive and writes its own JSON. Drop --record, --replay and --json.");
 const reserve = args.reserve === undefined ? null : Number(args.reserve);
 if (reserve !== null && (!args.record || !Number.isFinite(reserve) || reserve <= 0))
@@ -323,6 +327,18 @@ if (args.check === "replay" && !args.replay) fail("--check replay requires --rep
 if (args.check === "baseline" && !args.baseline) fail("--check baseline requires --baseline.");
 if (args.baseline && (args.trace || args.replay))
   fail("--baseline compares a fresh drive: drop --trace and --replay (a replay checks itself).");
+let failedConfig;
+if (args["only-failed"]) {
+  try {
+    only = rerunSelection(args["only-failed"], "bench", (report) => {
+      if (isHeldoutRun(report)) throw new Error("--only-failed cannot rerun held-out routes.");
+      failedConfig = report.config;
+      return failedConfig ? [] : ["config"];
+    });
+  } catch (error) {
+    fail(error.message);
+  }
+}
 // A replay takes its driver, map and suite from the recording.
 const SUITE_OPTIONS = [
   "map",
@@ -348,6 +364,7 @@ if (args.replay) {
   } catch (error) {
     fail(`Cannot read the recording ${args.replay}: ${error.message}`);
   }
+  if (replayJson && isHeldoutRun(replayJson)) fail("--replay cannot replay held-out routes.");
   if (typeof replayJson?.header?.driver !== "string") fail(`${args.replay} is not a model recording.`);
   if (!replayJson.header.bench || typeof replayJson.header.bench !== "object" || Array.isArray(replayJson.header.bench))
     fail(`${args.replay} is not a benchmark recording.`);
@@ -357,6 +374,12 @@ if (args.replay) {
   const given = SUITE_OPTIONS.filter((name) => args[name] !== undefined);
   if (given.length)
     fail(`The recording sets the driver and suite: drop ${given.map((name) => `--${name}`).join(", ")}.`);
+  const scenarioIds = Object.keys(replayJson.scenarios ?? {});
+  if (scenarioIds.length && !filters.length) {
+    if (scenarioIds.some((id) => replayJson.scenarios[id]?.id !== id))
+      fail("The recording's scenario IDs disagree with their keys.");
+    requireReplayCoverage(replayJson, scenarioIds);
+  }
   const b = replayJson.header.bench;
   Object.assign(args, {
     map: b.map,
@@ -370,7 +393,6 @@ if (args.replay) {
     ...(b.hour !== undefined ? { hour: String(b.hour) } : {}),
     ...(b.without?.length ? { without: b.without.join(",") } : {}),
     ...(b.cover !== undefined ? { cover: String(b.cover) } : {}),
-    ...(b.heldout ? { heldout: "1" } : {}),
     ...(b.track ? { track: b.track } : {}),
   });
 }
@@ -387,14 +409,6 @@ const { buildSuite } = await import("../static/js/bench/scenarios.js");
 const { runScenario, suiteOptions, FEATURE_PRESETS, benchmarkConfig } = await import("../static/js/bench/runner.js");
 const { aggregate } = await import("../static/js/bench/metrics.js");
 const { driveScores, driverScores } = await import("../static/js/bench/scores.js");
-const { HELDOUT_SEEDS, heldoutPlan, buildHeldoutSuite, isHeldoutRun } = await import("../static/js/bench/heldout.js");
-// (held-out routes are driven as they are and read in aggregate, whichever option asked for them)
-if (isHeldoutRun({ config: { heldout: args.heldout === "1", seed: Number(args.seed) } })) {
-  const given = ["match", "order", "score-breakdown", "max-failures", "max-minutes"].filter(
-    (name) => args[name] !== undefined && args[name] !== "suite",
-  );
-  if (given.length) fail(`Held-out routes take no ${given.map((name) => `--${name}`).join(", ")}.`);
-}
 const { agentDefinitions } = await import("../static/js/brain/registry.js");
 const recordingModule = await import("../static/js/brain/recording.js");
 const { activeSuite, benchSuiteVersion } = await import("./canonical_suite.mjs");
@@ -424,9 +438,8 @@ if (wanted[0] >= wanted[2] || wanted[1] >= wanted[3] || wanted.some((v, i) => Ma
 // The world and autopilot also fall back silently (to dry weather, to the previous driver), so an
 // unknown weather or driver would run something else under the name asked for.
 // (model endpoints configured on the server join the drivers, as on /bench)
-let status = null;
 if (/^(?:decision|llm):/.test(String(args.brain)) && !replaying) {
-  status = await api("/api/status");
+  const status = await api("/api/status");
   (await import("../static/js/brain/decision.js")).registerDecisionAgents(status.decision);
   (await import("../static/js/brain/llm.js")).registerLlmAgents(status.llm);
 }
@@ -450,9 +463,8 @@ try {
 } catch (error) {
   fail(error.message);
 }
-const heldout = args.heldout === "1";
 // (a held-out run records its seeds; `seed` and `count` are the first seed and the number of routes)
-const plan = heldout ? heldoutPlan(preset) : null;
+const plan = args.heldout === "1" ? heldoutPlan(preset) : null;
 const mapPath = `/api/map?bbox=${encodeURIComponent(preset)}`;
 const map = new MapData(await api(mapPath));
 if (
@@ -474,22 +486,13 @@ const config = {
   pack: map.pack.pack_version,
   engine: args.trace && process.versions.bun ? `bun ${process.versions.bun}` : `node ${process.version}`,
 };
-if (args.trace && HELDOUT_SEEDS.includes(config.seed)) fail("--trace cannot use a held-out seed.");
 // (the failed routes of a saved run under these conditions, as --only: the IDs name the same routes)
 if (args["only-failed"]) {
   const { conditionDifferences } = await import("./bench_baseline.mjs");
-  try {
-    only = rerunSelection(args["only-failed"], "bench", (report) => {
-      if (report.config?.heldout) throw new Error("--only-failed cannot rerun held-out routes.");
-      // (when and where it ran aside: the page's start time and labels, the engine's version)
-      const provenance = ["engine", "started_at", "completed", "stopped", "map_label"];
-      return report.config
-        ? conditionDifferences(report.config, config).filter((key) => !provenance.includes(key))
-        : ["config"];
-    });
-  } catch (error) {
-    fail(error.message);
-  }
+  const provenance = ["engine", "started_at", "completed", "stopped", "map_label"];
+  const differ = conditionDifferences(failedConfig, config).filter((key) => !provenance.includes(key));
+  if (differ.length)
+    fail(`--only-failed: ${args["only-failed"]} was run under other conditions (${differ.join(", ")}).`);
   if (!only.length) {
     console.error(`--only-failed: every route in ${args["only-failed"]} passed; nothing to rerun.`);
     process.exit(0);
@@ -555,18 +558,23 @@ if (args["trace-from"]) {
     fail(error.message);
   }
 } else {
+  const recorded = replaying?.suite();
   suite =
-    replaying?.suite() ||
-    (heldout
+    recorded ||
+    (plan
       ? await buildHeldoutSuite(map, preset, routing)
       : await buildSuite(map, { count: config.count, seed: config.seed, ...routing }));
+  if (replaying && !recorded && !filters.length)
+    requireReplayCoverage(
+      replaying,
+      suite.map((scenario) => scenario.id),
+    );
 }
 if (!suite.length) fail(`No routable scenarios on "${preset}".`);
 if (args["require-count"] && suite.length !== config.count)
   fail(`Expected ${config.count} scenarios on "${preset}"; generated ${suite.length}.`);
 if (args["progress-finish"] && !replaying && !args["trace-from"] && suite.length < config.count)
   console.error(`Generated ${suite.length} of ${config.count} requested scenarios on "${preset}".`);
-const partial = Boolean(only || match || order !== "suite" || skip || args["start-at"] || args.limit || ranges.length);
 let selected;
 try {
   selected = selectBenchRoutes(suite, { only, match, order, skip, limit, startAt: args["start-at"], ranges });
@@ -624,7 +632,7 @@ let manifest = null;
 if (!replaying && (args.json || args.record)) {
   const definition = agentDefinitions().find((d) => d.id === driver);
   const endpoint = definition?.llm || definition?.decision;
-  const model = driver === "jev" ? (status || (await api("/api/status"))).decision?.jev?.model : endpoint?.model;
+  const model = driver === "jev" ? (await api("/api/status")).decision?.jev?.model : endpoint?.model;
   manifest = manifestModule.runManifest({
     driver,
     model,
@@ -657,7 +665,6 @@ const promptSizes = {};
 let budgetStop = null;
 const completedVersion = () =>
   !partial && !budgetStop && !trace ? benchSuiteVersion({ ...suiteMetadata, map_sha: mapSha }, results) : CUSTOM_SUITE;
-// (wall time, for the --progress estimate only)
 const drivingSince = Date.now();
 const routeLine = (r) => {
   const hits = r.events
@@ -735,17 +742,10 @@ if (parallel) {
 }
 // (written beside the destination and renamed over it, so a run killed while saving keeps the last save)
 for (const [index, sc] of (parallel ? [] : selected).entries()) {
-  if (reserve !== null) {
-    const { budget_usd: budget, spent_usd: spent } = (await api("/api/status")).spend || {};
-    // A zero budget disables the spend limit. Refuse to start a reserved run without a limit.
-    if (!Number.isFinite(budget) || budget <= 0 || !Number.isFinite(spent) || spent < 0)
-      fail("--reserve needs a finite server spend limit.");
-    const remaining = budget - spent;
-    if (remaining < reserve) {
-      budgetStop = `stopped before ${sc.id}: $${remaining.toFixed(2)} of the budget left`;
-      console.error(budgetStop);
-      break;
-    }
+  if (reserve !== null) budgetStop = await reserveStop(api, fail, reserve, sc.id);
+  if (budgetStop) {
+    console.error(budgetStop);
+    break;
   }
   if (Date.now() - drivingSince >= maxMinutes * 60_000) {
     budgetStop = `stopped before ${sc.id}: ${maxMinutes} minutes of driving were up (--max-minutes)`;
@@ -790,7 +790,8 @@ for (const [index, sc] of (parallel ? [] : selected).entries()) {
     // (a drive the recording has no result for cannot be checked: drift too)
     if (r.model_recording.same_result !== true || !r.model_recording.exact) drifted.push(r.id);
     if (r.model_recording.same_result === false) {
-      for (const line of replayResultDiffs(recorded, r, recordingModule)) {
+      const { comparableResult, canonicalJson } = recordingModule;
+      for (const line of jsonDifferences(comparableResult(recorded), comparableResult(r), canonicalJson)) {
         console.error(`  drift ${r.id} ${line}`);
       }
     }
@@ -858,6 +859,7 @@ const suite_version = replaying ? replaySuiteVersion(replaying.header, replayMan
 for (const result of results) result.suite_version = suite_version;
 // (computed for display only: bench/scores.js)
 const finalScores = driverScores(results);
+const heldout = isHeldoutRun({ config, results });
 say(`${heldout ? "held-out " : ""}scores ${JSON.stringify(finalScores)}`);
 if (args["score-breakdown"]) {
   const { partMeans, scoreDistribution, scoreLossText, weakestPartText } = await import(
@@ -877,7 +879,7 @@ if (failedMinScore)
   console.error(`mean display score ${finalScores.score ?? "unmeasured"} is below --min-score ${minScore}`);
 if (heldout)
   say(
-    `held-out suite (seeds ${config.seeds.join(", ")}): ${results.filter((r) => r.pass).length}/${results.length} passed; report apart from the tuned suites and never debug against it (docs/rules-baseline.md)`,
+    `held-out suite (seeds ${(config.seeds ?? [config.seed]).join(", ")}): ${results.filter((r) => r.pass).length}/${results.length} passed; report apart from the tuned suites and never debug against it (docs/rules-baseline.md)`,
   );
 if (args.json) {
   audit?.checkAuditPath(auditPath, [args.record, args.replay, args.json], fail);
@@ -953,6 +955,7 @@ if (args.summary) {
         title: `${heldout ? "Held-out benchmark" : replaying ? "Benchmark replay" : "Benchmark"}: ${driver}`,
         conditions: benchConditions(config),
         results,
+        heldout,
         drifted,
         stopped: budgetStop,
         suiteVersion: suite_version,

@@ -1,17 +1,10 @@
-// Mapped buildings are kept off the street when MapData reads a pack (map/building-clearance.js): on
-// every bundled map no footprint has area inside a street's band from curb to curb, building indices
-// stay where they were, a map with no intrusion keeps the same pack, clearing twice changes nothing,
-// and the Johnson Street bridge shelter (Victoria, building 680) no longer stands in the outside lane
-// for collision, sight or drawing. Also: a facade over the asphalt moves back to the curb, a building a
-// street runs under is split in two, a sliver left at the curb is left out, and a street that ends
-// inside or beside a building removes only its own band, and a two-way street's reverse edge changes
-// nothing.
-// node --experimental-default-type=module scripts/test_building_clearance.mjs
-import assert from "./safe_assert.mjs";
-import { load, names, readPreparedMap } from "./drive_lab_maps.mjs";
+// Check mapped footprints against the actual street band on every bundled map, including reversed edges
+// and roads crossing buildings.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { names, readPreparedMap } from "./drive_lab_maps.mjs";
 
 const { CLEARANCE_M, MIN_PART_M2, clearBuildings } = await import("../static/js/map/building-clearance.js");
-const { MapData } = await import("../static/js/map/mapdata.js");
+const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { StaticObstacles } = await import("../static/js/sim/static-obstacles.js");
 const { Visibility } = await import("../static/js/sim/visibility.js");
 const { obbPolygonOverlap } = await import("../static/js/sim/collision.js");
@@ -49,37 +42,37 @@ function inBand(pts, p, q, lo, hi) {
   return poly.length >= 3 ? area(poly) : 0;
 }
 
-function asphaltOverlaps(pack) {
-  let worst = 0,
-    count = 0;
+function checkCurbs(pack, id) {
   for (const e of pack.edges) {
+    const lo = e.asphalt[0] - CLEARANCE_M,
+      hi = e.asphalt[1] + CLEARANCE_M,
+      reach = Math.max(Math.abs(lo), Math.abs(hi));
     for (let i = 0; i + 1 < e.pts.length; i++) {
       const p = e.pts[i],
         q = e.pts[i + 1];
       if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-9) continue;
-      const reach = Math.max(Math.abs(e.asphalt[0]), Math.abs(e.asphalt[1])) + 1;
       for (const b of pack.buildings) {
         if (b.pts.length < 3) continue;
         const xs = b.pts.map((v) => v[0]),
           ys = b.pts.map((v) => v[1]);
         if (Math.min(...xs) > Math.max(p[0], q[0]) + reach || Math.max(...xs) < Math.min(p[0], q[0]) - reach) continue;
         if (Math.min(...ys) > Math.max(p[1], q[1]) + reach || Math.max(...ys) < Math.min(p[1], q[1]) - reach) continue;
-        const a = inBand(b.pts, p, q, e.asphalt[0], e.asphalt[1]);
-        if (a >= 0.01) count++;
-        worst = Math.max(worst, a);
+        const a = inBand(b.pts, p, q, lo, hi);
+        assert.ok(a < 0.01, `${id}: footprint covers ${a} m² between the curbs of ${e.id} segment ${i}`);
       }
     }
   }
-  return { count, worst };
 }
 
 let changedMaps = 0;
+assert.ok(Object.hasOwn(names, "victoria"), "the bundled maps include the Johnson Street bridge");
 for (const id of Object.keys(names)) {
   const raw = readPreparedMap(id);
   const before = raw.buildings.length;
+  const shelter = id === "victoria" ? structuredClone(raw.buildings[680]) : null;
   const map = new MapData(raw);
-  const { count } = asphaltOverlaps(map.pack);
-  assert.equal(count, 0, `${id}: footprints left on the asphalt`);
+  if (id === "victoria") checkShelter(map, shelter);
+  checkCurbs(map.pack, id);
   // indices: every original building keeps its place; extra parts come after and name their source
   const after = map.pack.buildings;
   assert.ok(after.length >= before, `${id}: buildings went missing from the list`);
@@ -99,48 +92,44 @@ for (const id of Object.keys(names)) {
 assert.ok(changedMaps >= 10, `only ${changedMaps} maps had a building to clear`);
 
 // Victoria: the shelter on the Johnson Street bridge (index 680, 1.67 m into e430's outside lane).
-{
-  const raw = readPreparedMap("victoria");
-  assert.ok(raw.buildings[680].pts.length === 4, "the stored pack still has the shelter");
-  const map = load("victoria");
+function checkShelter(map, shelter) {
+  assert.equal(shelter.pts.length, 4, "the stored pack still has the shelter");
   assert.equal(map.pack.buildings[680].pts.length, 0);
-  assert.equal(map.pack.buildings[680].h, raw.buildings[680].h);
+  assert.equal(map.pack.buildings[680].h, shelter.h);
   // the outside lane of e430 at station 10..40 is clear for a car's width
   const lane = map.lanes.get("e430:1");
   const obstacles = new StaticObstacles(map);
   const spec = { length: 4.6, width: 1.9, rearOverhang: 1 };
-  const hits = [];
+  const offset = spec.length / 2 - spec.rearOverhang;
   let storedHits = 0;
   for (let s = 10; s <= 40; s += 2) {
-    const i = Math.max(
-      1,
-      lane.cum.findIndex((c) => c >= s),
-    );
-    const p = lane.pts[i],
-      o = lane.pts[i - 1];
-    const psi = Math.atan2(p[1] - o[1], p[0] - o[0]);
-    const hit = obstacles.touching({ x: p[0], y: p[1], psi }, spec);
-    if (hit?.kind === "building") hits.push(hit.id);
-    // the stored shelter is in that lane (the check sees what it means to)
-    const offset = spec.length / 2 - spec.rearOverhang;
+    const [x, y] = pointAt(lane.pts, lane.cum, s),
+      psi = headingAt(lane.pts, lane.cum, s);
     const box = {
-      center: [p[0] + Math.cos(psi) * offset, p[1] + Math.sin(psi) * offset],
+      center: [x + Math.cos(psi) * offset, y + Math.sin(psi) * offset],
       heading: psi,
       halfLength: spec.length / 2,
       halfWidth: spec.width / 2,
     };
-    if (obbPolygonOverlap(box, raw.buildings[680].pts)) storedHits++;
+    for (const hit of obstacles.overlaps(box)) assert.notEqual(hit.kind, "building", `${hit.id} at station ${s}`);
+    if (obbPolygonOverlap(box, shelter.pts)) storedHits++;
   }
-  assert.deepEqual(hits, []);
   assert.ok(storedHits > 0, "the stored shelter stands in the outside lane");
   // sight across the bridge is no longer blocked by it
   const sight = new Visibility(map);
-  const before = new Visibility({ pack: { buildings: [raw.buildings[680]] } });
+  const before = new Visibility({ pack: { buildings: [shelter] } });
   const from = [-436.5, 322.5],
     to = [-455, 330];
   assert.equal(before.occluded(from, to), true);
   assert.equal(sight.occluded(from, to), false);
 }
+
+const rect = (x0, y0, x1, y1) => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+];
 
 // Synthetic: one east-west two-way street, asphalt -3.5..3.5.
 {
@@ -152,12 +141,6 @@ assert.ok(changedMaps >= 10, `only ${changedMaps} maps had a building to clear`)
     ],
     asphalt: [-3.5, 3.5],
   };
-  const rect = (x0, y0, x1, y1) => [
-    [x0, y0],
-    [x1, y0],
-    [x1, y1],
-    [x0, y1],
-  ];
   const keep = { pts: rect(10, -20, 20, -10), h: 9 }; // well clear
   const facade = { pts: rect(30, -12, 40, -2), h: 9 }; // 1.5 m onto the asphalt on the right
   const across = { pts: rect(50, -15, 70, 15), h: 12 }; // the street runs under it
@@ -169,8 +152,7 @@ assert.ok(changedMaps >= 10, `only ${changedMaps} maps had a building to clear`)
   assert.ok(Math.abs(area(buildings[1].pts) - 10 * (12 - 3.5 - CLEARANCE_M)) < 0.2);
   assert.equal(buildings[3].pts.length, 0, "the sliver is left out");
   assert.equal(buildings.length, 5, "the split building's second part is appended");
-  assert.equal(buildings[4].part_of, 2);
-  assert.equal(buildings[4].h, 12);
+  assertFields(buildings[4], { part_of: 2, h: 12 });
   const halves = [buildings[2], buildings[4]].map((b) => Math.sign(b.pts[0][1]));
   assert.deepEqual(halves.sort(), [-1, 1]);
   assert.deepEqual(
@@ -187,12 +169,6 @@ assert.ok(changedMaps >= 10, `only ${changedMaps} maps had a building to clear`)
 // pokes 1 m into a large building leaves a notch, not a slot through it; the building keeps its look
 // and almost all its area (the band, curb to curb, is 1 m by 7 + 2 * CLEARANCE_M m).
 {
-  const rect = (x0, y0, x1, y1) => [
-    [x0, y0],
-    [x1, y0],
-    [x1, y1],
-    [x0, y1],
-  ];
   const deadEnd = {
     id: "e2",
     pts: [
@@ -259,5 +235,4 @@ assert.ok(changedMaps >= 10, `only ${changedMaps} maps had a building to clear`)
   assert.ok(Math.abs(one - both) < 0.01, `the reverse edge keeps ${both.toFixed(2)} m2, not ${one.toFixed(2)} m2`);
 }
 
-console.log("building clearance: ok");
 process.exit(0);

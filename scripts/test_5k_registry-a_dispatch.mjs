@@ -1,6 +1,8 @@
-import assert from "node:assert/strict";
 import { test } from "node:test";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { CautiousAgent } from "../static/js/agents/cautious.js";
 import { failures } from "../static/js/bench/metrics.js";
+import { RulesBrain } from "../static/js/brain/rules.js";
 import { FLAG_TEXT } from "../static/js/brain/tracks.js";
 import { DriveRecorder } from "../static/js/lab/recorder.js";
 import { EvaluationTrace } from "../static/js/lab/trace.js";
@@ -13,7 +15,7 @@ import {
   featureCoachTips,
   observeFeatureCoach,
 } from "../static/js/sim/feature-coach.js";
-import { announceFeatureNotices, hooks, firstHookResult } from "../static/js/sim/features/index.js";
+import { announceFeatureNotices, hooks } from "../static/js/sim/features/index.js";
 
 test("registered reserved-lane legality preserves independent stopping exemptions", () => {
   const lane = { in_effect: true, entering_allowed: false, lanes: [1] };
@@ -35,24 +37,38 @@ test("registered reserved-lane legality preserves independent stopping exemption
 });
 
 test("reserved-lane preferences only reward an eligible move that exits an active reservation", () => {
-  const stay = { law: { laneIdx: 1 } };
-  const changeIn = { law: { laneIdx: 1 }, change: true };
-  const exit = { law: { laneIdx: 0 }, change: true };
-  const snap = { lane: { index: 1 }, bus_lane: { in_effect: true, entering_allowed: false, lanes: [1] } };
-  const [cost] = hooks("rulesCost", "beforeSpeedCost");
-  const cautious = hooks("cautious", "reservedLane");
-  assert.equal(cost(exit, snap), -20);
-  assert.equal(cost(stay, snap), 0);
-  assert.equal(cost(changeIn, snap), 0);
-  assert.equal(firstHookResult(cautious, snap, [stay, changeIn, exit]) === exit, true);
-  assert.equal(firstHookResult(cautious, snap, [stay, changeIn]), null);
+  const sim = { end_speed: 6, progress_m: 10, lane_err_end: 0, heading_err_deg: 0, min_gap_m: 8, stays_in_lane: true };
+  const stay = { id: "keep_lane_hold", law: { laneIdx: 1 }, sim };
+  const changeIn = { id: "change_right_hold", law: { laneIdx: 1 }, change: true, sim };
+  const exit = { id: "change_left_hold", law: { laneIdx: 0 }, change: true, sim };
+  const snap = {
+    ego: { v: 6 },
+    limit: 10,
+    target: { v: 5 },
+    lane: { index: 1 },
+    bus_lane: { in_effect: true, entering_allowed: false, lanes: [1] },
+  };
+  const rules = new RulesBrain();
+  const cautious = new CautiousAgent();
+  const terms = (c) => rules.explain(snap, [c]).scores[0].terms;
+  const bonus = "feature_before_speed_cost_0";
+  const rewarded = terms(exit);
+  assert.equal(rewarded[bonus], -20);
+  assert.equal(rewarded.overspeed, 1);
+  assert.ok(Object.keys(rewarded).indexOf(bonus) < Object.keys(rewarded).indexOf("overspeed"));
+  assert.equal(terms(stay)[bonus], undefined);
+  assert.equal(terms(changeIn)[bonus], undefined);
+  assert.equal(cautious.decideSync(snap, [stay, changeIn, exit]).candidateId, exit.id);
+  const pullOver = { ...stay, id: "pull_over" };
+  assert.equal(cautious.decideSync(snap, [exit, pullOver]).candidateId, "pull_over");
+  assert.equal(cautious.explain(snap, [stay, changeIn]).selection, "score");
   snap.lane.index = 0;
-  assert.equal(cost(exit, snap), 0);
-  assert.equal(firstHookResult(cautious, snap, [exit]), null);
+  assert.equal(terms(exit)[bonus], undefined);
+  assert.equal(cautious.explain(snap, [exit]).selection, "score");
   snap.lane.index = 1;
   snap.bus_lane.entering_allowed = true;
-  assert.equal(cost(exit, snap), 0);
-  assert.equal(firstHookResult(cautious, snap, [exit]), null);
+  assert.equal(terms(exit)[bonus], undefined);
+  assert.equal(cautious.explain(snap, [exit]).selection, "score");
 });
 
 test("amber and reserved-lane failures stay in the established verdict positions", () => {
@@ -82,8 +98,7 @@ test("trace and rewind preserve distinct amber and aggregate bus-lane event beha
   };
   trace.measurements(world, {});
   assert.equal(trace.events.length, 2);
-  assert.equal(trace.events[0].type, "amber_lights_run");
-  assert.equal(trace.events[0].count, 1);
+  assertFields(trace.events[0], { type: "amber_lights_run", count: 1 });
   assert.equal(trace.events[1].type, "red_lights_run");
   trace.measurements(world, {});
   assert.equal(trace.events.length, 2, "already observed counters do not emit a second event");
@@ -94,8 +109,7 @@ test("trace and rewind preserve distinct amber and aggregate bus-lane event beha
   recorder.mark(1, "amber_light");
   recorder.mark(2, "bus_lane_driving");
   assert.equal(recorder.markers.length, 1);
-  assert.equal(recorder.markers[0].type, "amber_light");
-  assert.equal(recorder.markers[0].t, 1);
+  assertFields(recorder.markers[0], { type: "amber_light", t: 1 });
 });
 
 test("coaching reports independent seen flags and uses counter deltas across baseline changes", () => {
@@ -139,8 +153,7 @@ test("coaching distinguishes the two reasons for an amber violation", () => {
     },
   };
   featureCoachEvent(score, { type: "amber_light", reason: "safe_stop" });
-  assert.equal(score.type, "amber_light");
-  assert.equal(score.message, "Passed amber when a safe stop was possible");
+  assertFields(score, { type: "amber_light", message: "Passed amber when a safe stop was possible" });
   featureCoachEvent(score, { type: "amber_light", reason: "sped_up" });
   assert.equal(score.message, "Sped up to beat an amber light");
 });
@@ -160,9 +173,7 @@ test("left-on-red HUD messaging tracks the completion and gap separately", () =>
   assert.equal(badges.length, 0);
   approach.left_on_red = { stop_completed: false, clear: false, go: false };
   frame();
-  assert.equal(badges[0].text, "LEFT ON RED · FULL STOP FIRST");
-  assert.equal(badges[0].style, "safety");
-  assert.equal(badges[0].duration, 2500);
+  assertFields(badges[0], { text: "LEFT ON RED · FULL STOP FIRST", style: "safety", duration: 2500 });
   frame();
   assert.equal(badges.length, 1);
   approach.left_on_red.stop_completed = true;
@@ -192,8 +203,9 @@ test("left-turn sensing only asks for gaps after geometry and the sign policy ag
     turnAngle: () => Math.PI / 2,
     headingOut: () => Math.PI / 2,
     restrictions: [],
+    redTurns: [{ from: "from", to: ["different-exit"] }],
   };
-  const world = { map, ego: {}, route: { edges: ["from", "to"] }, leftOnRed: true };
+  const world = { map, ego: {}, route: { edges: ["from", "to"] }, leftOnRed: true, redTurnSigns: false };
   const [sense] = hooks("senseRedTurn");
   let observations = 0;
   const scan = () => ({ stop_completed: ++observations > 2 });
@@ -204,52 +216,64 @@ test("left-turn sensing only asks for gaps after geometry and the sign policy ag
 
   const [remember] = hooks("redTurnMemory");
   const [exit] = hooks("redTurnExit");
-  const saved = remember(world, from, ["different-exit"]);
+  const signed = { ...world, redTurnSigns: true };
+  const saved = remember(signed, from, ["different-exit"]);
+  const unsigned = remember(world, from, null);
   assert.equal(saved.leftExits.join(","), "to");
-  const live = remember(world, from, null);
-  assert.equal(Object.hasOwn(live, "leftExits"), false);
-  assert.equal(exit(world, { ...live, edge: "from" }, { id: "different-exit" }), null);
+  assert.equal(unsigned.leftExits.join(","), "to");
+  assert.equal(exit(world, { ...unsigned, edge: "from" }, { id: "different-exit" }), null);
+  const legacy = { edge: "from", leftAllowed: true };
+  assert.equal(typeof exit(world, legacy, to), "function");
 
   map.restrictions.push({ from: "from", to: ["to"], kind: "no_left_turn" });
   assert.equal(sense(world, { edge: "from", turn: "left" }, scan), null);
   assert.equal(observations, 1);
-  assert.equal(exit(world, { ...live, edge: "from" }, to), null);
-  assert.equal(world.leftOnRedSeen, undefined);
-  const crossing = { ...saved, edge: "from", exit: 0 };
-  exit(world, crossing, to)();
-  assert.equal(crossing.exit, Math.PI / 2);
-  assert.equal(world.leftOnRedSeen, true);
+  assert.equal(exit(world, legacy, to), null, "only an old memory without saved exits rechecks the live ban");
+  for (const [w, memory] of [
+    [world, unsigned],
+    [signed, saved],
+  ]) {
+    assert.equal(w.leftOnRedSeen, undefined);
+    const crossing = { ...memory, edge: "from", exit: 0 };
+    exit(w, crossing, to)();
+    assert.equal(crossing.exit, Math.PI / 2);
+    assert.equal(w.leftOnRedSeen, true);
+  }
 });
 
 test("traffic route policy distinguishes a bus, a bicycle and a car on the same lane", () => {
   const clock = { hour: 15.5 };
   const a = { id: "a", lanes: 2 };
   const b = { id: "b", lanes: 2 };
+  const busOnly = { id: "bus", lanes: 1 };
+  const middle = { id: "middle", lanes: 3 };
   const map = {
-    edges: new Map([
-      [a.id, a],
-      [b.id, b],
-    ]),
+    edges: new Map([a, b, busOnly, middle].map((edge) => [edge.id, edge])),
     buslanes: [
       { edge: "a", lane: 0, allowed: ["bus"] },
       { edge: "a", lane: 1, allowed: ["bus", "bicycle"] },
       { edge: "b", lane: 0, allowed: ["bus"] },
+      { edge: "bus", lane: 0, allowed: ["bus"] },
+      { edge: "middle", lane: 1, allowed: ["bus"] },
     ],
   };
   const path = { map, busLanePolicy: { clock } };
   const [choice] = hooks("trafficLaneInto");
   const [filter] = hooks("trafficSuccessorPool");
+  const pool = ["a", "b", "bus"];
   assert.equal(choice(path, b, "left", 1).index, 1);
+  assert.equal(choice(path, middle, "straight", 1).index, 0, "prefer the left when both neighbours are legal");
   assert.equal(choice(path, b, "right", 0), null, "a legal default remains the fleet's choice");
   assert.equal(choice(path, a, "left", 1), null, "with no legal alternate the fleet keeps the default");
-  assert.equal(filter(path, ["a", "b"]).join(","), "b");
+  assert.equal(filter(path, pool).join(","), "b");
   assert.equal(filter(path, ["a"]).join(","), "a", "an all-reserved pool cannot strand traffic");
   path.bike = true;
   assert.equal(choice(path, a, "left", 1).index, 1);
-  assert.equal(filter(path, ["a", "b"]).join(","), "a,b");
+  assert.equal(filter(path, pool).join(","), "a,b");
+  path.bike = false;
   path.busLanePolicy.bus = true;
   assert.equal(choice(path, a, "right", 1).index, 0);
-  assert.equal(filter(path, ["a", "b"]).join(","), "a,b");
+  assert.equal(filter(path, pool).join(","), "a,b,bus");
 
   const [spawnBlocked] = hooks("trafficSpawnLaneBlocked");
   const world = { map, busLanes: true, clock };
@@ -293,9 +317,7 @@ test("a visible overnight policy changes only the side-road control or main-road
   assert.equal(sight, 0, "disabled sensing avoids a visibility calculation");
   world.nightFlash = true;
   const red = visible(world, minor, signal);
-  assert.equal(red.control.type, "stop");
-  assert.equal(red.control.all_way, false);
-  assert.equal(red.control.id, "signal@minor:flash");
+  assertFields(red.control, { type: "stop", all_way: false, id: "signal@minor:flash" });
   assert.equal(red.speed, undefined);
   const amber = visible(world, major, signal);
   assert.equal(amber.control, undefined);

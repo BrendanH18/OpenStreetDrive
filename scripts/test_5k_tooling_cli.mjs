@@ -90,7 +90,7 @@ try {
   const changed = [...numbers];
   changed[3] = 7;
   changed[12] = 41;
-  assert.equal(jsonDifferences(numbers, changed, JSON.stringify, { limit: 1 })[0], "3: expected 3, actual 7");
+  assert.deepEqual(jsonDifferences(numbers, changed, JSON.stringify, { limit: 1 }), ["3: expected 3, actual 7"]);
   assert.equal(jsonDifferences({ x: 1 }, {}, JSON.stringify)[0], "x: expected 1, actual <missing>");
   assert.equal(jsonDifferences(Array(3), Array(2), JSON.stringify)[0], "length: expected 3, actual 2");
   assert.equal(jsonDifferences(2, 3, JSON.stringify, { path: "capture" })[0], "capture: expected 2, actual 3");

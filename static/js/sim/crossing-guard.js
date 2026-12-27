@@ -28,7 +28,7 @@
 // Opt-in: World option `guards` (free drives, unless `?guards=0`; challenges with `guards: true`).
 // With it off nothing here is computed and no random stream is drawn from.
 
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { offsetPoint, headingAt, projectPoint } from "../map/mapdata.js";
 import { sidewalkOffset } from "../map/streets.js";
 import { rng } from "../common.js";
 import { comfort } from "./vehicle.js";
@@ -58,12 +58,6 @@ export const canStopFor = (v, d, decel = OWED_DECEL) => v < 0.5 || d >= (v * v) 
 // Which time this is that a post's sign has gone up: a driver owes each such stop once.
 export const stopKey = (post) => `${post.id}:${post.stops}`;
 export const isCrossingGuard = (o) => !!o && !!o.crossingGuard;
-
-function offsetPoint(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
-}
 
 // The marked crosswalks in a school zone (`crowd.marked` entries), cached per crowd.
 const siteCache = new WeakMap();
@@ -226,9 +220,8 @@ export class CrossingGuards {
     return [post.guard, ...post.kids].filter((p) => this.onRoad(post, p));
   }
 
-  // A group of `count` children at a post, coming from the sidewalk on `side`: already waiting at the
-  // curb (`at` "curb"), or walking up from `from` metres along it. `held`: the guard waits for the post's
-  // `held` to clear before looking for a gap (a challenge's trigger). Returns them.
+  // The children start at the curb on `side` unless `from` gives a walking distance along the sidewalk.
+  // A challenge can set post.held separately to delay the guard's search for a gap.
   gather(post, { side = 1, count = 2, from = 0, dir = 1, random = this.random } = {}) {
     const e = this.world.map.edges.get(post.edge),
       L = e.length,
@@ -324,13 +317,9 @@ export class CrossingGuards {
         post.next = this.wait();
       }
       this.walkKidsToCurb(post, dt);
-      if (
-        !post.held &&
-        post.t >= REST_S &&
-        this.waiting(post).length &&
-        this.waiting(post).length === post.kids.filter((k) => !k.across).length &&
-        this.gap(post)
-      ) {
+      if (post.held || post.t < REST_S) return;
+      const waiting = this.waiting(post).length;
+      if (waiting && waiting === post.kids.filter((k) => !k.across).length && this.gap(post)) {
         post.phase = "out";
         post.t = 0;
         post.paddleUp = true;
@@ -374,11 +363,7 @@ export class CrossingGuards {
       }
       // (once every child is off the roadway, the guard walks back; those across walk off home)
       for (const k of [...post.kids]) if (k.across && !this.onRoad(post, k)) this.release(post, k);
-      if (
-        !post.kids.some((k) => k.crossing) &&
-        !post.kids.some((k) => k.across) &&
-        !post.kids.some((k) => this.onRoad(post, k))
-      ) {
+      if (!post.kids.some((k) => k.crossing || this.onRoad(post, k))) {
         post.phase = "back";
         post.t = 0;
       }
@@ -433,10 +418,12 @@ export class CrossingGuards {
   }
 
   // One immutable decision per vehicle per raising of the sign, shared by sensing, traffic and audit.
-  owes(post, vehicle, toStop) {
+  owes(post, vehicle, toStop, remember = true) {
     const id = vehicle === this.world.ego ? "ego" : vehicle.id;
-    if (!post.calls.has(id)) post.calls.set(id, canStopFor(vehicle.v, toStop));
-    return post.calls.get(id);
+    if (post.calls.has(id)) return post.calls.get(id);
+    const owed = canStopFor(vehicle.v, toStop);
+    if (remember) post.calls.set(id, owed);
+    return owed;
   }
 
   // What the HUD tells the driver of the car (see guardNotice).
@@ -523,8 +510,11 @@ export function guardNotice(world) {
     const d = frontToCentre(post.cw, ego);
     if (d === null || d < -2 || d > LOOK_M || (!world.sees(ego, post.guard) && !(post.egoSawStop && post.paddleUp)))
       continue;
-    if (post.paddleUp || g.inRoad(post).length)
+    if (post.paddleUp || g.inRoad(post).length) {
+      if (!g.owes(post, ego, d - STOP_M, false))
+        return { key: `${stopKey(post)}:late`, stop: false, text: "CROSSING GUARD · GO SLOWLY · YIELD TO PEDESTRIANS" };
       return { key: `${stopKey(post)}:up`, stop: true, text: "CROSSING GUARD · STOP · WAIT UNTIL EVERYONE IS ACROSS" };
+    }
     if (g.waiting(post).length)
       return {
         key: `${stopKey(post)}:ready`,

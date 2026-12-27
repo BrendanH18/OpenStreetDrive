@@ -1,0 +1,224 @@
+{
+  "captured": "2026-12-26",
+  "method": "Chrome on SwiftShader in Boat. Chase and hood ran independently. Each frame advanced five physics ticks. The decoded film was checked at 80 × 50 greyscale per view.",
+  "sources": {
+    "static/js/render": "bb13e5ce87217399f07d1108d459392d576964d4",
+    "static/js/ui/graphics-drive.js": "fe09d1da3a8d8db0d22d682f9a1a86e46351e625",
+    "static/js/sim/parking.js": "de5bdc9d8ecf9c9055b96fcfcf5b4a4382519f3c",
+    "data/maps": "70c7d4242259777015309789418e2cce5138a1b6",
+    "scripts/graphics_drive.py": "098ca15e571686e784339a258c8d1b06905a1c9e"
+  },
+  "clips": {
+    "crossing-snow.mp4": {
+      "drive": "crossing",
+      "weather": "snow",
+      "time": "afternoon",
+      "multi_draw": true,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "151.0.7922.108",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        6.5,
+        14.0
+      ],
+      "sha256": "ffae9c1f8fd6956ec59e1fa546c482698debfc560ba63e87f7943abc4302d479",
+      "pairs": 90,
+      "chase": {
+        "min_greyscale_range": 197,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 8.992,
+        "mean_abs_difference_max": 14.335,
+        "largest_change_at_s": 9.666666666666666,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood": {
+        "min_greyscale_range": 218,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 6.319,
+        "mean_abs_difference_max": 9.35,
+        "largest_change_at_s": 8.0
+      },
+      "speed_mps": [
+        5.601,
+        4.042
+      ],
+      "first_sample_with_braking_cue_s": 12.916666666666666,
+      "first_sample_with_pedestrian_cue_s": 8.583333333333334,
+      "collisions": 0,
+      "samples": [
+        {
+          "t": 6.5,
+          "x": -756.0351281781863,
+          "y": 2.2456409246202753,
+          "psi": 3.112255826324302,
+          "v": 5.600531539405938,
+          "ax": -0.0051430652902759375,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "targetReasons": [
+            "snow"
+          ],
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.1554132095077,
+            "y": -6.228998634650597,
+            "range": 51.81798005850007,
+            "crossing": null
+          },
+          "collisions": 0
+        },
+        {
+          "t": 6.666666666666667,
+          "x": -756.9680938897486,
+          "y": 2.273019033313616,
+          "psi": 3.112255826324302,
+          "v": 5.599910620165546,
+          "ax": -0.0027171889628397647,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "targetReasons": [
+            "snow"
+          ],
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.0232377715004,
+            "y": -6.158830434149657,
+            "range": 50.76035376615129,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10.5,
+          "x": -777.8446806627029,
+          "y": 2.8856476162640994,
+          "psi": 3.1122558263242945,
+          "v": 5.143645850529944,
+          "ax": -0.01513481308847291,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "targetReasons": [
+            "snow"
+          ],
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8567901785073,
+            "y": -0.4867842469372836,
+            "range": 29.207461293802332,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.5,
+          "x": -788.1237596430568,
+          "y": 3.1872897217605067,
+          "psi": 3.1122558263242945,
+          "v": 5.1037046221337645,
+          "ax": -0.25903842750702827,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "targetReasons": [
+            "snow",
+            "pedestrian crossing"
+          ],
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7735663820157,
+            "y": 2.3492388466689302,
+            "range": 18.668626641233093,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.833333333333334,
+          "x": -789.8042127719076,
+          "y": 3.236603032898927,
+          "psi": 3.1122558263242945,
+          "v": 4.963006239627885,
+          "ax": -0.5620428567722975,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "targetReasons": [
+            "snow",
+            "pedestrian crossing"
+          ],
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7735663820157,
+            "y": 2.3492388466689302,
+            "range": 16.99253886692311,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.916666666666666,
+          "x": -790.2157757323636,
+          "y": 3.248680449384736,
+          "psi": 3.1122558263242945,
+          "v": 4.912888098659484,
+          "ax": -0.6268911806894258,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "targetReasons": [
+            "snow",
+            "pedestrian crossing"
+          ],
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7735663820157,
+            "y": 2.3492388466689302,
+            "range": 16.582202097260893,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13.916666666666666,
+          "x": -794.7250895172605,
+          "y": 3.3810073735206427,
+          "psi": 3.1122558263242945,
+          "v": 4.042320544414893,
+          "ax": -1.005205887359331,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "targetReasons": [
+            "snow",
+            "pedestrian crossing"
+          ],
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7713953264551,
+            "y": 2.423222057806483,
+            "range": 12.084321923866277,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        }
+      ]
+    }
+  }
+}

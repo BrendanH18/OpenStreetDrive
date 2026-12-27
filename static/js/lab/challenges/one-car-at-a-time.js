@@ -11,7 +11,7 @@
 // up to the corner, ready to stop. The route turns left there onto Rue Marie-Anne Est (Laval runs one way
 // toward the corner beyond it) and ends SB_GOAL_M along it.
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
+import { cumulative, headingAt, offsetPoint, pointAt } from "../../map/mapdata.js";
 import { Vehicle, CAR } from "../../sim/vehicle.js";
 import { NpcPath } from "../../sim/npc.js";
 import { StopMemory } from "../../sim/signals.js";
@@ -19,6 +19,7 @@ import { Pedestrian } from "../../sim/pedestrians.js";
 import { keepAt, narrowingSites, pushedLat } from "../../sim/snowbanks.js";
 import { sidewalkOffset } from "../../map/streets.js";
 import { rng } from "../../common.js";
+import { parkCar, turnCounts } from "./shared/kit.js";
 
 export const challenge = {
   id: "one-car-at-a-time",
@@ -49,11 +50,6 @@ const PED_MPS = 1.3,
 const CROSS_BEYOND_CURB_M = 1.6; // (as sim/pedestrians.js: where a corner's crosswalk is)
 const FRONT = CAR.length - CAR.rearOverhang;
 const lengthOf = (e) => e.cum[e.cum.length - 1];
-const offsetPoint = (e, s, lat) => {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
-};
 
 // The street the car goes on to beyond the end of edge `e`: the straightest way on that is not a U-turn
 // (on Avenue Laval, left onto Rue Marie-Anne Est: Laval runs one way toward the corner beyond it), or null.
@@ -110,7 +106,7 @@ export function snowbankScenario(map, challenge) {
     goal: route.polyline.at(-1),
     traffic_seed: challenge.seed,
     snowbank: { edge: e.id, a: site.a, b: site.b },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
+    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, ...turnCounts(route) },
   };
 }
 
@@ -138,19 +134,7 @@ export function placeSnowbank(world, fleet, { edge, a, b }, seed) {
       r + CAR.length <= to - 0.5;
       r += CAR.length + PARKED_GAP_M[0] + random() * (PARKED_GAP_M[1] - PARKED_GAP_M[0])
     ) {
-      const s = r + CAR.rearOverhang,
-        p = pointAt(side.pts, side.cum, s),
-        h = headingAt(side.pts, side.cum, s);
-      const car = new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0);
-      Object.assign(car, {
-        id: `challenge_parked_${++n}`,
-        color: colors[Math.floor(random() * colors.length)],
-        style: n % 6,
-        curb: "right",
-        edge: side.id,
-        stay: true,
-      });
-      world.parked.add(car);
+      parkCar(world, side, r + CAR.rearOverhang, lat, ++n, colors[Math.floor(random() * colors.length)], n % 6);
     }
   }
   // (the car coming the other way: its front SB_ONCOMING_IN_M into the stretch from its end, at its pace)
@@ -223,10 +207,8 @@ export function stepSnowbank(world) {
   }
 }
 
-export const scenario = snowbankScenario;
+export { snowbankScenario as scenario, stepSnowbank as step };
 
 export function install(world, fleet, challenge, scenario) {
   Object.assign(world.challenge, placeSnowbank(world, fleet, scenario.snowbank, challenge.seed));
 }
-
-export const step = (world) => stepSnowbank(world);

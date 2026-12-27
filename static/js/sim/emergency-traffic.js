@@ -10,6 +10,7 @@ import { purePursuit } from "./controller.js";
 import { StopMemory, approachPhase, movementSignal } from "./signals.js";
 import { obbOverlap } from "./collision.js";
 import { crosswalkConflict } from "./pedestrians.js";
+import { releaseSlot } from "./parking.js";
 import { current as weather } from "./weather.js";
 import { pathLine } from "./traffic-geometry.js";
 import { controlAt, featureObstacle, hooks } from "./features/index.js";
@@ -21,6 +22,7 @@ import {
   bodySweepLook,
   curveSpeed,
   featureTrafficSpeed,
+  locate,
   sweptBodyGap,
 } from "./npc.js";
 import {
@@ -46,6 +48,7 @@ import {
   planOncoming,
   pullOverOffset,
   threadGap,
+  waitingAtKerb,
 } from "./emergency.js";
 
 // Giving way to an emergency vehicle (sim/emergency.js): a driver eases over at up to 0.8 m/s and
@@ -71,6 +74,39 @@ const REJOIN_LOOK_M = 6;
 // Where a registered feature has an emergency vehicle stop (sim/features/index.js "emergencyHold").
 const EMERGENCY_HOLD = hooks("emergencyHold");
 
+// Half the length and width a body occupies along and across the road, including a turn.
+function bodySpan(o, heading) {
+  const spec = o.spec || CAR,
+    angle = o.psi - heading,
+    cos = Math.abs(Math.cos(angle)),
+    sin = Math.abs(Math.sin(angle));
+  return {
+    along: (cos * spec.length + sin * spec.width) / 2,
+    across: (sin * spec.length + cos * spec.width) / 2,
+  };
+}
+
+// Stopping abreast of a car waiting the other way can leave no passage between the two.
+// While clearing a junction, leave the siren behind us room to pass that car, steer back
+// and still stop behind our tail. The next junction and any nearer obstacles still apply.
+function clearOncoming(world, n, ev, edge, stop) {
+  const path = n.path;
+  let clear = stop;
+  for (const other of [world.ego, ...world.npcs]) {
+    if (other === n || other === ev || Math.abs(other.v) >= 1) continue;
+    const p = closestOnPath(path, ...other.obb().center, edge.sStart, edge.sEnd);
+    if (!p || p.distance > IN_WAY_M || p.lateral >= 0) continue;
+    const heading = path.headingAt(p.s);
+    if (Math.cos(other.psi - heading) >= -Math.SQRT1_2) continue;
+    const { along, across } = bodySpan(other, heading);
+    if (p.s - along > stop || p.s + along < stop - n.spec.length) continue;
+    // The rear of a long vehicle can still be in its lane as its nose reaches the curb.
+    if (-p.lateral - across - n.spec.width / 2 >= ev.spec.width + 2 * EV_SQUEEZE_M) continue;
+    clear = Math.max(clear, p.s + along + ev.spec.length + EV_BODY_LOOK_M + ev.driver.s0 + n.spec.length);
+  }
+  return clear;
+}
+
 export class EmergencyTraffic {
   constructor(fleet, enabled, seed) {
     this.fleet = fleet;
@@ -89,7 +125,6 @@ export class EmergencyTraffic {
     const fleet = this.fleet;
     if (this.enabled) {
       this.next -= dt;
-      // (one at a time, stood down or not)
       if (this.next <= 0 && !fleet.vehicles.some(isEmergencyVehicle)) {
         this.next = EV_EVERY_S[0] + this.sirens() * (EV_EVERY_S[1] - EV_EVERY_S[0]);
         this.dispatch();
@@ -141,6 +176,7 @@ export class EmergencyTraffic {
         waiting: 0,
         blockedBy: null,
         blockedFor: 0,
+        blockedTimes: null,
       });
       v.path = new NpcPath(map, this.sirens, { world: fleet.world });
       v.path.start(lane.edge, lane.idx, plan.s, plan.planned);
@@ -158,8 +194,10 @@ export class EmergencyTraffic {
     const ego = fleet.world.ego;
     for (const n of fleet.vehicles.filter(isEmergencyVehicle)) {
       const far = Math.hypot(n.x - ego.x, n.y - ego.y) > EV_GONE_M;
-      if ((far && n.age > 10) || n.age > EV_MAX_AGE_S || (n.path.length - n.path.s < 8 && n.v < 0.5))
+      if ((far && n.age > 10) || n.age > EV_MAX_AGE_S || (n.path.length - n.path.s < 8 && n.v < 0.5)) {
+        releaseSlot(n.parking?.slot, n);
         fleet.vehicles.splice(fleet.vehicles.indexOf(n), 1);
+      }
     }
   }
 
@@ -172,21 +210,20 @@ export class EmergencyTraffic {
       path = n.path,
       spec = n.spec;
     n.age += dt;
-    let proj = projectPoint(path.pts, path.cum, [n.x, n.y], null);
-    path.s = proj.s;
-    if (proj.distance > 8) {
+    // Straddling the centre line can put the ambulance nearer a return leg of its route.
+    if (locate(n, path).beyond(8)) {
       fleet.recoverPath(n);
-      proj = projectPoint(path.pts, path.cum, [n.x, n.y], null);
-      path.s = proj.s;
+      locate(n, path);
     }
     path.extend();
     path.trim();
     const pe = path.currentEdge(),
       e = map.edges.get(pe.id);
     const front = path.s + (spec.length - spec.rearOverhang);
-    const near = all
+    const obstacles = all
       .concat(world.parked.near(n.x, n.y, LOOK_M), world.parked.doorsNear(n.x, n.y, LOOK_M))
-      .filter((o) => o !== n && Math.abs(o.x - n.x) <= LOOK_M + 5 && Math.abs(o.y - n.y) <= LOOK_M + 5)
+      .filter((o) => o !== n && Math.abs(o.x - n.x) <= LOOK_M + 5 && Math.abs(o.y - n.y) <= LOOK_M + 5);
+    const near = obstacles
       // (only along the stretch of its path from beside it to LOOK_M ahead: a path that doubles back,
       // at a dead end, passes the same place again further on)
       .map((o) => ({ o, p: closestOnPath(path, ...o.obb().center, path.s - spec.length, path.s + LOOK_M) }))
@@ -197,30 +234,68 @@ export class EmergencyTraffic {
     // The old full-length rear window kept a bicycle well behind the truck in
     // this search, stranding it beside the driven car with no usable opening.
     const rear = spec.rearOverhang + spec.width / 2 + EV_SQUEEZE_M;
-    const spans = near
-      .filter(({ o, p }) => {
-        const os = o.spec || CAR,
-          a = o.psi - path.headingAt(p.s);
-        const along = (Math.abs(Math.cos(a)) * os.length) / 2 + (Math.abs(Math.sin(a)) * os.width) / 2;
-        return p.s + along >= path.s - rear && p.s - path.s < EV_PASS_LOOK_M + spec.length;
-      })
-      .map(({ o, p }) => {
-        const os = o.spec || CAR,
-          h =
-            (Math.abs(Math.sin(o.psi - path.headingAt(p.s))) * os.length) / 2 +
-            (Math.abs(Math.cos(o.psi - path.headingAt(p.s))) * os.width) / 2;
-        return [p.lateral - h, p.lateral + h];
-      });
+    const spans = [],
+      first = [];
+    const stop = front + bodySweepLook(n, EV_BODY_LOOK_M) + n.driver.s0;
+    for (const { o, p } of near) {
+      if (p.s - path.s >= EV_PASS_LOOK_M + spec.length) continue;
+      const { along, across } = bodySpan(o, path.headingAt(p.s));
+      if (p.s + along < path.s - rear) continue;
+      const span = [p.lateral - across, p.lateral + across];
+      spans.push(span);
+      // Two staggered stops need different passing lines. Aim for the nearer one only
+      // while we can still brake for the other. Both remain in every braking check below.
+      if (o.yieldEv?.ev === n && o.yieldEv.staggered && p.s - along > stop) continue;
+      first.push(span);
+    }
     const preferred = evOffset(e, pe.lane, spec);
-    // No gap is a reason to wait on the line we hold, not steer back into an occupied one.
     const opening = threadGap(e, pe.lane, spec, preferred, spans),
-      target = opening ?? n.side;
+      approach =
+        opening === null && n.v <= EV_SQUEEZE_MPS && first.length && first.length < spans.length
+          ? threadGap(e, pe.lane, spec, preferred, first)
+          : null;
+    let target = opening ?? approach ?? n.side,
+      squeeze = false;
+    // Once past the first car, steering back to the road centre can swing the
+    // nose into the next one. When squeezing past on the left, even a partial
+    // return to the right can do this. Hold only a line that still clears.
+    const partialReturn = n.v <= EV_SQUEEZE_MPS && opening !== null && n.side < opening && opening < preferred;
+    if (
+      (opening === preferred || partialReturn) &&
+      target !== n.side &&
+      threadGap(e, pe.lane, spec, n.side, spans) === n.side
+    ) {
+      const margin = partialReturn ? EV_SQUEEZE_M : undefined;
+      if (
+        sweptBodyGap(n, obstacles, target, EV_BODY_LOOK_M, margin) !== null &&
+        sweptBodyGap(n, obstacles, n.side, EV_BODY_LOOK_M, margin) === null
+      )
+        target = n.side;
+    } else if (
+      opening !== null &&
+      opening > preferred &&
+      opening < 0 &&
+      (n.v <= EV_SQUEEZE_MPS || n.side > opening) &&
+      spans.every(([left, right]) => right <= opening || left >= 0) &&
+      threadGap(e, pe.lane, spec, 0, spans) === 0
+    ) {
+      // On a bend the nearest line clears the spans at their local headings,
+      // but the nose can still sweep into a stopped car. At squeeze speed, try the
+      // centre of our lane in the same gap. Check the whole vehicle's passage
+      // and keep that line until steering back is safe, even once moving again.
+      if (
+        sweptBodyGap(n, obstacles, opening, EV_BODY_LOOK_M) !== null &&
+        sweptBodyGap(n, obstacles, 0, spec.length + EV_BODY_LOOK_M, EV_SQUEEZE_M) === null
+      ) {
+        target = 0;
+        squeeze = true;
+      }
+    }
     n.side += Math.max(-dt, Math.min(dt, target - n.side));
     const offset = n.side;
     let gap = Infinity,
       leadV = n.v0,
-      leader = null,
-      squeeze = false;
+      leader = null;
     const blocking = [];
     for (const { o, p } of near) {
       if (p.s <= path.s + 0.5) continue;
@@ -283,9 +358,13 @@ export class EmergencyTraffic {
     // stuck behind something it cannot get past
     // (`blocking`: everything in its way within 15 m, but what is parked)
     if (blocking.length && n.v < 1) {
+      const times = new Map();
+      for (const o of blocking) times.set(o, (n.blockedTimes?.get(o) ?? 0) + dt);
+      n.blockedTimes = times;
       n.blockedFor += dt;
       n.blockedBy = blocking;
     } else {
+      n.blockedTimes = null;
       n.blockedFor = 0;
       n.blockedBy = null;
     }
@@ -293,11 +372,12 @@ export class EmergencyTraffic {
     // stuck for good: stood down, it turns its siren off and carries on at the limit
     if (n.stuck > EV_STAND_DOWN_S) {
       n.siren = false;
+      n.blockedTimes = null;
       n.blockedBy = null;
       n.v0 = Math.min(n.v0, e.limit);
     }
     // (something coming toward it in its way: slow right down until it is out of the way)
-    // With no verified lateral opening, keep the current line at squeeze speed.
+    // Even a clear path past the nearer car needs squeeze speed until the whole gap opens.
     let vCap = squeeze || opening === null ? EV_SQUEEZE_MPS : Infinity,
       stopAt = null;
     if (leader && leadV < -0.3) vCap = Math.min(vCap, EV_JUNCTION_MPS);
@@ -376,12 +456,18 @@ export class EmergencyTraffic {
   ahead(n, path, front) {
     let best = null;
     for (const ev of this.evs) {
-      if (Math.abs(ev.x - n.x) > FOLLOW_M || Math.abs(ev.y - n.y) > FOLLOW_M || Math.cos(ev.psi - n.psi) < 0.7)
-        continue;
-      const p = closestOnPath(path, ev.x, ev.y, front, front + FOLLOW_M);
+      // Project past the limit so a more distant axle cannot clamp to a 150 m bumper gap.
+      const axleLimit = FOLLOW_M + ev.spec.rearOverhang,
+        reach = axleLimit + IN_WAY_M,
+        radius = reach + n.spec.length - n.spec.rearOverhang;
+      if (Math.abs(ev.x - n.x) > radius || Math.abs(ev.y - n.y) > radius || Math.cos(ev.psi - n.psi) < 0.7) continue;
+      // The driver plans from its rear axle. Measuring from its bumper can take us onto the next block.
+      const line = path.previewTo?.(front + axleLimit) ?? path;
+      const p = closestOnPath(line, ev.x, ev.y, front, front + reach);
       if (!p || p.distance > IN_WAY_M) continue;
+      if (p.s >= line.cum.at(-1) - 1e-6 && p.distance > Math.abs(p.lateral) + 1e-6) continue;
       const gap = p.s - ev.spec.rearOverhang - front;
-      if (gap > 0 && (!best || gap < best.gap)) best = { gap, v: Math.max(0, ev.v) };
+      if (gap > 0 && gap <= FOLLOW_M && (!best || gap < best.gap)) best = { gap, v: Math.max(0, ev.v) };
     }
     return best;
   }
@@ -393,7 +479,14 @@ export class EmergencyTraffic {
     const e = fleet.map.edges.get(pe.id);
     const scale = e.length / Math.max(1, pe.sEnd - pe.sStart),
       at = (front - pe.sStart) * scale;
-    const free = fleet.parkedAlong(e).every(([a, b]) => b < at - 10 - n.spec.length || a > at + 15);
+    // A car waiting to pull out has left the parking index but still occupies the kerb.
+    const parked = fleet.parkedAlong(e);
+    for (const car of fleet.vehicles) {
+      if (!waitingAtKerb(car) || car.pull.lat <= 0 || car.path.currentEdge().id !== e.id) continue;
+      const start = projectPoint(e.pts, e.cum, [car.x, car.y]).s - car.spec.rearOverhang;
+      parked.push([start, start + car.spec.length]);
+    }
+    const free = parked.every(([a, b]) => b < at - 10 - n.spec.length || a > at + 15);
     return pullOverOffset(e, pe.lane, n.spec.width, free);
   }
 
@@ -405,12 +498,22 @@ export class EmergencyTraffic {
     if (!y.stop) {
       // (sooner, braking firmly, for one coming toward it)
       let dist = Math.max(4, (n.v * n.v) / (2 * (y.toward ? EV_FIRM_DECEL : EV_STOP_DECEL)));
+      let staggered = Infinity;
       const i = path.edges.findIndex((e) => e.sEnd > front),
         cur = path.edges[i],
         prev = path.edges[i - 1];
       // (in a junction: clear it first)
-      if (prev && fleet.isJunction(prev.to))
-        dist = Math.max(dist, prev.sEnd + fleet.map.crossingHalfWidth(prev.id) + n.spec.length + 1 - front);
+      if (prev && fleet.isJunction(prev.to)) {
+        const clear = prev.sEnd + fleet.map.crossingHalfWidth(prev.id) + n.spec.length + 1;
+        dist = Math.max(dist, clear - front);
+        if (front < clear && !y.toward && cur) {
+          const stop = clearOncoming(fleet.world, n, y.ev, cur, front + dist);
+          if (stop > front + dist) {
+            dist = stop - front;
+            staggered = stop;
+          }
+        }
+      }
       if (cur && fleet.isJunction(cur.to)) {
         const half = fleet.map.crossingHalfWidth(cur.id),
           toNode = cur.sEnd - front;
@@ -420,7 +523,10 @@ export class EmergencyTraffic {
         if (short < dist)
           dist = short >= (n.v * n.v) / (2 * EV_FIRM_DECEL) ? Math.max(0.3, short) : toNode + half + n.spec.length + 3;
       }
-      y.stop = path.pointAt(Math.min(path.length, front + dist));
+      // A closer control line or the end of the path can take the passing room away.
+      const at = Math.min(path.length, front + dist);
+      if (at >= staggered) y.staggered = true;
+      y.stop = path.pointAt(at);
     }
     // The point is the physical front-bumper stop. IDM leaves s0 behind an obstacle, so place
     // that virtual obstacle s0 beyond it to preserve the planned rear clearance at a junction

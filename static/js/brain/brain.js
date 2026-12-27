@@ -13,7 +13,7 @@ import { ParkPlanner, leftSpace, parkedPose } from "../sim/parallel-park.js";
 import { STOP_ZONE_M } from "../sim/signals.js";
 import { clearingLimits, featureRouteOptions, hooks } from "../sim/features/index.js";
 import { buildSnapshot, hazardFlags } from "./sensors.js";
-import { sampleCandidates, simulateAll, pathHazard } from "./candidates.js";
+import { INTERVAL_HAZARD_MS, sampleCandidates, simulateAll, pathHazard } from "./candidates.js";
 import { toJevState, buildQuestions, DEFAULT_STYLE } from "./state.js";
 import { safetyBrake, DeadlockDetector, DESTINATION_ZONE_M } from "./safety.js";
 import { api } from "../common.js";
@@ -24,7 +24,6 @@ import { createAgents, validAgentChoice, isDecisionAgent } from "./registry.js";
 import { DecisionTrace, decisionContext, startDecisionTrace } from "./decision-trace.js";
 import { DEFAULT_TRACK, openTrack, unflagged } from "./tracks.js";
 
-const INTERVAL_HAZARD_MS = 250;
 const INTERVAL_CLEAR_MS = 650;
 const TIMEOUT_MS = 1500;
 const GOAL_LATERAL_M = 1.5; // a blocked destination counts only this close to the route lane's centre
@@ -173,13 +172,12 @@ export class Autopilot {
   }
   bumpEpoch() {
     this.epoch++;
-    if (this.inFlight) {
-      this.inFlight.abort();
-      this.inFlight = null;
-    }
-    // A stale route response cannot finish the new epoch's rerouting lifecycle.
+    const previous = this.inFlight;
+    this.inFlight = null;
     this.rerouting = false;
     this.goalBlockedBy = null;
+    // A driver's abort listener runs synchronously and can start another request.
+    previous?.abort();
   }
 
   setEnabled(on) {
@@ -643,7 +641,11 @@ export class Autopilot {
       context = startDecisionTrace(request, this.#decisionTrace, this.brainName, world.t * 1000);
       context.reason = "external_choice";
     }
-    const offeredRoutes = context ? (this.pendingRoutes?.length ?? 0) : 0;
+    const routes = this.pendingRoutes;
+    const offeredRoutes = routes?.length ?? 0;
+    const offered = result.routeId && routes?.find((r) => r.id === result.routeId);
+    const switched = offered && offered !== routes[0];
+    const routeQuestion = request.questions?.route;
     let routeDisposition = offeredRoutes ? "pending" : "none";
     let installedRoute = null;
     // (a model answer that left a route or headlight question it was asked to the default is partial:
@@ -651,15 +653,33 @@ export class Autopilot {
     const beam = result.headlights ?? result.answers?.headlights?.choice;
     const partial =
       by === "model" &&
-      ((request.questions?.route && !this.pendingRoutes?.some((r) => r.id === result.routeId)) ||
-        (request.questions?.headlights && beam !== "high" && beam !== "low"));
+      ((routeQuestion && !offered) || (request.questions?.headlights && beam !== "high" && beam !== "low"));
     if (world.highBeams) {
       world.ego.highBeam =
         (beam === "high" || beam === "low" ? beam : snap.headlights?.high_allowed ? "high" : "low") === "high";
     }
-    let chosen = candidates.find((c) => c.id === result.candidateId) || null;
+    if (result.routeId && offeredRoutes) {
+      routeDisposition = offered ? "selected" : "first_option";
+      installedRoute = (offered || routes[0]).id;
+      if (switched) {
+        // The vector was predicted on option zero. Decide again on the selected route, keeping
+        // a stop order but steering the brake along the new lane.
+        this.#installRoute(routes, offered);
+        snap = this.snap = buildSnapshot(world, this.executing, { validate: this.#validateSnapshots });
+      } else {
+        this.pendingRoutes = null;
+        this.bumpEpoch();
+      }
+    } else if (offeredRoutes && routeQuestion && !["rules_fallback", "local"].includes(result.meta?.source)) {
+      // The model answered without a usable route: keep the first option, which the car already
+      // follows, rather than paying to ask the same route question on every later decision. A
+      // fallback or a local decision (an emergency stop) never asked the model, so it asks again.
+      this.pendingRoutes = null;
+      routeDisposition = "kept_current";
+    }
+    let chosen = switched ? null : candidates.find((c) => c.id === result.candidateId);
     if (result.motion === "stop") {
-      const brakeCand = candidates.find((c) => c.id === "hard_brake");
+      const brakeCand = (switched ? sampleCandidates(snap, world) : candidates).find((c) => c.id === "hard_brake");
       chosen =
         world.ego.v > 0.5
           ? brakeCand
@@ -684,27 +704,6 @@ export class Autopilot {
       // (stamped with sim time in ms, as the decision clock is, never wall time: a checkpoint of this state replays
       // exactly)
       this.executing = { candidate: chosen, law, s0, decidedAt: world.t * 1000, hazard: null };
-    }
-    if (result.routeId && this.pendingRoutes?.length) {
-      const offered = this.pendingRoutes.find((r) => r.id === result.routeId);
-      const pick = offered || this.pendingRoutes[0];
-      if (context) {
-        routeDisposition = offered ? "selected" : "first_option";
-        installedRoute = pick.id;
-      }
-      world.route = new Route(pick, world.map, world.ego.spec);
-      this.pendingRoutes = null;
-      this.bumpEpoch();
-    } else if (
-      this.pendingRoutes?.length &&
-      request.questions?.route &&
-      !["rules_fallback", "local"].includes(result.meta?.source)
-    ) {
-      // The model answered without a usable route: keep the first option, which the car already
-      // follows, rather than paying to ask the same route question on every later decision. A
-      // fallback or a local decision (an emergency stop) never asked the model, so it asks again.
-      this.pendingRoutes = null;
-      if (context) routeDisposition = "kept_current";
     }
     // (a flagged manoeuvre chosen to go on with; holding still, or the brake a stop answer applies, is none)
     if (chosen?.flagged && result.motion !== "stop")
@@ -749,6 +748,20 @@ export class Autopilot {
       });
     }
     this.onDecision(this.lastDecision);
+    if (switched) this.onEvent({ type: "reroute", count: offeredRoutes });
+  }
+
+  #installRoute(routes, selected = null) {
+    const world = this.world;
+    world.route = new Route(selected ?? routes[0], world.map, world.ego.spec);
+    this.pendingRoutes = !selected && routes.length > 1 && this.brainName !== "rules" ? routes : null;
+    this.offRouteFor = 0;
+    // Lane chains and arc lengths belong to the old route. Parking and turnarounds carry on.
+    const kind = this.executing?.law.kind;
+    const routeRelative = kind === "lane" || kind === "hard_brake";
+    if (routeRelative) this.executing = null;
+    if (routeRelative || selected) this.lastStart = -Infinity;
+    this.bumpEpoch();
   }
 
   async reroute() {
@@ -774,24 +787,7 @@ export class Autopilot {
         : await api("/api/route", body);
       if (epoch !== this.epoch) return;
       if (res.routes.length) {
-        if (res.routes.length === 1 || this.brainName === "rules") {
-          world.route = new Route(res.routes[0], world.map, world.ego.spec);
-          this.rerouting = false;
-          this.bumpEpoch();
-        } else {
-          this.pendingRoutes = res.routes; // the next decision asks the model which one
-          world.route = new Route(res.routes[0], world.map, world.ego.spec);
-          // (an answer still on its way was asked on the old route: it must not install that route's lanes)
-          this.bumpEpoch();
-        }
-        this.offRouteFor = 0;
-        // A lane manoeuvre under way was planned on the old route: its lanes (named by that route's
-        // chains) and arc lengths mean nothing on the new one, so decide again at once, as the app
-        // does when the driver picks a new destination (main.js).
-        if (this.executing && (this.executing.law.kind === "lane" || this.executing.law.kind === "hard_brake")) {
-          this.executing = null;
-          this.lastStart = -Infinity;
-        }
+        this.#installRoute(res.routes);
         const installed = world.route;
         this.onEvent({ type: "reroute", count: res.routes.length });
         return installed;

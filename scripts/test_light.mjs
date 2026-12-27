@@ -1,18 +1,8 @@
-// The light of a street and how it reaches the screen (static/js/render/atmosphere.js, tone.js, post.js),
-// without a GPU: nothing in the shade is crushed to black at any hour, in any weather, anywhere the maps are;
-// evenings only get darker; and the display transform keeps the colour of lamps and paint.
-import { registerHooks } from "node:module";
+// Exercise atmospheric lighting and tone mapping without a GPU.
+import { test } from "./named_checks.mjs";
 import assert from "./safe_assert.mjs";
+import "./three_test_hooks.mjs";
 
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
 globalThis.window ??= { devicePixelRatio: 1, addEventListener() {} };
 globalThis.Image ??= class {};
 
@@ -21,11 +11,6 @@ const { atmosphereFor } = await import("../static/js/render/atmosphere.js");
 const { TONE, TONE_FUNCTION, TONE_GLSL, TONE_MAPPING, toneMap } = await import("../static/js/render/tone.js");
 const { PostFX } = await import("../static/js/render/post.js");
 
-let passed = 0;
-function test(_name, run) {
-  run();
-  passed++;
-}
 const srgb = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 const luma = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const shown = (rgb, exposure) => luma(toneMap(rgb, exposure).map(srgb));
@@ -56,7 +41,9 @@ test("red lamps stay red and blue paint stays blue, however bright", () => {
 test("Low's materials and the display pass share one transform", () => {
   assert.equal(TONE_MAPPING, THREE.CustomToneMapping);
   assert.equal(THREE.ShaderChunk.tonemapping_pars_fragment.includes(TONE_GLSL), true);
-  assert.equal(TONE_GLSL.includes(String(TONE.A)) && TONE_GLSL.includes(String(TONE.KEEP_HUE)), true);
+  assert.ok(TONE_GLSL.includes(String(TONE.A)));
+  const mix = /return\s+mix\s*\([^;]*,\s*([\d.]+)\s*\)\s*;/.exec(TONE_GLSL);
+  assert.equal(Number(mix?.[1]), TONE.KEEP_HUE);
   const renderer = {
     capabilities: { maxSamples: 4 },
     getDrawingBufferSize: (out) => out.set(64, 40),
@@ -130,5 +117,3 @@ test("shade is cool, a low sun is warm, and lamps come up as the sky goes dark",
   // under cloud there is no gold sunlight and the fill evens out
   assert.equal(atmosphereFor(18.2, "rain").key.color.b > 0.7, true);
 });
-
-console.log(`light: ${passed} checks passed`);

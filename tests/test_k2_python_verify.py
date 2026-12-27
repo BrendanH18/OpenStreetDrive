@@ -1,18 +1,13 @@
-"""Second-thousand batch (08, python): verify_jev.py's offline JSON report, notes, --list and
---estimate. No test here makes a model call: each one fails if a live client is built."""
+"""Snapshot validation, estimates and preflight with live client construction mocked."""
 
-from __future__ import annotations
-
-import contextlib
-import io
 import json
-import tempfile
+import os
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
+from jev.client import JevResult
 from scripts import verify_jev
 
 QUESTIONS = {
@@ -22,22 +17,13 @@ QUESTIONS = {
 
 
 def run(*args):
-    out, err = io.StringIO(), io.StringIO()
-    with (
-        patch.object(verify_jev, "JevClient", side_effect=AssertionError("no live client in these tests")),
-        contextlib.redirect_stdout(out),
-        contextlib.redirect_stderr(err),
-    ):
-        try:
-            code = verify_jev.main(["verify_jev.py", *args])
-        except SystemExit as exit_error:
-            code = exit_error.code
-    return code, out.getvalue(), err.getvalue()
+    with patch.object(verify_jev, "JevClient", side_effect=AssertionError("no live client in these tests")):
+        return helpers.run(verify_jev.main, "verify_jev.py", *args)
 
 
 class VerifyToolTests(unittest.TestCase):
     def setUp(self):
-        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.dir = helpers.temp_dir(self)
 
     def write(self, filename, **snap):
         path = self.dir / filename
@@ -61,13 +47,23 @@ class VerifyToolTests(unittest.TestCase):
     def test_json_needs_offline(self):
         self.assertEqual(run("--json", str(self.write("a.json")))[0], 2)
 
+    def test_impossible_vector_expectations_stop_before_client_construction(self):
+        for expect in (
+            {"vector_in": ["keep", "unasked"], "vector_not_in": ["keep"]},
+            {"vector_not_in": ["keep", "left"]},
+        ):
+            with self.subTest(expect=expect):
+                code, out, _ = run(str(self.write("a.json", expect=expect)))
+                self.assertEqual(code, 1)
+                self.assertIn("vector_not_in excludes every allowed vector", out)
+
     def test_offline_text_prints_notes_under_valid_snapshots(self):
         self.write("a.json", expect={"vector_in": ["keep", "straight"]})
-        self.write("b.json", name="a")
-        code, out, _ = run("--offline", str(self.dir))
+        first = self.write("b.json", name="a")
+        code, out, _ = run("--offline", str(first), str(self.dir))
         self.assertEqual(code, 0)
         self.assertIn("    note: vector_in also names straight, which is not asked", out)
-        self.assertIn("    note: name 'a' is also used by a.json", out)
+        self.assertIn("    note: name 'a' is also used by b.json", out)
 
     def test_overlong_instructions_are_noted_against_the_budget(self):
         long = {**QUESTIONS, "vector": {**QUESTIONS["vector"], "instructions": "w" * 4500}}
@@ -90,13 +86,22 @@ class VerifyToolTests(unittest.TestCase):
         self.write("b.json")
         self.assertIn("expects nothing", run("--list", str(self.dir / "b.json"))[1])
 
-    def test_estimate_prices_a_live_run_without_calling_the_model(self):
-        path = self.write("a.json")
-        code, out, _ = run("--estimate", str(path))
+    def test_overlapping_arguments_count_price_and_verify_each_file_once(self):
+        path = self.write("a.json", expect={"vector_in": ["keep", "left"], "vector_not_in": ["keep"]})
+        args = (os.path.relpath(path), str(self.dir), str(path.resolve()))
+        code, out, _ = run("--estimate", *args)
         self.assertEqual(code, 0)
         size = len(json.dumps({"state": {}, "questions": QUESTIONS}, ensure_ascii=False))
-        self.assertIn("about %5d input tokens" % -(-size // 4), out)
+        self.assertIn("1 snapshot(s): about %d input tokens" % -(-size // 4), out)
         self.assertIn("no model was called", out)
+        self.assertEqual(json.loads(run("--offline", "--json", *args)[1])["total"], 1)
+        answers = {"motion": {"choice": "drive"}, "vector": {"choice": "left"}}
+        with patch.object(verify_jev, "JevClient") as client:
+            client.return_value.system_one.return_value = JevResult({}, {"answers": answers}, 1)
+            code, out, _ = helpers.run(verify_jev.main, "verify_jev.py", *args)
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 snapshot(s), 0 failure(s)", out)
+        client.return_value.system_one.assert_called_once_with({}, QUESTIONS)
 
     def test_modes_are_exclusive(self):
         path = str(self.write("a.json"))

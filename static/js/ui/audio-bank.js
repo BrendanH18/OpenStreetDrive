@@ -322,7 +322,6 @@ export const SOUNDS = Object.freeze({
         pitch: (u) => 480 + 420 * Math.sin(Math.PI * u),
         width: () => 420,
         level: (u) => Math.sin(Math.PI * u) ** 1.3 * (0.85 + 0.15 * Math.sin(u * 70)),
-        gain: 1,
         fade: 0.06,
       });
       strike(
@@ -700,7 +699,6 @@ export const SOUNDS = Object.freeze({
   // packed snow giving way under a tyre: grains, many small and a few large
   crunch: {
     seconds: 3,
-    channels: 1,
     loop: true,
     render: (out, rate, random) => {
       drops(out, rate, random, { perSecond: 1300, low: 380, high: 1900, short: 0.0008, long: 0.005, gain: 0.8 });

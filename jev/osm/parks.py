@@ -22,8 +22,7 @@ right of travel; a street through a park has the park on both sides) and whether
 shorter than MIN_SPAN_M (a corner clipped) are left out, as are roundabout rings. This is where a
 gaggle might cross (static/js/sim/geese.js).
 
-The file is separate from the pack (`<key>.parks.v1.json`), so adding it leaves the streets as they
-were. Nothing reads it but the geese.
+The geese simulation, the renderer and map reports use `<key>.parks.v1.json`.
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
 from .parse import OsmData
 from .project import Projection
 from .zones import _inside, _join, _to_segment
@@ -72,13 +71,9 @@ def build_parks(
     """The cached parks for a bbox, built from its raw OSM download if that is on disk (it is never
     downloaded here). None when there is neither."""
     path = parks_path(maps_dir, bbox)
-    if not force:
-        cached = load_parks(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_parks, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     layer = parks_from_osm(osm, pack)
     write_json(path, layer)
     log(
@@ -141,8 +136,8 @@ def areas(osm: OsmData, proj: Projection) -> List[dict]:
         simple = []
         for r in rings:
             s = g.douglas_peucker(r, SIMPLIFY_M)
-            if r[0] == r[-1] and s[0] != s[-1]:
-                s = list(s) + [s[0]]
+            if len(s) < 3:  # Even an open outline needs three points in the parks layer.
+                s = r
             simple.append([[g.r1(x), g.r1(y)] for x, y in s])
         out.append({"id": aid, "kind": kind, "name": name, "rings": simple, "closed": closed, "lines": []})
 
@@ -165,16 +160,10 @@ def areas(osm: OsmData, proj: Projection) -> List[dict]:
 def _distance(area: dict, p: Point) -> Tuple[float, Optional[Point]]:
     """How far p is from an area's outline (or a river's line), and the nearest point on it; (0, None)
     inside it."""
+    if any(_inside(ring, p) for ring in area["rings"]):
+        return 0.0, None
     best, at = math.inf, None
-    for ring in area["rings"]:
-        ring = [tuple(q) for q in ring]
-        if _inside(ring, p):
-            return 0.0, None
-        for a, b in zip(ring, ring[1:]):
-            d = _to_segment(p, a, b)
-            if d < best:
-                best, at = d, _nearest_on(p, a, b)
-    for line in area["lines"]:
+    for line in area["rings"] + area["lines"]:
         line = [tuple(q) for q in line]
         for a, b in zip(line, line[1:]):
             d = _to_segment(p, a, b)

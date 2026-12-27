@@ -5,8 +5,21 @@
 Open [/bench](http://localhost:8322/bench), or use **Benchmark this map** in the explorer.
 The benchmark runs seeded drives through the same simulation and autopilot without graphics.
 **Lockstep** pauses while decisions are pending; **realtime** keeps the world moving so model
-latency affects the drive. Runs save under `data/runs/`, support side-by-side comparison and
-open as 3D replays on their recorded map.
+latency affects the drive. The local server saves runs under `data/runs/` for side-by-side
+comparison.
+
+**Watch** opens a scenario in the 3D simulator on the same map. It appears for non-model
+drivers such as Rules and Cautious while the benchmark still has the route geometry. Saved
+reports omit that geometry. Held-out runs never offer Watch. Watch sends no recorded answers,
+so it is also unavailable for model drivers, even during tape replay.
+
+The benchmark keeps one scenario in this browser's `localStorage`. It opens
+`/?replay=<watchId>&bbox=<bounds>` in a new tab. Each use of Watch saves a fresh ID and
+expires the previous link, even for the same scenario. If a link expires or
+the browser loses its saved drive, open Watch again from the benchmark. Legacy `replay=1`
+links work only with an older saved drive that has no Watch ID. Opening a link checks the
+driver and the held-out restriction again, including for older links. Incident diagnostics
+are available on tuned runs only.
 
 The page's settings are in three groups (driver, routes, world), with the ones most runs leave alone
 under **More settings**; any of those away from its default is named beside the closed fold. The
@@ -92,9 +105,13 @@ collisions, darkness, startup reliability and final seeded comparisons.
 
 ## Benchmark internals
 
-The project notes on the benchmark code, moved here verbatim from `AGENTS.md`, which keeps a summary.
+For Watch, `ui/replay-link.js` stores the scenario and settings under `jev-fsd-replay`.
+The scenario needs a starting edge, lane index and distance along the lane (`start.edge`,
+`start.lane`, `start.s`), plus a route with a polyline of finite points and an edge list
+(`route.polyline`, `route.edges`). On the loaded map, `setupScenario` checks the starting
+lane and its distance bounds, and `Route` checks the referenced edges.
 
-**Benchmark** (`static/js/bench/`): `scenarios.buildSuite` (seeded, routes via `/api/route`), `runner.runScenario` / `setupScenario` (also used by the app's `/?replay=1`), and `metrics.DriveMetrics`. Pass/fail rules live in `failures()` (collisions, red lights, stop signs, failures to yield, off road). Who made the decisions is counted in the autopilot (`Autopilot.decidedBy`, classified where `fire` applies each decision) and reported by `decidedBy` in `metrics.js` for every driver but Rules (`model_decisions`, `partial_decisions`, `local_decisions`, `fallback_decisions` and their shares); Rules results never get these fields, so earlier records compare. Bench runs take a `weather` option. They also take `features`: `bare` (the default: every opt-in feature off, so earlier records compare) or `city` (the free drive's features from `freeDriveOptions` in `sim/free-drive.js`, without parking at the destination, on the app's 15:30 Monday clock, with routes that keep to turn restrictions). `freeDriveOptions` is the one definition of a free drive: the app builds its world from it, so a new opt-in feature is added there, never inline in `main.js` (`scripts/test_free_drive.mjs` checks every `World` option is in it). `node --experimental-default-type=module scripts/bench_node.mjs --features city` runs the city suite. A drive's deadline is its route length at 2.5 m/s (divided by the weather's speed for city snow); when a road closure re-plans the route (`autopilot.detourRouting`), it becomes the distance driven plus the new route at the same pace, while other re-plans keep theirs. Both presets accept `--park 1` (the challenge parking verdict, except that an arrival with no space ever planned near the destination, where the car stops in its lane as a free drive does, records `no_space` and is no failure; a space given up still fails) and `--hour 23.5` (local Monday time, including darkness and time-dependent populations); defaults keep earlier records unchanged. City accepts `--without geese,ice` (World/fleet option names) and `--cover 0` through `12`, the seeded binary pairwise array in `bench/features.js`, including destination parking and respecting `stepOuts`/`hazards`. `scripts/soak.mjs --port 8381 --maps kitsilano,toronto,calgary,victoria --seeds 1,2,3 --count 2 --shard 0 --shards 8 --json soak.json` runs city map/seed samples plus all covering rows on the first map/seed; `--mode city` or `pairs` selects one part. Throws, deadlocks/timeouts and collisions fail it; other audits are reported separately while city triage is open. `.github/workflows/soak.yml` runs the eight shards, eight more over the other eight maps (`other-maps`: Mount Pleasant, Montréal, Ottawa, Québec City, Halifax, Winnipeg, Edmonton and Saskatoon, seeds 1 and 2, with the covering rows on Mount Pleasant) and four parking/night suites weekly and manually, report-only, on GitHub-hosted runners; its `Soak summary` job (`scripts/soak_summary.py`) lists each leg's failed routes in the run summary and as warning annotations, since the run itself stays green, and keeps the same verdicts as JSON (`--json`, format `jev-soak-summary/1`) in a `soak-summary` artifact for 90 days, so weekly soaks can be compared. The summary also counts the failure reasons over all legs (each failing route counts a reason once, harness errors apart), and the JSON gives them per leg and in all. Runs are stored by `server.py` under `data/runs/`, which is gitignored, so a baseline has to be added with `git add -f`. Model recordings (`static/js/brain/recording.js`: `bench_node.mjs --record PATH` / `--replay PATH`, `window.__bench.run({ record | replay })`, the `tape` option of `runScenario` and `evaluateChallenge`, lockstep only) wrap a model brain's `transport` and are saved under `data/recordings/`, which is committed; with no tape every result is exactly as before.
+**Benchmark** (`static/js/bench/`): `scenarios.buildSuite` (seeded, routes via `/api/route`), `runner.runScenario` / `setupScenario` (also used by **Watch**), and `metrics.DriveMetrics`. Pass/fail rules live in `failures()` (collisions, red lights, stop signs, failures to yield, off road). Who made the decisions is counted in the autopilot (`Autopilot.decidedBy`, classified where `fire` applies each decision) and reported by `decidedBy` in `metrics.js` for every driver but Rules (`model_decisions`, `partial_decisions`, `local_decisions`, `fallback_decisions` and their shares); Rules results never get these fields, so earlier records compare. Bench runs take a `weather` option. They also take `features`: `bare` (the default: every opt-in feature off, so earlier records compare) or `city` (the free drive's features from `freeDriveOptions` in `sim/free-drive.js`, without parking at the destination, on the app's 15:30 Monday clock, with routes that keep to turn restrictions). `freeDriveOptions` is the one definition of a free drive: the app builds its world from it, so a new opt-in feature is added there, never inline in `main.js` (`scripts/test_free_drive.mjs` checks every `World` option is in it). `node --experimental-default-type=module scripts/bench_node.mjs --features city` runs the city suite. A drive's deadline is its route length at 2.5 m/s (divided by the weather's speed for city snow); when a road closure re-plans the route (`autopilot.detourRouting`), it becomes the distance driven plus the new route at the same pace, while other re-plans keep theirs. Both presets accept `--park 1` (the challenge parking verdict, except that an arrival with no space ever planned near the destination, where the car stops in its lane as a free drive does, records `no_space` and is no failure; a space given up still fails) and `--hour 23.5` (local Monday time, including darkness and time-dependent populations); defaults keep earlier records unchanged. City accepts `--without geese,ice` (World/fleet option names) and `--cover 0` through `12`, the seeded binary pairwise array in `bench/features.js`, including destination parking and respecting `stepOuts`/`hazards`. `scripts/soak.mjs --port 8381 --maps kitsilano,toronto,calgary,victoria --seeds 1,2,3 --count 2 --shard 0 --shards 8 --json soak.json` runs city map/seed samples plus all covering rows on the first map/seed; `--mode city` or `pairs` selects one part. Throws, deadlocks/timeouts and collisions fail it; other audits are reported separately while city triage is open. `.github/workflows/soak.yml` runs the eight shards, eight more over the other eight maps (`other-maps`: Mount Pleasant, Montréal, Ottawa, Québec City, Halifax, Winnipeg, Edmonton and Saskatoon, seeds 1 and 2, with the covering rows on Mount Pleasant) and four parking/night suites weekly and manually, report-only, on GitHub-hosted runners; its `Soak summary` job (`scripts/soak_summary.py`) lists each leg's failed routes in the run summary and as warning annotations, since the run itself stays green, and keeps the same verdicts as JSON (`--json`, format `jev-soak-summary/1`) in a `soak-summary` artifact for 90 days, so weekly soaks can be compared. The summary also counts the failure reasons over all legs (each failing route counts a reason once, harness errors apart), and the JSON gives them per leg and in all. Runs are stored by `server.py` under `data/runs/`, which is gitignored, so a baseline has to be added with `git add -f`. Model recordings (`static/js/brain/recording.js`: `bench_node.mjs --record PATH` / `--replay PATH`, `window.__bench.run({ record | replay })`, the `tape` option of `runScenario` and `evaluateChallenge`, lockstep only) wrap a model brain's `transport` and are saved under `data/recordings/`, which is committed; with no tape every result is exactly as before.
 
 ## Drive workers
 
@@ -369,10 +386,10 @@ reports stopped at the same route; the coverage's `stopped` field gives each sto
 
 ### Hard city slice
 
-[Hard city v1](../../data/suites/hard-city-v1.json) selects five tuned Kitsilano seed-1
+[Hard city v2](../../data/suites/hard-city-v2.json) selects five tuned Kitsilano seed-1
 drives that previously exposed difficult conditions. It pins the full generated route set and map
 fingerprints as well as the selected IDs, weather, local Monday clock and parking settings. It has
-its own report and benchmark check.
+its own report and benchmark check. The [previous slice](../../data/suites/hard-city-v1.json) uses the same five conditions with the earlier map and route fingerprints.
 
 | Route | Conditions | Earlier finding |
 | --- | --- | --- |
@@ -391,7 +408,7 @@ node --experimental-default-type=module scripts/soak.mjs --port 8331 --mode hard
 The runner exits nonzero on any failed verdict or fingerprint mismatch and preserves the
 per-leg results or harness error in the report. Benchmark CI publishes the report as the
 `hard-city` artifact and adds the slice's Markdown table (`scripts/hard_city_report.mjs --format
-markdown`) to the run summary. Rules passed 5/5 on Node 22.23.5 on 23 November 2026, with elapsed drive
+markdown`) to the run summary. Rules passed 5/5 on the original slice on Node 22.23.5 on 23 November 2026, with elapsed drive
 times of 296.7, 235.2, 275.2, 318.9 and 236.9 seconds in the order above.
 
 ## Publish a Node run
@@ -451,8 +468,11 @@ node --experimental-default-type=module scripts/arena_node.mjs --port 8322 \
 The export pairs each measurement with the drive's original result hash. Put a verified export
 under `data/score-comparisons/` with the recording's base name and regenerate the leaderboard
 with `uv run scripts/build_results.py`. The guarded backfill covers 54 Jev drives and all 62
-Claude Haiku drives. Rules' older report has no model tape; its scores remain unavailable in
-the manual comparison until a run with the shared measurements is published.
+Claude Haiku drives. The older Rules report has no tape to replay, so its drives cannot be
+remeasured. Newer matching runs supply the measurements directly. For example, the guarded
+Rules run published on 7 December 2026 includes `driven-corridor-v1` inputs for `door-zone`.
+The manual report can show that score when the challenge version, map, pack and map
+fingerprint match.
 
 ## Compare repeated model runs
 
@@ -508,30 +528,29 @@ published, so a comparison made on them can still be checked. `--id judgment-v3`
 v3, and `--set data/judgment/v3.json` restricts the separation report to it.
 
 `scripts/build_judgment_set.mjs` writes and checks it. `--check`, which CI runs through
-`scripts/test_separation_report.mjs`, rebuilds the definition from the cached counts, the challenge
-registry and the slice and fails on any difference, without driving. `--write` rebuilds it, taking
-fresh counts from `--from` (`driver_latitude.mjs --json` outputs) and keeping the cached ones.
-`--port PORT --latitude missing` runs the latitude script for every drive and track with no cached
-counts (a new compound drive, say), and `--latitude all` reruns all of them (about two hours of
-single-core time; `--jobs N` runs them in parallel). A changed seed, map or authored version makes
-the build fail until that drive is measured again. A new compound drive joins every set, so rebuild
-all three. On Boat:
+`scripts/test_separation_report.mjs`, rebuilds the definition from the cached counts, the v5
+arena, the compound registry and hard-city-v1 and fails on any difference, without driving.
 
-```sh
-JEV_BOAT_IDLE=600 scripts/boat-check.sh -- "(PORT=8404 uv run --locked server.py >/dev/null 2>&1 9>&- &) && for set in judgment-v1 judgment-v2 judgment-v3; do node --experimental-default-type=module scripts/build_judgment_set.mjs --id \$set --port 8404 --latitude missing --jobs 4 --write --source $(git rev-parse HEAD) || exit 1; done"
-id=$(cat "$(git rev-parse --path-format=absolute --git-path boat-check)/sandbox-${JEV_BOAT_SLOT:-main}")
-boat scp "$id":jev_fsd/data/judgment/v1.json data/judgment/
-boat scp "$id":jev_fsd/data/judgment/v2.json data/judgment/
-boat scp "$id":jev_fsd/data/judgment/v3.json data/judgment/
-```
+To repeat an original sweep, use the checkout recorded with that set. All three sets require
+v5 inputs, including pack v6. The active suite uses pack v7, so measurements from this checkout
+cannot fill gaps in those sets. On a matching checkout, `--port PORT --latitude missing` measures
+uncached drives and tracks, including any new compound drive in the registry. `--latitude all`
+repeats the sweep. `--write` combines fresh counts from `--from` (`driver_latitude.mjs --json`
+outputs) with the cached counts. The builder rejects any change of map fingerprint, seed or
+authored version, including version 2 of *Bridges freeze first*. For an older sweep without a
+fingerprint or drive identity, check its original inputs against v5 before supplying `--source SHA`.
 
 `scripts/separation_report.mjs` reads saved arena or benchmark reports and model recordings of
 several drivers (files or directories) and keeps only their drives that are set members on the
 set's track. It refuses one file listed twice, a report beside its own tape (one run) and runs of
 two numbered suite versions; a deterministic driver's identical repeats count as separate runs. It
-leaves out, with the reason, held-out runs, runs on the other
-track and drives authored differently. The k-th repeat of a driver takes each member's k-th run in
-the order given. For each driver it gives the pass count and score (`bench/scores.js`) over its
+leaves out held-out runs, runs on the other track and drives authored differently, and explains why.
+Numbered reports and the target suite on a recording must agree with the set's authored suite.
+For arena maps pinned by the set, the manifest or recording header must give the same fingerprint,
+including for custom runs and compound drives. A pack version recorded on a drive or in the
+benchmark configuration must match the version for that map in the manifest when both are present.
+The k-th repeat of a driver takes each member's k-th run in the order given. For each driver it
+gives the pass count and score (`bench/scores.js`) over its
 repeats, flags per 1,000 decisions, emergency brakes and fallbacks. For each pair it gives both
 ranges on the members both drove, the gap between them and whether they overlap; a pair is
 separated when the leader's fewest passes exceed the other's most by at least `--check-margin`
@@ -583,9 +602,10 @@ node --experimental-default-type=module scripts/run_spread.mjs --markdown repeat
 `bench_repeat.mjs` runs `bench_node.mjs` once per repeat, with the options after `--`, and saves
 `repeat-1.json`, `repeat-2.json` and so on. `--resume` skips repeats that are already complete, so an
 interrupted paid study does not pay twice. It continues only a study driven with the same options.
-Held-out routes are not repeated. `--until-varied` stops as soon as a drive's verdict has changed
-between repeats, and `--max-cost USD` starts no repeat that would take the total past that amount.
-`--dry-run` prints the commands.
+Held-out routes are not repeated. `--until-varied` stops when a drive's verdict changes.
+`--max-cost USD` estimates the next repeat from the mean cost of completed repeats and stops
+if the projected total would exceed the allowance. The first paid repeat has no estimate and
+needs a positive allowance. The server enforces the hard spending cap. `--dry-run` prints the commands.
 
 `run_spread.mjs` reports the repeats: the range of passes and scores, the pass rate with its 95%
 interval, the drives whose verdict varied or that always failed, and repeats that played out
@@ -698,7 +718,9 @@ to interpret historical results.
 
 ## Suite versions
 
-Suite [v5](../../data/suites/v5.json) is the active suite and defines the 1.0 test in three parts. [v1](../../data/suites/v1.json), [v2](../../data/suites/v2.json), [v3](../../data/suites/v3.json) and [v4](../../data/suites/v4.json) pin the same drives, routes and maps. `v2` exists because the [lane-join parity fix](../validation/lane-join-parity-2026-11-26.md) (27 November 2026) changed the traffic the car meets at traffic circles, and with it results under `v1`'s conditions; `v3` exists because [eight city traffic and emergency fixes](../validation/city-traffic-faults-2026-12-05.md) (5 December 2026) changed results under `v2`'s conditions; `v4` exists because [the other-maps soak fixes](../validation/other-maps-soak-2026-12-06.md) (6 December 2026) changed results under `v3`'s conditions; `v5` exists because [a third round of city fixes](../validation/city-faults-round-3-2026-12-07.md) (7 December 2026) changed results under `v4`'s conditions. Results from different versions are never compared with each other.
+Suite [v6](../../data/suites/v6.json) is the active suite and defines the 1.0 test in three parts. It keeps the roster and seeds from [v5](../../data/suites/v5.json). In version 2 of *Bridges freeze first*, stopping before the far end of the bridge no longer clears the queue. The corrected route planner changes the route fingerprints. Revised traffic placement, clearance and braking also change drive outcomes. Pack v7 invalidates stale imports. The 12 bundled maps retain their recorded geometry and build times, with the new pack version in their fingerprints. The three published judgment sets remain on v5 and hard-city-v1.
+
+The earlier suites [v1](../../data/suites/v1.json), [v2](../../data/suites/v2.json), [v3](../../data/suites/v3.json) and [v4](../../data/suites/v4.json) pin the same drives, routes and maps. `v2` exists because the [lane-join parity fix](../validation/lane-join-parity-2026-11-26.md) (27 November 2026) changed the traffic the car meets at traffic circles, and with it results under `v1`'s conditions; `v3` exists because [eight city traffic and emergency fixes](../validation/city-traffic-faults-2026-12-05.md) (5 December 2026) changed results under `v2`'s conditions; `v4` exists because [the other-maps soak fixes](../validation/other-maps-soak-2026-12-06.md) (6 December 2026) changed results under `v3`'s conditions; `v5` exists because [a third round of city fixes](../validation/city-faults-round-3-2026-12-07.md) (7 December 2026) changed results under `v4`'s conditions. Results from different versions are never compared with each other.
 
 - The 60 authored challenges and two road tests on the lockstep clock, with their recorded seeds, authored versions and map fingerprints. Guarded and open are separate tracks.
 - Kitsilano city, with 12 routes from seed 1, 40 traffic cars and the lockstep clock. Dry, fog, rain and snow are separate weather legs. The definition pins the generated route fingerprint.
@@ -863,8 +885,9 @@ LAST_WEEK.json THIS_WEEK.json` prints that comparison for two saved `--json` sum
 `--comparison-json FILE` keeps it as `jev-soak-comparison/1`. `--fail-on-audit` makes every
 recorded drive verdict count, and `--require-count` checks the requested number
 of routes completed. `--fail-fast` finishes the report after the first failed
-configuration and lists IDs still queued. The scheduled soak retains its usual
-policies.
+configuration and lists IDs still queued. The weekly soak is report-only.
+It counts the routes returned and can report a clean leg even if the generator
+found fewer routes than requested. Use `--require-count` when you need the full sample.
 
 Use [weekly city soak history](../validation/next-thousand/soak.md) on raw `soak-0` through
 `soak-7` artifacts to compare multiple weeks, identify missing routes and find recurring failures

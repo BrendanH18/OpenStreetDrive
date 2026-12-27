@@ -47,3 +47,7 @@ export function installAmber(world, scenario) {
   world.challenge.triggered = true;
   world.challenge.at = [inter.x, inter.y];
 }
+
+export function install(world, _fleet, _challenge, scenario) {
+  installAmber(world, scenario);
+}

@@ -14,7 +14,7 @@ import hashlib
 import json
 import threading
 from collections import deque
-from typing import Iterable, Optional
+from typing import Iterable, Mapping, Optional
 
 # Smaller replies are sent as they are: gzip would add more latency than it saves bytes.
 MIN_GZIP_BYTES = 1024
@@ -221,8 +221,6 @@ class RequestStats:
 
 
 def _percentile(sorted_values: list, q: float) -> float:
-    if len(sorted_values) == 1:
-        return sorted_values[0]
     pos = (len(sorted_values) - 1) * q
     low = int(pos)
     high = min(len(sorted_values) - 1, low + 1)
@@ -236,15 +234,20 @@ def describe(handler) -> str:
     return " ".join(doc.split("\n\n", 1)[0].split())
 
 
-def api_index(routes: dict, version: str) -> dict:
-    """Every API endpoint with its methods and what it does, for `GET /api`."""
-    by_path: dict = {}
+def api_routes_by_path(routes: Mapping) -> dict[str, dict]:
+    by_path: dict[str, dict] = {}
     for (method, path), handler in routes.items():
         item = by_path.setdefault(path, {"path": path, "methods": [], "about": ""})
         item["methods"].append(method)
         if method == "GET":
             item["methods"].append("HEAD")
         item["about"] = item["about"] or describe(handler)
+    return by_path
+
+
+def api_index(routes: dict, version: str) -> dict:
+    """Every API endpoint with its methods and what it does, for `GET /api`."""
+    by_path = api_routes_by_path(routes)
     return {"version": version, "endpoints": [by_path[path] for path in sorted(by_path)]}
 
 

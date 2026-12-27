@@ -1,29 +1,18 @@
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { fails as expect, SCRIPTS, submissionCli as run } from "./check_support.mjs";
 import { publishedDrives } from "./driver_comparison.mjs";
 import { readRecordingJson } from "./recording_artifacts.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "jev-outside-driver-"));
-const run = (script, ...args) => {
-  const run = spawnSync(
-    process.execPath,
-    ["--experimental-default-type=module", fileURLToPath(new URL(script, import.meta.url)), ...args],
-    { encoding: "utf8", timeout: 5000 },
-  );
-  if (run.error) throw run.error;
-  return run;
-};
 const check = (...args) => run("check_driver.mjs", ...args);
 const arena = (...args) => run("arena_node.mjs", ...args);
 const latitude = (...args) => run("driver_latitude.mjs", ...args);
-const expect = (result, diagnostic) => {
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, diagnostic);
-};
 
 try {
   const path = join(dir, "new-driver.mjs");
@@ -85,11 +74,10 @@ try {
   const committed = fileURLToPath(new URL("../data/recordings/jev-open-2026-11-20.json.gz", import.meta.url));
   const info = arena("--tape-info", "--replay", committed);
   assert.equal(info.status, 0, info.stderr);
-  assert.equal(JSON.parse(info.stdout).track, "open");
-  assert.equal(JSON.parse(info.stdout).planned, 62);
   const tapeInfo = JSON.parse(info.stdout);
+  assertFields(tapeInfo, { track: "open", planned: 62 });
   assert.equal(tapeInfo.remaining_ids.length, tapeInfo.planned - tapeInfo.drives);
-  assert.ok(JSON.parse(info.stdout).answers > 0);
+  assert.ok(tapeInfo.answers > 0);
   const partialTape = readRecordingJson(committed);
   const omitted = partialTape.header.arena.ids.slice(-2);
   for (const id of omitted) {
@@ -97,10 +85,35 @@ try {
     delete partialTape.drives[id];
   }
   const partialPath = join(dir, "partial-arena-tape.json");
+  const [id] = Object.keys(partialTape.results);
+  const failure = "x".repeat(2 << 20);
+  Object.assign(partialTape.results[id], { pass: false, failures: [failure] });
   writeFileSync(partialPath, JSON.stringify(partialTape));
-  const inspection = arena("--tape-info", "--replay", partialPath);
-  assert.equal(inspection.status, 0, inspection.stderr);
-  assert.deepEqual(JSON.parse(inspection.stdout).remaining_ids, omitted);
+  // Hold up the reader mid-write so a successful exit must still flush the whole JSON document.
+  const inspection = spawn(
+    process.execPath,
+    [
+      "--experimental-default-type=module",
+      join(SCRIPTS, "arena_node.mjs"),
+      "--tape-info",
+      "--tape-drives",
+      "--replay",
+      partialPath,
+    ],
+    { timeout: 5000, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  const chunks = [];
+  inspection.stdout.once("data", () => {
+    inspection.stdout.pause();
+    setTimeout(() => inspection.stdout.resume(), 50);
+  });
+  inspection.stdout.on("data", (chunk) => chunks.push(chunk));
+  const [status] = await once(inspection, "close");
+  assert.equal(status, 0);
+  const inspected = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  assert.deepEqual(inspected.remaining_ids, omitted);
+  assert.equal(inspected.per_drive.length, Object.keys(partialTape.results).length);
+  assert.ok(inspected.per_drive.find((row) => row.challenge === id).failures[0] === failure);
   const matches = arena("--list", "--set", "compound", "--query", "kitsilano west 4th", "--list-format", "ids");
   assert.equal(matches.status, 0, matches.stderr);
   assert.equal(matches.stdout, "rush-hour\n");
@@ -166,4 +179,3 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
-console.log("Outside-driver CLI, published conditions and scaffold checks passed.");

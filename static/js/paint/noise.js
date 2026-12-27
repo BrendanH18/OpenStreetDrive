@@ -8,6 +8,18 @@ export function hash(x, y, seed) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+// The tree and yard atlases mix their seed differently from the tiled surfaces.
+export function atlasHash(x, y, seed) {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+export function atlasSequence(seed) {
+  let n = 0;
+  return () => atlasHash(++n, seed, 977);
+}
+
 // Tileable value noise; x, y in cells, wraps every `period` cells (across) and `periodY` (down).
 export function valueNoise(x, y, period, seed, periodY = period) {
   const xi = Math.floor(x),

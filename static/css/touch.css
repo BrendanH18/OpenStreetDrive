@@ -29,8 +29,6 @@ body.touch-driving #hud[data-settings="open"] { z-index: var(--z-drawer); }
   grid-template: "signals quick" var(--action-row) "steer pedals" var(--thumb-row) / minmax(0, 1fr) auto;
   pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
 }
-/* (`hidden` must win over the display above) */
-.touch-controls[hidden] { display: none; }
 .touch-controls > * { opacity: var(--touch-opacity, 1); }
 .touch-controls :is(.touch-steer, button) {
   pointer-events: auto; box-sizing: border-box; color: var(--text); background: var(--ground); border: 1px solid var(--line);
@@ -156,7 +154,6 @@ body.touch-driving:has(.touch-controls[data-tray="open"]) .cluster-mode { visibi
 }
 @media (min-width: 541px) and (max-height: 500px) {
   body.touch-driving .first-hint:not(.done) { display: grid; grid-template-columns: minmax(0, 270px) auto; gap: 0 14px; align-items: center; max-width: none; padding: 9px 8px 9px 16px; }
-  body.touch-driving .first-hint[hidden] { display: none; }
   body.touch-driving .first-hint-text { font-size: 14px; line-height: 1.4; }
   body.touch-driving .first-hint-actions { margin: 0; }
   body.touch-driving .first-hint-count { display: none; }
@@ -172,8 +169,6 @@ body.ui-scaled.touch-driving .first-hint :is(.first-hint-count, .first-hint-skip
 }
 @media (min-width: 541px) and (max-height: 500px) {
   body.ui-scaled.touch-driving .first-hint:not(.done) { grid-template-columns: minmax(0, 380px) auto; }
-}
-@media (min-width: 541px) and (max-height: 500px) {
   body.ui-scaled.touch-driving:has(.touch-controls[data-tray="open"], .first-hint:not([hidden])) .badge { visibility: hidden; }
 }
 /* (the trip card ends above the buttons, and scrolls if a road test's words need more) */
@@ -301,7 +296,6 @@ body.touch-driving #hud[data-tools="closed"] #trip-panel, body.touch-driving #hu
   #hud[data-tools="open"] .trip-more .chip-button { font-size: 13px; background: var(--fill); }
   #hud[data-tools="open"] .orbit-actions .chip-button { flex: 1; min-width: 48px; }
   #hud[data-tools="open"] #compact-finish { display: block; min-height: 50px; }
-  #hud[data-tools="open"] #compact-finish[hidden] { display: none; }
   .llm-menu button { min-height: 44px; }
   [data-dragging="true"] { transition: none; animation: none !important; }
 }
@@ -309,15 +303,18 @@ body.touch-driving #hud[data-tools="closed"] #trip-panel, body.touch-driving #hu
 @media (min-width: 541px) and (max-width: 1100px) and (max-height: 500px) {
   #hud[data-tools="open"] .drive-controls, #hud[data-insights="open"] .insights, .hud .hud-top-right[data-map-view="overview"] {
     left: auto; right: max(8px, env(safe-area-inset-right, 0px)); width: min(440px, 56vw); margin: 0;
-    max-height: calc((100dvh - 8px) / var(--hud-text, 1)); border-width: 1px 1px 0;
+    --sheet-height: calc((100dvh - 8px) / var(--hud-text, 1));
+    max-height: var(--sheet-height); border-width: 1px 1px 0;
   }
   .hud .hud-top-right[data-map-view="overview"] {
     width: min(660px, 78vw, 96vw / var(--hud-text, 1)); max-width: none; display: grid; gap: 6px 12px; grid-auto-rows: max-content;
-    grid-template-columns: minmax(0, min(62%, calc((100dvh - 90px) / var(--hud-text, 1) * var(--overview-ratio, 1)))) minmax(0, 1fr);
+    grid-template-columns: fit-content(62%) minmax(0, 1fr);
   }
+  /* The canvas knows the neighbourhood's shape. Its width sizes the first track. */
+  .hud-top-right[data-map-view="overview"] #minimap { width: calc(max(100px, var(--sheet-height) - 82px) * var(--overview-ratio)); max-width: 100%; }
   .hud-top-right[data-map-view="overview"] > * { grid-column: 2; min-width: 0; }
   .hud-top-right[data-map-view="overview"] .map-head { grid-column: 1 / -1; }
-  .hud-top-right[data-map-view="overview"] .minimap-picker { grid-column: 1; grid-row: 2 / span 4; align-self: start; margin: 0; }
+  .hud-top-right[data-map-view="overview"] .minimap-picker { grid-column: 1; grid-row: 2 / span 4; align-self: start; width: auto; margin: 0; }
   /* (the clock and the timeline share the first rows with the ways on, so the car stays in view) */
   #hud[data-replay="controls"] .replay-controls { grid-template: "now more" auto "line line" auto "main main" auto / minmax(0, 1fr) auto; gap: 0 10px; }
   #hud[data-replay="controls"] .replay-now { grid-area: now; padding: 0; }

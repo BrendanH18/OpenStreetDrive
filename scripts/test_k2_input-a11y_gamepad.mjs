@@ -1,16 +1,9 @@
-// Gamepad additions (static/js/ui/gamepad.js, focus-nav.js): pad families and their button names,
-// remappable buttons with swaps, the stick clicks, swapped triggers, rumble strength, slide rumble,
-// the camera stick's inversion and speed, wheels left to the wheel source, tab switching in dialogs
-// and the raw axes for the controls test.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_gamepad.mjs
 import assert from "node:assert/strict";
+import { button, pad as standardPad } from "./gamepad_fixtures.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 
-const store = new Map();
-globalThis.localStorage = {
-  getItem: (k) => (store.has(k) ? store.get(k) : null),
-  setItem: (k, v) => store.set(k, String(v)),
-  removeItem: (k) => store.delete(k),
-};
+globalThis.localStorage = memory();
+const { map: store } = globalThis.localStorage;
 store.set("jev-gamepad-rumble", "bogus");
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -40,25 +33,8 @@ const {
 const { switchTab } = await import("../static/js/ui/focus-nav.js");
 const { isWheel } = await import("../static/js/ui/wheel.js");
 
-const button = (value = 0) => ({ value, pressed: value >= 0.5 });
-function pad({
-  axes = [0, 0, 0, 0],
-  buttons = {},
-  id = "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
-  index = 0,
-  mapping = "standard",
-  extra = {},
-} = {}) {
-  return {
-    id,
-    index,
-    mapping,
-    connected: true,
-    axes,
-    buttons: Array.from({ length: 17 }, (_, i) => buttons[i] ?? button(0)),
-    ...extra,
-  };
-}
+const pad = (options) =>
+  standardPad({ id: "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)", ...options });
 
 // Families from the browser's id, and their names for each button position.
 assert.equal(padFamily(pad()), "xbox");
@@ -96,11 +72,24 @@ assert.ok(
 );
 assert.deepEqual(validateButtonActions({}).errors, []);
 assert.equal(validateButtonActions({}).actions[BUTTON.Y], "autopilot", "missing buttons keep their defaults");
-for (const bad of [null, [], "x", { [BUTTON.Y]: "fly" }, { [BUTTON.A]: "horn" }, { [BUTTON.X]: "horn" }]) {
+const duplicateHorn = { [BUTTON.X]: ["horn"] };
+for (const bad of [
+  null,
+  [],
+  "x",
+  { [BUTTON.Y]: "fly" },
+  { [BUTTON.A]: "horn" },
+  { [BUTTON.X]: "horn" },
+  duplicateHorn,
+  { "02": "none" },
+  { "2.0": "none" },
+  { " 2": "none" },
+]) {
   const result = validateButtonActions(bad);
   assert.ok(result.errors.length > 0, `${JSON.stringify(bad)} is refused`);
-  assert.equal(result.actions[BUTTON.B], "horn", "and the defaults stand");
+  assert.deepEqual(result.actions, BUTTON_ACTIONS, "and the defaults stand");
 }
+assert.equal(assignButton(BUTTON_ACTIONS, BUTTON.X, ["horn"]), BUTTON_ACTIONS);
 const swapped = assignButton(validateButtonActions({}).actions, BUTTON.X, "horn");
 assert.equal(swapped[BUTTON.X], "horn");
 assert.equal(swapped[BUTTON.B], "camera", "B takes X's old action");
@@ -128,24 +117,41 @@ tap(BUTTON.B);
 tap(BUTTON.LS);
 tap(BUTTON.RS);
 assert.deepEqual(fired, ["horn", "camera", "status", "recenter"]);
-assert.equal(input.setButtonActions({ [BUTTON.Y]: "bogus" }), false, "an invalid table keeps the defaults");
+assert.equal(input.setButtonActions(duplicateHorn), false, "an invalid table restores the defaults");
 tap(BUTTON.X);
-assert.equal(fired.at(-1), "camera");
+tap(BUTTON.B);
+assert.deepEqual(fired.slice(4), ["camera", "horn"]);
 assert.equal(input.family(), "xbox");
 assert.deepEqual(input.raw().axes, [0, 0, 0, 0]);
-// The controls test reads the pad afresh (it is open while the drive is blocked): full right stick.
-pads = [pad({ axes: [1, 0, 0, 0] })];
+// Preview reads live controls. Raw axes must follow the active pad on the first poll of each change.
+pads = [pad({ axes: [1, 0, 0, 0] }), pad({ index: 1, axes: [-1, 0, 0.5, 0] })];
 assert.equal(input.preview().steer, 1);
-pads = [pad()];
-assert.equal(new GamepadInput({ getPads: () => [] }).preview(), null, "no pad, nothing to preview");
+input.poll();
+assert.deepEqual(input.raw().axes, [1, 0, 0, 0]);
+pads[1].buttons[BUTTON.B] = button(1);
+input.poll();
+assert.deepEqual(input.raw().axes, [-1, 0, 0.5, 0]);
+assert.equal(input.preview().steer, -1);
+pads = [];
+input.poll();
+assert.equal(input.raw(), null);
+assert.equal(input.preview(), null);
+pads = [pad({ axes: [1, 0, 0, -1] })];
+input.poll();
+assert.deepEqual(input.raw().axes, [1, 0, 0, -1]);
+assert.equal(input.preview().steer, 1);
 
 // Swapped triggers: LT accelerates, RT brakes.
-const both = pad({ buttons: { [BUTTON.RT]: button(0.8), [BUTTON.LT]: button(0.3) } });
-const standard = readPad(both);
+const pedals = (lt, rt) => {
+  const { throttle, brake } = readPad(pad({ buttons: { [BUTTON.LT]: button(lt), [BUTTON.RT]: button(rt) } }));
+  return [throttle, brake];
+};
+const [go, stop] = pedals(0.3, 0.8);
+assert.ok(go > stop && stop > 0);
 setPedalLayout("swapped");
-const flipped = readPad(both);
-assert.ok(flipped.throttle < standard.throttle && flipped.brake > standard.brake);
-assert.equal(Math.round(flipped.brake * 100), Math.round(standard.throttle * 100));
+assert.deepEqual(pedals(0.3, 0.8), [stop, go]);
+assert.deepEqual(pedals(0.3, 0), [stop, 0]);
+assert.deepEqual(pedals(0, 0.8), [0, go]);
 assert.match(connectMessage(pad()), /LT go, RT brake/);
 assert.equal(setPedalLayout("sideways"), "swapped", "an unknown layout is refused");
 setPedalLayout("standard");
@@ -179,8 +185,13 @@ assert.equal(effects.length, count + 2);
 // The camera stick: inverted vertical and its speed.
 const look = pad({ axes: [0, 0, 1, 1] });
 const plain = lookDelta(look, 0.05);
+const vertical = pad({ axes: [0, 0, 0, 1] });
+const down = lookDelta(vertical, 0.05);
+assert.ok(down.dy > 0);
+assert.equal(down.dx, 0);
 setLookInvert(true);
-assert.ok(lookDelta(look, 0.05).dy === -plain.dy && lookDelta(look, 0.05).dx === plain.dx);
+assert.deepEqual(lookDelta(vertical, 0.05), { dx: 0, dy: -down.dy });
+assert.deepEqual(lookDelta(look, 0.05), { dx: plain.dx, dy: -plain.dy });
 setLookInvert(false);
 setLookSpeed("fast");
 assert.ok(Math.abs(lookDelta(look, 0.05).dx - plain.dx * 1.8) < 1e-9);
@@ -217,5 +228,4 @@ assert.equal(switchTab(root, -1).name, "world");
 assert.deepEqual(clicks, ["agents", "world"]);
 assert.equal(switchTab({ querySelector: () => null }, 1), null, "no tab list, no switch");
 
-console.log("Pad families and names, button remapping, stick clicks, triggers, rumble, look, wheels and tabs passed.");
 process.exit(0);

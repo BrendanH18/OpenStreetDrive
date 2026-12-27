@@ -9,13 +9,21 @@
 // cannot.
 // (On the challenge's `street`, where it has a block long enough.)
 import { pointAt, headingAt } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { Pedestrian } from "../../sim/pedestrians.js";
+import { CAR } from "../../sim/vehicle.js";
 import { curbOffset } from "../../sim/roadside.js";
 import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
 import { QUIET, STEP_OUT_M } from "../../sim/hidden-hazards.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import {
+  frontWithin,
+  laneScenario,
+  parkCar,
+  pick,
+  placeWalker,
+  preferStreet,
+  releasePedestrian,
+  stepAuthored,
+} from "./shared/kit.js";
 
 export const challenge = {
   id: "step-out",
@@ -76,9 +84,7 @@ function stepOutSites(map, street) {
     sites.sort((x, y) => String(x.stepOut.edge).localeCompare(String(y.stepOut.edge)));
     stepSiteCache.set(map, sites);
   }
-  const sites = stepSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(stepSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>
@@ -105,45 +111,22 @@ function placeStepOut(world, { edge, at }, seed) {
   for (let rear = at + STEP_GAP_M / 2; rear + CAR.length <= at + STEP_ROW_M[1]; rear += step) rears.push(rear);
   for (let rear = at - STEP_GAP_M / 2 - CAR.length; rear >= at - STEP_ROW_M[0]; rear -= step) rears.push(rear);
   for (const [i, rear] of rears.sort((x, y) => x - y).entries()) {
-    const s = rear + CAR.rearOverhang,
-      p = pointAt(e.pts, e.cum, s),
-      h = headingAt(e.pts, e.cum, s);
-    const car = new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0);
-    Object.assign(car, {
-      id: `challenge_parked_${i + 1}`,
-      color: colors[i % colors.length],
-      style: [2, 0, 4, 1, 5, 3][i % 6],
-      curb: "right",
-      edge,
-      stay: true,
-    });
-    world.parked.add(car);
+    parkCar(world, e, rear + CAR.rearOverhang, lat, i + 1, colors[i % colors.length], [2, 0, 4, 1, 5, 3][i % 6]);
   }
   const p = pointAt(e.pts, e.cum, at),
     h = headingAt(e.pts, e.cum, at);
   const off = (right) => [p[0] + Math.sin(h) * right, p[1] - Math.cos(h) * right];
   const from = off(lat - CAR.width / 2 + STEP_HIDE_M),
     to = off(e.asphalt[0] - 0.4);
-  const ped = new Pedestrian({
+  const pedestrianId = placeWalker(world, from, to, h + Math.PI / 2, {
     id: "challenge_child",
-    x: from[0],
-    y: from[1],
-    psi: h + Math.PI / 2,
-    v: 0,
     speed: STEP_MPS,
     child: true,
     dart: true,
     stepOut: true,
-    path: [{ p: to, cross: { node: null, from, to, jaywalk: true } }],
-    crossing: null,
-    waiting: 0,
-    phase: 0,
     look: Math.floor(random() * 1e6),
-    at: null,
   });
-  ped.frozen = 1e6;
-  world.crowd.list.push(ped);
-  return { pedestrianId: ped.id, at: from };
+  return { pedestrianId, at: from };
 }
 
 export function install(world, _fleet, challenge, scenario) {

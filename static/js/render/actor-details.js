@@ -21,6 +21,11 @@ export function mirroredDetails(build) {
   return [-1, 1].flatMap(build);
 }
 
+// A sign printed on both sides, with the lettering reading left to right from either approach.
+export function printedFaces(face) {
+  return mergeGeometries([face, face.clone().rotateY(Math.PI)]);
+}
+
 // The wash of a flashing beacon on the road round a vehicle (render-only): an additive ground glow,
 // `length` by `width` centred `x` along it, with a material of its own so each vehicle's flashes on
 // its own. It sits on the vehicle's root, below its suspension, so it stays flat on the road.
@@ -51,25 +56,21 @@ export function syncBeaconSpill(spill, color, lightsOn = 0) {
   if (color != null) spill.material.color.setHex(color);
 }
 
+export const turnLens = () =>
+  new THREE.MeshStandardMaterial({ color: 0xb06a12, emissive: 0xff9a1a, emissiveIntensity: 0, roughness: 0.3 });
+
 // Amber turn indicators at the corners of a vehicle, for syncAmberLenses (actor-motion.js): a lens
 // at each `x` (its front and its back) on both sides, `z` out from the centre line, `y` up, each with
 // a material of its own so it blinks on its own vehicle.
 export function addTurnLenses(body, xs, y, z) {
-  const lenses = [];
-  for (const [side, sign] of [
-    ["left", -1],
-    ["right", 1],
-  ])
-    for (const x of xs) {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.05, 0.12, 0.16).translate(x, y, sign * z),
-        new THREE.MeshStandardMaterial({ color: 0xb06a12, emissive: 0xff9a1a, emissiveIntensity: 0, roughness: 0.3 }),
-      );
+  return mirroredDetails((sign) =>
+    Array.from(xs, (x) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.16).translate(x, y, sign * z), turnLens());
       mesh.name = "turn-indicator";
       body.add(mesh);
-      lenses.push({ mesh, side });
-    }
-  return lenses;
+      return { mesh, side: sign < 0 ? "left" : "right" };
+    }),
+  );
 }
 
 // The colour the road takes from the lit lenses among `lists` (lens meshes with their own emissive
@@ -118,5 +119,4 @@ export function addActorDetails(parent, model, build) {
   mesh.name = "body-details";
   mesh.receiveShadow = true;
   parent.add(mesh);
-  return mesh;
 }

@@ -2,23 +2,20 @@
 // release is cut each month). It parses the file into sections and entries, checks its structure,
 // answers what is unreleased and whether a release is due, says whether a change needs a line, and
 // prints the file with Unreleased cut into a release.
-//
-//   node scripts/changelog.mjs --check                 # structure, order, dates, duplicates, version
-//   node scripts/changelog.mjs --list                  # every section with its entry count
-//   node scripts/changelog.mjs --unreleased            # the entries waiting for a release
-//   node scripts/changelog.mjs --notes 0.4.0           # one release's notes (a GitHub release body)
-//   node scripts/changelog.mjs --since 0.3.0           # everything newer than a release
-//   node scripts/changelog.mjs --find "bus lane"       # which release shipped an entry
-//   node scripts/changelog.mjs --stats                 # entries and days between releases
-//   node scripts/changelog.mjs --next minor            # the next version number
-//   node scripts/changelog.mjs --due                   # is the monthly release due?
-//   node scripts/changelog.mjs --pr-line --base main   # does this change need a line, and has it one?
-//   node scripts/changelog.mjs --cut 0.5.0 [--write]   # the file with Unreleased cut into 0.5.0
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { annotate, isMain, parseOptions, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import {
+  annotate,
+  checkFiles,
+  isMain,
+  parseOptions,
+  runCliSync,
+  showHelp,
+  wholeNumber,
+  writeArtifact,
+} from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/changelog.mjs MODE [options]
 Modes (one):
@@ -147,7 +144,7 @@ export function parseChangelog(text) {
       entry = null;
       return;
     }
-    if (/^- /.test(raw)) {
+    if (/^-(?:\s|$)/.test(raw)) {
       entry = { line, text: raw.slice(2), group };
       section.entries.push(entry);
       return;
@@ -159,7 +156,14 @@ export function parseChangelog(text) {
     if (entry) entry.text += `\n${raw}`;
     else section.intro.push({ line, text: raw });
   });
-  return { title, sections, stray, lines: lines.length };
+  const emptyEntries = [];
+  for (const s of sections)
+    s.entries = s.entries.filter((e) => {
+      if (e.text.trim()) return true;
+      emptyEntries.push(e.line);
+      return false;
+    });
+  return { title, sections, stray, emptyEntries, lines: lines.length };
 }
 
 const normal = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -173,6 +177,7 @@ export function checkChangelog(text, { version, today } = {}) {
   if (log.title?.text !== "Changelog" || log.title.line !== 1)
     add(log.title?.line ?? 1, "title", "the first line is `# Changelog`");
   for (const s of log.stray) add(s.line, "stray", "text before the first section belongs under a `## ` heading");
+  for (const line of log.emptyEntries) add(line, "empty-entry", "a changelog entry needs text after the bullet");
   const unreleased = log.sections.filter((s) => s.name === "Unreleased");
   if (!unreleased.length) add(1, "unreleased", "there is no `## Unreleased` section for the next pull request's line");
   else if (log.sections[0] !== unreleased[0])
@@ -222,7 +227,9 @@ export function checkChangelog(text, { version, today } = {}) {
       if (first) add(e.line, "duplicate-entry", `this entry repeats the one on line ${first.line} (${first.section})`);
       else texts.set(key, { line: e.line, section: s.name });
     }
-  if (version !== undefined && releases.length && releases[0].version !== version)
+  if (version === null)
+    add(releases[0]?.line ?? 1, "version", "cannot read a static version from pyproject.toml's [project] table");
+  else if (version !== undefined && releases.length && releases[0].version !== version)
     add(
       releases[0].line,
       "version",
@@ -231,10 +238,20 @@ export function checkChangelog(text, { version, today } = {}) {
   return out.sort((a, b) => a.line - b.line || a.code.localeCompare(b.code));
 }
 
-// The version in a pyproject.toml's [project] table, or undefined.
+// No [project] table means no version check. A table without a readable static version returns null.
 export function projectVersion(text) {
-  const table = /^\[project\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-  return /^version\s*=\s*"([^"]+)"/m.exec(table)?.[1];
+  let project = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("[")) {
+      if (project) break;
+      project = /^\[\s*(["']?)project\1\s*\]\s*(?:#.*)?$/.test(line);
+    } else if (project) {
+      const match = /^(["']?)version\1\s*=\s*(["'])([^"']+)\2\s*(?:#.*)?$/.exec(line);
+      if (match) return match[3];
+    }
+  }
+  return project ? null : undefined;
 }
 
 export const releases = (log) => log.sections.filter((s) => s.version);
@@ -291,6 +308,8 @@ export function cutRelease(text, version, day) {
   const pending = unreleasedOf(log);
   if (!pending) throw new Error("There is no Unreleased section to cut.");
   if (!pending.entries.length) throw new Error("Unreleased has no entries; there is nothing to release.");
+  if (log.emptyEntries.some((line) => line > pending.line && line <= pending.end))
+    throw new Error("Unreleased has an empty entry.");
   const newest = releases(log)[0];
   if (newest && compareVersions(version, newest.version) <= 0)
     throw new Error(`${version} does not come after the newest release, ${newest.version}.`);
@@ -328,7 +347,7 @@ export function prLine(changed, text, before) {
     changed: changed.length,
     visible,
     needs_line: visible.length > 0,
-    added: added.map((e) => ({ line: e.line, text: e.text.split("\n")[0] })),
+    added: added.map((e) => ({ line: e.line, text: e.text.trimStart().split("\n")[0] })),
     ok: !visible.length || added.length > 0,
   };
 }
@@ -365,10 +384,7 @@ function main(argv, { stdin = () => readFileSync(0, "utf8") } = {}) {
     [...modes, "file", "today", "date", "days", "base", "changed", "base-url", "json"],
     [...flags, "strict", "write", "github"],
   );
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   const chosen = [...modes, ...flags].filter((name) => args[name] !== undefined);
   if (chosen.length !== 1) throw new Error(`Choose one mode: ${[...flags, ...modes].map((m) => `--${m}`).join(", ")}.`);
   const mode = chosen[0];
@@ -383,9 +399,12 @@ function main(argv, { stdin = () => readFileSync(0, "utf8") } = {}) {
   only("changed", ["pr-line"]);
   only("strict", ["due", "pr-line"]);
   only("base-url", ["notes", "since", "unreleased"]);
-  const file = args.file ?? path.join(REPO, "CHANGELOG.md");
-  const root = args.file ? path.dirname(path.resolve(file)) : REPO;
-  if (!existsSync(file)) throw new Error(`There is no changelog at ${file}.`);
+  const requested = args.file ?? path.join(REPO, "CHANGELOG.md");
+  if (!existsSync(requested)) throw new Error(`There is no changelog at ${requested}.`);
+  const file = realpathSync.native(requested);
+  const root = path.dirname(file);
+  const pyproject = mode === "check" ? path.join(root, "pyproject.toml") : undefined;
+  if (args.json && args.json !== "-") checkFiles({ file, pyproject }, { json: args.json });
   const text = readFileSync(file, "utf8");
   const log = parseChangelog(text);
   const label = path.relative(process.cwd(), file) || file;
@@ -403,7 +422,6 @@ function main(argv, { stdin = () => readFileSync(0, "utf8") } = {}) {
     return found;
   };
   if (mode === "check") {
-    const pyproject = path.join(root, "pyproject.toml");
     const version = existsSync(pyproject) ? projectVersion(readFileSync(pyproject, "utf8")) : undefined;
     const findings = checkChangelog(text, { version, today: todayNumber(args.today) });
     for (const f of findings)
@@ -489,11 +507,11 @@ function main(argv, { stdin = () => readFileSync(0, "utf8") } = {}) {
     } else {
       const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
       try {
-        changed = git("diff", "--name-only", args.base, "--").split("\n").filter(Boolean);
+        changed = git("diff", "--name-only", "-z", args.base, "--").split("\0").filter(Boolean);
       } catch (error) {
         throw new Error(`Cannot compare with ${args.base}: ${String(error.stderr || error.message).trim()}`);
       }
-      const name = path.relative(root, path.resolve(file)).split(path.sep).join("/");
+      const name = path.basename(file);
       try {
         before = git("show", `${args.base}:${name}`);
       } catch {
@@ -534,11 +552,4 @@ function main(argv, { stdin = () => readFileSync(0, "utf8") } = {}) {
   return code;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(`changelog: ${error.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "changelog");

@@ -73,7 +73,7 @@ const STRIP_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "
 const ANNOUNCE_DELAY_MS = 700;
 const DWELL_MS = 200; // arrow keys fetch the map of a neighbourhood once it has been looked at this long
 const TILE = [240, 150];
-const FACT = { roads: "street", signals: "light", stops: "stop sign" };
+const FACT = { signals: "light", stops: "stop sign" };
 
 export class Explorer {
   // `map` is the city outside; `streets` its MapData. `loadMap(id, signal)` fetches another's. `routePlan`
@@ -223,7 +223,7 @@ export class Explorer {
       id: "explorer-maps",
       class: "atlas-tiles",
       role: "group",
-      "aria-label": "Neighbourhoods, west to east",
+      "aria-label": "Neighbourhoods",
       tabindex: -1,
       "aria-keyshortcuts": "ArrowLeft ArrowRight Home End",
       onkeydown: (ev) => this.moveAlong(ev),
@@ -391,13 +391,14 @@ export class Explorer {
   renderAtlas() {
     const { streets } = this.city();
     const entry = this.entry();
+    this.planTrip.disabled = !streets;
     if (streets?.extent) this.atlas.show(this.sourceOf(this.city()));
     else if (Array.isArray(entry?.extent))
       this.atlas.show({ id: entry.id, extent: entry.extent, layers: sketchLayers(entry) });
     const name = entry?.name ?? this.map.label;
     this.atlas.canvas.setAttribute(
       "aria-label",
-      `Map of ${name}. ${this.routePlan ? "Arrow keys go from corner to corner, Enter plans a route there, " : ""}plus and minus zoom.`,
+      `Map of ${name}. ${this.routePlan && streets ? "Arrow keys go from corner to corner, Enter plans a route there, " : ""}plus and minus zoom.`,
     );
     this.layOut();
   }
@@ -420,7 +421,7 @@ export class Explorer {
     return city.source;
   }
 
-  // Its streets, from the page or fetched. Resolves to the city, or null when it is no longer wanted.
+  // Its streets, from the page or fetched.
   async loadStreets(id, signal) {
     const city = this.city(id);
     if (city.streets || !this.loadMap) return city;
@@ -476,7 +477,6 @@ export class Explorer {
     known.textContent = note?.known ?? entry?.description ?? "";
     hard.replaceChildren(...(note ? [h("strong", {}, "The hard part"), note.hard] : []));
     facts.textContent = Object.entries(FACT)
-      .slice(1)
       .map(([key, noun]) => count(entry?.stats?.[key], noun))
       .concat(entry?.area_km2 ? `${entry.area_km2.toFixed(1)} km²` : "")
       .filter(Boolean)
@@ -626,7 +626,6 @@ export class Explorer {
       if (request !== this.mapRequest || request.signal.aborted) return;
       this.mapError = err.message;
     }
-    if (request !== this.mapRequest) return;
     this.mapRequest = null;
     this.mapsLoading = false;
     if (!this.dialog.open) return;
@@ -727,7 +726,6 @@ export class Explorer {
       if (generation !== this.generation || request.signal.aborted || !this.dialog.open) return;
       this.driveError = err.message;
     }
-    if (stale()) return;
     this.driveRequest = null;
     this.loading = false;
     this.renderDrives();
@@ -920,7 +918,8 @@ export class Explorer {
 
   driveRow(d) {
     const { routePlan } = this;
-    const route = routePlan && this.city().streets ? routePlan.build(d.route, this.city().streets) : null;
+    const city = this.city();
+    const route = routePlan && city.streets ? routePlan.build(d.route, city.streets) : null;
     return h(
       "button",
       {
@@ -933,8 +932,7 @@ export class Explorer {
             routePlan.suggest(d);
             return;
           }
-          this.close();
-          this.onDrive(d);
+          return this.setOff({ city, data: d.route, end: d.destination, suggested: d });
         },
       },
       h("strong", {}, d.title),

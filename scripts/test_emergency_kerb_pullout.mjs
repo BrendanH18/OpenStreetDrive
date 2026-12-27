@@ -1,109 +1,21 @@
-// Pulling over for an emergency vehicle beside a car waiting at the kerb to pull out (Toronto city,
-// seed 2, s2-2, Sussex Avenue). A car about to pull out leaves `world.parked` for traffic (sim/npc.js
-// `startPullOut`) while it still stands in its space. The pull-over took that space for free kerb,
-// aimed into it and stopped angled, its nose 1 m behind the waiting car: that car will not pull out
-// with a car stopped so close, and the car would not pull away into it. Both waited for 516 deadlock
-// recoveries. A car waiting at the kerb is parked for the pull-over (`kerbCars`, sim/emergency.js):
-// the plan pulls over only to the edge of the lane beside it, as beside a parked car.
-// node --experimental-default-type=module scripts/test_emergency_kerb_pullout.mjs
+// Toronto s2-2 on Sussex Avenue. A car waiting to pull out occupies the same kerb space as a parked
+// car.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, cumulative } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Route } = await import("../static/js/map/route.js");
-const { Vehicle, AMBULANCE } = await import("../static/js/sim/vehicle.js");
-const { parkedRoom, kerbCars, PULL_INTO_PARKING_M } = await import("../static/js/sim/emergency.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
+import { throughWorld } from "./drive_setup.mjs";
+import { ambulance } from "./emergency_fixtures.mjs";
+import { NpcFleet } from "../static/js/sim/npc.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { parkedRoom, kerbCars, PULL_INTO_PARKING_M } from "../static/js/sim/emergency.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
 
 // A two-way street, one 3.2 m lane each way and parking lanes, the car's lane centre at y = -1.6 and
 // the right parking lane's centre at y = -4.25.
 function street() {
-  const e = {
-    id: "in",
-    from: "w",
-    to: "c",
-    pts: [
-      [-200, 0],
-      [200, 0],
-    ],
-    length: 400,
-    lanes: 1,
-    lane_width: 3.2,
-    lane_offsets: [1.6],
-    asphalt: [-5.3, 5.3],
-    parking: [2.1, 2.1],
-    cls: "residential",
-    limit: 11.1,
-    oneway: false,
-  };
-  const back = {
-    ...e,
-    id: "out",
-    from: "c",
-    to: "w",
-    pts: [
-      [200, 0],
-      [-200, 0],
-    ],
-  };
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-220, -20, 220, 20],
-    nodes: [
-      { id: "w", x: -200, y: 0 },
-      { id: "c", x: 200, y: 0 },
-    ],
-    edges: [e, back],
-    lanes: [
-      {
-        edge: "in",
-        idx: 0,
-        pts: [
-          [-200, -1.6],
-          [200, -1.6],
-        ],
-      },
-      {
-        edge: "out",
-        idx: 0,
-        pts: [
-          [200, 1.6],
-          [-200, 1.6],
-        ],
-      },
-    ],
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
-  const world = new World(map, { parked: 0, pedestrians: 0 });
-  world.route = new Route(
-    {
-      id: "r",
-      polyline: [
-        [-200, -1.6],
-        [200, -1.6],
-      ],
-      edges: ["in"],
-      turns: [],
-    },
-    map,
-  );
-  world.placeOnLane(map.lane("in", 0), 100);
+  const world = throughWorld();
+  world.placeOnLane(world.map.lane("in", 0), 100);
   world.ego.v = 6;
   // an ambulance coming up behind in the other lane
-  const pts = [
-    [-200, 1.6],
-    [200, 1.6],
-  ];
-  world.npcs.push(
-    Object.assign(new Vehicle(world.ego.x - 60, 1.6, 0, 6, AMBULANCE), {
-      id: "ambulance",
-      kind: "ambulance",
-      siren: true,
-      path: { pts, cum: cumulative(pts), length: 400, s: world.ego.x - 60 + 200 },
-    }),
-  );
+  ambulance(world);
   return world;
 }
 // A car in the right parking lane just ahead of where the car stops for the ambulance.
@@ -150,6 +62,28 @@ waiting.pull.moving = true;
 waiting.v = 1;
 assert.equal(kerbCars(world, waiting.x, waiting.y, 5).length, 0, "a car moving off is not at the kerb");
 assert.equal(room(world), Infinity, "nor in the audit's room");
+
+// Traffic clearing a junction must not change its pull-over target when a parked
+// car starts signalling. Doing so left its tail in the path of the ambulance.
+{
+  const traffic = throughWorld();
+  const fleet = new NpcFleet(traffic, { count: 0, bikes: 0 });
+  const target = (front, id = "in") =>
+    fleet.emergency.pullOverTo(traffic.ego, { id, lane: 0, sStart: 0, sEnd: 400 }, front);
+  const car = kerbCar(traffic, -95);
+  traffic.parked.add(car);
+  const inLane = target(100);
+  assert.ok(inLane < 0.5, "traffic keeps to its lane beside a parked car");
+  const leaving = fleet.startPullOut(car);
+  assert.ok(leaving?.pull.wait > 0, "the driver is waiting for a gap");
+  assert.equal(target(100), inLane, "transferring to traffic does not empty the space");
+  assert.equal(target(70), PULL_INTO_PARKING_M, "a distant pull-out leaves the kerb free");
+  assert.equal(target(300, "out"), PULL_INTO_PARKING_M, "the opposite kerb is still free");
+  leaving.pull.wait = 0;
+  assert.equal(target(100), inLane, "the countdown can end before the car moves");
+  leaving.pull.moving = true;
+  assert.equal(target(100), PULL_INTO_PARKING_M, "the space opens once the car moves off");
+}
 console.log(
   `A car waiting to pull out is pulled over beside as a parked car (${beside.offset_m.toFixed(2)} m over, not ${PULL_INTO_PARKING_M} m)`,
 );

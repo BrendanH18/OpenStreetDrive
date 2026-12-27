@@ -1,4 +1,11 @@
-import { addBeaconSpill, litLensColor, REFLECT_AMBER, REFLECT_RED, syncBeaconSpill } from "./actor-details.js";
+import {
+  addBeaconSpill,
+  litLensColor,
+  REFLECT_AMBER,
+  REFLECT_RED,
+  syncBeaconSpill,
+  turnLens,
+} from "./actor-details.js";
 import {
   rollWheels,
   flashPhase,
@@ -7,6 +14,8 @@ import {
   syncBodySway,
   syncAmberLenses,
 } from "./actor-motion.js";
+import { headlampTemplate } from "./vehicle-common.js";
+import { addWiper } from "./vehicle-parts.js";
 import { carMaterials, finished, FINISH } from "./car-finish.js";
 import {
   addCoachwork,
@@ -71,13 +80,7 @@ export const shared = {
   ),
   stripe: new THREE.MeshStandardMaterial({ color: 0xc8161d, roughness: 0.5 }),
   reflective: new THREE.MeshStandardMaterial({ color: 0xf5f0d8, emissive: 0x3a3520, roughness: 0.4 }),
-  head: new THREE.MeshStandardMaterial({
-    color: 0xdfe6ee,
-    emissive: 0xfff1dc,
-    emissiveIntensity: 0.6,
-    roughness: 0.1,
-    metalness: 0.4,
-  }),
+  head: headlampTemplate,
   blob: new THREE.MeshBasicMaterial({
     map: blobTexture(),
     transparent: true,
@@ -104,9 +107,7 @@ export function lamp(color) {
   });
 }
 
-// An amber turn indicator's lens, for syncAmberLenses (actor-motion.js).
-export const turnLens = () =>
-  new THREE.MeshStandardMaterial({ color: 0xb06a12, emissive: 0xff9a1a, emissiveIntensity: 0, roughness: 0.3 });
+export { turnLens };
 
 // A truck's wheel, for the vehicles that have no pivots of their own.
 export function wheel(r, width) {
@@ -305,18 +306,7 @@ function ambulanceShapes(spec) {
   f.add(cab.patch("front", -0.9, 0.9, 1.42, 2.1, { lift: 0.004, round: 0.1, cols: 8 }), BLACK, FINISH.gloss);
   glass.push(cab.patch("front", [-0.85, -0.76], [0.85, 0.76], 1.52, 2.05, { lift: 0.01, round: 0.08, cols: 8 }));
   for (const side of [-1, 1])
-    f.add(
-      cab.line(
-        "front",
-        [
-          [side * 0.1 - 0.12, 1.47],
-          [side * 0.36 + 0.24, 1.55],
-        ],
-        0.02,
-        { lift: 0.03 },
-      ),
-      BLACK,
-    );
+    addWiper(f, cab, [side * 0.1 - 0.12, 1.47], [side * 0.36 + 0.24, 1.55], 0.02, 0.03, BLACK);
   f.add(cab.wrap(wb + 0.53, 0.37, 0.68, { lift: 0.028 }), 0xaeb4b9, FINISH.alloy);
   f.add(cab.patch("front", -0.3, 0.3, 0.42, 0.62, { lift: 0.036, round: 0.02, cols: 4 }), BLACK);
   f.add(cab.patch("front", -0.54, 0.54, 0.74, 1.1, { lift: 0.008, round: 0.05, cols: 6 }), BLACK, FINISH.gloss);
@@ -460,7 +450,6 @@ function fireShapes(spec) {
     f.add(rod([6.6, 2.5, side * 1.18], [6.86, 2.46, side * 1.4], 0.018), CHROME, FINISH.metal);
     f.add(rod([6.7, 1.9, side * 1.2], [6.86, 1.96, side * 1.4], 0.018), CHROME, FINISH.metal);
     // the pump: a steel panel of gauges, outlets and levers between the cab and the lockers
-    const at = (x) => [x, side * 1.215];
     f.add(block(0.76, 1.72, 0.05, 3.02, 1.52, side * 1.19, 0.01), 0x9da3a9, FINISH.alloy, "pump-panel");
     for (const [x, y, r] of [
       [2.86, 2.1, 0.1],
@@ -477,7 +466,7 @@ function fireShapes(spec) {
             new THREE.CircleGeometry(radius, sidesOf(radius, 12))
               .rotateY(side < 0 ? Math.PI : 0)
               .translate(0, 0, (side * depth) / 2),
-        )().translate(at(x)[0], y, side * (1.215 + out));
+        )().translate(x, y, side * (1.215 + out));
       f.add(dial(r, 0.03, 0.005), CHROME, FINISH.metal);
       f.add(dial(r * 0.84, 0.03, 0.008), 0xe9ebe8, 0.3);
     }
@@ -551,18 +540,7 @@ function fireShapes(spec) {
   f.add(cab.patch("front", -1.12, 1.12, 1.72, 2.68, { lift: 0.0045, round: 0.1, cols: 8 }), BLACK, FINISH.gloss);
   for (const side of [-1, 1]) {
     glass.push(cab.patch("front", side * 0.03, side * 1.08, 1.8, 2.6, { lift: 0.01, round: 0.07, cols: 6 }));
-    f.add(
-      cab.line(
-        "front",
-        [
-          [side * 0.5, 1.8],
-          [side * 0.36, 2.34],
-        ],
-        0.022,
-        { lift: 0.03 },
-      ),
-      BLACK,
-    );
+    addWiper(f, cab, [side * 0.5, 1.8], [side * 0.36, 2.34], 0.022, 0.03, BLACK);
   }
   f.add(cab.patch("front", -0.52, 0.52, 0.9, 1.56, { lift: 0.012, round: 0.05, cols: 6 }), CHROME, FINISH.metal);
   f.add(cab.patch("front", -0.47, 0.47, 0.95, 1.51, { lift: 0.017, round: 0.03, cols: 6 }), 0x0b0c0d, 0.3);

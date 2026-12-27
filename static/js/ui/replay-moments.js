@@ -77,8 +77,21 @@ export function momentsOf(trace, markers = []) {
 // Where to go for the moment after or before time `t`: the start of its lead-in. A lead-in already
 // running counts as here, so Next goes on and Previous goes back.
 export const momentStart = (moment, first) => Math.max(first, moment.t - moment.lead);
-export const nextMoment = (moments, t, first) => moments.find((m) => momentStart(m, first) > t + 0.05) ?? null;
-export const previousMoment = (moments, t, first) => moments.findLast((m) => momentStart(m, first) < t - 0.75) ?? null;
+// Lead-ins can start in a different order from the events on the timeline.
+function nearestMoment(moments, first, from, direction) {
+  let nearest = null,
+    distance = Infinity;
+  for (const moment of moments) {
+    const delta = direction * (momentStart(moment, first) - from);
+    if (delta > 0 && delta < distance) {
+      nearest = moment;
+      distance = delta;
+    }
+  }
+  return nearest;
+}
+export const nextMoment = (moments, t, first) => nearestMoment(moments, first, t + 0.05, 1);
+export const previousMoment = (moments, t, first) => nearestMoment(moments, first, t - 0.75, -1);
 
 // The moment under way at `t`: from its lead-in until a second after it.
 export const momentAt = (moments, t) => moments.findLast((m) => t >= m.t - m.lead && t <= m.t + 1) ?? null;

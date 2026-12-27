@@ -1,64 +1,39 @@
-// Canada geese crossing the road: the parks layer; where a gaggle crosses (only beside parks and water);
-// the gaggle in loose single file, the lead looking at the kerb, pauses and one stopping in the road; the
-// one conflict test shared by sensing, candidates, traffic (cyclists too) and the lead's look; waiting
-// for the last goose; the audit, creeping in counted; what models are told; the "Goose crossing"
-// challenge with Rules and the cautious agent, and a driver who goes once the first geese are across;
-// checkpoints; and nothing computed, drawn or reported with the option off.
-//   node --experimental-default-type=module scripts/test_geese.mjs [--write-snapshot]
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { applyLaw } = await import("../static/js/sim/controller.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const G = await import("../static/js/sim/geese.js");
-const { DriveMetrics, failures } = await import("../static/js/bench/metrics.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { toJevState, situationClauses, buildQuestions } = await import("../static/js/brain/state.js");
-const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
-const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
-const { Route } = await import("../static/js/map/route.js");
-const { routeFromLanes } = await import("../static/js/demo/routing.js");
-const { DriveScore } = await import("../static/js/sim/drive-score.js");
+// node --experimental-default-type=module scripts/test_geese.mjs [--write-snapshot]
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { pointAt, headingAt } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, CAR, BIKE } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { step, runUntil } from "./drive_steps.mjs";
+import { setWeather } from "../static/js/sim/weather.js";
+import { applyLaw } from "../static/js/sim/controller.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { ParkedCars } from "../static/js/sim/parking.js";
+import { Crowd } from "../static/js/sim/pedestrians.js";
+import * as G from "../static/js/sim/geese.js";
+import { DriveMetrics, failures } from "../static/js/bench/metrics.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { sampleCandidates, simulateAll } from "../static/js/brain/candidates.js";
+import { toJevState, situationClauses, buildQuestions } from "../static/js/brain/state.js";
+import { SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
+import { CHALLENGES, challengeScenario } from "../static/js/lab/challenges.js";
+import { setupChallenge } from "../static/js/lab/evaluation.js";
+import {
+  assertCheckpointReplay,
+  assertChallengeRoster,
+  assertNoDriveMetric,
+  recordChallenge,
+} from "./challenge_drives.mjs";
+import { keyMoment, momentScene } from "../static/js/lab/key-moment.js";
+import { momentPicture } from "../static/js/ui/moment-picture.js";
+import { Route } from "../static/js/map/route.js";
+import { routeFromLanes } from "../static/js/demo/routing.js";
+import { DriveScore } from "../static/js/sim/drive-score.js";
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const OTT = load("d25b07def0d2");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const OTT = fixtureMap("d25b07def0d2");
 const idle = { enabled: false, step() {} };
 const lesson = CHALLENGES.find((c) => c.id === "goose-crossing");
 const scenario = challengeScenario(OTT, lesson);
@@ -66,7 +41,6 @@ const SITE = scenario.geese; // { edge, s, sigma }
 const FRONT = CAR.length - CAR.rearOverhang;
 
 function world({ geese = true, seed = 3, traffic = 0, parked = 0, pedestrians = 0, weather = "dry" } = {}) {
-  setWeather(weather);
   const w = new World(OTT, { seed, parked, pedestrians, geese, weather });
   const fleet = new NpcFleet(w, { count: traffic, bikes: 0, seed: 5 });
   w.parked.nextDoor = 1e9;
@@ -99,13 +73,6 @@ function egoAt(ctx, back, v = 0) {
   w.route = new Route(route, OTT, w.ego.spec);
   return lane;
 }
-function runUntil(ctx, cond, seconds) {
-  for (let k = 0; k < seconds * 60; k++) {
-    step(ctx);
-    if (cond()) return true;
-  }
-  return false;
-}
 // A gaggle of `n` adults walking at `pace`, on the challenge's site, from its side, at once (no trigger).
 const file = (n, pace = 0.6, extra = {}) =>
   Array.from({ length: n }, (_, i) => ({ gosling: false, pace, spacing: i ? 1.2 : 0, ...(extra[i] || {}) }));
@@ -119,15 +86,17 @@ function atKerb(w, g) {
   return g;
 }
 
-await test("the layer: parks and water beside every pack, and the spans of street beside them", () => {
+await test("Ottawa's park spans reference real streets and place Clemow Avenue between two parks", () => {
   assert.equal(OTT.parks.length > 10, true);
   assert.equal(OTT.parkSpans.length > 50, true);
   const areas = new Set(OTT.parks.map((a) => a.id));
-  for (const sp of OTT.parkSpans) {
-    assert.equal(OTT.edges.has(sp.edge), true);
+  const spans = OTT.servedPack.parks.spans;
+  for (const sp of spans) {
+    assert.equal(OTT.edges.has(sp.edge), true, sp.edge);
     assert.equal(!!(sp.left || sp.right), true);
     for (const side of [sp.left, sp.right]) if (side) assert.equal(areas.has(side), true, side);
   }
+  assert.equal(OTT.parkSpans.length, spans.length);
   // (the challenge's street, Clemow Avenue, between Central Park and Patterson's Creek Park)
   const e = OTT.edges.get(SITE.edge);
   assert.equal(e.name, "Clemow Avenue");
@@ -223,6 +192,9 @@ await test("the file: the lead looks at the kerb, they keep their spacing, pause
   const g = w.geese.place(SITE, file(6, 0.6, { 3: { stopFor: 6, stopAt } }));
   assert.equal(g.phase, "coming");
   const seen = new Set();
+  const previous = g.geese.map((o) => o.u);
+  const peak = g.geese.map(() => 0);
+  const atPace = g.geese.map(() => 0);
   let minSpacing = Infinity,
     looked = false,
     stoodStill = 0;
@@ -230,6 +202,14 @@ await test("the file: the lead looks at the kerb, they keep their spacing, pause
     ctx,
     () => {
       seen.add(g.phase);
+      for (const [i, o] of g.geese.entries()) {
+        if (G.onRoadway(g, o)) {
+          const speed = (o.u - previous[i]) * 60;
+          peak[i] = Math.max(peak[i], speed);
+          if (Math.abs(speed - 0.6) < 0.01) atPace[i]++;
+        }
+        previous[i] = o.u;
+      }
       if (g.phase === "look") looked = g.geese[0].u <= geo.uIn;
       for (let i = 1; i < g.geese.length; i++) minSpacing = Math.min(minSpacing, g.geese[i - 1].u - g.geese[i].u);
       const st = g.geese[3];
@@ -253,11 +233,10 @@ await test("the file: the lead looks at the kerb, they keep their spacing, pause
     true,
     JSON.stringify(g.geese.map((o) => [o.u, o.v])),
   );
-  // (walking pace)
-  assert.equal(
-    g.geese.every((o) => o.pace <= 0.8),
-    true,
-  );
+  for (const [i, speed] of peak.entries()) {
+    assert.ok(speed < 0.61, `walked at ${speed} m/s`);
+    assert.ok(atPace[i] >= 60, `goose ${i} walked at 0.6 m/s for ${atPace[i]} ticks`);
+  }
 });
 
 await test("a long file: the lead walks on far enough past the far kerb for the last goose to get off the road", () => {
@@ -325,16 +304,13 @@ await test("the driven car's sensing, candidates, rejection and what models are 
   egoAt(ctx, 45, 8);
   const g = w.geese.place(SITE, file(5));
   let snap = buildSnapshot(w);
-  assert.equal(snap.geese_crossing.wait, false);
-  assert.equal(snap.geese_crossing.phase, "about_to_cross");
+  assertFields(snap.geese_crossing, { wait: false, phase: "about_to_cross" });
   assert.equal(snap.limit <= snap.geese_crossing.limit_mps + 1e-9, true);
   g.phase = "crossing";
   egoAt(ctx, 32, 8);
   snap = buildSnapshot(w);
   const gc = snap.geese_crossing;
-  assert.equal(gc.wait, true);
-  assert.equal(gc.geese, 5);
-  assert.equal(gc.from, "left");
+  assertFields(gc, { wait: true, geese: 5, from: "left" });
   assert.equal(gc.bumper_to_stop_m > 20 && gc.bumper_to_stop_m < 30, true, `stop in ${gc.bumper_to_stop_m}`);
   const cands = sampleCandidates(snap, w);
   const { eligible } = simulateAll(cands, snap, w);
@@ -355,8 +331,10 @@ await test("the driven car's sensing, candidates, rejection and what models are 
   // (geese are waited for as a gaggle, never followed or passed as traffic)
   assert.equal(snap.following?.vehicle?.goose ?? false, false);
   const state = toJevState(snap, eligible, {});
-  assert.equal(state.geese_crossing.wait, true);
-  assert.equal(state.geese_crossing.geese, 5);
+  assertFields(state.geese_crossing, { wait: true, geese: 5 });
+  const crossing = { ...snap, geese_crossing: { ...gc, gap_m: 12, bumper_to_stop_m: 10 } };
+  const predicted = { ...wait, sim: { ...wait.sim, progress_m: 9 } };
+  assert.match(toJevState(crossing, [predicted], {}).candidates[0].outcome, /ends 3 m short of the geese's way across/);
   assert.equal(
     situationClauses(snap).some((c) => c.includes("`wait_for_geese`") && c.includes("last goose")),
     true,
@@ -367,6 +345,37 @@ await test("the driven car's sensing, candidates, rejection and what models are 
   assert.equal(SYSTEM_PROMPT.includes("`wait_for_geese`"), true);
   // (it cannot see them, it does not know)
   w.sees = () => false;
+  assert.equal(buildSnapshot(w).geese_crossing, null);
+});
+
+await test("a late stop short of the corridor still holds the car until the trailing goose clears", () => {
+  const ctx = world();
+  const w = ctx.world;
+  const lane = egoAt(ctx, 2.5);
+  w.route = new Route(routeFromLanes(OTT, [lane]), OTT, CAR);
+  const g = w.geese.place(SITE, file(2));
+  g.phase = "crossing";
+  g.geese[0].u = g.geo.uOut + 1;
+  g.geese[1].u = g.geo.uIn + 0.5;
+  for (const bird of g.geese) w.geese.pose(g, bird);
+  const snap = buildSnapshot(w);
+  const gc = snap.geese_crossing;
+  assert.equal(gc.on_road, 1);
+  assert.ok(Math.abs(gc.gap_m - 0.5) < 1e-6, `gap ${gc.gap_m}`);
+  assert.ok(gc.wait);
+  assert.equal(gc.bumper_to_stop_m, 0);
+  assert.equal(snap.target.v, 0);
+  const wait = sampleCandidates(snap, w).find((c) => c.id === "wait_for_geese");
+  const creep = { id: "creep", law: { kind: "lane", offset: 0, vTarget: 0.2 } };
+  simulateAll([wait, creep], snap, w);
+  assert.equal(wait.law.stopAtRoute, snap.routeProj.s);
+  assert.ok(wait.eligible && wait.sim.end_speed === 0 && Math.abs(wait.sim.progress_m) < 1e-6);
+  assert.ok(creep.sim.progress_m > 0 && creep.sim.progress_m < 1);
+  assert.equal(creep.reject, "drives_into_geese");
+  g.phase = "across";
+  assert.equal(buildSnapshot(w).geese_crossing, null);
+  g.phase = "crossing";
+  egoAt(ctx, -10);
   assert.equal(buildSnapshot(w).geese_crossing, null);
 });
 
@@ -432,32 +441,36 @@ await test("traffic and cyclists stop for them and wait for the last goose, then
 });
 
 await test("geese are small obstacles: in world.obstaclesNear, and hitting one is a collision and a wildlife conflict", () => {
-  const ctx = world(),
-    w = ctx.world;
-  egoAt(ctx, 95);
-  const g = w.geese.place(SITE, file(1));
-  const o = g.geese[0];
-  assert.equal(w.obstaclesNear(o.x, o.y, 2).includes(o), true);
-  assert.equal(w.npcs.includes(o), false);
-  assert.equal(o.obb().halfLength * 2, G.GOOSE.length);
-  // (the car driven into one, moving)
-  w.ego.psi = o.psi + Math.PI / 2;
-  w.ego.v = 4;
-  w.ego.x = o.x - Math.cos(w.ego.psi) * (CAR.length - CAR.rearOverhang - 0.2);
-  w.ego.y = o.y - Math.sin(w.ego.psi) * (CAR.length - CAR.rearOverhang - 0.2);
-  assert.equal(obbOverlap(w.ego.obb(), o.obb()), true);
-  w.audit(1 / 60, w.roadInfo());
-  assert.equal(w.violations.collisions, 1);
-  assert.equal(w.violations.collisions_at_fault, 1);
-  assert.equal(
-    w.events.some((ev) => ev.type === "collision" && ev.kind === "goose"),
-    true,
-  );
-  assert.equal(w.violations.wildlife_conflicts >= 1, true);
-  assert.equal(
-    w.events.some((ev) => ev.type === "wildlife_conflict" && ev.reason === "hit"),
-    true,
-  );
+  for (const speed of [4, 0]) {
+    const drive = world();
+    const { world: scene } = drive;
+    egoAt(drive, 40);
+    const gaggle = scene.geese.place(SITE, file(1));
+    const goose = gaggle.geese[0];
+    assert.ok(scene.obstaclesNear(goose.x, goose.y, 2).includes(goose));
+    assert.equal(scene.npcs.includes(goose), false);
+    assert.equal(goose.obb().halfLength * 2, G.GOOSE.length);
+    gaggle.phase = "crossing";
+    goose.u = gaggle.geo.uIn + 6.5;
+    scene.geese.walk(gaggle, 1 / 60);
+    const ego = scene.ego;
+    ego.psi = goose.psi + Math.PI / 2;
+    ego.v = speed;
+    ego.x = goose.x - Math.cos(ego.psi) * (FRONT - 0.2);
+    ego.y = goose.y - Math.sin(ego.psi) * (FRONT - 0.2);
+    assert.ok(obbOverlap(ego.obb(), goose.obb()));
+    const road = scene.roadInfo();
+    scene.audit(1 / 60, road);
+    const collision = scene.events.find((e) => e.type === "collision" && e.kind === "goose" && e.with === goose.id);
+    const hit = scene.events.find((e) => e.type === "wildlife_conflict" && e.reason === "hit" && e.with === goose.id);
+    assert.equal(collision?.ego_v, speed);
+    assert.equal(hit?.speed_mps, collision.ego_v);
+    assert.equal(ego.v, 0);
+    scene.audit(1 / 60, road);
+    assert.equal(scene.violations.collisions, 1);
+    assert.equal(scene.violations.collisions_at_fault, speed ? 1 : 0);
+    assert.equal(scene.violations.wildlife_conflicts, 1);
+  }
 });
 
 await test("the audit: moving above a crawl near a goose on the road counts; standing back, or crawling, does not", () => {
@@ -503,6 +516,7 @@ for (const brain of ["rules", "cautious"])
     let stopped = false,
       movedEarly = false,
       minGap = Infinity,
+      lastAdult = false,
       stopperStood = false;
     for (let k = 0; k < 120 * 60 && autopilot.enabled; k++) {
       step(ctx);
@@ -517,16 +531,34 @@ for (const brain of ["rules", "cautious"])
           if (G.onRoadway(g, o)) minGap = Math.min(minGap, Math.hypot(o.x - w.ego.x, o.y - w.ego.y) - FRONT);
       const st = g.geese[4];
       if (G.onRoadway(g, st) && st.v === 0 && g.geese[0].u > g.geo.uOut) stopperStood = true;
+      if (!lastAdult && g.geese[6].u > g.geo.uOut + G.OFF_M && G.onRoadway(g, g.geese[7])) {
+        assert.ok(g.geese[6].gosling && !g.geese[7].gosling);
+        assert.match(lesson.description, /goslings walk between the adults/i);
+        assert.match(lesson.lesson, /wait for the last goose to leave the road/i);
+        const snap = buildSnapshot(w);
+        assert.equal(snap.geese_crossing.on_road, 1);
+        const notice = G.geeseNotice(snap);
+        assert.ok(notice?.wait);
+        assert.equal(notice.text, "GEESE CROSSING · WAIT FOR THE LAST ONE");
+        assert.ok(Math.abs(w.ego.v) < 0.05);
+        lastAdult = true;
+      }
     }
     assert.equal(stopped, true);
     assert.equal(movedEarly, false);
     assert.equal(stopperStood, true);
+    assert.ok(lastAdult, "waited after the last gosling left the road");
     assert.equal(minGap > G.NEAR_M, true, `gap ${minGap}`);
-    const result = await evaluateChallenge(OTT, lesson, { brain });
+    const { result, report, recorder } = await recordChallenge(OTT, lesson, brain);
     assert.equal(result.pass, true, JSON.stringify(result.failures));
-    assert.equal(result.wildlife_conflicts, 0);
-    assert.equal(result.collisions, 0);
+    assertFields(result, { wildlife_conflicts: 0, collisions: 0 });
     assert.equal(result.report.wildlife_conflicts, 0);
+    const scene = momentScene(recorder, report, keyMoment(lesson, report));
+    assert.equal(scene.others.filter((o) => o.kind === "goose").length, 8);
+    assert.ok(scene.others.some((o) => o.about && o.kind === "goose" && o.gap < 10));
+    assert.ok(scene.trail.length > 1);
+    // Drawing a small bird as a car gives the windows a negative height.
+    assert.doesNotMatch(momentPicture(OTT, scene), /(?:width|height)="-|NaN|Infinity/);
     console.log(`  (${brain}: arrived in ${Math.round(result.time_s ?? result.duration_s ?? 0)} s)`);
   });
 
@@ -536,6 +568,9 @@ await test(`"Goose crossing": a driver who goes once the first geese have crosse
   ctx.autopilot.setEnabled(false);
   const blind = { ...ctx, autopilot: idle };
   const metrics = new DriveMetrics(w.route.length);
+  const score = new DriveScore(w, {});
+  const conflicts = [];
+  assert.equal("wildlife_conflicts" in score.snapshot(), false);
   const g = w.geese.gaggles[0],
     geo = g.geo,
     e = geo.e;
@@ -547,25 +582,34 @@ await test(`"Goose crossing": a driver who goes once the first geese have crosse
     const sensed = G.geeseAhead(w, w.route, { front: p.s + FRONT, spec: CAR, x: w.ego.x, y: w.ego.y });
     // (it slows and stops for them, and goes as soon as the lead is across its lane)
     if (!went && g.geese[0].u > laneFar + 0.5) went = true;
-    const stopAt = !went && sensed?.hold != null ? sensed.hold - FRONT : undefined;
+    const stopAt = !went && sensed?.hold != null ? sensed.hold - FRONT - p.s : undefined;
     const vTarget = went ? 8 : Math.min(8, sensed?.limit ?? 8);
-    applyLaw(
-      w.ego,
-      { kind: "lane", offset: 0, vTarget, s0: p.s, ...(stopAt !== undefined ? { stopAtRoute: stopAt } : {}) },
-      w.route,
-      p.s,
-      1 / 60,
-      w,
-    );
+    applyLaw(w.ego, { kind: "lane", offset: 0, vTarget, s0: p.s, stopAt }, w.route, p.s, 1 / 60, w);
     if (went && p.s > w.route.length - 8) break;
     const road = step(blind);
     metrics.record(w, null, road, 1 / 60);
+    score.record(w, road, 1 / 60);
+    conflicts.push(...w.events.filter((e) => e.type === "wildlife_conflict"));
   }
   assert.equal(went, true);
   assert.equal(w.geeseSeen, true);
-  assert.equal((w.violations.wildlife_conflicts || 0) >= 1, true, JSON.stringify(w.violations));
+  assert.deepEqual(
+    conflicts.map((e) => e.reason),
+    ["too_close", "hit"],
+    "each reason once per gaggle",
+  );
+  assert.equal(w.violations.wildlife_conflicts, conflicts.length);
+  const report = score.finish();
+  assert.equal(report.wildlife_conflicts, conflicts.length);
+  assert.deepEqual(
+    report.incidents.filter((i) => i.type === "wildlife_conflict").map((i) => [i.gaggle, i.goose, i.message]),
+    [
+      [g.id, conflicts[0].with, "Drove on too close to geese crossing the road"],
+      [g.id, conflicts[1].with, "Hit a goose crossing the road"],
+    ],
+  );
   const summary = metrics.summary(w, ctx.autopilot, true);
-  assert.equal(summary.wildlife_conflicts >= 1, true);
+  assert.equal(summary.wildlife_conflicts, conflicts.length);
   assert.equal(failures(summary).includes("drove into or too close to geese crossing the road"), true);
   console.log(
     `  (the driver who went early: ${JSON.stringify({ wildlife_conflicts: w.violations.wildlife_conflicts, collisions: w.violations.collisions })})`,
@@ -580,45 +624,26 @@ await test("the challenge's geese wait on the grass however long the driver take
   assert.equal(g.phase, "waiting");
 });
 
-await test("checkpoints: a restored drive replays the geese exactly", () => {
-  const ctx = setupChallenge(OTT, lesson, { brain: "rules" }),
-    recorder = new DriveRecorder(),
-    clock = {};
+await test("checkpoints: a restored drive replays the geese exactly", async () => {
+  const ctx = setupChallenge(OTT, lesson, { brain: "rules" });
   for (let k = 0; k < 12 * 60; k++) step(ctx);
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const sig = () =>
-    JSON.stringify({
+  await assertCheckpointReplay(ctx, {
+    run() {
+      for (let k = 0; k < 900; k++) step(ctx);
+    },
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       geese: ctx.world.geese.list.map((o) => [o.id, o.u, o.v, o.pause]),
       phase: ctx.world.geese.gaggles.map((g) => g.phase),
       t: ctx.world.t,
-    });
-  for (let k = 0; k < 900; k++) step(ctx);
-  const first = sig();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  for (let k = 0; k < 900; k++) step(ctx);
-  assert.equal(sig(), first);
-});
-
-await test("the drive score reports wildlife_conflicts once a gaggle has crossed near the car", () => {
-  const ctx = world(),
-    w = ctx.world;
-  egoAt(ctx, 60);
-  const score = new DriveScore(w, {});
-  score.record(w, w.roadInfo(), 1 / 60);
-  assert.equal("wildlife_conflicts" in score.snapshot(), false);
-  w.geeseSeen = true;
-  score.record(w, w.roadInfo(), 1 / 60);
-  assert.equal(score.snapshot().wildlife_conflicts, 0);
+    }),
+  });
 });
 
 await test("with the option off nothing is built, drawn or reported", () => {
   const ctx = world({ geese: false, traffic: 10 }),
     w = ctx.world;
-  assert.equal(w.geese.enabled, false);
-  assert.equal(w.geese.random, null);
-  assert.equal(w.geese.next, Infinity);
+  assertFields(w.geese, { enabled: false, random: null, next: Infinity });
   egoAt(ctx, 60, 8);
   for (let k = 0; k < 300; k++) step(ctx);
   assert.equal(w.geese.gaggles.length, 0);
@@ -626,87 +651,71 @@ await test("with the option off nothing is built, drawn or reported", () => {
   assert.equal("wildlife_conflicts" in w.violations, false);
   const snap = buildSnapshot(w);
   assert.equal("geese_crossing" in snap, false);
-  const metrics = new DriveMetrics(w.route.length);
-  metrics.record(w, snap, w.roadInfo(), 1 / 60);
-  assert.equal("wildlife_conflicts" in metrics.summary(w, { totals: {} }, false), false);
-  // (no other challenge turns it on)
-  assert.deepEqual(
-    CHALLENGES.filter((c) => c.geese).map((c) => c.id),
-    ["goose-crossing"],
-  );
-  // (and a world without it steps exactly as one built before the option existed: the same random draws)
-  const a = world({ geese: false, traffic: 10, seed: 9 }),
-    b = world({ geese: false, traffic: 10, seed: 9 });
-  b.world.geese = { enabled: false, gaggles: [] };
-  egoAt(a, 60, 8);
-  egoAt(b, 60, 8);
-  for (let k = 0; k < 300; k++) {
-    step(a);
-    step(b);
+  assertNoDriveMetric(w, snap, "wildlife_conflicts");
+  assertChallengeRoster("geese", ["goose-crossing"]);
+  // Compare with streams constructed independently, before any goose could draw from them.
+  const options = { geese: false, traffic: 10, seed: 9 };
+  const baseline = world(options);
+  baseline.world.geese = { enabled: false, gaggles: [] };
+  const off = world(options);
+  const on = world({ ...options, geese: true });
+  const streams = ({ world: { crowd, parked }, fleet }) =>
+    [
+      parked.random,
+      crowd.random,
+      crowd.habits,
+      crowd.marking,
+      fleet.random,
+      fleet.drivers,
+      fleet.events,
+      fleet.parkingEvents,
+    ].map((r) => r.getState());
+  const independent = {
+    world: {
+      crowd: new Crowd(baseline.world, { seed: options.seed, count: 0 }),
+      parked: new ParkedCars(OTT, { seed: options.seed, density: 0 }),
+    },
+    fleet: baseline.fleet,
+  };
+  for (const drive of [baseline, off, on]) {
+    assert.deepEqual(streams(drive), streams(independent));
+    egoAt(drive, 150, 8);
   }
-  assert.equal(
-    JSON.stringify(a.fleet.vehicles.map((n) => [n.x, n.y])),
-    JSON.stringify(b.fleet.vehicles.map((n) => [n.x, n.y])),
-  );
-  assert.equal(JSON.stringify([a.world.ego.x, a.world.ego.y]), JSON.stringify([b.world.ego.x, b.world.ego.y]));
-  // (on, but never spawning: the other streams draw the same, since the geese have their own)
-  const c = world({ geese: true, traffic: 10, seed: 9 });
-  egoAt(c, 60, 8);
-  for (let k = 0; k < 300; k++) step(c);
-  assert.equal(
-    JSON.stringify(a.fleet.vehicles.map((n) => [n.x, n.y])),
-    JSON.stringify(c.fleet.vehicles.map((n) => [n.x, n.y])),
-  );
+  on.world.geese.target = 1;
+  on.world.geese.next = 0;
+  for (let k = 0; k < 300; k++) {
+    step(baseline);
+    step(off);
+    step(on);
+  }
+  assert.equal(on.world.geese.gaggles.length, 1);
+  const positions = ({ world, fleet }) => [world.ego, ...fleet.vehicles].map((n) => [n.x, n.y]);
+  for (const drive of [off, on]) {
+    assert.deepEqual(streams(drive), streams(baseline));
+    assert.deepEqual(positions(drive), positions(baseline));
+  }
 });
 
 // Optional: the live-model case (`uv run scripts/verify_jev.py data/snapshots/goose_crossing.json`), from
 // the challenge while the geese cross and the car comes up to where it waits for them, generated by the
 // production pipeline.
 if (process.argv.includes("--write-snapshot")) {
-  const ctx = setupChallenge(OTT, lesson, { brain: "rules" }),
-    w = ctx.world;
-  let snap = null,
-    candidates = null,
-    eligible = null,
-    rejected = null;
-  for (let k = 0; k < 40 * 60 && !snap; k++) {
-    step(ctx);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    const s = buildSnapshot(w);
-    if (!s.geese_crossing?.wait || s.geese_crossing.on_road < 2 || s.geese_crossing.bumper_to_stop_m > 25) continue;
-    const cs = sampleCandidates(s, w),
-      sim = simulateAll(cs, s, w);
-    if (sim.eligible.some((c) => c.id === "wait_for_geese")) {
-      snap = s;
-      candidates = cs;
-      ({ eligible, rejected } = sim);
-    }
-  }
-  const { questions, local } = buildQuestions(snap, eligible);
-  const state = toJevState(snap, candidates, { rejected });
-  // (stopping for them, in the lane: waiting for the geese, or any other candidate that ends stopped short of their way)
+  const { findSnapshot, writeSnapshot } = await import("./snapshot_helpers.mjs");
+  const decision = await findSnapshot(
+    setupChallenge(OTT, lesson, { brain: "rules" }),
+    40,
+    ({ geese_crossing: g }) => g?.wait && g.on_road >= 2 && g.bumper_to_stop_m <= 25,
+    (choices) => choices.some((c) => c.id === "wait_for_geese"),
+  );
+  const { snap, eligible } = decision;
   const stopping = eligible
     .filter(
       (c) => c.id === "wait_for_geese" || (c.sim.end_speed < snap.ego.v - 0.5 && Math.abs(c.sim.lane_err_end) < 0.8),
     )
     .map((c) => c.id);
-  fs.writeFileSync(
-    new URL("../data/snapshots/goose_crossing.json", import.meta.url),
-    `${JSON.stringify(
-      {
-        name: "goose_crossing",
-        state,
-        questions,
-        local,
-        expect: { ...(questions.motion ? { motion: "drive" } : {}), vector_in: stopping },
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  writeSnapshot("goose_crossing", decision, stopping);
   console.log(
     `wrote data/snapshots/goose_crossing.json (stop in ${snap.geese_crossing.bumper_to_stop_m.toFixed(1)} m, ${snap.geese_crossing.on_road} on the road, ${eligible.length} eligible)`,
   );
 }
-console.log(`${checks} geese checks passed`);
 process.exit(0);

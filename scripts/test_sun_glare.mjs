@@ -1,20 +1,21 @@
-// Node 22: low sun glare (sim/sun-glare.js). The solar math against reference values, the shared
-// policy (sight, ceiling, traffic, sensing, model wording), the "Into the sun" challenge with Rules and
-// the cautious agent, a driver who ignores the glare, checkpoint replay, and the option off.
-//   node --experimental-default-type=module scripts/test_sun_glare.mjs [--write-snapshot]
-import assert from "node:assert/strict";
+// Compare the solar calculation with reference values and check who sees glare.
+// node --experimental-default-type=module scripts/test_sun_glare.mjs [--write-snapshot]
+import assert, { assertFields } from "./safe_assert.mjs";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+import { readFixturePack } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
+const { assertCheckpointReplay } = await import("./challenge_drives.mjs");
 const { stepWorld } = await import("../static/js/sim/step.js");
+const { advance } = await import("./drive_steps.mjs");
 const { World } = await import("../static/js/sim/world.js");
+const { DriveScore } = await import("../static/js/sim/drive-score.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, comfort } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
 const { sunAngles, mapClock } = await import("../static/js/sim/speed-zones.js");
-const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
@@ -26,47 +27,17 @@ const { EvaluationTrace } = await import("../static/js/lab/trace.js");
 const { Route } = await import("../static/js/map/route.js");
 const G = await import("../static/js/sim/sun-glare.js");
 
-const key = "a53c5bcf6438"; // Calgary, Beltline
-const pack = JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url)));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-]) {
-  const url = [2, 1]
-    .map((v) => new URL(`../data/maps/${key}.${layer}.v${v}.json`, import.meta.url))
-    .find((url) => fs.existsSync(url));
-  if (url) pack[layer] = JSON.parse(fs.readFileSync(url));
-}
+const pack = readFixturePack("a53c5bcf6438"); // Calgary, Beltline
 const map = new MapData(pack),
   lesson = CHALLENGES.find((c) => c.id === "into-the-sun");
 const CALGARY = { latitude: pack.origin.lat, longitude: pack.origin.lon };
 const DEG = 180 / Math.PI;
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 const near = (a, b, tol, what) => assert.equal(Math.abs(a - b) <= tol, true, `${what}: ${a} vs ${b} ± ${tol}`);
-const westbound = () => {
-  const lane = map.lane("e267", 1);
-  return { lane, s: 60 };
-};
 // A world on 17 Avenue SW at the challenge's date and time unless told otherwise.
 function glareWorld({ sunGlare = true, weather = "dry", hour = 18.25, day = 281, utc_offset = -6, psi = null } = {}) {
   const world = new World(map, { parked: 0, pedestrians: 0, weather, sunGlare });
   world.setClock({ ...mapClock(hour, map), day, utc_offset });
-  const { lane, s } = westbound();
-  world.placeOnLane(lane, s);
+  world.placeOnLane(map.lane("e267", 1), 60);
   if (psi !== null) world.ego.psi = psi;
   return world;
 }
@@ -136,6 +107,15 @@ await test("glare needs a low sun ahead, clear weather and daylight; severity gr
   const straight = glareWorld({ psi: (90 - g.sun_azimuth_deg) / DEG });
   assert.equal(G.glareFor(straight).severity > g.severity, true);
   assert.equal(G.glareFor(straight).sight_m < g.sight_m, true);
+  straight.ego.spec = { ...straight.ego.spec };
+  const original = G.egoGlare(straight).ceiling_mps;
+  straight.ego.spec.length += 1;
+  const longer = G.egoGlare(straight).ceiling_mps;
+  assert.ok(longer < original);
+  assert.equal(longer, G.glareFor(straight).ceiling_mps);
+  straight.ego.spec.rearOverhang += 0.5;
+  assert.ok(G.egoGlare(straight).ceiling_mps > longer);
+  assert.equal(G.egoGlare(straight).ceiling_mps, G.glareFor(straight).ceiling_mps);
   assert.equal(G.glareFor(glareWorld({ psi: 0 })), null, "heading east, away from it");
   assert.equal(G.glareFor(glareWorld({ psi: Math.PI / 2 })), null, "heading north");
   for (const weather of ["rain", "fog", "snow"]) assert.equal(G.glareFor(glareWorld({ weather })), null, weather);
@@ -168,11 +148,7 @@ await test("sight towards the sun shortens for the driven car only", () => {
   assert.equal(w.visibility.canSee(w.ego, ...ahead(w, close)), true, "inside it");
   assert.equal(w.visibility.canSee(w.ego, ...ahead(w, -far)), true, "behind, away from the sun");
   const other = new Vehicle(w.ego.x, w.ego.y, w.ego.psi, 0);
-  assert.equal(
-    w.visibility.canSee(other, ...ahead(w, far)),
-    true,
-    "another observer is not dazzled by the car's glare",
-  );
+  assert.equal(w.visibility.canSee(other, ...ahead(w, far)), true);
   const off = glareWorld({ sunGlare: false });
   assert.equal(off.visibility.glare, null);
   assert.equal(off.visibility.canSee(off.ego, ...ahead(off, far)), true);
@@ -180,7 +156,6 @@ await test("sight towards the sun shortens for the driven car only", () => {
 
 await test("sensing, target speed and model wording share the ceiling", () => {
   const w = glareWorld();
-  w.ego.v = 13;
   w.route = new Route(challengeScenario(map, lesson).route, map, w.ego.spec);
   w.placeOnLane(map.lane("e267", 1), 45);
   w.ego.v = 13;
@@ -259,8 +234,7 @@ await test("the challenge is deterministic, on a long straight westbound avenue 
   assert.equal(a.tags.length_m > 350, true);
   const ctx = setupChallenge(map, lesson);
   assert.equal(ctx.world.sunGlare.enabled, true);
-  assert.equal(ctx.world.clock.day, 281);
-  assert.equal(ctx.world.clock.utc_offset, -6);
+  assertFields(ctx.world.clock, { day: 281, utc_offset: -6 });
   assert.equal(ctx.world.route.controls.filter((c) => c.control.type === "signal").length, 2);
   assert.equal(!!G.glareFor(ctx.world), true, "dazzled from the start");
 });
@@ -295,8 +269,7 @@ for (const brain of ["rules", "cautious"])
     const result = await evaluateChallenge(map, lesson, { brain });
     assert.equal(result.pass, true, JSON.stringify(result.failures));
     assert.equal(result.glare_speeding_seconds, 0);
-    assert.equal(result.report.glare_speeding_seconds, 0);
-    assert.equal(result.report.qualified, true);
+    assertFields(result.report, { glare_speeding_seconds: 0, qualified: true });
     assert.equal(result.collisions, 0);
   });
 
@@ -305,14 +278,35 @@ await test("a driver who ignores the glare fails the drive", async () => {
     { world, autopilot } = ctx;
   autopilot.setEnabled(false);
   const metrics = new DriveMetrics(world.route.length);
+  const score = new DriveScore(world);
   const trace = new EvaluationTrace();
   const recorder = new DriveRecorder();
+  const glare = ({ type }) => type === "sun_glare";
+  let charged = 0;
   for (let k = 0; k < 14 * 60; k++) {
+    const before = world.violations.glare_speeding_seconds || 0;
     const road = stepWorld({ ...ctx, input: { throttle: world.ego.v < 13.5 } }, 1 / 60, world.t * 1000);
     metrics.record(world, null, road, 1 / 60);
-    trace.measurements(world, {});
+    score.record(world, road, 1 / 60);
+    trace.measurements(world, score);
     for (const { type } of world.events) recorder.mark(world.t, type);
+    if (!(world.violations.glare_speeding_seconds > before)) continue;
+    charged++;
+    if (charged !== 60 && charged !== 61) continue;
+    const failed = charged === 61;
+    const summary = metrics.summary(world, autopilot, false);
+    const report = score.snapshot();
+    assert.equal(summary.glare_speeding_seconds, failed ? 1.02 : 1);
+    assert.equal(report.glare_speeding_seconds, summary.glare_speeding_seconds);
+    assert.equal(summary.failures.includes("too fast for sun glare"), failed);
+    assert.equal(
+      report.tips.some((tip) => tip.includes("sun is in your eyes")),
+      failed,
+    );
+    for (const entries of [world.events, report.incidents, trace.events, recorder.markers])
+      assert.equal(entries.filter(glare).length, Number(failed), `after ${charged} charged ticks`);
   }
+  assert.ok(charged > 61);
   const summary = metrics.summary(world, autopilot, false);
   assert.equal(
     summary.glare_speeding_seconds > G.GLARE_SPEEDING_THRESHOLD_S,
@@ -326,46 +320,40 @@ await test("a driver who ignores the glare fails the drive", async () => {
     ["sun_glare"],
   );
   assert.equal(events[0].message, "Drove too fast to stop within sight in sun glare");
-  assert.equal(recorder.markers.filter(({ type }) => type === "sun_glare").length, 1);
+  assert.equal(recorder.markers.filter(glare).length, 1);
+  assert.equal(score.incidents.filter(glare).length, 1);
 });
 
 await test("replay restores the glare and repeats the same drive", async () => {
-  const ctx = setupChallenge(map, lesson),
-    recorder = new DriveRecorder(),
-    clock = {};
-  for (let k = 0; k < 600; k++) {
-    stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const run = async () => {
-    for (let k = 0; k < 900; k++) {
-      stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-      if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    }
-    return JSON.stringify({
+  const ctx = setupChallenge(map, lesson);
+  await advance(ctx, 600);
+  await assertCheckpointReplay(ctx, {
+    run: () => advance(ctx, 900),
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       call: ctx.world.sunGlareCall,
       v: ctx.world.violations,
       t: ctx.world.t,
-    });
-  };
-  const first = await run();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  assert.equal(await run(), first);
+    }),
+  });
 });
 
 await test("with the option off nothing is computed, drawn or reported", async () => {
   const off = { ...lesson, sunGlare: false };
-  const ctx = setupChallenge(map, off);
-  assert.equal(ctx.world.sunGlare.enabled, false);
-  assert.equal(ctx.world.visibility.glare, null);
-  assert.equal("day" in ctx.world.clock || "utc_offset" in ctx.world.clock, false, "the clock keeps its old shape");
-  const result = await evaluateChallenge(map, off);
+  let world;
+  const result = await evaluateChallenge(map, off, {
+    onStep(ctx) {
+      world = ctx.world;
+    },
+  });
+  assert.equal(result.report.status, "arrived", result.simulation_error);
+  assert.ok(world.tick > 0);
+  assert.equal(world.sunGlare.enabled, false);
+  assert.equal(world.visibility.glare, null);
+  assert.equal("day" in world.clock || "utc_offset" in world.clock, false, "the clock keeps its old shape");
+  assert.equal(world.sunGlareSeen, false);
   assert.equal("glare_speeding_seconds" in result, false);
   assert.equal("glare_speeding_seconds" in result.report, false);
-  assert.equal(ctx.world.sunGlareSeen, false);
   // the module draws no random numbers at all: there is no stream to draw from
   assert.equal(
     /Math\.random|rng\(|\.random\b/.test(
@@ -402,5 +390,4 @@ if (process.argv.includes("--write-snapshot")) {
   console.log(`wrote data/snapshots/into_the_sun.json (slowing: ${slowing.join(", ")})`);
 }
 
-console.log(`${checks} sun glare checks passed`);
 process.exit(0);

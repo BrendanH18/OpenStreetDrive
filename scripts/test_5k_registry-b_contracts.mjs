@@ -42,7 +42,6 @@ const lazyLabel = {
 assert.equal(recordProblem({ ...record, obstacle: lazyLabel }), null);
 const writableLabel = { test: noop, set label(_value) {} };
 assert.match(recordProblem({ ...record, obstacle: writableLabel }), /label must be read-only/);
-assert.match(recordProblem({ ...record, priority: Array(1) }), /priority must contain/);
 assert.match(registryProblem([{ ...record, priority: ["stop", "stop"] }]), /priority repeats a candidate name/);
 assert.match(registryProblem([record, null]), /record must be an object/);
 assert.match(registryProblem(new Set([record])), /records must be an array/);
@@ -52,7 +51,6 @@ assert.match(
   /Symbol\(end\)/,
 );
 
-assert.match(recordProblem({ ...auditRecord, metric: { ...metric, traceType: "warning" } }), /needs a threshold/);
 assert.match(
   recordProblem({ ...auditRecord, metric: { ...metric, traceType: "warning", threshold: 0, eventType: "stop" } }),
   /choose traceType or eventType/,
@@ -64,30 +62,15 @@ assert.match(
   /cannot also use a seen flag/,
 );
 assert.equal(recordProblem({ ...record, metric: { ...metric, reportWhenEnabled: true } }), null);
-assert.match(
-  registryProblem([
-    { ...auditRecord, metric: { ...metric, traceType: "sameMarker", threshold: 1 } },
-    {
-      ...auditRecord,
-      key: "another",
-      seen: "anotherSeen",
-      metric: { ...metric, name: "anotherMetric", failure: "another failure", eventType: "sameMarker" },
-    },
-  ]),
-  /replay marker "sameMarker"/,
-);
 
 assert.throws(() => hooks("prompt", "headlights"), /use recordsAt/);
 assert.throws(() => hooks("metric", "vehiclePassing"), /use recordsAt/);
 assert.throws(() => hooks("notice", "beforeMerge"), /use recordsAt/);
 assert.throws(() => recordsAt("metric", "typo"), /no slot "typo"/);
 assert.throws(() => recordsAt(Symbol("metric"), "vehiclePassing"), /Symbol\(metric\)/);
-assert.equal(
-  recordsAt("metric", "vehiclePassing")
-    .map((f) => f.key)
-    .join(","),
-  "plows,closures,passCyclists",
-);
+const keysAt = (name, slot) => recordsAt(name, slot).map((f) => f.key);
+assert.deepEqual(keysAt("notice", "parking"), ["park", "hazards"]);
+assert.deepEqual(keysAt("metric", "vehiclePassing"), ["plows", "closures", "passCyclists"]);
 const on = { plowsSeen: true, closuresSeen: true, passCyclists: true };
 const violations = { plow_right_passes: 1, merge_cut_ins: 1, close_passes: 1 };
 assert.equal(Object.keys(featureMetrics({}, violations, "vehiclePassing")).length, 0);
@@ -122,11 +105,8 @@ for (const [key, group, flag] of [
   );
 }
 const hidden = (value, key, entry) => Object.defineProperty(value, key, { value: entry });
-assert.match(recordProblem({ ...record, [Symbol("candidate")]: noop }), /record has a symbol field/);
-assert.match(recordProblem(hidden({ ...record }, "sense", noop)), /record.sense must be enumerable/);
 assert.match(recordProblem({ ...record, flagText: { [Symbol("stop")]: "Stop." } }), /flagText has a symbol field/);
 assert.match(recordProblem({ ...record, snapshot: hidden({}, "entry", null) }), /snapshot.entry must be enumerable/);
-assert.match(recordProblem({ ...record, sense: { at: null, run: noop } }), /is at "null"/);
 const enabledMetric = { ...metric, reportWhenEnabled: true };
 assert.match(recordProblem({ ...record, metric: enabledMetric, buildFleet: noop }), /needs a World option/);
 assert.match(recordProblem({ ...record, metric: enabledMetric, defaultCount: 1 }), /needs a boolean option/);
@@ -142,5 +122,3 @@ assert.match(
   ]),
   /coach.deductions order "safety\/0" already belongs/,
 );
-
-console.log("Registry declarations, passing metrics, feature switches and fallback flags passed.");

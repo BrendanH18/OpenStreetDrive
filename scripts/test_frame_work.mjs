@@ -1,9 +1,5 @@
-// node --experimental-default-type=module scripts/test_frame_work.mjs
-// The per-frame work counters behind Drive timing's spike records (render/frame-work.js): what one
-// frame's record counts, that a trace restores the context and Three's prototypes, how a timed drive
-// keeps its slowest intervals with their work, the export's bound and the cause of each spike.
-// No renderer and no World: fake WebGL calls on a plain object.
-import assert, { same } from "./safe_assert.mjs";
+// Drive timing uses per-frame counters to explain spikes.
+import assert, { assertFields, same } from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
@@ -14,21 +10,26 @@ const THREE = await import("three");
 const work = await import("../static/js/render/frame-work.js");
 const stats = await import("../static/js/render/frame-stats.js");
 
-function fakeGL() {
-  const calls = [];
+const buffer = Symbol("WebGLBuffer");
+function fakeGL(calls) {
+  const record = (name, result) =>
+    function (...args) {
+      same(this, gl, name);
+      calls?.push([name, ...args]);
+      return result;
+    };
   const gl = {
-    calls,
-    bufferData: () => calls.push("bufferData"),
-    bufferSubData: () => calls.push("bufferSubData"),
-    texImage2D: () => calls.push("texImage2D"),
-    texSubImage2D: () => calls.push("texSubImage2D"),
-    createBuffer: () => ({}),
-    deleteBuffer() {},
-    createTexture: () => ({}),
-    deleteTexture() {},
-    linkProgram() {},
-    getProgramParameter: () => true,
-    getShaderParameter: () => true,
+    bufferData: record("bufferData"),
+    bufferSubData: record("bufferSubData"),
+    texImage2D: record("texImage2D"),
+    texSubImage2D: record("texSubImage2D"),
+    createBuffer: record("createBuffer", buffer),
+    deleteBuffer: record("deleteBuffer"),
+    createTexture: record("createTexture", {}),
+    deleteTexture: record("deleteTexture"),
+    linkProgram: record("linkProgram"),
+    getProgramParameter: record("getProgramParameter", true),
+    getShaderParameter: record("getShaderParameter", true),
   };
   return gl;
 }
@@ -57,21 +58,31 @@ test("a partial texture update counts the rectangle it sends, not the array it r
 });
 
 test("one frame's record counts its uploads, builds, programs, steps and cascades", () => {
-  const renderer = fakeRenderer();
+  const calls = [];
+  const renderer = fakeRenderer(fakeGL(calls));
   const { gl, info } = renderer;
   const scene = new THREE.Scene();
   const trace = new work.FrameWork(renderer, { scene }).attach();
   try {
-    trace.startFrame();
-    trace.beginRender(5, 12.5);
-    gl.bufferData(0, new Float32Array(1 << 18), 0); // 1 MiB
-    gl.bufferSubData(0, 0, new Uint16Array(100), 10, 20);
-    gl.bufferData(0, 4096, 0);
-    gl.texImage2D(0, 0, 0, 0, 0, { width: 64, height: 32 });
-    gl.texSubImage2D(0, 0, 0, 0, 4, 4, 0, 0, new Uint8Array(64));
+    trace.startFrame(0);
+    trace.beginRender(5, 12.5, 2);
+    const commands = [
+      ["bufferData", 0, new Float32Array(1 << 18), 0], // 1 MiB
+      ["bufferSubData", 0, 0, new Uint16Array(100), 10, 20],
+      ["bufferData", 0, 4096, 0],
+      ["texImage2D", 0, 0, 0, 0, 0, { width: 64, height: 32 }],
+      ["texSubImage2D", 0, 0, 0, 0, 4, 4, 0, 0, new Uint8Array(64)],
+      ["createTexture"],
+      ["linkProgram", {}],
+    ];
+    for (const [name, ...args] of commands) gl[name](...args);
     gl.deleteBuffer(gl.createBuffer());
-    gl.createTexture();
-    gl.linkProgram({});
+    commands.push(["createBuffer"], ["deleteBuffer", buffer]);
+    assert.equal(calls.length, commands.length);
+    for (const [i, command] of commands.entries()) {
+      assert.equal(calls[i].length, command.length);
+      command.forEach((arg, j) => same(calls[i][j], arg, command[0]));
+    }
     info.programs.push({ type: "MeshStandardMaterial", name: "paint", id: 1 });
     info.memory.geometries += 4;
     const car = new THREE.Group();
@@ -85,19 +96,13 @@ test("one frame's record counts its uploads, builds, programs, steps and cascade
     scene.add(tree);
     tree.add(new THREE.Mesh());
     tree.remove(tree.children[0]);
-    trace.endRender({ frame_id: 7, draw_calls: 140, cascade_mask: 0b101 });
-    trace.finishFrame();
-    trace.startFrame();
+    trace.endRender({ frame_id: 7, draw_calls: 140, cascade_mask: 0b101 }, 5);
+    trace.finishFrame(9);
+    trace.startFrame(16);
     const record = trace.last;
-    assert.equal(record.frame_id, 7);
-    assert.equal(record.t, 12.5);
-    assert.equal(record.steps, 5);
-    assert.equal(record.cascades, 2);
-    assert.equal(record.draws, 140);
-    assert.equal(record.buffer_calls, 3);
+    assertFields(record, { frame_id: 7, t: 12.5, steps: 5, cascades: 2, draws: 140, buffer_calls: 3 });
     assert.equal(record.buffer_bytes, (1 << 20) + 40);
-    assert.equal(record.buffer_alloc_bytes, 4096);
-    assert.equal(record.texture_calls, 2);
+    assertFields(record, { buffer_alloc_bytes: 4096, texture_calls: 2 });
     assert.equal(record.texture_bytes, 64 * 32 * 4 + 64);
     assert.equal(record.buffers_created, 1);
     assert.equal(record.buffers_deleted, 1);
@@ -106,17 +111,15 @@ test("one frame's record counts its uploads, builds, programs, steps and cascade
     assert.equal(record.program_links, 1);
     assert.equal(record.programs, 1);
     assert.deepEqual(record.program_names, ["MeshStandardMaterial:paint"]);
-    assert.equal(record.geometries, 4);
-    assert.equal(record.textures, 0);
+    assertFields(record, { geometries: 4, textures: 0 });
     // (the body and its two meshes join the car and the car joins the scene; the trees join the
     // scene and a mesh joins them)
-    assert.equal(record.objects_added, 6);
-    assert.equal(record.objects_removed, 1);
+    assertFields(record, { objects_added: 6, objects_removed: 1 });
     assert.deepEqual(record.built, { "car-sedan": 4, trees: 2 });
     assert.equal(record.heap_delta_bytes, null, "Node has no performance.memory");
-    for (const field of ["span_ms", "update_ms", "render_ms", "ui_ms"]) assert.ok(record[field] >= 0, field);
+    assertFields(record, { update_ms: 2, render_ms: 3, ui_ms: 4, span_ms: 16 });
     assert.equal(work.spikeCause({ interval_ms: 80, frame: record, before: null }), "shader programs");
-    trace.startFrame();
+    trace.startFrame(32);
     assert.equal(trace.last.buffer_calls, 0, "each record counts only its own frame");
     assert.equal(trace.last.programs, 0);
     assert.equal(trace.beforeLast.programs, 1);
@@ -188,10 +191,7 @@ test("without startFrame each record runs from one render to the next", () => {
     renderer.gl.bufferData(0, new Uint8Array(10), 0);
     trace.endRender(null);
     trace.beginRender(2);
-    assert.equal(trace.last.buffer_bytes, 10);
-    assert.equal(trace.last.steps, 1);
-    assert.equal(trace.last.cascades, null);
-    assert.equal(trace.last.ui_ms, null);
+    assertFields(trace.last, { buffer_bytes: 10, steps: 1, cascades: null, ui_ms: null });
   } finally {
     trace.detach();
   }
@@ -246,7 +246,8 @@ test("spike causes follow the counters, then the frame's own script time", () =>
   assert.equal(cause({ ...quiet, update_ms: 30, render_ms: 25 }), "main-thread work");
   assert.equal(cause({ ...quiet, update_ms: 5, render_ms: 5 }), "unattributed");
   assert.equal(cause(null, null), "unattributed");
-  assert.deepEqual(work.SPIKE_CAUSES.slice(0, 2), ["shader programs", "uploads"]);
+  const burst = { ...quiet, buffer_bytes: work.UPLOAD_BURST_BYTES, batch_geometries: 1 };
+  assert.deepEqual([cause({ ...burst, program_links: 1 }), cause(burst)], work.SPIKE_CAUSES.slice(0, 2));
 });
 
 function element() {
@@ -303,8 +304,7 @@ test("a timed drive keeps its slow intervals with the work of the frames before 
   assert.equal(frame.work, null, "the drive's own trace ends with it");
   assert.equal(result.stalls_over_50_ms, 2);
   const { spikes, work: totals } = result;
-  assert.equal(spikes.threshold_ms, 50);
-  assert.equal(spikes.over_threshold, 2);
+  assertFields(spikes, { threshold_ms: 50, over_threshold: 2 });
   assert.equal(spikes.kept, stats.WORST_RECORDS, "the slowest ten, the two stalls among them");
   const [slowest] = [...spikes.records].sort((a, b) => b.interval_ms - a.interval_ms);
   assert.equal(slowest.interval_ms, 90);
@@ -312,22 +312,18 @@ test("a timed drive keeps its slow intervals with the work of the frames before 
   assert.equal(slowest.frame.programs, 1);
   assert.deepEqual(slowest.frame.program_names, ["MeshStandardMaterial:bus"]);
   assert.equal(slowest.before.buffer_bytes, 0);
-  assert.equal(slowest.cause, "shader programs");
-  assert.equal(slowest.over_median, 5.63);
+  assertFields(slowest, { cause: "shader programs", over_median: 5.63 });
   const quiet = spikes.records.find((r) => r.interval_ms === 70);
   assert.equal(quiet.cause, "unattributed");
   assert.deepEqual(spikes.causes, { "shader programs": 1, unattributed: 1 });
   assert.ok(spikes.records.every((r, i) => i === 0 || r.at_s >= spikes.records[i - 1].at_s));
-  assert.equal(totals.frames, result.intervals);
-  assert.equal(totals.programs, 1);
+  assertFields(totals, { frames: result.intervals, programs: 1 });
   assert.equal(totals.buffer_bytes, 2 << 20);
-  assert.equal(totals.bursts.uploads, 1);
-  assert.equal(totals.bursts.programs, 1);
+  assertFields(totals.bursts, { uploads: 1, programs: 1 });
   assert.equal(totals.steps_histogram[1], result.intervals);
   assert.deepEqual(totals.program_names, ["MeshStandardMaterial:bus"]);
   // The earlier fields keep their meaning.
-  assert.equal(result.worst_ms, 90);
-  assert.equal(result.median_ms, 16);
+  assertFields(result, { worst_ms: 90, median_ms: 16 });
 });
 
 test("a long drive's export stays bounded and keeps the slowest stalls", async () => {
@@ -352,7 +348,6 @@ test("a long drive's export stays bounded and keeps the slowest stalls", async (
   assert.equal(
     spikes.records.every((r) => r.interval_ms > least),
     true,
-    "the slowest are the ones kept",
   );
   const bytes = JSON.stringify(result).length;
   assert.ok(bytes < 200_000, `${bytes} bytes`);

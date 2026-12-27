@@ -2,19 +2,26 @@
 // can turn left, with 12 to 30 m of it between the far side of the train's envelope and where a car
 // waits to turn there, and room for the car to come up to the crossing (TRACKS_START_M before where
 // it stops, on the street straight before it where this one is too short). A car waits at the
-// junction to turn left, and a queue of QUEUE_CARS stands behind it, the last TAIL_ROOM_M past the
-// envelope: no room for the car past the tracks. Once the car's front is TRACKS_TRIGGER_M from the
+// junction to turn left. As many cars as fit queue behind it, the last TAIL_ROOM_M past the train's
+// envelope, leaving no room past the tracks. Once the car's front is TRACKS_TRIGGER_M from the
 // crossing, a streetcar standing TRAIN_START_M along its track sets off toward it, ringing; once it has
 // passed by, QUEUE_CLEAR_S later (or QUEUE_MAX_S after it set off, whatever happens: a car stopped on
 // the tracks holds the streetcar up), the car at the junction turns and the queue moves off. On the
 // challenge's `street` where it has one.
-import { pointAt, headingAt } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
+import { pointAt } from "../../map/mapdata.js";
+import { CAR } from "../../sim/vehicle.js";
 import { approach, crossingsAhead, railIndex, trainSpan } from "../../sim/rail.js";
 import { rng } from "../../common.js";
-import { QUEUE_GAP_M, frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import {
+  QUEUE_GAP_M,
+  frontWithin,
+  laneScenario,
+  pick,
+  queueCar,
+  stepAuthored,
+  straightStart,
+  thawCars,
+} from "./shared/kit.js";
 
 export const challenge = {
   id: "level-crossing",
@@ -60,27 +67,10 @@ function trackSites(map, street) {
           lead = lane.length - map.crossingHalfWidth(on.edge) - 1,
           room = lead - far;
         if (room < 12 || room > 30) continue;
-        // (the car starts on this street, or on the one straight before it)
-        let start = lane,
-          startS = x.stop_m - TRACKS_START_M;
-        if (startS < 5) {
-          const before = (map.inn.get(e.from) || [])
-            .map((id) => map.edges.get(id))
-            .find(
-              (b) =>
-                !b.ring &&
-                !b.control &&
-                map.classifyTurn(map.turnAngle(b.id, on.edge)) === "straight" &&
-                b.length + startS > 8,
-            );
-          if (!before) continue;
-          start = map.lane(before.id, Math.min(lane.idx, before.lanes - 1));
-          startS += start.length;
-        }
+        const start = straightStart(map, lane, x.stop_m - TRACKS_START_M);
+        if (!start) continue;
         sites.push({
-          lane: start,
-          startS,
-          ahead: start === lane ? null : lane,
+          ...start,
           crossing: c.id,
           queue: {
             edge: on.edge,
@@ -131,23 +121,8 @@ function placeLevelCrossing(world, fleet, { crossing, queue }, seed) {
     count = Math.max(1, Math.floor((at - tail + QUEUE_GAP_M[0]) / (CAR.length + QUEUE_GAP_M[0])));
   const gap = count > 1 ? Math.min(QUEUE_GAP_M[1], (at - tail - count * CAR.length) / (count - 1)) : 0;
   for (let i = 0; i < count; i++) {
-    const s = at - front,
-      p = pointAt(lane.pts, lane.cum, s);
-    const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
-    Object.assign(car, {
-      id: `challenge_queue_${i + 1}`,
-      color: [0x3d5a80, 0xb0b5b9, 0x6b2737, 0x2f4f3a][i % 4],
-      v0: 11,
-      driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.6 + random() * 0.4, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
-      frozen: 1e6,
-      waiting: 0,
-      ...(i === 0 ? { signal: "left" } : {}),
-    });
-    car.path.start(queue.edge, queue.lane, s, [[i === 0 ? queue.left : queue.straight, 0]]);
-    fleet.vehicles.push(car);
-    ids.push(car.id);
+    const plan = [[i === 0 ? queue.left : queue.straight, 0]];
+    ids.push(queueCar(map, fleet, random, lane, at - front, i, plan));
     at -= CAR.length + gap;
   }
   const c = railIndex(map).crossings.find((x) => x.id === crossing),
@@ -198,10 +173,7 @@ export const step = (world, fleet) =>
         world.t - state.setOff >= QUEUE_MAX_S
       ) {
         state.released = true;
-        for (const id of state.queueIds) {
-          const car = fleet.vehicles.find((v) => v.id === id);
-          if (car) car.frozen = 0;
-        }
+        thawCars(fleet, state.queueIds);
       }
     },
   });

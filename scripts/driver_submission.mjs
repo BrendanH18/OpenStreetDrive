@@ -8,16 +8,15 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { driverScores } from "../static/js/bench/scores.js";
 import { comparableResult } from "../static/js/brain/recording.js";
-import { benchPage, commaList, loopbackPort } from "./cli_tools.mjs";
+import { benchPage, commaList, loopbackPort, wholeNumber } from "./cli_tools.mjs";
 import { explainSuite, submissionSuiteMatches, suiteDefinition } from "./canonical_suite.mjs";
 import {
   isCommit,
-  isId,
   isSha256,
   parseArtifactJson,
   readArtifactBytes,
-  readArtifactJson,
-  writeNewJson,
+  readArtifactJson as read,
+  writeNewJson as write,
 } from "./recording_artifacts.mjs";
 import { tapeCounts } from "./arena_tape.mjs";
 import { replayReadiness, source } from "./run_manifest.mjs";
@@ -47,6 +46,7 @@ import {
   sizeProblem,
   sizeText,
   submissionCard,
+  validDay,
   validHandle,
 } from "./submission_tools.mjs";
 
@@ -87,8 +87,6 @@ const commandOptions = {
   publish: { required: ["bundle", "submitter", "out"], optional: ["checkout", "port", "timeout", "dry-run"] },
 };
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const read = readArtifactJson;
-const write = writeNewJson;
 
 function sizeBudget(value) {
   if (value === undefined) return DEFAULT_SIZE_BUDGET_KIB;
@@ -98,12 +96,11 @@ function sizeBudget(value) {
 }
 
 function parseTimeout(value) {
-  if (value === undefined) return DEFAULT_TIMEOUT_MS;
-  if (!/^\d+$/.test(value)) throw new Error("--timeout must be a positive number of milliseconds.");
-  const ms = Number(value);
-  if (!Number.isSafeInteger(ms) || ms <= 0 || ms > 2 ** 31 - 1)
-    throw new Error("--timeout must be a positive number of milliseconds.");
-  return ms;
+  try {
+    return wholeNumber("timeout", value, DEFAULT_TIMEOUT_MS, { min: 1, max: 2 ** 31 - 1 });
+  } catch (error) {
+    throw new Error("--timeout must be a positive number of milliseconds.", { cause: error });
+  }
 }
 
 function inspectBundle(bundlePath, expectedSha) {
@@ -176,9 +173,7 @@ function inspect({
   const results = report.results;
   const passed = results.filter((r) => r.pass).length;
   const scores = driverScores(results);
-  const passRate = results.length
-    ? `${passed}/${results.length} (${((passed / results.length) * 100).toFixed(1)}%)`
-    : "0/0";
+  const passRate = `${passed}/${results.length} (${((passed / results.length) * 100).toFixed(1)}%)`;
   const info = {
     path: bundlePath,
     format,
@@ -267,7 +262,6 @@ function replayEnvironment(report, checkout = root) {
   const arena = join(directory, "scripts", "arena_node.mjs");
   const current = { ...source(directory), engine: `node ${process.version}`, engine_version: process.versions.v8 };
   const { issues } = replayReadiness(report, current);
-  if (!isId(report.manifest.engine_version)) issues.push("The manifest names no V8 build.");
   if (!statSync(arena, { throwIfNoEntry: false })?.isFile())
     issues.push(`The replay checkout does not contain an Arena runner: ${arena}`);
   return { checkout: directory, arena, current, ready: issues.length === 0, issues };
@@ -374,14 +368,7 @@ function publicationTarget(requestedPath) {
   const out = resolve(requestedPath);
   const dayDir = dirname(out);
   const submissions = join(realpathSync(root), "data", "submissions");
-  const day = basename(dayDir);
-  const date = new Date(`${day}T00:00:00Z`);
-  if (
-    dirname(dayDir) !== submissions ||
-    !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(day) ||
-    !Number.isFinite(date.getTime()) ||
-    date.toISOString().slice(0, 10) !== day
-  )
+  if (dirname(dayDir) !== submissions || !validDay(basename(dayDir)))
     throw new Error("Write the publication under data/submissions/YYYY-MM-DD/ using a valid calendar date.");
   if (!/^[a-z0-9][a-z0-9_-]*\.json$/.test(basename(out)))
     throw new Error("Name the publication report with lowercase letters, digits, hyphens or underscores and .json.");
@@ -472,13 +459,19 @@ function unpack({ bundle: bundlePath, recording, report }) {
   if ([recording, report].some((path) => statSync(path, { throwIfNoEntry: false })))
     throw new Error("unpack writes new files: --recording or --report already exists (EEXIST).");
   writeNew("recording", recording, bundle.recording);
-  writeNew("report", report, bundle.report);
+  try {
+    writeNew("report", report, bundle.report);
+  } catch (error) {
+    rmSync(recording);
+    throw error;
+  }
   console.log(`Unpacked ${bundle.report.results.length} drives to ${recording} and ${report}.`);
 }
 
 function size({ bundle: bundlePath, "max-kib": maxKib, check, json }) {
   const budget = sizeBudget(maxKib);
-  const sizes = bundleSizes(inspectBundle(bundlePath).bundle);
+  const { bundle, submitter } = inspectBundle(bundlePath);
+  const sizes = bundleSizes(bundle, { submitter });
   const problem = sizeProblem(sizes, budget);
   if (json) console.log(JSON.stringify({ format: "jev-submission-size/1", budget_kib: budget, ...sizes }, null, 2));
   else {
@@ -490,8 +483,8 @@ function size({ bundle: bundlePath, "max-kib": maxKib, check, json }) {
 
 function summary({ bundle: bundlePath, submitter, "max-kib": maxKib, out }) {
   if (submitter !== undefined && handleProblem(submitter)) throw new Error(handleProblem(submitter));
-  const { bundle, fileSha256 } = inspectBundle(bundlePath);
-  const card = submissionCard(bundle, { fileSha256, submitter, maxKib: sizeBudget(maxKib) });
+  const { bundle, fileSha256, submitter: published } = inspectBundle(bundlePath);
+  const card = submissionCard(bundle, { fileSha256, submitter: submitter ?? published, maxKib: sizeBudget(maxKib) });
   if (out === undefined) console.log(card);
   else {
     if (!out.endsWith(".md")) throw new Error("--out must end in .md.");
@@ -506,16 +499,21 @@ function summary({ bundle: bundlePath, submitter, "max-kib": maxKib, out }) {
 }
 
 function diff({ bundle: beforePath, against, check, json }) {
-  const result = bundleDiff(inspectBundle(beforePath).bundle, inspectBundle(against).bundle);
+  const { bundle: before } = inspectBundle(beforePath);
+  const result = bundleDiff(before, inspectBundle(against).bundle);
   console.log(json ? JSON.stringify({ format: "jev-submission-diff/1", ...result }, null, 2) : diffText(result));
-  if (check && (result.regressions.length || result.removed.length)) process.exitCode = 1;
+  if (check) {
+    const removed = new Set(result.removed);
+    if (result.regressions.length || before.report.results.some((drive) => drive.pass && removed.has(drive.challenge)))
+      process.exitCode = 1;
+  }
 }
 
 function runChecklist({ bundle: bundlePath, checkout, "max-kib": maxKib, check, json }) {
-  const { bundle } = inspectBundle(bundlePath);
+  const { bundle, submitter } = inspectBundle(bundlePath);
   const directory = resolve(checkout ?? root);
   const current = { ...source(directory), engine: `node ${process.version}`, engine_version: process.versions.v8 };
-  const result = checklist(bundle, { current, maxKib: sizeBudget(maxKib) });
+  const result = checklist(bundle, { current, submitter, maxKib: sizeBudget(maxKib) });
   console.log(
     json ? JSON.stringify({ format: "jev-submission-checklist/1", ...result }, null, 2) : checklistText(result),
   );

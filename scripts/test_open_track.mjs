@@ -1,61 +1,30 @@
-// The open track (brain/tracks.js, ROADMAP 4.2): the safety filter flags manoeuvres that fail a road-rule
-// check instead of removing them, a predicted collision is still removed, models are told which check a
-// flagged manoeuvre failed, Rules and the cautious agent drive it exactly as the guarded track, and a
-// driver that goes with a flagged manoeuvre is judged by the audit as on any track. The challenge is
-// "Not your arrow" (Winnipeg): a green left arrow for the cars beside the car while its own light is red.
-// node --experimental-default-type=module scripts/test_open_track.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+// Open track flags illegal choices but still removes predicted collisions (ROADMAP 4.2).
+import assert, { assertFields } from "./safe_assert.mjs";
+import { strictMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { filterDecisions } = await import("../static/js/lab/arena-view.js");
+const { compactDecision } = await import("../static/js/lab/trace.js");
+const { drive, stepWithInput: step } = await import("./drive_steps.mjs");
 const { Vehicle } = await import("../static/js/sim/vehicle.js");
 const { registerAgent } = await import("../static/js/brain/registry.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
+const { FlagWatch, flaggedChoices } = await import("../static/js/brain/flag-exposure.js");
 const { openTrack, unflagged, FLAG_TEXT, flagText, TRACKS } = await import("../static/js/brain/tracks.js");
-const { FEATURES } = await import("../static/js/sim/features/index.js");
+const { simulateAll } = await import("../static/js/brain/candidates.js");
+const { firstHookResult, hooks, junctionPlan, SLOTS } = await import("../static/js/sim/features/index.js");
 const { buildLlmPrompt, SYSTEM_PROMPT, OPEN_SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { benchmarkConfig } = await import("../static/js/bench/options.js");
 const { comparableResult, canonicalJson, recordingHeader, hashText } = await import("../static/js/brain/recording.js");
-const { validateEvaluation, conditionDifferences, EVALUATION_SCHEMA } = await import("../static/js/lab/history.js");
+const { validateEvaluation, conditionDifferences, EVALUATION_SCHEMA, saveEvaluation, readEvaluations } = await import(
+  "../static/js/lab/history.js"
+);
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-
-// Winnipeg with every layer, as the server serves it.
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url)));
-  const crossings = [2, 1]
-    .map((v) => new URL(`../data/maps/${key}.crossings.v${v}.json`, import.meta.url))
-    .find((u) => fs.existsSync(u));
-  if (crossings) pack.crossings = JSON.parse(fs.readFileSync(crossings));
-  for (const name of [
-    "transit",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = new URL(`../data/maps/${key}.${name}.v1.json`, import.meta.url);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const WINNIPEG = load("19bb885c9cae");
+const WINNIPEG = strictMap("winnipeg");
 const CHALLENGE = CHALLENGES.find((c) => c.id === "left-arrow");
-const step = (ctx) => stepWorld({ ...ctx, input: null }, 1 / 60, ctx.world.t * 1000);
 
 // (whether an agent module was asked to choose among flagged manoeuvres alone, as any driver but Rules and the
 // cautious agent is)
@@ -90,6 +59,12 @@ registerAgent({
   }),
 });
 
+function redLine(world) {
+  const edge = world.map.edges.get(world.challenge.arrowEdge);
+  const lane = world.map.lane(edge.id, edge.lanes - 1);
+  return { lane, s: (edge.control.s_line * lane.length) / edge.length };
+}
+
 // The first decision, Rules driving the open track, at which going on would run the car's red. A stalled car
 // stands at the car's stop line across the lane line on its left, STALLED_LEFT_M from its lane's centre, so
 // the forward sims of the manoeuvres that edge left must record a collision with it, while those that keep
@@ -97,11 +72,8 @@ registerAgent({
 const STALLED_LEFT_M = 2.6;
 function redDecision() {
   const ctx = setupChallenge(WINNIPEG, CHALLENGE, { track: "open" });
-  const map = ctx.world.map,
-    edge = map.edges.get(ctx.world.challenge.arrowEdge),
-    lane = map.lane(edge.id, edge.lanes - 1),
-    s = (edge.control.s_line * lane.length) / edge.length,
-    [x, y] = pointAt(lane.pts, lane.cum, s),
+  const { lane, s } = redLine(ctx.world);
+  const [x, y] = pointAt(lane.pts, lane.cum, s),
     h = headingAt(lane.pts, lane.cum, s);
   const stalled = new Vehicle(x - STALLED_LEFT_M * Math.sin(h), y + STALLED_LEFT_M * Math.cos(h), h, 0);
   // (frozen: the fleet leaves it standing where it is)
@@ -117,29 +89,29 @@ function redDecision() {
 
 await test("the tracks, and every check the filter can fail has words for a model", () => {
   assert.deepEqual(TRACKS, ["guarded", "open"]);
-  const source = fs.readFileSync(new URL("../static/js/brain/candidates.js", import.meta.url), "utf8");
-  const features = fs
-    .readdirSync(new URL("../static/js/sim/features/", import.meta.url))
-    .map((f) => fs.readFileSync(new URL(`../static/js/sim/features/${f}`, import.meta.url), "utf8"))
-    .join("\n")
-    // Examiner categories and audit event types are not manoeuvre rejections.
-    .replace(/\b(?:category|traceType|type)\s*:\s*"[^"]*"/g, "");
-  const ids = new Set();
-  for (const text of [source, features])
-    for (const m of text.matchAll(/(?:reject\s*=|\?|:)\s*"([a-z]+(?:_[a-z]+)+)"/g)) ids.add(m[1]);
-  for (const m of source.matchAll(/c\.reject === "([a-z_]+)"/g)) ids.add(m[1]);
-  // (what the scrape also finds: candidate ids, law and collision kinds, rider relations, event and metric names)
-  const notChecks =
-    /^(?:stop|wait|keep|change|creep|pull|let|ease|slow|go|yield|follow|pass|move|turn|hold|reverse)_|^(?:hard_brake|rear_end|turning_in|turning_off)$|_(?:conflicts|hits|entries|overspeed|splashed|violation)$/;
-  // (a metric's name, its event and the examiner's incident id are audit words, not rejections)
-  const auditIds = new Set(
-    FEATURES.flatMap(({ metric }) => [metric ?? []].flat().flatMap((m) => [m.name, m.eventType, m.examinerIncident])),
-  );
-  const missing = [...ids].filter(
-    (id) => id !== "collision" && !FLAG_TEXT[id] && !auditIds.has(id) && !notChecks.test(id),
-  );
-  assert.deepEqual(missing, [], "a rejection without words");
-  assert.equal(flagText("runs_red"), FLAG_TEXT.runs_red);
+  // These checks supply their rejection indirectly, through a directive, clearance or lane policy.
+  const ids = new Set([
+    junctionPlan({ officer: { direction: "stop" } }).rejection,
+    firstHookResult(hooks("passClearance"), { passCyclists: true }, { limit: 8 }).rejection,
+    firstHookResult(
+      hooks("candidateLaneReject"),
+      { bus_lane: { in_effect: true, lanes: [1] } },
+      { law: { kind: "lane", laneIdx: 1, vTarget: 5 } },
+      false,
+    ),
+  ]);
+  // Only examine assignments to reject and the registered prediction hooks. Other hooks use
+  // the same syntax for unrelated keys, including the driveway's direction in the model state.
+  const assignments = [simulateAll, ...hooks("candidateSettle")].join("\n").match(/\breject\s*=(?!=)[^;]+;/g);
+  const predictions = SLOTS.sim.flatMap((slot) => hooks("sim", slot));
+  for (const source of [...assignments, ...predictions])
+    for (const [, id] of String(source).matchAll(/(?:\breject\s*=|\breturn|[?:])\s*"([a-z][a-z0-9_]*)"/g)) ids.add(id);
+  ids.delete("collision");
+  for (const id of ids) {
+    assert.match(FLAG_TEXT[id], /\S/, id);
+    assert.equal(flagText(id), FLAG_TEXT[id]);
+  }
+  for (const id of Object.keys(FLAG_TEXT)) assert.ok(ids.has(id), `missed rejection: ${id}`);
   assert.equal(flagText("some_new_check"), "some new check");
 });
 
@@ -150,10 +122,7 @@ await test("open track: a red-light manoeuvre stays on offer, flagged, a collisi
   assert.ok(flagged.every((c) => c.eligible && c.reject && c.reject !== "collision"));
   // (the forward sims recorded a collision with the stalled car, and no manoeuvre that hits it is on offer)
   const hits = decision.candidates.filter((c) => c.sim?.collision);
-  assert.ok(
-    hits.some((c) => c.sim.collision.id === "stalled_test"),
-    "a forward sim records a collision with the stalled car",
-  );
+  assert.ok(hits.some((c) => c.sim.collision.id === "stalled_test"));
   assert.ok(hits.every((c) => !c.eligible && !c.flagged));
   assert.ok(decision.candidates.filter((c) => c.reject === "collision").every((c) => !c.eligible && !c.flagged));
   const chosen = decision.candidates.find((c) => c.id === decision.chosenId);
@@ -264,9 +233,24 @@ await test("a driver that goes with flagged manoeuvres runs the red and fails, w
     schema: EVALUATION_SCHEMA,
     challenge_version: 1,
     created_at: new Date().toISOString(),
-    results: [open],
+    results: [structuredClone(open)],
   };
-  validateEvaluation(exported);
+  const storage = memory();
+  saveEvaluation(exported, storage);
+  const [reloaded] = readEvaluations(storage);
+  const [row] = reloaded.results;
+  assertFields(row, { track: open.track, flagged_choices: open.flagged_choices });
+  assert.equal(canonicalJson(row.flagged_by_check), canonicalJson(open.flagged_by_check));
+  const flagged = filterDecisions(row.decisions_trace, "flagged");
+  assert.ok(
+    flagged.some((d) => !d.candidates && d.chosen_check === "runs_red"),
+    "compact red-light choices survive the reload",
+  );
+  assert.equal(
+    flagged.reduce((count, d) => count + (d.repeats ?? 1), 0),
+    open.flagged_choices,
+    "the flagged filter accounts for every choice the driver made",
+  );
   // (and refuses counts that do not add up, or open-track fields on a guarded drive)
   const bad = (r) => () => validateEvaluation({ ...exported, results: [r] });
   assert.throws(bad({ ...open, flagged_choices: open.flagged_choices + 1 }), /invalid evaluation result/);
@@ -278,24 +262,54 @@ await test("a driver that goes with flagged manoeuvres runs the red and fails, w
   assert.ok(!conditionDifferences(guarded, { ...guarded }).includes("track"));
 });
 
-await test("a model's invalid answer with nothing unflagged left falls back to a stop, not a flagged manoeuvre", async () => {
+await test("a failed request with only flagged moves left records a fallback stop without a flagged choice", async () => {
+  const run = await evaluateChallenge(WINNIPEG, CHALLENGE, {
+    track: "open",
+    brain: "flag_blind_test",
+    limit: 1 / 60,
+    onStep({ world, autopilot }) {
+      if (world.tick) return;
+      const { lane, s } = redLine(world);
+      const { length, rearOverhang } = world.ego.spec;
+      world.t = 5; // the signal is red
+      world.placeOnLane(lane, s - (length - rearOverhang) - 3);
+      world.ego.v = 10;
+      autopilot.brain.decide = () => {
+        throw new Error("test request failed");
+      };
+    },
+  });
+  const fallbacks = filterDecisions(run.decisions_trace, "fallback");
+  assert.equal(fallbacks.length, 1);
+  const [stop] = fallbacks;
+  assert.equal(stop.source, "rules_fallback");
+  assert.equal(stop.error, "test request failed");
+  assert.equal(stop.motion, "stop");
+  assert.equal(stop.chosen_id, "hard_brake");
+  assert.ok(stop.candidates.some((c) => c.id === "hard_brake" && c.eligible && c.reject === "runs_red"));
+  assert.ok(stop.candidates.every((c) => !c.eligible || c.reject));
+  assert.equal(filterDecisions(run.decisions_trace, "flagged").length, 0);
+  assert.equal(compactDecision(stop).chosen_check, undefined);
+  assert.equal(run.flagged_choices, 0);
+});
+
+await test("a model's invalid answer with nothing unflagged left ends the flagged spell with a stop", async () => {
   // (the flag-blind driver up to the first decision with only flagged manoeuvres on offer, coming up to the
   // red too fast to stop; from there Jev, a model driver, who is asked among them and answers with no
   // usable vector)
   const ctx = setupChallenge(WINNIPEG, CHALLENGE, { track: "open", brain: "flag_blind_test" });
   const ap = ctx.autopilot;
-  const onlyFlagged = (d) => d.candidates.some((c) => c.flagged) && !d.candidates.some((c) => c.eligible && !c.flagged);
-  let cornered = false,
-    seen = null;
-  ap.onDecision = (d) => {
-    if (onlyFlagged(d)) cornered = true;
-    if (!seen && d.meta?.fallback === "invalid vector" && onlyFlagged(d)) seen = d;
-  };
-  while (!cornered && ctx.world.t < 40) {
-    step(ctx);
-    if (ap.firing) await ap.firing;
-  }
+  const trace = ap.startDecisionTrace();
+  const watch = new FlagWatch(ctx.world, ap);
+  const note = () => watch.note();
+  const onlyFlagged = () =>
+    ap.lastDecision?.candidates.some((c) => c.flagged) &&
+    !ap.lastDecision.candidates.some((c) => c.eligible && !c.flagged);
+  const cornered = await drive(ctx, 40, note, onlyFlagged);
   assert.ok(cornered, "only flagged manoeuvres left");
+  const previous = watch.report();
+  assert.ok(previous.spells.at(-1)?.open);
+  assert.equal(previous.spells.at(-1).check, "runs_red");
   const before = ap.flaggedChoices.runs_red || 0;
   ap.brainName = "jev";
   ap.brains.jev = {
@@ -304,15 +318,19 @@ await test("a model's invalid answer with nothing unflagged left falls back to a
       return { motion: "drive", candidateId: null, meta: { source: "jev", latency_ms: 5 } };
     },
   };
-  const until = ctx.world.t + 3;
-  while (!seen && ctx.world.t < until) {
-    step(ctx);
-    if (ap.firing) await ap.firing;
-  }
-  assert.ok(seen, "an invalid answer with only flagged manoeuvres on offer");
-  assert.equal(seen.motion, "stop");
-  assert.equal(seen.chosenId, "hard_brake");
+  const stopped = await drive(ctx, 3, note, () => ap.lastDecision.meta?.fallback === "invalid vector" && onlyFlagged());
+  assert.ok(stopped, "an invalid answer with only flagged manoeuvres on offer");
+  assertFields(ap.lastDecision, { motion: "stop", chosenId: "hard_brake" });
+  assert.equal(ap.executing.candidate.flagged, true);
   assert.equal(ap.flaggedChoices.runs_red || 0, before, JSON.stringify(ap.flaggedChoices));
+  const after = watch.report();
+  assert.equal(after.total, previous.total);
+  assert.equal(after.spells.at(-1).toS, ctx.world.t);
+  const fresh = new FlagWatch(ctx.world, ap);
+  fresh.note();
+  assert.equal(fresh.report().total, 0);
+  assert.equal(trace.latest.reason, "invalid_vector");
+  assert.equal(flaggedChoices([trace.latest]).length, 0);
 });
 
 await test("benchmark config: the open track is recorded, the guarded one leaves the config as before", () => {
@@ -322,5 +340,4 @@ await test("benchmark config: the open track is recorded, the guarded one leaves
   assert.throws(() => benchmarkConfig({ track: "loose" }), /Unknown track/);
 });
 
-console.log(`\n${checks} open track checks passed`);
 process.exit(0);

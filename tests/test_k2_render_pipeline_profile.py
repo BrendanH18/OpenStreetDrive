@@ -4,15 +4,14 @@ scripts/render_profile.py imports Playwright only when it runs, so its case matr
 before-and-after comparison are checked here on plain records.
 """
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import io
 import sys
 import unittest
+from unittest.mock import patch
 
-import helpers  # noqa: F401
+from helpers import run
 
 from scripts import render_profile as rp
 
@@ -35,9 +34,17 @@ def record(server, quality="high", weather="dry", draws=300, passes=None, total_
 
 
 class ProfileHelpers(unittest.TestCase):
-    def test_imports_without_playwright(self):
-        self.assertNotIn("playwright.sync_api", sys.modules)
-        self.assertTrue(callable(rp.main))
+    @patch.dict(sys.modules, {"playwright.sync_api": None})
+    def test_profile_limits_are_checked_before_playwright(self):
+        for option in ("--fail-memory-above", "--fail-increase"):
+            for value in ("nan", "inf", "-inf", "0"):
+                # Parse the limit before --help exits, without launching a browser even if validation regresses.
+                argv = ["render_profile", f"{option}={value}", "--help"]
+                with self.subTest(option=option, value=value), patch.object(sys, "argv", argv):
+                    code, _, err = run(lambda _: rp.main())
+                    self.assertEqual(code, 0 if value == "0" else 2, err)
+                    if value != "0":
+                        self.assertIn(f"{option}: limit must be finite", err)
 
     def test_matrix_is_every_quality_in_every_weather(self):
         cases = rp.matrix_cases()

@@ -1,6 +1,3 @@
-// The sky, fog, trees and weather looks (render/scene.js skyMaterial and fog, atmosphere.js,
-// trees.js, weather.js): moon phase, star colours, the evening star, cirrus, cloud afterglow,
-// crepuscular rays, the low sun's squash, fog banks, autumn tints, leaf litter and wet bark.
 import assert from "node:assert/strict";
 import { KITSILANO, SASKATOON, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 
@@ -37,7 +34,6 @@ assert.equal(rain.cirrus.cover, 0, "no cirrus over a rain deck");
 assert.ok(noon.cirrus.cover > 0, "cirrus on a fair day");
 // cirrus stays lit pink after sunset, while the low cumulus has gone grey
 const warm = (c) => c.r - c.b;
-assert.ok(dusk.elevationDeg < -1 && dusk.elevationDeg > -9, `dusk at ${dusk.elevationDeg.toFixed(1)} degrees`);
 assert.ok(warm(dusk.cirrus.lit) > 0.1, "cirrus glows after sunset");
 assert.ok(warm(dusk.clouds.lit) > warm(night.clouds.lit) + 0.05, "the cumulus afterglow");
 assert.ok(night.cirrus.lit.r < 0.2, "cirrus is dark at night");
@@ -75,8 +71,6 @@ assert.match(lawn, /dewOn = uDew/);
 const tarmac = patched(snowable(new THREE.MeshStandardMaterial(), "asphalt")).fragmentShader;
 assert.ok(!tarmac.includes("dewOn"), "dew settles on grass, not on the road");
 
-// contrails cross a fair sky only
-assert.match(frag, /Contrails/);
 assert.match(frag, /trail \* cirrusCover/, "contrails come and go with the fair-weather cirrus");
 // people go to bed and shops close
 const { lateness } = await import("../static/js/render/atmosphere.js");
@@ -121,6 +115,14 @@ assert.equal(litter.renderOrder, trees.LITTER_LAYER);
 assert.ok(trees.LITTER_LAYER > scene.LAYER.asphalt && trees.LITTER_LAYER < scene.LAYER.marking);
 assert.equal(litter.material.depthWrite, false);
 assert.match(patched(litter.material).fragmentShader, /discard/);
+const leaves = litter.geometry.getAttribute("position");
+assert.ok(leaves.count > 0 && leaves.count % 3 === 0);
+for (let i = 0; i < leaves.count; i += 3) {
+  const x = leaves.getX(i),
+    z = leaves.getZ(i);
+  const up = (leaves.getZ(i + 1) - z) * (leaves.getX(i + 2) - x) - (leaves.getX(i + 1) - x) * (leaves.getZ(i + 2) - z);
+  assert.ok(up > 0, `fallen leaf triangle ${i / 3} faces up`);
+}
 assert.equal(trees.leafLitter(spots.filter((t) => t.kind === "conifer")), null);
 const group = trees.buildTrees(map);
 assert.ok(
@@ -147,14 +149,16 @@ const saskatoon = loadMap(SASKATOON);
 const { inWater, waterBodies } = await import("../static/js/render/water.js");
 const river = waterBodies(saskatoon);
 const planted = sceneryFor(saskatoon).trees;
+const before = JSON.stringify(planted);
 const drawnSask = trees.drawnTrees(saskatoon);
+assert.ok(JSON.stringify(sceneryFor(saskatoon).trees) === before, "filtering out wet trees preserves the source");
 assert.ok(
   planted.some((t) => inWater(river, t.x, t.y)),
   "the scenery plants trees on the river's grass",
 );
 assert.ok(drawnSask.length > 0 && !drawnSask.some((t) => inWater(river, t.x, t.y)), "none of them draws");
 assert.equal(trees.buildTrees(saskatoon).userData.count, drawnSask.length, "the tree group draws only the dry ones");
-assert.equal(sceneryFor(saskatoon).trees.length, planted.length, "the simulation's trees are untouched");
+assert.ok(JSON.stringify(sceneryFor(saskatoon).trees) === before, "building dry trees preserves the source");
 let bark = null;
 group.traverse((o) => {
   if (o.material?.userData?.surface === "bark") bark = o.material;

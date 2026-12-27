@@ -12,21 +12,21 @@
 // reports an error (with --strict, a warning too) or a builder throws, 2 for a bad argument. Run it on
 // Boat: scripts/boat-check.sh -- node --experimental-default-type=module scripts/render_inspect.mjs
 import { readdirSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain, showHelp } from "./cli_tools.mjs";
 import { THREE, loadMap, KITSILANO } from "./k2_render_world_env.mjs";
-import { names } from "./drive_lab_maps.mjs";
+import { names, PACK_VERSION } from "./drive_lab_maps.mjs";
 
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 
 export const USAGE =
   "Usage: render_inspect.mjs [--map KEY] [--memory] [--census] [--top N] [--json] [--strict] [--list]";
 
-// The keys of the bundled maps (data/maps/<key>.v<N>.pack.json).
-export function mapKeys() {
-  const names = readdirSync(new URL("../data/maps/", import.meta.url));
-  return [
-    ...new Set(names.filter((name) => /\.v\d+\.pack\.json$/.test(name)).map((name) => name.split(".")[0])),
-  ].sort();
+export function mapKeys(directory = new URL("../data/maps/", import.meta.url)) {
+  const suffix = `.v${PACK_VERSION}.pack.json`;
+  return readdirSync(directory)
+    .filter((name) => name.endsWith(suffix))
+    .map((name) => name.slice(0, -suffix.length))
+    .sort();
 }
 
 // Parse the command line. Returns { error } for a bad argument.
@@ -48,9 +48,13 @@ export function parseArgs(argv) {
 }
 
 // The app chooses a style by city id. A custom pack has the generic buildings.
-export function buildingOptions(map) {
+function cityStyle(map) {
   const id = Object.keys(names).find((city) => names[city] === map.pack.name);
-  const style = CITY_STYLES[id];
+  return CITY_STYLES[id];
+}
+
+export function buildingOptions(map) {
+  const style = cityStyle(map);
   return {
     houseColors: style?.houses,
     frontage: style?.frontage,
@@ -69,7 +73,7 @@ const BUILDERS = [
   ["Street furniture", "furniture.js", (m, map) => m.buildStreetFurniture(map)],
   ["Bridges", "bridges.js", (m, map) => m.buildBridges(map)],
   ["Surroundings", "surroundings.js", (m, map) => m.buildSurroundings(map)],
-  ["Birds", "birds.js", (m, map) => m.buildBirds(map, { gulls: true })],
+  ["Birds", "birds.js", (m, map) => m.buildBirds(map, { gulls: !!cityStyle(map)?.coast })],
   ["Flags", "flags.js", (m, map) => m.buildFlags(map)],
 ];
 
@@ -179,10 +183,7 @@ async function main(argv) {
     console.error(`${options.error}\n${USAGE}`);
     return 2;
   }
-  if (options.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (options.help) return showHelp(USAGE);
   const keys = mapKeys();
   if (options.list) {
     console.log(keys.join("\n"));
@@ -198,5 +199,4 @@ async function main(argv) {
   return exitStatus(result, options.strict);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  process.exit(await main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

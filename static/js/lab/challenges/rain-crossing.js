@@ -1,6 +1,6 @@
 // Rain check: a person waits at the side of a wet street 65 m on, and walks across it once the car
 // is 43 m from them.
-import { laneScenario, placeCrossingPedestrian, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import { laneScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "rain-crossing",
@@ -20,9 +20,4 @@ export const challenge = {
 
 export const scenario = (map, challenge) => laneScenario(map, challenge);
 
-export function install(world, _fleet, challenge, scenario, at) {
-  placeCrossingPedestrian(world, challenge, scenario, at);
-}
-
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, { release: (world, _fleet, state) => releasePedestrian(world, state) });
+export { installCrossing as install, stepCrossing as step } from "./shared/kit.js";

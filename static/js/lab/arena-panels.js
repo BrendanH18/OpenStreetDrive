@@ -8,11 +8,9 @@ import { downloadCsv } from "../ui/export.js";
 import {
   attemptDiff,
   choiceHistogram,
-  choiceText,
   decisionsCsv,
   eventsCsv,
   failuresHelp,
-  firstDivergence,
   outcomeCounts,
   outcomeDifferences,
   resultMatrix,
@@ -22,6 +20,7 @@ import {
   sourceCounts,
   tallyText,
   timelineMarks,
+  traceComparisonText,
 } from "./arena-insights.js";
 import { passRateTrend, trendText, verdictFlips } from "./arena-history-tools.js";
 
@@ -208,18 +207,9 @@ export function detailsReadings(result, { others = [], before = null, agentLabel
     trace.length && sourceCounts(trace).length > 1
       ? h("p", { class: "details-sources" }, `Answered by: ${tallyText(sourceCounts(trace))}.`)
       : null,
-    ...others.map((other) => {
-      const split = firstDivergence(trace, other.decisions_trace || []);
-      return h(
-        "p",
-        { class: "details-divergence" },
-        split
-          ? `First differs from ${agentLabel(other.brain)} at ${split.at_s} s: chose ${choiceText(split.mine)}, ${agentLabel(other.brain)} chose ${choiceText(split.theirs)}.`
-          : trace.length && other.decisions_trace?.length
-            ? `Chose as ${agentLabel(other.brain)} did for as long as both drove.`
-            : `No decision trace to compare with ${agentLabel(other.brain)}.`,
-      );
-    }),
+    ...others.map((other) =>
+      h("p", { class: "details-divergence" }, traceComparisonText(result, other, agentLabel(other.brain))),
+    ),
     before ? baselineDiffTable(result, before) : null,
     timelineStrip(events, result.time_s, onEvent),
     trace.length || events.length
@@ -374,10 +364,11 @@ const DIFFERENCES_SHOWN = 6;
 // The drives that tell the agents apart, before anything else: who passed, who failed and why. Each
 // outcome opens its run details.
 export function differencesPanel(results, { agentLabel, challengeLabel, placeOf, driveUrl, onOpen, onAll }) {
-  const { split, failed, drives } = outcomeDifferences(results);
-  const agents = new Set(results.filter((r) => !r.stopped).map((r) => r.brain)).size;
+  const { split, failed, partial, drives } = outcomeDifferences(results);
+  const agents = new Set(results.map((r) => r.brain)).size;
   if (!drives) return [];
-  const shown = split.length ? split : failed;
+  const partialFailures = partial.filter((entry) => entry.results.some((r) => !r.pass));
+  const shown = split.length ? split : [...failed, ...partialFailures];
   if (!shown.length)
     return [
       h(
@@ -391,12 +382,9 @@ export function differencesPanel(results, { agentLabel, challengeLabel, placeOf,
             : "To separate them, choose the open track under Options, where a driver may pick a move that breaks a road rule.",
       ),
     ];
+  const failuresTitle = agents > 1 && !partialFailures.length ? "Failed by every driver" : "Failed drives";
   return [
-    h(
-      "h3",
-      { class: "arena-block" },
-      split.length ? "Where they differ" : agents > 1 ? "Failed by every driver" : "Failed drives",
-    ),
+    h("h3", { class: "arena-block" }, split.length ? "Where they differ" : failuresTitle),
     h(
       "ul",
       { class: "difference-list" },
@@ -408,7 +396,13 @@ export function differencesPanel(results, { agentLabel, challengeLabel, placeOf,
             "div",
             { class: "difference-drive" },
             h("strong", {}, challengeLabel(entry.challenge)),
-            h("small", {}, placeOf(entry.challenge), entry.track === "open" ? " · open track" : ""),
+            h(
+              "small",
+              {},
+              placeOf(entry.challenge),
+              entry.track === "open" ? " · open track" : "",
+              entry.results.length < agents ? ` · ${entry.results.length} of ${agents} drivers finished` : "",
+            ),
           ),
           h(
             "div",

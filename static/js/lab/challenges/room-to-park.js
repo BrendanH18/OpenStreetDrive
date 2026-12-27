@@ -4,13 +4,12 @@
 // (sim/parkers.js): it signals right, slows, stops alongside the car parked in front of the gap and
 // reverses in, on the same geometry and car model as the driven car's own parking. The driven car must
 // stop well back, short of the hold line, and wait, neither creeping into the room it needs nor going
-// round it, until it is in. The site: the first block of the challenge's `street` (rooms.sites) that is a
-// straight, two-way residential street with one lane each way, a parking lane on the right and room to
-// park all along it from RP_ROW_M[0] behind the gap to RP_ROW_M[1] past it. The parker starts RP_LEAD_M
-// ahead of the car (front to rear bumper), its stop RP_STOP_M ahead of it; the route ends RP_PAST_M past
-// the gap.
+// round it, until it is in. The first block from parkerSites is a straight two-way residential street
+// with one lane each way and room to park on the right from RP_ROW_M[0] behind the gap to RP_ROW_M[1]
+// past it. The parker starts RP_LEAD_M ahead of the car (front to rear bumper) and RP_STOP_M short of
+// its stop. The route ends RP_PAST_M past the gap.
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
+import { cumulative, headingAt, pointAt, twinOf } from "../../map/mapdata.js";
 import { Vehicle, CAR } from "../../sim/vehicle.js";
 import { NpcPath } from "../../sim/npc.js";
 import { StopMemory } from "../../sim/signals.js";
@@ -18,6 +17,7 @@ import { curbOffset } from "../../sim/roadside.js";
 import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
 import { commitParker, parkerPlan } from "../../sim/parkers.js";
 import { rng } from "../../common.js";
+import { parkCar } from "./shared/kit.js";
 
 export const challenge = {
   id: "room-to-park",
@@ -114,21 +114,8 @@ export function placeParker(world, fleet, spec, seed) {
     random = rng(seed),
     lat = curbOffset(e, CAR);
   const colors = [0x8d9299, 0x2b3a55, 0xeeeeea, 0x1a1c20, 0x6b7f5e, 0x9b1e1e, 0xc4c8cc];
-  let made = 0;
-  const park = (side, s, l) => {
-    const p = pointAt(side.pts, side.cum, s),
-      h = headingAt(side.pts, side.cum, s);
-    const car = new Vehicle(p[0] + Math.sin(h) * l, p[1] - Math.cos(h) * l, h, 0);
-    Object.assign(car, {
-      id: `challenge_parked_${++made}`,
-      color: colors[Math.floor(random() * colors.length)],
-      style: made % 6,
-      curb: "right",
-      edge: side.id,
-      stay: true,
-    });
-    world.parked.add(car);
-  };
+  let n = 0;
+  const park = (side, s, l) => parkCar(world, side, s, l, ++n, colors[Math.floor(random() * colors.length)], n % 6);
   // (the right kerb: bumper to bumper either side of the gap, from RP_ROW_M[0] behind it to RP_ROW_M[1] past)
   const rears = [];
   for (
@@ -141,9 +128,7 @@ export function placeParker(world, fleet, spec, seed) {
     rears.push(rear);
   for (const rear of rears.sort((x, y) => x - y)) park(e, rear + CAR.rearOverhang, lat);
   // (and the far kerb, its twin edge's right, where one may park)
-  const twin = [...map.edges.values()].find(
-    (o) => o.from === e.to && o.to === e.from && Math.abs(o.length - e.length) < 1,
-  );
+  const twin = twinOf(map, e);
   if (twin?.parking?.[1] > 0) {
     const tl = curbOffset(twin, CAR),
       L = twin.cum[twin.cum.length - 1],
@@ -186,10 +171,8 @@ export function stepParkerChallenge(world) {
   if (!n || (n.parker && n.parker.phase !== "approach")) state.triggered = true;
 }
 
-export const scenario = parkerScenario;
+export { parkerScenario as scenario, stepParkerChallenge as step };
 
 export function install(world, fleet, challenge, scenario) {
   Object.assign(world.challenge, placeParker(world, fleet, scenario.parker, challenge.seed));
 }
-
-export const step = (world) => stepParkerChallenge(world);

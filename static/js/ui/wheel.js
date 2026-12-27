@@ -10,16 +10,17 @@
 // standard layout uses its triggers, and any other wheel steers only. The paddles work the
 // indicators.
 
-import { buttonHeld, padId, pressedEdges } from "./gamepad.js";
+import { IDLE, deadZone, padId, pressedEdges } from "./gamepad.js";
 
 const NAME =
-  /\bwheel\b|racing|driving force|\bg2[579]\b|\bg9[02]0\b|\bg923\b|dfgt|\bt300|\bt150|\btmx\b|\bt248|\bt500|\btx\b|t-gt|fanatec|\bcsl\b|podium|moza|simagic|thrustmaster/i;
-// USB ids of wheels whose names may not say so: Logitech's wheels, and every Thrustmaster and Fanatec.
-const IDS = /046d[^0-9a-f]*(c24f|c260|c261|c262|c266|c267|c268|c29b|c298|c294|c299|c29a|c29c)|044f|0eb7|346e/i;
+  /\b(?:wheel(?:base)?|driving force|g2[579]|g92[03]|dfgt|t300(?:rs)?|t150|tmx|t248|t500(?:rs)?|thrustmaster tx|t-gt|csl dd|gt dd pro|podium dd[12]|moza (?:racing )?r(?:3|5|9|12|16|21)|simagic (?:alpha|m10))\b/i;
+// Vendor and product together: the same vendors also make controllers and accessories.
+const IDS =
+  /\b(?:046d[^0-9a-f]*(?:c24f|c260|c261|c262|c266|c267|c268|c29b|c298|c294|c299|c29a|c29c)|044f[^0-9a-f]*b66e)\b/i;
 
 export function isWheel(pad) {
   const id = String(pad?.id || "");
-  return !!id && (NAME.test(id) || IDS.test(id.replace(/vendor: |product: /gi, "")));
+  return !!id && (NAME.test(id) || IDS.test(id.replace(/(?:vendor|product):\s*/gi, "")));
 }
 
 // The wheel's full rotation (degrees lock to lock) and the steering lock: degrees of wheel turn
@@ -31,10 +32,7 @@ export const WHEEL_DEAD_ZONE = 0.004;
 // Steering from the wheel's axis (-1 to 1 over its rotation): turning `lock` degrees reaches full
 // lock; past that it stays at ±1.
 export function wheelSteer(axis, rotation = 900, lock = 270) {
-  if (!Number.isFinite(axis)) return 0;
-  const a = Math.max(-1, Math.min(1, axis));
-  if (Math.abs(a) <= WHEEL_DEAD_ZONE) return 0;
-  const turn = (Math.sign(a) * (Math.abs(a) - WHEEL_DEAD_ZONE)) / (1 - WHEEL_DEAD_ZONE);
+  const turn = deadZone(axis, WHEEL_DEAD_ZONE);
   const r = WHEEL_ROTATIONS.includes(rotation) ? rotation : 900;
   const l = STEERING_LOCKS.includes(lock) ? lock : 270;
   return Math.max(-1, Math.min(1, (turn * r) / Math.min(r, l)));
@@ -106,15 +104,19 @@ const PEDALS_KEY = "jev-wheel-pedals";
 const SETTINGS_KEY = "jev-wheel-steering";
 function readJSON(key) {
   try {
-    return JSON.parse(globalThis.localStorage?.getItem(key) || "null");
+    const raw = globalThis.localStorage.getItem(key);
+    const value = raw == null ? {} : JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
   } catch {
     return null;
   }
 }
 function writeJSON(key, value) {
   try {
-    if (value == null) globalThis.localStorage?.removeItem(key);
-    else globalThis.localStorage?.setItem(key, JSON.stringify(value));
+    const store = globalThis.localStorage;
+    if (!store) return false;
+    if (value == null) store.removeItem(key);
+    else store.setItem(key, JSON.stringify(value));
     return true;
   } catch {
     return false;
@@ -122,13 +124,12 @@ function writeJSON(key, value) {
 }
 // The saved pedals of the wheel with `id`, validated (null when none or broken).
 export function savedPedals(id) {
-  const all = readJSON(PEDALS_KEY);
-  const m = all && typeof all === "object" ? all[id] : null;
+  const m = readJSON(PEDALS_KEY)?.[id];
   return validPedals(m) ? m : null;
 }
 export function savePedals(id, pedals) {
-  const all = readJSON(PEDALS_KEY);
-  const next = all && typeof all === "object" && !Array.isArray(all) ? { ...all } : {};
+  const next = readJSON(PEDALS_KEY);
+  if (!next) return false;
   if (pedals == null) delete next[id];
   else if (validPedals(pedals)) next[id] = pedals;
   else return false;
@@ -141,8 +142,8 @@ export function wheelSettings() {
     lock: STEERING_LOCKS.includes(s?.lock) ? s.lock : 270,
   };
 }
-export function saveWheelSettings({ rotation, lock }) {
-  const next = { ...wheelSettings() };
+export function saveWheelSettings({ rotation, lock }, current = wheelSettings()) {
+  const next = { ...current };
   if (WHEEL_ROTATIONS.includes(rotation)) next.rotation = rotation;
   if (STEERING_LOCKS.includes(lock)) next.lock = lock;
   writeJSON(SETTINGS_KEY, next);
@@ -151,7 +152,6 @@ export function saveWheelSettings({ rotation, lock }) {
 
 // The paddles behind the wheel (in the standard layout's bumper positions) work the indicators.
 export const WHEEL_BUTTON_ACTIONS = Object.freeze({ 4: "signalLeft", 5: "signalRight", 9: "pause" });
-const IDLE = Object.freeze({ steer: 0, throttle: 0, brake: 0, hardBrake: false });
 export const DRIVING_RECENT_MS = 2000;
 
 export class WheelInput {
@@ -172,6 +172,7 @@ export class WheelInput {
     // (pedals are stored by the wheel's own id, so they follow it to another slot; `pad` adds the slot)
     this.pedalsKey = null;
     this.pedals = null;
+    this.sessionPedals = new Map();
     this.held = [];
     this.waitForNeutral = false;
     this.learner = null;
@@ -181,8 +182,17 @@ export class WheelInput {
   }
 
   setSteering(next) {
-    this.settings = saveWheelSettings(next);
+    this.settings = saveWheelSettings(next, this.settings);
     return this.settings;
+  }
+
+  // Keep an unsaved change (including Forget) across reconnects for this session.
+  setPedals(pedals) {
+    this.pedals = pedals;
+    const saved = savePedals(this.pedalsKey, pedals);
+    if (saved) this.sessionPedals.delete(this.pedalsKey);
+    else this.sessionPedals.set(this.pedalsKey, pedals);
+    return saved;
   }
 
   // Start learning the pedals of the connected wheel. `onStep(step)` hears "throttle", "brake" and
@@ -192,16 +202,16 @@ export class WheelInput {
     if (!pad) return false;
     this.learner = new PedalLearner();
     this.learner.start(pad.axes);
-    this.learnerStep = onStep;
-    this.lastLearnStep = "throttle";
+    this.learner.onStep = onStep;
     onStep?.("throttle");
     return true;
   }
+  // Null with no device, otherwise whether the change was saved.
   clearPedals() {
-    if (!this.pad) return false;
-    savePedals(this.pedalsKey, null);
-    this.pedals = null;
-    return true;
+    this.learner = null;
+    if (!this.pad) return null;
+    this.release();
+    return this.setPedals(null);
   }
 
   current() {
@@ -249,7 +259,7 @@ export class WheelInput {
     return { steer, throttle, brake, hardBrake: false };
   }
 
-  poll() {
+  poll(allowActions = true) {
     const now = this.now();
     const pad = this.current();
     const id = pad ? padId(pad) : null;
@@ -259,7 +269,11 @@ export class WheelInput {
       const driving = now - this.lastDriveAt < DRIVING_RECENT_MS;
       this.pad = id;
       this.pedalsKey = pad ? pad.id || id : null;
-      this.pedals = pad ? savedPedals(this.pedalsKey) : null;
+      this.pedals = this.sessionPedals.has(this.pedalsKey)
+        ? this.sessionPedals.get(this.pedalsKey)
+        : pad
+          ? savedPedals(this.pedalsKey)
+          : null;
       this.held = pad ? pressedEdges([], pad.buttons).held : [];
       this.waitForNeutral = true;
       this.learner = null;
@@ -271,16 +285,14 @@ export class WheelInput {
     }
     if (!pad) return (this.state = { ...IDLE });
     if (this.learner) {
+      const { step: before, onStep } = this.learner;
       const step = this.learner.sample(pad.axes);
-      if (step !== this.lastLearnStep) this.learnerStep?.(step);
-      this.lastLearnStep = step;
       if (step === "done") {
-        this.pedals = this.learner.result;
-        savePedals(this.pedalsKey, this.pedals);
+        this.setPedals(this.learner.result);
         this.learner = null;
-        this.lastLearnStep = null;
         this.waitForNeutral = true;
       }
+      if (step !== before) onStep?.(step);
       return (this.state = { ...IDLE });
     }
     const { edges, held } = pressedEdges(this.held, pad.buttons);
@@ -297,9 +309,10 @@ export class WheelInput {
     }
     this.state = state;
     if (state.throttle || state.brake || Math.abs(state.steer) > 0.05) this.lastDriveAt = now;
+    if (!allowActions) return state;
     for (const i of edges) {
       const name = WHEEL_BUTTON_ACTIONS[i];
-      if (name && typeof this.actions[name] === "function" && buttonHeld(pad.buttons[i])) this.actions[name]();
+      if (name && typeof this.actions[name] === "function") this.actions[name]();
       if (this.blocked()) {
         this.release();
         break;

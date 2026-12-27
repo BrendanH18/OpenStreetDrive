@@ -12,7 +12,15 @@ import { BUS_YIELD_LIMIT_MPS } from "../../sim/bus.js";
 import { HOLD_M } from "../../sim/crosswalk.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { StopMemory } from "../../sim/signals.js";
-import { ONCOMING_TRIGGER_M, laneScenario, pick, reach, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import {
+  ONCOMING_TRIGGER_M,
+  laneScenario,
+  pick,
+  preferStreet,
+  reach,
+  releasePedestrian,
+  stepAuthored,
+} from "./shared/kit.js";
 
 export const challenge = {
   id: "multiple-threat",
@@ -64,9 +72,7 @@ function threatSites(map, street) {
     );
     threatSiteCache.set(map, sites);
   }
-  const sites = threatSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return preferStreet(threatSiteCache.get(map), street);
 }
 
 export const scenario = (map, challenge) =>

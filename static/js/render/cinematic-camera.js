@@ -47,7 +47,8 @@ export class CinematicCamera {
     if (names === null || names === undefined) this.sequence = SHOTS;
     else {
       const picked = [...names].map((name) => SHOTS.find((shot) => shot.name === name)).filter(Boolean);
-      if (picked.length) this.sequence = picked;
+      if (!picked.length) return this.sequence.map((shot) => shot.name);
+      this.sequence = picked;
     }
     this.index = -1;
     this.elapsed = 0;
@@ -120,14 +121,13 @@ export class CinematicCamera {
   info() {
     if (this.index < 0) return null;
     const length = this.shot.max * (this.pace ?? 1);
-    const shot = { name: this.shot.name, max: length },
-      elapsed = Number.isFinite(this.elapsed) ? this.elapsed : length;
+    const elapsed = Number.isFinite(this.elapsed) ? this.elapsed : length;
     return {
-      shot: shot.name,
+      shot: this.shot.name,
       index: this.index,
       of: this.sequence.length,
       elapsed,
-      remaining: Math.max(0, shot.max - elapsed),
+      remaining: Math.max(0, length - elapsed),
     };
   }
 

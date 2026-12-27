@@ -12,14 +12,24 @@
 //   node scripts/triage.mjs --soak this.json --json triage.json            # next week's --previous
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { isMain, parseOptions, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import { isHeldoutRun } from "../static/js/bench/heldout.js";
+import {
+  commaList,
+  isMain,
+  parseOptions,
+  readJson,
+  runCliSync,
+  showHelp,
+  wholeNumber,
+  writeArtifact,
+} from "./cli_tools.mjs";
 import { loadWorkflows, namedLegs, REPO } from "./workflow_tools.mjs";
 
 const USAGE = `Usage: node scripts/triage.mjs (--soak SUMMARY.json | --bench REPORT[,REPORT...] | --hard REPORT) [options]
   --soak FILE        a soak summary (scripts/soak_summary.py --json; the soak-summary artifact)
   --bench LIST       benchmark reports (scripts/bench_node.mjs --json; the benchmark-* and leg artifacts)
   --hard FILE        the hard city slice's report (scripts/soak.mjs --mode hard --json; the hard-city artifact)
-  --previous FILE    last week's triage (--json output): marks items new, recurring or flaky, lists the fixed
+  --previous FILE    compare with last week's triage, separating confirmed fixes from unobserved items
   --week DATE        this triage's date, YYYY-MM-DD (default: today), recorded for next week
   --run URL          the workflow run's address, linked from the issue body
   --format FORMAT    text (default), markdown, issue, roadmap or json
@@ -78,7 +88,7 @@ export function itemId(item) {
 
 // One soak failure line (scripts/soak_summary.py: leg_failures) as { kind, config, route, reasons }.
 export function readFailureLine(line) {
-  let m = /^(?:(\S+) )?(harness error|stopped): (.*)$/.exec(line);
+  let m = /^(?:(\S+) )?(harness error|stopped): (.*)$/s.exec(line);
   if (m) return { kind: "harness", config: m[1] ?? null, route: null, reasons: [`${m[2]}: ${m[3]}`] };
   m = /^skipped configurations \((\d+)\): (.*)$/.exec(line);
   if (m) return { kind: "coverage", config: null, route: null, reasons: [`skipped configurations: ${m[2]}`] };
@@ -106,7 +116,13 @@ export function boatCommand(command, { only } = {}) {
   let text = command.replace(/\s--json\s+\S+/, "").replace(/\s--baseline\s+\S+/, "");
   if (only) text += ` --only ${quote(only)}`;
   const port = /--port (\d+)/.exec(text)?.[1] ?? "8331";
-  return `scripts/boat-check.sh -- "PORT=${port} uv run --locked server.py > server.log 2>&1 & bash .github/workflows/wait-for-local-server.sh ${port} /bench \\$! && ${text.replace(/[\\"]/g, "\\$&")}"`;
+  // Don't pass Boat's checkout lock to the server. Stop uv and Python together, even if readiness fails.
+  const script = [
+    `PORT=${port} setsid uv run --locked --no-sync server.py > server.log 2>&1 9>&- & server=$!`,
+    "trap 'kill -- -$server 2>/dev/null || kill $server 2>/dev/null || true; wait $server 2>/dev/null || true' EXIT",
+    `bash .github/workflows/wait-for-local-server.sh ${port} /bench $server && ${text}`,
+  ].join("; ");
+  return `scripts/boat-check.sh -- "${script.replace(/[\\$"`]/g, "\\$&")}"`;
 }
 
 // The soak's legs by name, each with the command its workflow job runs.
@@ -117,12 +133,26 @@ export function soakLegs(root = REPO) {
   return legs;
 }
 
+// Readers return just the failures, carrying passing evidence for triage even on an empty list.
+// A summary can confirm a whole leg. Raw reports can confirm individual configurations and routes.
+function findings() {
+  return Object.defineProperty([], "passed", { value: new Set() });
+}
+
+const scope = (...parts) => JSON.stringify(parts);
+
+function requireTuned(source, report) {
+  if (isHeldoutRun(report))
+    throw new Error(`${source}: cannot triage held-out routes. Reproduce failures on a fresh tuned seed.`);
+}
+
 // The items of a soak summary. `legs` maps a leg's name to its workflow command (soakLegs()).
-export function soakItems(summary, legs = new Map()) {
+export function soakItems(summary, legs = new Map(), items = findings()) {
   if (summary?.format !== SOAK_FORMAT || !Array.isArray(summary.legs))
     throw new Error(`expected a ${SOAK_FORMAT} file (scripts/soak_summary.py --json)`);
-  const items = [];
+  requireTuned("soak", summary);
   for (const leg of summary.legs) {
+    requireTuned(leg.leg, leg);
     const command = legs.get(leg.leg)?.command ?? null;
     if (leg.status === "missing" || leg.status === "unreadable") {
       items.push({
@@ -135,8 +165,10 @@ export function soakItems(summary, legs = new Map()) {
       });
       continue;
     }
+    if (leg.status === "passed" && leg.routes > 0) items.passed.add(scope(leg.leg));
     for (const line of leg.failures ?? []) {
       const item = { leg: leg.leg, ...readFailureLine(line) };
+      if (item.route) requireTuned(leg.leg, { results: [{ id: item.route }] });
       // A soak leg narrows by configuration (soak.mjs --only); a benchmark leg by route (bench_node.mjs --only).
       const soak = /scripts\/soak\.mjs/.test(command ?? "");
       item.reproduce = boatCommand(command, { only: soak ? item.config : item.route });
@@ -148,10 +180,31 @@ export function soakItems(summary, legs = new Map()) {
 
 // The items of one benchmark report (bench_node.mjs --json): its failed routes, or the reason it
 // stopped. The leg is named by the report's conditions.
-export function benchItems(report, source = "report") {
+export function benchItems(report, source = "report", items = findings()) {
   const config = report?.config;
   if (!config || !Array.isArray(report.results))
     throw new Error(`${source}: expected a benchmark report with config and results`);
+  requireTuned(source, report);
+  const { count = 12, npcs = 40, mode = "lockstep", track = "guarded", cover } = config;
+  const brain = config.brain ?? report.manifest?.driver ?? "rules";
+  const model = report.manifest?.model ?? config.model;
+  const exclusions =
+    typeof config.without === "string" ? config.without.split(",").map((name) => name.trim()) : config.without;
+  const without = [...new Set(exclusions)].sort().join(",");
+  const options = Object.entries({
+    ...(npcs !== 40 && { npcs }),
+    ...(track !== "guarded" && { track }),
+    ...(cover !== undefined && { cover }),
+    ...(without && { without }),
+  });
+  const setup =
+    [
+      ...(brain !== "rules" ? [`driver ${brain}`] : []),
+      ...(model ? [`model ${model}`] : []),
+      ...(mode !== "lockstep" ? [`clock ${mode}`] : []),
+      ...(count !== 12 ? [`count ${count}`] : []),
+      ...options.map(([key, value]) => `${key} ${value}`),
+    ].join(", ") || null;
   const leg = [
     config.map ?? "kitsilano",
     `${config.features ?? "bare"} world`,
@@ -160,19 +213,22 @@ export function benchItems(report, source = "report") {
     ...(config.hour !== undefined ? [`hour ${config.hour}`] : []),
     ...(config.seed !== undefined && config.seed !== 1 ? [`seed ${config.seed}`] : []),
   ].join(", ");
-  const command = [
-    "node --experimental-default-type=module scripts/bench_node.mjs --port 8331",
-    `--map ${quote(String(config.map ?? "kitsilano"))}`,
-    `--features ${config.features ?? "bare"} --weather ${config.weather ?? "dry"}`,
-    `--seed ${config.seed ?? 1} --count ${config.count ?? 12}`,
-    ...(config.park ? ["--park 1"] : []),
-    ...(config.hour !== undefined ? [`--hour ${config.hour}`] : []),
-    ...(config.brain && config.brain !== "rules" ? [`--brain ${quote(String(config.brain))}`] : []),
-    "--check 1",
-  ].join(" ");
-  const live = config.brain && config.brain !== "rules";
-  const items = [];
+  const command =
+    brain === "rules" && mode === "lockstep"
+      ? [
+          "node --experimental-default-type=module scripts/bench_node.mjs --port 8331",
+          `--map ${quote(String(config.map ?? "kitsilano"))}`,
+          `--features ${config.features ?? "bare"} --weather ${config.weather ?? "dry"}`,
+          `--seed ${config.seed ?? 1} --count ${count}`,
+          ...(config.park ? ["--park 1"] : []),
+          ...(config.hour !== undefined ? [`--hour ${config.hour}`] : []),
+          ...options.map(([key, value]) => `--${key} ${quote(String(value))}`),
+          "--check 1",
+        ].join(" ")
+      : null;
   for (const route of report.results) {
+    if (route?.pass === true && !route.stopped && !route.simulation_error && !route.failures?.length)
+      items.passed.add(scope(leg, setup, String(route.id)));
     if (route?.pass !== false) continue;
     const reasons =
       Array.isArray(route.failures) && route.failures.length ? [...new Set(route.failures.map(String))] : ["failed"];
@@ -180,36 +236,41 @@ export function benchItems(report, source = "report") {
     items.push({
       kind: "drive",
       leg,
-      config: null,
+      config: setup,
       route: String(route.id),
       reasons,
-      // (a model's drive costs credits to rerun, so only Rules drives carry a command)
-      reproduce: live ? null : boatCommand(command, { only: String(route.id) }),
+      reproduce: boatCommand(command, { only: String(route.id) }),
     });
   }
-  if (report.stopped)
+  const stopped = report.stopped || config.stopped;
+  if (stopped)
     items.push({
       kind: "harness",
       leg,
-      config: null,
+      config: setup,
       route: null,
-      reasons: [`stopped: ${report.stopped}`],
-      reproduce: live ? null : boatCommand(command),
+      reasons: [`stopped: ${stopped}`],
+      reproduce: boatCommand(command),
     });
+  else if (report.results.length) items.passed.add(scope(leg, setup, null));
   return items;
 }
 
 // The items of a soak report (scripts/soak.mjs --json), the form the hard city slice uploads: one
 // per failed route of each configuration, and one per configuration the harness could not run.
 // `leg` names the slice; each item's command reruns its configuration alone.
-export function soakRunItems(report, { leg = "hard city slice", mode = "hard" } = {}) {
+export function soakRunItems(report, { leg = "hard city slice", mode = "hard", items = findings() } = {}) {
   const runs = report?.runs;
   if (!Array.isArray(runs)) throw new Error("expected a soak report with a runs array (scripts/soak.mjs --json)");
+  requireTuned(leg, report);
   const command = `node --experimental-default-type=module scripts/soak.mjs --port 8331 --mode ${mode}`;
-  const items = [];
+  const start = items.length;
   for (const run of runs) {
     const config = typeof run?.id === "string" ? run.id : null;
+    const results = Array.isArray(run?.results) ? run.results : [];
+    requireTuned(config ?? leg, run);
     const reproduce = boatCommand(command, { only: config });
+    if (!run?.harness_error && !run?.stopped && results.length) items.passed.add(scope(leg, config, null));
     for (const key of ["harness_error", "stopped"])
       if (run?.[key])
         items.push({
@@ -220,10 +281,13 @@ export function soakRunItems(report, { leg = "hard city slice", mode = "hard" } 
           reasons: [`${key === "stopped" ? "stopped" : "harness error"}: ${run[key]}`],
           reproduce,
         });
-    for (const route of Array.isArray(run?.results) ? run.results : []) {
+    for (const route of results) {
       const reasons = Array.isArray(route.failures) ? [...new Set(route.failures.map(String))] : [];
       if (route.simulation_error && !reasons.includes("simulation error")) reasons.unshift("simulation error");
-      if (route.pass !== false && !reasons.length) continue;
+      if (route.pass !== false && !reasons.length) {
+        if (route.pass === true && !route.stopped) items.passed.add(scope(leg, config, String(route.id)));
+        continue;
+      }
       items.push({
         kind: "drive",
         leg,
@@ -234,18 +298,38 @@ export function soakRunItems(report, { leg = "hard city slice", mode = "hard" } 
       });
     }
   }
+  if (report.failed && items.length === start)
+    items.push({
+      kind: "harness",
+      leg,
+      config: null,
+      route: null,
+      reasons: ["harness marked the leg failed without route details"],
+      reproduce: boatCommand(command),
+    });
+  for (const config of report.skipped ?? [])
+    items.push({
+      kind: "coverage",
+      leg,
+      config,
+      route: null,
+      reasons: ["skipped configuration"],
+      reproduce: boatCommand(command, { only: config }),
+    });
+  if (runs.length && items.length === start) items.passed.add(scope(leg, null, null));
   return items;
 }
 
-// Items with ids, first steps and history. `previous` is an earlier triage (or null): an item it
-// held is recurring (its weeks count up), one it held as fixed is flaky, and its open items that
-// are gone now are listed as fixed.
-export function triage(items, { previous = null, week = null, overdue = 3 } = {}) {
-  const before = new Map((previous?.items ?? []).map((item) => [item.id, item]));
-  const wasFixed = new Map((previous?.fixed ?? []).map((item) => [item.id, item]));
+// A gap breaks a consecutive streak, but only a confirmed recovery makes a later failure flaky.
+export function triage(items, { previous = null, week = null, overdue = 3, only = null } = {}) {
+  const selected = (item) => !only || item.kind === only;
+  const prior = [...(previous?.items ?? []), ...(previous?.unobserved ?? [])];
+  const before = new Map(prior.filter(selected).map((item) => [item.id, item]));
+  const wasFixed = new Map((previous?.fixed ?? []).filter(selected).map((item) => [item.id, item]));
   const seen = new Set();
   const out = [];
   for (const raw of items) {
+    if (!selected(raw)) continue;
     const item = { id: itemId(raw), ...raw, first_step: firstStep(raw.reasons) };
     if (seen.has(item.id)) continue;
     seen.add(item.id);
@@ -253,7 +337,7 @@ export function triage(items, { previous = null, week = null, overdue = 3 } = {}
     const back = wasFixed.get(item.id);
     if (old) {
       item.status = "recurring";
-      item.weeks = (old.weeks ?? 1) + 1;
+      item.weeks = old.status === "unobserved" ? 1 : (old.weeks ?? 1) + 1;
       item.first_seen = old.first_seen ?? previous.week ?? null;
       if (old.status === "flaky" || old.flaky) item.flaky = true;
     } else if (back) {
@@ -277,18 +361,14 @@ export function triage(items, { previous = null, week = null, overdue = 3 } = {}
       a.leg.localeCompare(b.leg) ||
       a.id.localeCompare(b.id),
   );
-  const fixed = [...before.values()]
-    .filter((item) => !seen.has(item.id))
-    .map(({ id, kind, leg, config, route, reasons, first_seen, weeks }) => ({
-      id,
-      kind,
-      leg,
-      config,
-      route,
-      reasons,
-      first_seen,
-      weeks,
-    }));
+  const fixed = [];
+  const unobserved = [];
+  for (const { id, kind, leg, config, route, reasons, first_seen, weeks, flaky } of before.values()) {
+    if (seen.has(id)) continue;
+    const entry = { id, kind, leg, config, route, reasons, first_seen, weeks };
+    if (items.passed?.has(scope(leg)) || items.passed?.has(scope(leg, config, route))) fixed.push(entry);
+    else unobserved.push({ ...entry, status: "unobserved", ...(flaky ? { flaky } : {}) });
+  }
   // Routes that fail for the same reason in several legs usually share one cause.
   const byReason = new Map();
   for (const item of out)
@@ -308,6 +388,7 @@ export function triage(items, { previous = null, week = null, overdue = 3 } = {}
   return {
     format: FORMAT,
     week,
+    ...(only ? { only } : {}),
     previous_week: previous?.week ?? null,
     counts: {
       items: out.length,
@@ -319,10 +400,12 @@ export function triage(items, { previous = null, week = null, overdue = 3 } = {}
       flaky: count((i) => i.flaky === true),
       overdue: count((i) => i.overdue),
       fixed: fixed.length,
+      ...(unobserved.length ? { unobserved: unobserved.length } : {}),
     },
     items: out,
     groups,
     fixed,
+    unobserved,
   };
 }
 
@@ -359,13 +442,17 @@ export function triageText(report) {
     out.push("", "No longer failing:");
     for (const item of report.fixed) out.push(`  ${item.id}  ${where(item)} (${item.reasons.join(", ")})`);
   }
+  if (report.unobserved?.length) {
+    out.push("", "Not observed this week:");
+    for (const item of report.unobserved) out.push(`  ${item.id}  ${where(item)}`);
+  }
   return out.join("\n");
 }
 
 export function triageMarkdown(report) {
   const c = report.counts;
   const out = ["## Weekly triage", ""];
-  if (!c.items) out.push("Nothing to triage: every leg passed.");
+  if (!c.items) out.push(`No ${report.only ?? "triage"} items in the selected results.`);
   else {
     out.push(
       `${c.items} item${c.items === 1 ? "" : "s"}: ${c.drive} drive, ${c.harness} harness, ${c.coverage} coverage.` +
@@ -380,6 +467,8 @@ export function triageMarkdown(report) {
       out.push(`| \`${item.id}\` | ${label(item)} | ${cell(where(item))} | ${cell(item.reasons.join(", "))} |`);
   }
   if (report.fixed.length) out.push("", `No longer failing: ${report.fixed.map((i) => cell(where(i))).join("; ")}.`);
+  if (report.unobserved?.length)
+    out.push("", `Not observed this week: ${report.unobserved.map((i) => cell(where(i))).join("; ")}.`);
   return `${out.join("\n")}\n`;
 }
 
@@ -408,6 +497,10 @@ export function triageIssue(report, { run = null } = {}) {
   if (report.fixed.length) {
     out.push("", "## No longer failing", "");
     for (const item of report.fixed) out.push(`- \`${item.id}\` ${where(item)}`);
+  }
+  if (report.unobserved?.length) {
+    out.push("", "## Not observed this week", "");
+    for (const item of report.unobserved) out.push(`- \`${item.id}\` ${where(item)}`);
   }
   return `${out.join("\n")}\n`;
 }
@@ -438,10 +531,7 @@ function main(argv) {
     "root",
     "json",
   ]);
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   if (!args.soak && !args.bench && !args.hard)
     throw new Error(
       "Name a soak summary (--soak), benchmark reports (--bench) or the hard city slice's report (--hard).",
@@ -456,24 +546,22 @@ function main(argv) {
   if (args.week && !/^\d{4}-\d{2}-\d{2}$/.test(args.week)) throw new Error("--week is a date written YYYY-MM-DD.");
   if (args.run && !/^https:\/\//.test(args.run)) throw new Error("--run is an https address.");
   const week = args.week ?? new Date().toISOString().slice(0, 10);
-  let items = [];
+  const items = findings();
   if (args.soak) {
     try {
-      items.push(...soakItems(readJson(args.soak), soakLegs(args.root ? path.resolve(args.root) : REPO)));
+      soakItems(readJson(args.soak), soakLegs(args.root ? path.resolve(args.root) : REPO), items);
     } catch (error) {
       throw new Error(`${args.soak}: ${error.message}`);
     }
   }
-  for (const file of args.bench ? args.bench.split(",").filter(Boolean) : [])
-    items.push(...benchItems(readJson(file), file));
+  for (const file of commaList("bench", args.bench) ?? []) benchItems(readJson(file), file, items);
   if (args.hard) {
     try {
-      items.push(...soakRunItems(readJson(args.hard)));
+      soakRunItems(readJson(args.hard), { items });
     } catch (error) {
       throw new Error(`${args.hard}: ${error.message}`);
     }
   }
-  if (args.only) items = items.filter((item) => item.kind === args.only);
   let previous = null;
   if (args.previous) {
     previous = readJson(args.previous);
@@ -483,25 +571,24 @@ function main(argv) {
   const report = triage(items, {
     previous,
     week,
+    only: args.only,
     overdue: wholeNumber("overdue", args.overdue, 3, { min: 1, max: 520 }),
   });
   if (args.run) report.run = args.run;
-  const text =
-    format === "json"
-      ? JSON.stringify(report, null, 2)
-      : format === "markdown"
+  const json = format === "json" || args.json ? `${JSON.stringify(report, null, 2)}\n` : null;
+  if (format === "json" || args.json === "-") process.stdout.write(json);
+  else {
+    const text =
+      format === "markdown"
         ? triageMarkdown(report).trimEnd()
         : format === "issue"
           ? triageIssue(report, { run: args.run }).trimEnd()
           : format === "roadmap"
             ? triageRoadmap(report)
             : triageText(report);
-  if (text) console.log(text);
-  if (args.json) {
-    const saved = `${JSON.stringify(report, null, 2)}\n`;
-    if (args.json === "-") process.stdout.write(saved);
-    else writeArtifact(args.json, saved);
+    if (text) console.log(text);
   }
+  if (args.json && args.json !== "-") writeArtifact(args.json, json);
   const c = report.counts;
   if (args.check === "any" && c.items) return 1;
   if (args.check === "new" && c.new) return 1;
@@ -509,11 +596,4 @@ function main(argv) {
   return 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(`triage: ${error.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "triage");

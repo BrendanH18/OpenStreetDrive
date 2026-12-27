@@ -3,7 +3,7 @@
 // text. Pure code, checked under Node (scripts/test_k3_hud-input-a11y_trip.mjs); ui/hud-extras.js
 // lists the steps on the insights drawer's Trip tab.
 
-import { etaSeconds, formatEta, roundaboutAction } from "./guidance.js";
+import { TURN_ACTIONS as ACTIONS, etaSeconds, formatEta, roundaboutAction } from "./guidance.js";
 import { formatDistanceIn } from "./units.js";
 
 const ARROWS = {
@@ -15,15 +15,6 @@ const ARROWS = {
   sharp_right: "↱",
   uturn: "↶",
   roundabout: "↻",
-};
-const ACTIONS = {
-  left: "Turn left",
-  right: "Turn right",
-  "slight left": "Bear left",
-  "slight right": "Bear right",
-  sharp_left: "Turn sharply left",
-  sharp_right: "Turn sharply right",
-  uturn: "Make a U-turn",
 };
 
 // The words for one turn: "Turn left onto Yew Street", "At the roundabout, take the 2nd exit".
