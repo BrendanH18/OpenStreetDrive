@@ -25,12 +25,10 @@ from __future__ import annotations
 
 import math
 import re
-from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .graph import parse_digits
 from .parse import OsmData
 from .project import Projection
@@ -43,16 +41,9 @@ MIN_SPAN_M = 15.0
 JOIN_M = 12.0
 STEP_M = 2.0  # each street is checked this often along its centreline
 
-Bbox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 
-
-def zones_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.zones.v%s.json" % (fetch.cache_key(bbox), ZONES_VERSION))
-
-
-def load_zones(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(zones_path(maps_dir, bbox), "zones", ZONES_VERSION, ("zones",), log)
+zones_path, load_zones = layer_reader(__name__, "zones", ZONES_VERSION, ("zones",))
 
 
 def kind_of(tags: dict, point: bool = False) -> Optional[str]:

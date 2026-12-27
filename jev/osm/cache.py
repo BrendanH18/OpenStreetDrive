@@ -7,9 +7,12 @@ import os
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Callable
+from typing import Callable, Optional, Tuple
 
 from .parse import OsmData
+
+
+Bbox = Tuple[float, float, float, float]
 
 
 def _unique_object(pairs):
@@ -65,6 +68,23 @@ def read_layer(
     except (OSError, ValueError, RecursionError) as err:
         log(f"map: ignoring invalid layer {path.name} ({err})")
         return None
+
+
+def layer_reader(module: str, layer: str, version: str, fields: tuple[str, ...]):
+    """Bind the file name and cache validation to the same layer version."""
+
+    def path_for(maps_dir: Path, bbox: Bbox) -> Path:
+        from .fetch import cache_key
+
+        return maps_dir / f"{cache_key(bbox)}.{layer}.v{version}.json"
+
+    def load(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
+        return read_layer(path_for(maps_dir, bbox), layer, version, fields, log)
+
+    for fn, name in ((path_for, f"{layer}_path"), (load, f"load_{layer}")):
+        fn.__module__ = module
+        fn.__name__ = fn.__qualname__ = name
+    return path_for, load
 
 
 def layer_input(load_layer, bbox, maps_dir, force, log, load_osm):

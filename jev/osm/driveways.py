@@ -24,12 +24,10 @@ The renderer uses them for kerb openings and map reports count them.
 from __future__ import annotations
 
 import math
-from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .parse import OsmData
 from .project import Projection
 
@@ -40,15 +38,7 @@ MIN_ANGLE_DEG = 35.0
 MERGE_M = 3.0
 LOOK_M = 6.0  # the driveway's heading: from where it meets the street to this far along it
 
-Bbox = Tuple[float, float, float, float]
-
-
-def driveways_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.driveways.v%s.json" % (fetch.cache_key(bbox), DRIVEWAYS_VERSION))
-
-
-def load_driveways(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(driveways_path(maps_dir, bbox), "driveways", DRIVEWAYS_VERSION, ("driveways",), log)
+driveways_path, load_driveways = layer_reader(__name__, "driveways", DRIVEWAYS_VERSION, ("driveways",))
 
 
 def is_driveway(tags: dict) -> bool:

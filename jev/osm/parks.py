@@ -28,12 +28,10 @@ The geese simulation, the renderer and map reports use `<key>.parks.v1.json`.
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .parse import OsmData
 from .project import Projection, bounds, nearby_edge_samples
 from .zones import _inside, _join, _to_segment
@@ -47,16 +45,9 @@ SIMPLIFY_M = 1.0
 # The smallest of each kind that geese live by, in square metres (rivers and canals are lines: any).
 MIN_AREA_M2 = {"park": 800.0, "garden": 1500.0, "recreation_ground": 1000.0, "grass": 2500.0, "water": 300.0}
 
-Bbox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 
-
-def parks_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.parks.v%s.json" % (fetch.cache_key(bbox), PARKS_VERSION))
-
-
-def load_parks(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(parks_path(maps_dir, bbox), "parks", PARKS_VERSION, ("areas", "spans"), log)
+parks_path, load_parks = layer_reader(__name__, "parks", PARKS_VERSION, ("areas", "spans"))
 
 
 def kind_of(tags: dict) -> Optional[str]:

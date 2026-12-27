@@ -28,11 +28,10 @@
 
 import { rng } from "../common.js";
 import { cellKey, laneKey } from "../map/keys.js";
-import { pointAt, headingAt } from "../map/mapdata.js";
 import { polylineIndex } from "../map/polyline-index.js";
 import { comfort, CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
-import { CELL, MAIN, QUIET, indexLaneHazards, marksAlong, offsetText } from "./lane-hazards.js";
+import { CELL, MAIN, QUIET, indexLaneHazards, laneHazard, marksAlong, offsetText } from "./lane-hazards.js";
 import { LOOK_M, middleBeside, parkedBeside } from "./parked-beside.js";
 import { wayOf } from "./path-way.js";
 
@@ -245,23 +244,7 @@ export function potholeOnLane(
 ) {
   const lane = map.lane(edgeId, laneIdx);
   if (!lane) return null;
-  const p = pointAt(lane.pts, lane.cum, s),
-    h = headingAt(lane.pts, lane.cum, s);
-  return {
-    id,
-    edge: edgeId,
-    lane: laneIdx,
-    s,
-    offset,
-    a,
-    b,
-    depth,
-    shape,
-    x: p[0] + Math.sin(h) * offset,
-    y: p[1] - Math.cos(h) * offset,
-    heading: h,
-    lane_w: lane.edgeRef.lane_width,
-  };
+  return laneHazard(lane, edgeId, laneIdx, s, { id, offset, a, b, depth, shape });
 }
 
 // The potholes of a world. With `enabled`, placed on every lane of the map from their own random

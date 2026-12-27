@@ -90,7 +90,7 @@ export function routeTags(map, route) {
   return { length_m: Math.round(cumulative(route.polyline).at(-1)), ...routeCounts(map, route) };
 }
 
-function routeCounts(map, route) {
+export function routeCounts(map, route) {
   return {
     signals: route.edges.filter((id) => map.edges.get(id).control?.type === "signal").length,
     stops: route.edges.filter((id) => map.edges.get(id).control?.type === "stop").length,

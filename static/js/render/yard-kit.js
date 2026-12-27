@@ -5,7 +5,7 @@ import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { PIECES } from "./yard-plan.js";
 import { LEAF_CUTOFF, levelsTexture } from "./textures.js";
-import { snowable } from "./weather.js";
+import { leafMaterial } from "./weather.js";
 import { facadeLit } from "./night-lights.js";
 // (the atlas's pictures and where each lies in it: paint/yard-atlas.js)
 import { ATLAS, CELL, PICTURES, atlasSteps, hash } from "../paint/yard-atlas.js";
@@ -1148,22 +1148,8 @@ export function* yardMaterialSteps(levels = null) {
   }
   const map = levelsTexture(levels);
   const cut = { map, alphaTest: LEAF_CUTOFF, side: THREE.DoubleSide };
-  const material = snowable(
-    new THREE.MeshStandardMaterial({
-      ...cut,
-      vertexColors: true,
-      roughness: 0.86,
-      alphaToCoverage: true,
-      // (covered samples replace the colour but keep the picture opaque: see trees.js)
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.OneFactor,
-      blendDst: THREE.ZeroFactor,
-      blendSrcAlpha: THREE.ZeroFactor,
-      blendDstAlpha: THREE.OneFactor,
-    }),
-    "leaf",
-    1.65, // (cover like the ground's: these are flat tops and thick hedges, not the leaves of a tree)
-  );
+  // Flat tops and thick hedges hold more snow than the leaves of a tree.
+  const material = leafMaterial(cut, 0.86, 1.65);
   material.name = "Yards";
   material.userData.coverageEdges = true;
   const snow = material.userData.snow;

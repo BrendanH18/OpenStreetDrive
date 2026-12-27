@@ -6,9 +6,8 @@
 // until the car's light has turned red, then holds everyone, and waves Spadina through: the car must go on
 // its red, straight on up Spadina Road. Cars on Bloor go through on their red while it is held, and one
 // arriving once Spadina is waved stops on its green.
-import { placeTrafficCar } from "./shared/kit.js";
+import { placeTrafficCar, routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
 import { approachPhase } from "../../sim/signals.js";
 import { placeOfficer } from "../../sim/traffic-officer.js";
 
@@ -72,24 +71,16 @@ export function officerScenario(map, challenge) {
     ...EXIT.map((id) => map.lane(id, 0)),
   ];
   const route = routeFromLanes(map, lanes, START_S, GOAL_S);
-  const first = lanes[0],
-    p = pointAt(first.pts, first.cum, START_S);
-  return {
-    id: challenge.id,
-    start: {
-      edge: first.edge,
-      lane: first.idx,
-      s: START_S,
-      x: p[0],
-      y: p[1],
-      psi: headingAt(first.pts, first.cum, START_S),
-    },
+  return routeScenario(
+    challenge,
+    lanes[0],
+    START_S,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    officer: { signal: SIGNAL, approach: approach.id, cross: EAST[3] },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 1, stops: 0, lefts: 0, rights: 0 },
-  };
+    {
+      officer: { signal: SIGNAL, approach: approach.id, cross: EAST[3] },
+    },
+    { signals: 1 },
+  );
 }
 
 // The first time from `t` (within a cycle) that `edge`'s light turns from red to green.

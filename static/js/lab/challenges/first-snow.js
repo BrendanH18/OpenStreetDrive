@@ -19,11 +19,11 @@
 // challenges (lab/challenges.js `COMPOUND_DRIVES`). What it measures:
 // docs/validation/compound-drive-first-snow-2026-12-10.md.
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
+import { projectPoint } from "../../map/mapdata.js";
 import { paddle, SPAN_M, workZoneSites } from "../../sim/work-zone.js";
 import { placeCrossoverWalker } from "./pxo-far-curb.js";
 import { followZone, placeWorkZone, releaseZoneCars } from "./flagger.js";
-import { routeTags } from "./shared/kit.js";
+import { routeCounts, routeScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "first-snow",
@@ -88,27 +88,20 @@ export function scenario(map, challenge) {
   const startS = projectPoint(first.pts, first.cum, [cw.x, cw.y]).s - START_BEFORE_M;
   const goalS = ((ZONE_A + SPAN_M + GOAL_PAST_M) * last.length) / last.edgeRef.length;
   const route = routeFromLanes(map, lanes, startS, goalS);
-  const p = pointAt(first.pts, first.cum, startS);
-  return {
-    id: challenge.id,
-    start: {
-      edge: first.edge,
-      lane: first.idx,
-      s: startS,
-      x: p[0],
-      y: p[1],
-      psi: headingAt(first.pts, first.cum, startS),
-    },
+  return routeScenario(
+    challenge,
+    first,
+    startS,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    compound: {
-      crossover: CROSSOVER,
-      zone: { closed: site.closed, open: site.open, a: ZONE_A },
-      lights: ["e457", "e27", "e31", "e573"].filter((id) => map.edges.get(id).control?.type === "signal"),
+    {
+      compound: {
+        crossover: CROSSOVER,
+        zone: { closed: site.closed, open: site.open, a: ZONE_A },
+        lights: ["e457", "e27", "e31", "e573"].filter((id) => map.edges.get(id).control?.type === "signal"),
+      },
     },
-    tags: routeTags(map, route),
-  };
+    routeCounts(map, route),
+  );
 }
 
 export function install(world, fleet, challenge, scenario) {

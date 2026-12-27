@@ -27,12 +27,10 @@ were.
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .graph import drivable_node_ids
 from .parse import OsmData
 from .project import Projection
@@ -45,16 +43,9 @@ SNAP_M = 3.0
 STOP_NEAR_M = 12.0
 MIN_ANGLE_DEG = 20.0  # (a track this nearly along a street runs in it: not a crossing of it)
 
-Bbox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 
-
-def rail_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.rail.v%s.json" % (fetch.cache_key(bbox), RAIL_VERSION))
-
-
-def load_rail(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(rail_path(maps_dir, bbox), "rail", RAIL_VERSION, ("tracks", "crossings"), log)
+rail_path, load_rail = layer_reader(__name__, "rail", RAIL_VERSION, ("tracks", "crossings"))
 
 
 def is_track(tags: dict) -> bool:

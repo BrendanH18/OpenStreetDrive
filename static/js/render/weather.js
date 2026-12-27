@@ -76,6 +76,30 @@ const snowUniforms = new WeakMap();
 // (cars.js) does not bring the last drive's with it.
 const movingSnow = { value: 0 };
 
+export function leafMaterial(cut, roughness, retention) {
+  return snowable(
+    new THREE.MeshStandardMaterial({
+      ...cut,
+      vertexColors: true,
+      roughness,
+      // Alpha to coverage turns the cutout edge into a partial-coverage edge wherever the target is
+      // multisampled (Low draws to the antialiased canvas, High to a multisampled scene target). The
+      // view switches it off on single-sample targets (see SceneView.applyCoverage).
+      alphaToCoverage: true,
+      // Alpha chooses the covered MSAA samples. Each covered sample
+      // replaces the colour but keeps the sky or street's opaque alpha.
+      // Otherwise a PNG still shows through to the page along every leaf.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.ZeroFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+    }),
+    "leaf",
+    retention,
+  );
+}
+
 // Make a material able to show snow on its upward faces; the amount is a uniform set later. Snow
 // on fixed surfaces lies in drifts and bare patches (world-space noise), thinnest where the cover
 // is lightest (plowed roads), rather than as an even whitewash. The same materials are lit at night

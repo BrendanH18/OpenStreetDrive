@@ -15,7 +15,7 @@
 
 import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
-import { glowsAtNight } from "./atmosphere.js";
+import { addLanterns } from "./atmosphere.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { waterGeometry, waterMaterial } from "./water.js";
@@ -534,16 +534,6 @@ export function buildHarbour(map, options = {}) {
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }
-  if (!heads.empty) {
-    const glass = glowsAtNight(
-      new THREE.MeshStandardMaterial({ color: 0xf2ead8, emissive: 0xffd9a0, roughness: 0.3 }),
-      0,
-      2.2,
-    );
-    const mesh = new THREE.Mesh(heads.toGeometry(), glass);
-    mesh.name = "Harbour lanterns";
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
-  }
+  addLanterns(group, heads, "Harbour lanterns");
   return group;
 }

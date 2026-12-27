@@ -128,7 +128,7 @@ import {
   usageWarning,
 } from "./arena-history-tools.js";
 import { downloadBlob } from "../ui/export.js";
-import { stackTable } from "../ui/stacked-table.js";
+import { stackTable, tableSearchShortcut } from "../ui/stacked-table.js";
 
 let running = false,
   loadingAgent = false,
@@ -2010,22 +2010,7 @@ async function boot() {
       }
     }
   });
-  // (/ focuses the table search from anywhere outside a field, as on the leaderboard and library)
-  document.addEventListener("keydown", (event) => {
-    if (
-      event.key !== "/" ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.defaultPrevented ||
-      event.target.matches?.("select, input, textarea, [contenteditable]")
-    )
-      return;
-    if ($("#arena-outcome").hidden) return;
-    event.preventDefault();
-    $("#arena-search").focus();
-    $("#arena-search").select();
-  });
+  tableSearchShortcut(() => ($("#arena-outcome").hidden ? null : $("#arena-search")));
   $("#arena-copy-view").addEventListener("click", async () => {
     if (!saveView({ copy: true })) {
       $("#arena-copy-status").textContent = visibleRun()

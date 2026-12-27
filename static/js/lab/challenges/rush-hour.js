@@ -21,10 +21,10 @@
 // they are. What it measures, and why the tailgater leaves before the bus:
 // docs/validation/compound-drive-2026-11-26.md.
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt } from "../../map/mapdata.js";
+import { pointAt } from "../../map/mapdata.js";
 import { approachPhase } from "../../sim/signals.js";
 import { WEATHER } from "../../sim/weather.js";
-import { ONCOMING_TRIGGER_M, releaseOncoming, releaseThrough, routeTags } from "./shared/kit.js";
+import { ONCOMING_TRIGGER_M, releaseOncoming, releaseThrough, routeCounts, routeScenario } from "./shared/kit.js";
 import { busStopFront } from "../../sim/bus.js";
 import { placeBus } from "./bus-pulling-out.js";
 import { placeTailgater } from "./on-your-bumper.js";
@@ -117,33 +117,26 @@ export function scenario(map, challenge) {
   if (signal("e197")?.type !== "signal" || signal("e163")?.type !== "signal" || signal("e436")?.type !== "stop")
     throw new Error("The compound drive needs the lights at Vine and Maple Streets and Maple's stop sign.");
   const route = routeFromLanes(map, lanes, START_S, GOAL_S);
-  const p = pointAt(first.pts, first.cum, START_S);
-  return {
-    id: challenge.id,
-    start: {
-      edge: first.edge,
-      lane: first.idx,
-      s: START_S,
-      x: p[0],
-      y: p[1],
-      psi: headingAt(first.pts, first.cum, START_S),
-    },
+  return routeScenario(
+    challenge,
+    first,
+    START_S,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    compound: {
-      speed: START_MPS * WEATHER[challenge.weather].speed,
-      tailgater: { edge: first.edge, lane: first.idx, gap: GAP_M, on: TAILGATER_ON },
-      amber: { edge: "e197" },
-      bus: busAt(map, BUS_EDGE),
-      left: { approach: "e163", edge: OPPOSITE, then: OPPOSITE_ON },
-      stop: {
-        approach: "e436",
-        cars: THROUGH.map((c) => ({ ...c, start: [c.edge, map.edges.get(c.edge).length - c.back, []] })),
+    {
+      compound: {
+        speed: START_MPS * WEATHER[challenge.weather].speed,
+        tailgater: { edge: first.edge, lane: first.idx, gap: GAP_M, on: TAILGATER_ON },
+        amber: { edge: "e197" },
+        bus: busAt(map, BUS_EDGE),
+        left: { approach: "e163", edge: OPPOSITE, then: OPPOSITE_ON },
+        stop: {
+          approach: "e436",
+          cars: THROUGH.map((c) => ({ ...c, start: [c.edge, map.edges.get(c.edge).length - c.back, []] })),
+        },
       },
     },
-    tags: routeTags(map, route),
-  };
+    routeCounts(map, route),
+  );
 }
 
 // The stop line of an approach, as a point on its lane `idx`.

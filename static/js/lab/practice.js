@@ -24,65 +24,24 @@ function withProgressLock(storage, operation, unavailable) {
     }
   }
 }
-const CITIES = {
-  kitsilano: "Vancouver",
-  mount_pleasant: "Vancouver",
-  victoria: "Victoria",
-  toronto: "Toronto",
-  montreal: "Montréal",
-  calgary: "Calgary",
-  ottawa: "Ottawa",
-  quebec_city: "Québec City",
-  halifax: "Halifax",
-  winnipeg: "Winnipeg",
-  edmonton: "Edmonton",
-  saskatoon: "Saskatoon",
-};
-const NEIGHBOURHOODS = {
-  kitsilano: "Kitsilano",
-  mount_pleasant: "Mount Pleasant",
-  victoria: "Old Town",
-  toronto: "The Annex",
-  montreal: "Le Plateau",
-  calgary: "Beltline",
-  ottawa: "Centretown",
-  quebec_city: "Saint-Roch",
-  halifax: "Downtown",
-  winnipeg: "Exchange District",
-  edmonton: "Old Strathcona",
-  saskatoon: "Downtown & Nutana",
-};
-const PROVINCES = {
-  kitsilano: "British Columbia",
-  mount_pleasant: "British Columbia",
-  victoria: "British Columbia",
-  toronto: "Ontario",
-  ottawa: "Ontario",
-  montreal: "Québec",
-  quebec_city: "Québec",
-  calgary: "Alberta",
-  edmonton: "Alberta",
-  halifax: "Nova Scotia",
-  winnipeg: "Manitoba",
-  saskatoon: "Saskatchewan",
-};
 // The neighbourhoods in order from west to east, as the title screen's line of cities lists them
 // (jev/maps.py MAP_CATALOG has the maps; scripts/test_title_screen.mjs compares the two).
+const LOCATIONS = {
+  victoria: { city: "Victoria", name: "Old Town", province: "British Columbia" },
+  kitsilano: { city: "Vancouver", name: "Kitsilano", province: "British Columbia" },
+  mount_pleasant: { city: "Vancouver", name: "Mount Pleasant", province: "British Columbia" },
+  calgary: { city: "Calgary", name: "Beltline", province: "Alberta" },
+  edmonton: { city: "Edmonton", name: "Old Strathcona", province: "Alberta" },
+  saskatoon: { city: "Saskatoon", name: "Downtown & Nutana", province: "Saskatchewan" },
+  winnipeg: { city: "Winnipeg", name: "Exchange District", province: "Manitoba" },
+  toronto: { city: "Toronto", name: "The Annex", province: "Ontario" },
+  ottawa: { city: "Ottawa", name: "Centretown", province: "Ontario" },
+  montreal: { city: "Montréal", name: "Le Plateau", province: "Québec" },
+  quebec_city: { city: "Québec City", name: "Saint-Roch", province: "Québec" },
+  halifax: { city: "Halifax", name: "Downtown", province: "Nova Scotia" },
+};
 export const PLACES = Object.freeze(
-  [
-    "victoria",
-    "kitsilano",
-    "mount_pleasant",
-    "calgary",
-    "edmonton",
-    "saskatoon",
-    "winnipeg",
-    "toronto",
-    "ottawa",
-    "montreal",
-    "quebec_city",
-    "halifax",
-  ].map((id) => Object.freeze({ id, city: CITIES[id], name: NEIGHBOURHOODS[id] })),
+  Object.entries(LOCATIONS).map(([id, { city, name }]) => Object.freeze({ id, city, name })),
 );
 const finite = (value) => Number.isFinite(value) && value >= 0;
 const date = (value) => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -92,15 +51,15 @@ const mapLabel = (challenge) => challenge.map?.replaceAll("_", " ") ?? "";
 const auditCounts = ["collisions", "red_lights", "stop_signs", "failed_to_yield", "resets"];
 
 export function challengeCity(challenge) {
-  return Object.hasOwn(CITIES, challenge.map) ? CITIES[challenge.map] : mapLabel(challenge);
+  return Object.hasOwn(LOCATIONS, challenge.map) ? LOCATIONS[challenge.map].city : mapLabel(challenge);
 }
 
 export function challengeNeighbourhood(challenge) {
-  return Object.hasOwn(NEIGHBOURHOODS, challenge.map) ? NEIGHBOURHOODS[challenge.map] : mapLabel(challenge);
+  return Object.hasOwn(LOCATIONS, challenge.map) ? LOCATIONS[challenge.map].name : mapLabel(challenge);
 }
 
 export function challengeProvince(challenge) {
-  return Object.hasOwn(PROVINCES, challenge.map) ? PROVINCES[challenge.map] : "";
+  return Object.hasOwn(LOCATIONS, challenge.map) ? LOCATIONS[challenge.map].province : "";
 }
 
 export function practiceStatus(challenge, records = {}) {
@@ -163,27 +122,27 @@ const validProgress = (r) =>
   r.attempts > 0 &&
   date(r.last_at);
 
+function cleanProgress(parsed, valid, copy) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  return Object.fromEntries(
+    Object.entries(parsed)
+      .filter(([id, r]) => driveId.test(id) && valid(r))
+      .map(([id, r]) => [id, copy(r)]),
+  );
+}
+
 function sanitizePracticeRecords(parsed) {
   const valid = (r) =>
     validProgress(r) &&
     typeof r.completed === "boolean" &&
     (r.best_score === null || (r.completed && finite(r.best_score) && r.best_score <= 100));
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-    ? Object.fromEntries(
-        Object.entries(parsed)
-          .filter(([id, r]) => driveId.test(id) && valid(r))
-          .map(([id, r]) => [
-            id,
-            {
-              version: r.version,
-              attempts: r.attempts,
-              completed: r.completed,
-              best_score: r.best_score,
-              last_at: r.last_at,
-            },
-          ]),
-      )
-    : {};
+  return cleanProgress(parsed, valid, (r) => ({
+    version: r.version,
+    attempts: r.attempts,
+    completed: r.completed,
+    best_score: r.best_score,
+    last_at: r.last_at,
+  }));
 }
 
 // Progress is compact and independent of the last twenty full drive reports.
@@ -325,22 +284,13 @@ function sanitizeRoadTestRecords(parsed) {
     validBest(r.best) &&
     r.best.pass === r.passes > 0 &&
     Date.parse(r.best.at) <= Date.parse(r.last_at);
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-    ? Object.fromEntries(
-        Object.entries(parsed)
-          .filter(([id, r]) => driveId.test(id) && valid(r))
-          .map(([id, r]) => [
-            id,
-            {
-              version: r.version,
-              attempts: r.attempts,
-              passes: r.passes,
-              best: { pass: r.best.pass, demerits: r.best.demerits, fails: r.best.fails, at: r.best.at },
-              last_at: r.last_at,
-            },
-          ]),
-      )
-    : {};
+  return cleanProgress(parsed, valid, (r) => ({
+    version: r.version,
+    attempts: r.attempts,
+    passes: r.passes,
+    best: { pass: r.best.pass, demerits: r.best.demerits, fails: r.best.fails, at: r.best.at },
+    last_at: r.last_at,
+  }));
 }
 
 export function readRoadTests(storage) {

@@ -66,6 +66,19 @@ export function showsAtNight(object) {
   object.visible = lighting.night.value > 0;
 }
 
+export function addLanterns(group, heads, name) {
+  if (heads.empty) return;
+  const glass = glowsAtNight(
+    new THREE.MeshStandardMaterial({ color: 0xf2ead8, emissive: 0xffd9a0, roughness: 0.3 }),
+    0,
+    2.2,
+  );
+  const mesh = new THREE.Mesh(heads.toGeometry(), glass);
+  mesh.name = name;
+  mesh.matrixAutoUpdate = false;
+  group.add(mesh);
+}
+
 // Sun direction in Three.js coordinates (x east, y up, z south) and its elevation (rad). (A location
 // with a `day` of the year, from a sun glare challenge's clock, has the sun of that date: sim/sun-glare.js)
 export function sunPosition(hour, location = null) {

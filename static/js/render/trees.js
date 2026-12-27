@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { sceneryFor } from "../map/scenery.js";
 import { PointGrid } from "./street-space.js";
 import { GeoBuilder, hash01 } from "./geo.js";
-import { snowable } from "./weather.js";
+import { leafMaterial, snowable } from "./weather.js";
 import { facadeLit } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 import { barkTexture, mulchTexture, treeTexture, LEAF_CUTOFF } from "./textures.js";
@@ -386,32 +386,7 @@ function treeMaterials() {
   if (materials) return materials;
   const map = treeTexture();
   const cut = { map, alphaTest: LEAF_CUTOFF, side: THREE.DoubleSide };
-  const leaves = foliageShading(
-    moving(
-      snowable(
-        new THREE.MeshStandardMaterial({
-          ...cut,
-          vertexColors: true,
-          roughness: 0.8,
-          // Alpha to coverage turns the cutout edge into a partial-coverage edge wherever the target is
-          // multisampled (Low draws to the antialiased canvas, High to a multisampled scene target). The
-          // view switches it off on single-sample targets (see SceneView.applyCoverage).
-          alphaToCoverage: true,
-          // Alpha chooses the covered MSAA samples. Each covered sample
-          // replaces the colour but keeps the sky or street's opaque alpha.
-          // Otherwise a PNG still shows through to the page along every leaf.
-          blending: THREE.CustomBlending,
-          blendSrc: THREE.OneFactor,
-          blendDst: THREE.ZeroFactor,
-          blendSrcAlpha: THREE.ZeroFactor,
-          blendDstAlpha: THREE.OneFactor,
-        }),
-        "leaf",
-        1.6,
-      ),
-      true,
-    ),
-  );
+  const leaves = foliageShading(moving(leafMaterial(cut, 0.8, 1.6), true));
   leaves.userData.coverageEdges = true;
   // Shadows sway with the leaves. A still shadow caster under moving leaves shadowed each card by
   // its own offset copy, so dark blotches swam across the crowns in any wind.

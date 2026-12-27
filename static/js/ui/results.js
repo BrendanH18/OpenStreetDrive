@@ -68,7 +68,7 @@ import {
   trackChanges,
 } from "../lab/results-stats.js";
 import { exportEnvelope, markdownExport, replayPort, replayScript } from "../lab/results-text.js";
-import { stackTable } from "./stacked-table.js";
+import { stackTable, tableSearchShortcut } from "./stacked-table.js";
 import { loadErrorAdvice, suiteRunCounts } from "../lab/results-audit.js";
 import { readDriverParam } from "../lab/results-driver.js";
 import { beatModel, newRuns, newRunsText, youVersus } from "../lab/results-you.js";
@@ -1908,25 +1908,9 @@ async function main() {
   }
 }
 
-// (/ focuses the first visible table search from anywhere outside a field, as in the arena)
-document.addEventListener("keydown", (event) => {
-  if (
-    event.key !== "/" ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.defaultPrevented ||
-    event.target.matches?.("select, input, textarea, [contenteditable]")
-  )
-    return;
-  const search = [...document.querySelectorAll('main input[type="search"]')].find(
-    (input) => !input.closest("[hidden]"),
-  );
-  if (!search) return;
-  event.preventDefault();
-  search.focus();
-  search.select();
-});
+tableSearchShortcut(() =>
+  [...document.querySelectorAll('main input[type="search"]')].find((input) => !input.closest("[hidden]")),
+);
 
 const navigateReplay = mountPublishedReplay($("#published-replay"), buildCommit);
 main();

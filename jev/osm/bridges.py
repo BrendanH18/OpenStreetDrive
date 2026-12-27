@@ -23,12 +23,10 @@ Black ice (static/js/sim/black-ice.js), the renderer and map reports use `<key>.
 from __future__ import annotations
 
 import math
-from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .graph import DRIVABLE
 from .parse import OsmData
 from .project import Projection, bounds, nearby_edge_samples
@@ -41,16 +39,9 @@ STEP_M = 2.0  # each street is checked this often along its centreline
 JOIN_M = 6.0
 MIN_SPAN_M = 8.0
 
-Bbox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 
-
-def bridges_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.bridges.v%s.json" % (fetch.cache_key(bbox), BRIDGES_VERSION))
-
-
-def load_bridges(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(bridges_path(maps_dir, bbox), "bridges", BRIDGES_VERSION, ("spans",), log)
+bridges_path, load_bridges = layer_reader(__name__, "bridges", BRIDGES_VERSION, ("spans",))
 
 
 def is_bridge(tags: dict) -> bool:

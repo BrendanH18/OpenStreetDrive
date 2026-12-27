@@ -22,12 +22,10 @@ were.
 from __future__ import annotations
 
 import math
-from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from .. import geometry as g
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .crossings import _snap
 from .graph import drivable_node_ids
 from .parse import OsmData
@@ -39,15 +37,7 @@ SNAP_M = 4.0
 MERGE_M = 6.0
 END_M = 3.0  # (a device this close to an edge's end belongs to the junction, not the street)
 
-Bbox = Tuple[float, float, float, float]
-
-
-def calming_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.calming.v%s.json" % (fetch.cache_key(bbox), CALMING_VERSION))
-
-
-def load_calming(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(calming_path(maps_dir, bbox), "calming", CALMING_VERSION, ("devices",), log)
+calming_path, load_calming = layer_reader(__name__, "calming", CALMING_VERSION, ("devices",))
 
 
 def kind_of(tags: dict) -> Optional[str]:

@@ -45,6 +45,7 @@ import { chimney, dormers, frameOn, frontColors, oriel, plexOverDoors, porch } f
 import { chance, lookOf, pick } from "./house-looks.js";
 import { NearTrim } from "./near-trim.js";
 import { dressShop, drawMarket, lobbyFront, shopFront, shopSign, shopTexture } from "./storefronts.js";
+import { bounds } from "../map/polygon.js";
 import { area, buildingShapes, minRect } from "../map/building-scenery.js";
 import { outskirtsOf } from "./surroundings.js";
 import {
@@ -3273,17 +3274,9 @@ export class FootprintIndex {
     for (const pts of polys) {
       const i = this.polys.push(pts) - 1;
       if (pts.length < 3 || pts.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) continue;
-      let x0 = Infinity,
-        y0 = Infinity,
-        x1 = -Infinity,
-        y1 = -Infinity;
-      for (const [x, y] of pts) {
-        x0 = Math.min(x0, x);
-        y0 = Math.min(y0, y);
-        x1 = Math.max(x1, x);
-        y1 = Math.max(y1, y);
-      }
-      this.bounds[i] = [x0, y0, x1, y1];
+      const box = bounds(pts);
+      this.bounds[i] = box;
+      const [x0, y0, x1, y1] = box;
       for (let gx = Math.floor(x0 / this.cell); gx <= Math.floor(x1 / this.cell); gx++)
         for (let gy = Math.floor(y0 / this.cell); gy <= Math.floor(y1 / this.cell); gy++) {
           const k = `${gx},${gy}`;

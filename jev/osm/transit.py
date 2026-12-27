@@ -27,12 +27,10 @@ they were.
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .parse import OsmData
 from .project import Projection
 
@@ -48,15 +46,7 @@ TRACK_LANE_M = 1.0
 TRACK_HEADING_DEG = 20.0
 STOP_ROLES = ("stop", "stop_entry_only", "stop_exit_only", "platform", "platform_entry_only", "platform_exit_only")
 
-Bbox = Tuple[float, float, float, float]
-
-
-def transit_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.transit.v%s.json" % (fetch.cache_key(bbox), TRANSIT_VERSION))
-
-
-def load_transit(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(transit_path(maps_dir, bbox), "transit", TRANSIT_VERSION, ("routes", "stops"), log)
+transit_path, load_transit = layer_reader(__name__, "transit", TRANSIT_VERSION, ("routes", "stops"))
 
 
 def transit_from_osm(osm: OsmData, pack: dict) -> dict:

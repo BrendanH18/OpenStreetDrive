@@ -38,12 +38,11 @@
 
 import { rng } from "../common.js";
 import { cellKey, laneKey } from "../map/keys.js";
-import { pointAt, headingAt } from "../map/mapdata.js";
 import { GUTTER } from "../map/streets.js";
 import { obbOverlap } from "./collision.js";
 import { CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
-import { CELL, MAIN, QUIET, indexLaneHazards, marksAlong, offsetText } from "./lane-hazards.js";
+import { CELL, MAIN, QUIET, indexLaneHazards, laneHazard, marksAlong, offsetText } from "./lane-hazards.js";
 import {
   crossesPothole,
   easeLength,
@@ -137,24 +136,9 @@ export function puddleOnLane(map, edgeId, laneIdx, s, { id, width = 1, a = 2, de
     kerb = e.asphalt[1] - lane.offset + GUTTER,
     b = width / 2,
     offset = kerb - b;
-  const p = pointAt(lane.pts, lane.cum, s),
-    h = headingAt(lane.pts, lane.cum, s);
-  return {
-    id,
-    edge: edgeId,
-    lane: laneIdx,
-    s,
-    offset,
-    a,
-    b,
-    depth,
-    shape,
-    x: p[0] + Math.sin(h) * offset,
-    y: p[1] - Math.cos(h) * offset,
-    heading: h,
-    lane_w: e.lane_width,
-    puddle: true,
-  };
+  const puddle = laneHazard(lane, edgeId, laneIdx, s, { id, offset, a, b, depth, shape });
+  puddle.puddle = true;
+  return puddle;
 }
 
 // The puddles of a world. With `enabled`, placed in every kerb lane of the map from their own random

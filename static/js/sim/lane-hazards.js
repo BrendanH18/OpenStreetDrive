@@ -2,7 +2,7 @@
 
 import { r1 } from "../common.js";
 import { cellKey, laneKey } from "../map/keys.js";
-import { wrapAngle } from "../map/mapdata.js";
+import { headingAt, pointAt, wrapAngle } from "../map/mapdata.js";
 import { polylineIndex, segIndex } from "../map/polyline-index.js";
 
 // Road classes: main streets, tertiary and up, and quiet ones.
@@ -17,6 +17,27 @@ export const MAIN = new Set([
   "trunk_link",
 ]);
 export const QUIET = new Set(["residential", "unclassified", "living_street"]);
+
+// Puddles and potholes use the same lane coordinates. Positive offset is to the right.
+export function laneHazard(lane, edge, index, s, { id, offset, a, b, depth, shape }) {
+  const [x, y] = pointAt(lane.pts, lane.cum, s);
+  const heading = headingAt(lane.pts, lane.cum, s);
+  return {
+    id,
+    edge,
+    lane: index,
+    s,
+    offset,
+    a,
+    b,
+    depth,
+    shape,
+    x: x + Math.sin(heading) * offset,
+    y: y - Math.cos(heading) * offset,
+    heading,
+    lane_w: lane.edgeRef.lane_width,
+  };
+}
 
 // Grid cell of the pothole and puddle placements.
 export const CELL = 20;

@@ -21,7 +21,7 @@ import { LAYER, groundLayer } from "./scene.js";
 import { circleGrid } from "./spatial.js";
 import { concreteTexture, grassTexture, withMacroVariation } from "./textures.js";
 import { naturalLawn } from "./lawn.js";
-import { glowsAtNight, lighting } from "./atmosphere.js";
+import { addLanterns, lighting } from "./atmosphere.js";
 import { snowable } from "./weather.js";
 import { inWater, waterBodies, waterGeometry, waterMaterial } from "./water.js";
 
@@ -647,18 +647,7 @@ export function buildParks(map) {
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }
-  if (!heads.empty) {
-    // the lanterns glow warm after dark
-    const glass = glowsAtNight(
-      new THREE.MeshStandardMaterial({ color: 0xf2ead8, emissive: 0xffd9a0, roughness: 0.3 }),
-      0,
-      2.2,
-    );
-    const mesh = new THREE.Mesh(heads.toGeometry(), glass);
-    mesh.name = "Park lanterns";
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
-  }
+  addLanterns(group, heads, "Park lanterns");
   group.userData.counts = {
     parks: parks.filter((p) => p.kind === "lawn").length,
     gardens: parks.filter((p) => p.kind === "garden").length,

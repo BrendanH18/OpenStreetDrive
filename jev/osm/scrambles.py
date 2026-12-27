@@ -23,11 +23,8 @@ from __future__ import annotations
 
 import math
 import re
-from pathlib import Path
-from typing import Optional, Tuple
 
-from . import fetch
-from .cache import layer_builder, read_layer
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .parse import OsmData
 from .project import Projection
 from .zones import _to_segment as _seg_dist
@@ -38,15 +35,7 @@ DIAGONAL_M = 6.0
 DIAGONAL_DEG = 25.0
 WORDS = re.compile(r"\bscramble\b|\ball[- ]way walk\b|\bbarnes dance\b|\ball[- ]walk\b", re.I)
 
-Bbox = Tuple[float, float, float, float]
-
-
-def scrambles_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.scrambles.v%s.json" % (fetch.cache_key(bbox), SCRAMBLES_VERSION))
-
-
-def load_scrambles(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(scrambles_path(maps_dir, bbox), "scrambles", SCRAMBLES_VERSION, ("scrambles",), log)
+scrambles_path, load_scrambles = layer_reader(__name__, "scrambles", SCRAMBLES_VERSION, ("scrambles",))
 
 
 def says_scramble(tags: dict) -> bool:
