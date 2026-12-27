@@ -21,9 +21,18 @@ in the browser and avoids a weak randomness fallback. Verify the patch with
 `node --experimental-default-type=module scripts/test_vendor_uuid.mjs` from the
 repository root.
 
+`BatchedMesh.copy` in the same file gives the copy its own texture sources for matrices,
+colours and indirect draw indices. Otherwise editing one batch changes both. The copy check
+in `scripts/test_scene_batch.mjs` mutates all three and checks the original.
+
 `UnrealBloomPass.js` samples the Gaussian taps separately when the horizontal
 pass downsamples. A bilinear fetch can combine adjacent source texels, so the
-same-size passes retain the upstream paired taps.
+same-size passes retain the upstream paired taps. Disposing the pass also releases
+its bright-pass material when the driver switches to Low graphics.
+
+`PoissonDenoiseShader.js` rotates the occlusion samples in pixel space before
+converting their offsets to texture coordinates. The two axes stay perpendicular
+and the radius stays constant on rectangular targets.
 
 `build/three.module.js` draws a `BatchedMesh` that sets `_multiDrawInstances`
 (an instance count per multi-draw entry) with `multiDrawElementsInstancedWEBGL` or

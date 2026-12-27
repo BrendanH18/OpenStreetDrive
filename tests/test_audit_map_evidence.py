@@ -1,11 +1,7 @@
-import io
 import json
-import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 
-import helpers  # noqa: F401
+import helpers
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm.fetch import cache_key
@@ -13,12 +9,7 @@ from scripts import audit_map_evidence as evidence
 
 
 def command(*args):
-    with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors:
-        try:
-            status = evidence.main(args)
-        except SystemExit as error:
-            status = error.code
-    return status, json.loads(output.getvalue()) if output.getvalue() else None, errors.getvalue()
+    return helpers.run_json(evidence.main, *args)
 
 
 class PreparedMapEvidenceTests(unittest.TestCase):
@@ -82,24 +73,23 @@ class PreparedMapEvidenceTests(unittest.TestCase):
     def test_invalid_bundle_reports_file_issues_without_derived_evidence(self):
         bbox = PRESET_BBOXES["kitsilano"]
         key = cache_key(bbox)
-        with tempfile.TemporaryDirectory() as tmp:
-            staging = Path(tmp)
-            for path in MAPS_DIR.glob(f"{key}.*.json"):
-                (staging / path.name).write_bytes(path.read_bytes())
-            file = staging / f"{key}.crossings.v1.json"
-            data = json.loads(file.read_text())
-            data["crossings"][0]["edge"] = "stale-edge-id"
-            file.write_text(json.dumps(data))
-            status, report, errors = command("--area", "kitsilano", "--maps-dir", str(staging))
-            self.assertEqual(status, 1, errors)
-            self.assertFalse(report["valid"])
-            item = report["maps"][0]
-            self.assertNotIn("network", item)
-            self.assertNotIn("feature_coverage", item)
-            crossing = next(artifact for artifact in item["artifacts"] if artifact["file"] == file.name)
-            self.assertEqual(crossing["status"], "invalid")
-            self.assertIn("$.crossings[0].edge", {issue["path"] for issue in crossing["issues"]})
-            self.assertEqual(json.loads(file.read_text()), data)
+        staging = helpers.temp_dir(self)
+        for path in MAPS_DIR.glob(f"{key}.*.json"):
+            (staging / path.name).write_bytes(path.read_bytes())
+        file = staging / f"{key}.crossings.v1.json"
+        data = json.loads(file.read_text())
+        data["crossings"][0]["edge"] = "stale-edge-id"
+        file.write_text(json.dumps(data))
+        status, report, errors = command("--area", "kitsilano", "--maps-dir", str(staging))
+        self.assertEqual(status, 1, errors)
+        self.assertFalse(report["valid"])
+        item = report["maps"][0]
+        self.assertNotIn("network", item)
+        self.assertNotIn("feature_coverage", item)
+        crossing = next(artifact for artifact in item["artifacts"] if artifact["file"] == file.name)
+        self.assertEqual(crossing["status"], "invalid")
+        self.assertIn("$.crossings[0].edge", {issue["path"] for issue in crossing["issues"]})
+        self.assertEqual(json.loads(file.read_text()), data)
 
     def test_cli_error_paths(self):
         for arguments, message in (

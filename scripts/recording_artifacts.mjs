@@ -27,6 +27,22 @@ export const isTrack = (value) => value === "guarded" || value === "open";
 export const isArenaSet = (value) => ["all", "challenges", "road-tests", "compound"].includes(value);
 export const isDateTime = (value) => typeof value === "string" && Number.isFinite(Date.parse(value));
 
+// Arena records the pack per drive, benchmarks once in the config. Older artifacts
+// omit one or both values. Compare what was recorded, independent of today's packs.
+export function manifestPackIssue(manifest, results, config) {
+  if (!manifest?.maps) return null;
+  const bench = manifest.suite?.kind === "bench";
+  for (const row of bench ? [manifest.suite.config, config] : (results ?? [])) {
+    if (row?.pack == null || typeof row.map !== "string") continue;
+    const expected = manifest.maps[row.map]?.pack_version;
+    if (expected != null && row.pack !== expected) {
+      const path = row === config ? "config.pack" : bench ? "manifest.suite.config.pack" : "results.pack";
+      return { path, expected, actual: row.pack };
+    }
+  }
+  return null;
+}
+
 export const AUTHORED_DRIVE_FIELDS = ["map", "seed", "version", "weather", "time"];
 // The first of `fields` where a recorded Arena result differs from its authored drive, or null. Map
 // and seed always count; other fields only when the drive sets them, unless `strict`.

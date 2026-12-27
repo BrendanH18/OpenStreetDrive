@@ -1,6 +1,5 @@
 // Keep going safely: the same light turns amber too late to stop
 // (shared/amber.js, shared with Room to stop).
-import { amberScenario, installAmber } from "./shared/amber.js";
 
 export const challenge = {
   id: "amber-clear",
@@ -19,8 +18,4 @@ export const challenge = {
     "Judge whether you can stop before the line when the light changes. If there is too little room for a safe stop, continue at a steady speed, watch for people in your path, and clear the junction.",
 };
 
-export const scenario = amberScenario;
-
-export function install(world, _fleet, _challenge, scenario) {
-  installAmber(world, scenario);
-}
+export { amberScenario as scenario, install } from "./shared/amber.js";

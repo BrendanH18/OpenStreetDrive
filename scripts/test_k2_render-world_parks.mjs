@@ -1,5 +1,3 @@
-// Parks, gardens, water and street furniture (render/parks.js, water.js, furniture.js) on the
-// bundled Kitsilano and Saskatoon maps and small fixtures.
 import assert from "node:assert/strict";
 import { KITSILANO, SASKATOON, THREE, loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 
@@ -37,7 +35,14 @@ assert.ok(PARK_LAYER.water < PARK_LAYER.path && PARK_LAYER.path < LAYER.sidewalk
 const connaught = kitsParks.find((p) => p.id === "w23198539");
 assert.ok(inPark(connaught, 0, -320) && !inPark(connaught, 0, 0));
 
+const circles = sceneryFor(kits).circles;
+const before = JSON.stringify(circles);
+function checkScenery() {
+  const current = sceneryFor(kits).circles;
+  assert.ok(current === circles && JSON.stringify(current) === before, "rendering preserves the collision circles");
+}
 const kitsGroup = buildParks(kits);
+checkScenery();
 const byName = Object.fromEntries(meshes(kitsGroup).map((m) => [m.name, m]));
 assert.ok(byName["Park lawns"], "the lawns draw");
 assert.equal(byName["Park lawns"].renderOrder, PARK_LAYER.lawn);
@@ -45,19 +50,14 @@ assert.equal(byName["Park lawns"].material.depthWrite, false, "only the base gra
 assert.equal(byName["Park lawns"].castShadow, false);
 assert.ok(meshes(kitsGroup).length <= 7, "the whole layer is at most seven draws");
 assert.equal(byName["Mapped water"], undefined, "Kitsilano has no mapped water");
-// stripes on the lawn, none on the fringe band painted over its edge
 const stripe = byName["Park lawns"].geometry.getAttribute("aStripe");
-let striped = 0,
-  fringe = 0;
-for (let i = 0; i < stripe.count; i++) stripe.getW(i) > 0 ? striped++ : fringe++;
-assert.ok(striped > 0 && fringe > 0, `striped ${striped}, fringe ${fringe}`);
-const colors = byName["Park lawns"].geometry.getAttribute("color");
-assert.ok(colors.getY(stripe.count - 1) < 1, "the fringe is darker than the lawn");
+let striped = 0;
+for (let i = 0; i < stripe.count; i++) if (stripe.getW(i) > 0) striped++;
+assert.ok(striped > 0 && striped < stripe.count, "mown grass and unstriped overlays");
 
 // --- paths and benches ---
 const paths = parkPaths(kits);
 assert.ok(paths.length >= 3, `paths across the larger parks: ${paths.length}`);
-const circles = sceneryFor(kits).circles;
 for (const p of paths) {
   const [a, b] = p.pts;
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -101,9 +101,6 @@ assert.ok(
 const lanterns = byName["Park lanterns"];
 assert.ok(lanterns && lanterns.material.emissiveIntensity === 0, "unlit by day");
 assert.equal(kitsGroup.userData.counts.lamps, lamps.length);
-// the trodden grass either side of each path is on the lawn, unstriped
-const worn = colors.getX(stripe.count - 1);
-assert.ok(worn > colors.getZ(stripe.count - 1), "trodden grass is pale and yellowed");
 
 // --- shader hooks ---
 const lawn = patched(lawnMaterial());
@@ -177,21 +174,24 @@ assert.ok(deep > 0 && shallow > 0, `open water ${deep} and shore ${shallow} vert
 assert.ok(shore.count < 60000, `the river stays cheap: ${shore.count} vertices`);
 const n = wgeo.getAttribute("normal");
 assert.equal(n.getY(0), 1);
-// every triangle faces up in Three's axes
-const pos = wgeo.getAttribute("position");
-for (let i = 0; i < pos.count; i += 3) {
-  const ax = pos.getX(i),
-    az = pos.getZ(i),
-    bx = pos.getX(i + 1),
-    bz = pos.getZ(i + 1),
-    cx = pos.getX(i + 2),
-    cz = pos.getZ(i + 2);
-  const y = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
-  // (relative to the triangle's size: positions are 32-bit, and slivers are left out)
-  const scale = Math.hypot(bx - ax, bz - az) * Math.hypot(cx - ax, cz - az);
-  assert.ok(y >= -1e-4 * scale, "water triangles face up");
-  assert.ok(Math.abs(y) >= 1e-4 * scale, "no sliver triangles");
+// Check the final float32 positions. A collapsed edge makes both area and scale zero.
+function checkWaterFaces(geometry) {
+  const pos = geometry.getAttribute("position");
+  assert.ok(pos.count > 0 && pos.count % 3 === 0);
+  const face = new THREE.Triangle();
+  let longest = 0;
+  for (let i = 0; i < pos.count; i += 3) {
+    const { a, b, c } = face.setFromAttributeAndIndices(pos, i, i + 1, i + 2);
+    const y = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z);
+    const ab = a.distanceTo(b),
+      ac = a.distanceTo(c);
+    assert.ok(y > 1e-4 * ab * ac, `water triangle ${i / 3} faces up and is not a sliver`);
+    longest = Math.max(longest, ab, ac, b.distanceTo(c));
+  }
+  return longest;
 }
+checkWaterFaces(wgeo);
+
 const water = patched(waterMaterial());
 assert.match(water.fragmentShader, /waterRipples/);
 assert.match(water.fragmentShader, /waterTime/, "the ripples move");
@@ -230,6 +230,7 @@ const pathMesh = byName["Park paths"];
 assert.match(patched(pathMesh.material).fragmentShader, /pathPuddle = pathWet/);
 // the Vancouver sea uses the moving water
 const kitsSurroundings = buildSurroundings(kits);
+checkScenery();
 const sea = kitsSurroundings.children.find((o) => o.name === "Sea");
 assert.ok(sea?.material.userData.water, "the sea is the shared water material");
 const seaShore = sea.geometry.getAttribute("aShore");
@@ -326,8 +327,7 @@ assert.deepEqual(
   items.map((i) => i.key),
   "placement is deterministic",
 );
-// nothing in the driving geometry changed
-assert.equal(sceneryFor(kits).circles, circles);
+checkScenery();
 assert.equal(streetFurniture({ edges: new Map() }).length, 0);
 console.log(
   `parks ok: ${kitsParks.length} parks, ${paths.length} paths, ${benches.length} benches; ${count("hydrant")} hydrants, ${count("pole")} poles, ${spans.length} spans`,

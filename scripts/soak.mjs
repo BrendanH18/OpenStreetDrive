@@ -9,26 +9,26 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import hardCity from "../data/suites/hard-city-v1.json" with { type: "json" };
-import { checkHardConditions, checkHardProvenance, hardCityTasks } from "./hard_city_report.mjs";
+import { fileURLToPath } from "node:url";
+import hardCity from "../data/suites/hard-city-v2.json" with { type: "json" };
+import { checkHardRun, checkHardSlice, hardCityTasks } from "./hard_city_report.mjs";
 import {
   benchPage,
   checkFiles,
   commaList,
+  isMain,
   loopbackPort,
   parseOptions,
   readJson,
+  showHelp,
   wholeNumber,
   writeArtifact,
 } from "./cli_tools.mjs";
 
-// freeDriveOptions' imports use common.js, which reads the token at module load.
-globalThis.document = { querySelector: () => null };
 const { coveringArray, FEATURE_NAMES } = await import("../static/js/bench/features.js");
 const { benchmarkConfig } = await import("../static/js/bench/options.js");
 const { WEATHER } = await import("../static/js/sim/weather.js");
-const { heldoutPlan } = await import("../static/js/bench/heldout.js");
+const { HELDOUT_SEEDS, heldoutPlan } = await import("../static/js/bench/heldout.js");
 
 const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000;
 const STDERR_TAIL_CHARS = 2000;
@@ -115,6 +115,8 @@ export function soakPlan({
   }
   if (!Array.isArray(seeds) || !seeds.length || seeds.some((s) => !Number.isSafeInteger(s) || s < 0))
     throw new Error("seeds must be nonnegative integers.");
+  if (seeds.some((seed) => HELDOUT_SEEDS.includes(seed)))
+    throw new Error("--seeds cannot include a held-out seed. Use --heldout 1 for the held-out suite.");
   if (new Set(seeds).size !== seeds.length) throw new Error("seeds must be unique.");
   if (!Number.isSafeInteger(count) || count < 1) throw new Error("count must be a positive integer.");
   const tasks = [];
@@ -157,11 +159,7 @@ export function soakVerdict(task, run, categories, { hard, strict, requireCount 
     : !soakFailed(categories) && (!strict || run.results.every((r) => r.pass === true));
 }
 
-export function checkHardRun(task, run) {
-  checkHardProvenance(task, run);
-  if (run.config) checkHardConditions(task, run);
-  return run.results.every((r) => r.pass === true);
-}
+export { checkHardRun };
 
 export function soakCoverage(plan, outcomes) {
   const completed = new Map(outcomes.map(({ id, status }) => [id, status]));
@@ -193,8 +191,7 @@ function validateReusedRun(task, run, policy) {
         r.pass !== (r.failures.length === 0) ||
         (r.pass && (!r.arrived || r.simulation_error != null)) ||
         r.stopped,
-    ) ||
-    new Set(run.results.map(({ id }) => id)).size !== run.results.length
+    )
   )
     throw invalid("expected distinct, finished route results and their benchmark config.");
 
@@ -231,11 +228,23 @@ function validateReusedRun(task, run, policy) {
     requireCount: policy.require_count,
   });
   if (!passed) throw invalid("the saved results fail the soak verdict.");
+  if (!hard) {
+    // A short generated suite still starts at ordinal one for each seed.
+    const ids = new Set(run.results.map((result) => result.id));
+    let matched = 0;
+    for (const seed of task.seeds ?? [task.seed])
+      for (let n = 1; n <= task.count && ids.has(`s${seed}-${n}`); n++) matched++;
+    if (matched !== run.results.length) throw invalid("expected distinct route IDs for the planned seeds and counts.");
+  }
 }
+
+const soakResults = (task, results) =>
+  task.heldout ? results.map(({ diagnostics: _diagnostics, events: _events, ...result }) => result) : results;
 
 export function retrySoakPlan(plan, prior, shard, shards, policy) {
   if (prior?.schema !== 1 || prior.shard !== shard || prior.shards !== shards)
     throw new Error("Retry report uses a different soak shard.");
+  if (plan[0]?.only) checkHardSlice(prior, "Retry report");
   if (prior.audit_policy !== policy.audit_policy || prior.require_count !== policy.require_count)
     throw new Error("Retry report uses a different soak audit or route-count policy.");
   const history = prior.coverage?.legs;
@@ -261,7 +270,7 @@ export function retrySoakPlan(plan, prior, shard, shards, policy) {
     const matches = prior.runs.filter((run) => run?.id === task.id);
     if (matches.length !== 1) throw new Error(`Retry report needs one passed run for ${task.id}.`);
     validateReusedRun(task, matches[0], policy);
-    passed.push(matches[0]);
+    passed.push({ ...matches[0], results: soakResults(task, matches[0].results) });
     return false;
   });
   return { eligible, passed };
@@ -269,10 +278,7 @@ export function retrySoakPlan(plan, prior, shard, shards, policy) {
 
 async function main() {
   const parsed = parseOptions(process.argv.slice(2), VALUE_OPTIONS, FLAG_OPTIONS);
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const args = parsed.args;
   const port = loopbackPort(args.port ?? process.env.PORT ?? "8331");
   if (args.heldout !== undefined && !["0", "1"].includes(args.heldout)) throw new Error("--heldout must be 0 or 1.");
@@ -321,7 +327,7 @@ async function main() {
     const listed = tasks.map((task) => ({
       configuration: task.id,
       map: task.map,
-      weather: task.weather || args.weather || "dry",
+      weather: task.weather,
       ...(task.heldout
         ? { heldout: true, seeds: task.seeds, count: task.count }
         : { seed: task.seed, count: task.count }),
@@ -344,9 +350,8 @@ async function main() {
     // One configuration's bench_node process. With --jobs 1 its output streams as it comes; with more,
     // each configuration's output is held and printed whole when it ends, so lines never interleave.
     const runTask = async (index, task, out) => {
-      const path = join(directory, `${index}.json`),
-        options = task.options,
-        weather = task.weather || args.weather || "dry";
+      const path = join(directory, `${index}.json`);
+      const { options, weather } = task;
       const command = [
         "--experimental-default-type=module",
         fileURLToPath(new URL("bench_node.mjs", import.meta.url)),
@@ -359,9 +364,8 @@ async function main() {
         "city",
         "--weather",
         weather,
-        "--diagnostics",
-        "1",
-        ...(args.quiet ? ["--quiet"] : []),
+        ...(task.heldout ? [] : ["--diagnostics", "1"]),
+        ...(args.quiet || task.heldout ? ["--quiet"] : []),
         "--json",
         path,
         ...(options.cover !== undefined ? ["--cover", String(options.cover)] : []),
@@ -383,7 +387,6 @@ async function main() {
         JSON.stringify({
           configuration: task.id,
           ...task,
-          weather,
           on: FEATURE_NAMES.filter((n) => (n !== "park" ? !options.without?.includes(n) : !!options.park)),
         }),
       );
@@ -450,11 +453,11 @@ async function main() {
           ...(fingerprints ? { fingerprints } : {}),
           config: run.config,
           ...categories,
-          results: run.results,
+          results: soakResults(task, run.results),
         };
         runs.push(record);
         out.say(JSON.stringify({ configuration: task.id, ...categories }));
-        for (const r of run.results.filter((r) => !r.pass || r.deadlocks))
+        for (const r of record.results.filter((r) => !r.pass || r.deadlocks))
           out.say(
             JSON.stringify({ configuration: task.id, route: r.id, failures: r.failures, diagnostics: r.diagnostics }),
           );
@@ -535,7 +538,7 @@ function soakFingerprints(manifest, map) {
   return mapFingerprint && routes ? { map: mapFingerprint, routes } : null;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   main()
     .then((code) => process.stdout.write("", () => process.exit(code)))
     .catch((error) => {

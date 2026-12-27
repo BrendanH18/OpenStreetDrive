@@ -1,7 +1,7 @@
 // A heading-up street view for driving and a north-up overview for choosing a destination.
 
 import { pointAt } from "../map/mapdata.js";
-import { MAP_PALETTE, mapLayers, paintRoute, paintStreets, readPalette, routeStrokes } from "./street-map.js";
+import { mapLayers, paintRoute, paintStreets, readPalette, routeStrokes } from "./street-map.js";
 
 // (`marks`: how a kind of vehicle is marked, "emergency" or "transit"; the features that draw those kinds
 // say so in their views, render/feature-views.js)
@@ -139,8 +139,6 @@ export class Minimap {
     // (the app caps drawing at about 30 a second; a frame with a new view, route or destination draws at once)
     this.minIntervalMs = minIntervalMs;
     this.lastDrawAt = -Infinity;
-    this.palette = { ...MAP_PALETTE };
-    this.paletteTheme = undefined;
     this.expanded = !modeButton;
     this.compactSize = [canvas.width, canvas.height];
     this.logical = [canvas.width, canvas.height];
@@ -270,8 +268,7 @@ export class Minimap {
   }
 
   refreshPalette() {
-    const theme = globalThis.document?.documentElement?.dataset?.hudTheme ?? "";
-    this.paletteTheme = theme;
+    this.paletteTheme = this.theme();
     const style = this.canvas.isConnected ? globalThis.getComputedStyle?.(this.canvas) : null;
     this.palette = readPalette(style);
   }
@@ -348,6 +345,7 @@ export class Minimap {
     this.ratio = ratio;
     this.canvas.width = Math.round(w * ratio);
     this.canvas.height = Math.round(h * ratio);
+    this.lastView = null;
     this.routePoints = null;
     this.routePath = null;
     this.aheadRoute = null;
@@ -375,14 +373,9 @@ export class Minimap {
     this.routePath = null;
   }
 
-  // Sets a destination at a canvas pixel when it lies on the map, for pointer and keyboard alike.
-  pick(px, py) {
-    return this.pickKeyboard(px, py);
-  }
-
   // The keyboard marker is clamped to pxBounds(), whose edges can convert back a rounding step
   // outside the extent, so it is checked in pixels and clamped to the extent in world coordinates.
-  pickKeyboard(px, py) {
+  pick(px, py) {
     if (!this.expanded) return false;
     const [left, top, right, bottom] = this.pxBounds();
     if (!(this._onPick && this.scale > 0 && px >= left && px <= right && py >= top && py <= bottom)) return false;
@@ -594,6 +587,7 @@ export class Minimap {
     c.drawImage(this.roads, this.base.left, this.base.top, this.base.width, this.base.height);
     // A replacement route can extend beyond the overview being picked.
     const [left, top, right, bottom] = this.projectedBounds(this.frame);
+    const inFrame = (x, y) => x >= left && x <= right && y >= top && y <= bottom;
     c.save();
     c.beginPath();
     c.rect(left, top, right - left, bottom - top);
@@ -655,7 +649,7 @@ export class Minimap {
     }
     for (const n of npcs) {
       const [px, py] = this.toPx(n.x, n.y);
-      if (!(px >= left && px <= right && py >= top && py <= bottom)) continue;
+      if (!inFrame(px, py)) continue;
       const mark = marks.get(n.kind);
       if (mark === "emergency") {
         if (n.siren) {
@@ -700,15 +694,19 @@ export class Minimap {
       c.arc(px, py, 2 / zoom, 0, Math.PI * 2);
       c.fill();
       // (the full map says how far the destination is along the route)
-      if (this.expanded && Number.isFinite(remaining) && remaining > 0) {
+      if (this.expanded && Number.isFinite(remaining) && remaining > 0 && inFrame(px, py)) {
         const text = remaining < 1000 ? `${Math.round(remaining / 10) * 10} m` : `${(remaining / 1000).toFixed(1)} km`;
         c.font = "600 10px system-ui, sans-serif";
+        c.textAlign = "left";
         c.textBaseline = "middle";
+        const width = c.measureText(text).width;
+        const x = px + 8 + width > right - 2 ? Math.max(left + 2, px - 8 - width) : px + 8;
+        const y = py < top + 16 ? py + 8 : py - 8;
         c.lineWidth = 3;
         c.strokeStyle = colour.halo;
-        c.strokeText(text, px + 8, py - 7);
+        c.strokeText(text, x, y);
         c.fillStyle = colour.text;
-        c.fillText(text, px + 8, py - 7);
+        c.fillText(text, x, y);
       }
     }
     if (hasPose) {

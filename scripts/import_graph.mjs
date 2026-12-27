@@ -23,7 +23,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { annotate, isMain, parseOptions, writeArtifact } from "./cli_tools.mjs";
+import { annotate, isMain, parseOptions, runCliSync, showHelp, writeArtifact } from "./cli_tools.mjs";
 
 export const REPO = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -276,7 +276,6 @@ export function parseModule(source) {
   const { code, strings } = mask(source);
   const imports = [];
   const exports = new Set();
-  const stars = [];
   const quoted = (offset) => strings.get(offset);
   const add = (kind, at, names, extra = {}) => {
     const spec = quoted(at);
@@ -311,10 +310,7 @@ export function parseModule(source) {
     } else if (nsName) {
       add("static", at, [], { namespace: true });
       exports.add(nsName);
-    } else {
-      add("star", at, []);
-      stars.push(quoted(at));
-    }
+    } else add("star", at, []);
   }
   // import("x") with a literal specifier, and the names destructured from `await import("x")`
   const dynamicRe = /(^|[^\w$.])import\s*\(\s*(["'`])/g;
@@ -354,12 +350,12 @@ export function parseModule(source) {
     const spec = quoted(at);
     if (spec === undefined) continue;
     const close = code.indexOf(")", at + spec.length + 1);
-    if (close > 0 && /^\s*,\s*import\.meta\.url\s*$/.test(code.slice(at + spec.length + 2, close)))
+    if (close > 0 && /^\s*,\s*import\.meta\.url\s*,?\s*$/.test(code.slice(at + spec.length + 2, close)))
       urls.push({ specifier: spec, line: lineAt(code, at) });
   }
   const localRe = /(^|[^\w$.])export\s*\{([^}]*)\}(?!\s*from\s*["'])/g;
   while ((m = localRe.exec(code))) for (const s of specifierList(m[2])) exports.add(s.local);
-  return { imports, exports, stars, urls };
+  return { imports, exports, urls };
 }
 
 function walk(dir, out) {
@@ -543,7 +539,7 @@ export function check(
         findings.push({
           ...at,
           rule: "bare-specifier",
-          message: `import "${imp.specifier}" is a bare package name; only "three", "three/addons/..." (the import map) and node: built-ins resolve`,
+          message: `import "${imp.specifier}" is a bare package name; only "three", "three/addons/..." (the import map) and node: built-ins in scripts resolve`,
         });
         continue;
       }
@@ -597,10 +593,17 @@ export function check(
         });
     }
   }
-  // The server and the demo serve static/ alone, so a browser module cannot load scripts/ or data/.
+  // A browser loads files under static/ and has no Node built-ins.
   for (const mod of graph.modules.values()) {
     if (!mod.id.startsWith("static/")) continue;
     for (const imp of mod.imports) {
+      if (imp.kind !== "dynamic" && imp.target.external?.startsWith("node:"))
+        findings.push({
+          file: mod.id,
+          line: imp.line,
+          rule: "node-builtin",
+          message: `browser module cannot import the Node built-in "${imp.specifier}"`,
+        });
       if (imp.target.file && !imp.target.file.startsWith("static/"))
         findings.push({
           file: mod.id,
@@ -617,12 +620,13 @@ export function check(
 export function layerBreaks(graph, headless = HEADLESS_ROOTS, browserOnly = BROWSER_ONLY) {
   const findings = [];
   const roots = [...graph.modules.keys()].filter((id) => inside(id, headless));
+  const forbidden = (target) => inside(target, browserOnly);
   for (const id of roots) {
     for (const imp of graph.modules.get(id).imports) {
       if (imp.kind === "dynamic") continue;
       const target = imp.target.file ?? imp.target.external;
       if (!target) continue;
-      if (inside(target, browserOnly)) {
+      if (forbidden(target)) {
         findings.push({
           file: id,
           line: imp.line,
@@ -635,25 +639,11 @@ export function layerBreaks(graph, headless = HEADLESS_ROOTS, browserOnly = BROW
   // Also through other modules: the shortest chain from a headless module, through modules that
   // are not browser-only themselves, to one that is (a direct import is reported above).
   for (const id of roots) {
-    const previous = new Map([[id, null]]);
-    const queue = [id];
-    let chain = null;
-    while (queue.length && !chain) {
-      const at = queue.shift();
-      for (const imp of graph.modules.get(at)?.imports ?? []) {
-        if (imp.kind === "dynamic") continue;
-        const next = imp.target.file ?? imp.target.external;
-        if (!next || previous.has(next)) continue;
-        if (inside(next, browserOnly)) {
-          if (at === id) continue;
-          chain = [next];
-          for (let k = at; k !== null; k = previous.get(k)) chain.unshift(k);
-          break;
-        }
-        previous.set(next, at);
-        if (imp.target.file) queue.push(next);
-      }
-    }
+    const chain = shortestPath(graph, id, forbidden, {
+      dynamic: false,
+      external: true,
+      skip: (from, to) => from === id && forbidden(to),
+    });
     if (chain)
       findings.push({
         file: id,
@@ -666,7 +656,7 @@ export function layerBreaks(graph, headless = HEADLESS_ROOTS, browserOnly = BROW
 }
 
 // The shortest import chain from `from` to a module `isTarget` accepts, or null.
-export function shortestPath(graph, from, isTarget, { dynamic = true, external = false } = {}) {
+export function shortestPath(graph, from, isTarget, { dynamic = true, external = false, skip } = {}) {
   const previous = new Map([[from, null]]);
   const queue = [from];
   while (queue.length) {
@@ -674,7 +664,7 @@ export function shortestPath(graph, from, isTarget, { dynamic = true, external =
     for (const imp of graph.modules.get(id)?.imports ?? []) {
       if (!dynamic && imp.kind === "dynamic") continue;
       const next = imp.target.file ?? (external ? imp.target.external : null);
-      if (!next || previous.has(next)) continue;
+      if (!next || previous.has(next) || skip?.(id, next)) continue;
       previous.set(next, id);
       if (isTarget(next)) {
         const chain = [next];
@@ -786,22 +776,6 @@ export function unusedExports(graph) {
       for (const name of imp.names) mark(imp.target.file, name);
     }
   }
-  // Names re-exported through a star reach their source.
-  const sources = (id, seen = new Set()) => {
-    if (seen.has(id)) return [];
-    seen.add(id);
-    const mod = graph.modules.get(id);
-    return [
-      id,
-      ...(mod?.imports ?? [])
-        .filter((i) => i.kind === "star" && i.target.file)
-        .flatMap((i) => sources(i.target.file, seen)),
-    ];
-  };
-  for (const [file, names] of [...used]) {
-    for (const src of sources(file).slice(1)) for (const name of names) mark(src, name);
-  }
-  for (const file of [...all]) for (const src of sources(file)) all.add(src);
   const out = [];
   for (const mod of graph.modules.values()) {
     if (!mod.id.startsWith("static/js/") || all.has(mod.id)) continue;
@@ -868,17 +842,15 @@ export function areaEdges(graph) {
 export function stats(graph, top = 10) {
   const areas = new Map();
   const fanIn = new Map();
+  const fanOut = [];
   let edges = 0;
   for (const mod of graph.modules.values()) {
     areas.set(area(mod.id), (areas.get(area(mod.id)) ?? 0) + 1);
     const targets = new Set(mod.imports.filter((i) => i.target.file).map((i) => i.target.file));
     edges += targets.size;
+    fanOut.push([mod.id, targets.size]);
     for (const t of targets) fanIn.set(t, (fanIn.get(t) ?? 0) + 1);
   }
-  const fanOut = [...graph.modules.values()].map((m) => [
-    m.id,
-    new Set(m.imports.filter((i) => i.target.file).map((i) => i.target.file)).size,
-  ]);
   const rank = (list) => list.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, top);
   return {
     modules: graph.modules.size,
@@ -906,8 +878,7 @@ export function dot(graph) {
 const isCheck = (id) => /^scripts\/test_[^/]*\.mjs$/.test(id);
 
 // The Node checks a set of changed files can affect: checks that changed, checks whose imports
-// reach a changed module, and checks whose source names a changed non-module file (a map pack,
-// a fixture, a workflow) by its repository path or its file name.
+// reach a changed module, and checks that name a script or data file directly.
 export function affectedChecks(graph, changed) {
   const result = new Map();
   const why = (check, reason) => {
@@ -916,6 +887,7 @@ export function affectedChecks(graph, changed) {
   const checks = [...graph.modules.keys()].filter(isCheck);
   const reach = new Map(checks.map((c) => [c, closure(graph, [c])]));
   const sources = new Map();
+  const literals = new Map();
   const text = (c) => {
     if (!sources.has(c)) sources.set(c, readFileSync(path.join(graph.root, c), "utf8"));
     return sources.get(c);
@@ -923,7 +895,19 @@ export function affectedChecks(graph, changed) {
   for (const file of changed) {
     if (isCheck(file) && graph.modules.has(file)) why(file, "changed");
     if (graph.modules.has(file)) {
-      for (const c of checks) if (c !== file && reach.get(c).has(file)) why(c, `imports ${file}`);
+      const tool = file.startsWith("scripts/") && !isCheck(file);
+      const base = path.basename(file);
+      for (const c of checks) {
+        if (c === file || result.has(c)) continue;
+        if (reach.get(c).has(file)) why(c, `imports ${file}`);
+        else if (tool && text(c).includes(base)) {
+          // A subprocess can run a CLI without importing it. Ignore comments and usage examples.
+          if (!literals.has(c)) literals.set(c, new Set(mask(text(c)).strings.values()));
+          const names = literals.get(c);
+          if (names.has(file) || names.has(base) || names.has(`./${base}`) || names.has(`./${file}`))
+            why(c, `names ${file}`);
+        }
+      }
       continue;
     }
     const base = path.basename(file);
@@ -936,11 +920,14 @@ export function affectedChecks(graph, changed) {
 
 // Files changed since the merge base with `ref`, with uncommitted and untracked ones.
 export function changedSince(root, ref) {
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
   const base = git("merge-base", ref, "HEAD").trim();
   const files = new Set();
-  for (const out of [git("diff", "--name-only", base), git("ls-files", "--others", "--exclude-standard")])
-    for (const line of out.split("\n")) if (line) files.add(line);
+  for (const out of [
+    git("diff", "--name-only", "-z", base, "--"),
+    git("ls-files", "-z", "--others", "--exclude-standard"),
+  ])
+    for (const file of out.split("\0")) if (file) files.add(file);
   return [...files].sort();
 }
 
@@ -950,10 +937,7 @@ function main(argv) {
     ["importers", "why", "to", "affected", "since", "json"],
     ["check", "cycles", "unused", "orphans", "github", "stats", "dot"],
   );
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   const modes = [
     "check",
     "cycles",
@@ -1050,11 +1034,4 @@ function main(argv) {
   return status;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (err) {
-    console.error(`import_graph: ${err.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "import_graph");

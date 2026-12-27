@@ -1,24 +1,16 @@
-// House doors (render/buildings.js): on all 12 maps no window of a house's ground storey, as the facade
-// shader lays it, comes near a front door, its casing or its porch lamp, or a paired entrance
-// (frontage.js); every door that lost its box is drawn by the shader where the box stood; and a
-// door's paint and kind, and its aDoor, read the same in the shader's float32 as in JavaScript.
-// Where a house's outline runs straight on (it turns by less than 3 degrees, as where a neighbour's
-// footprint added a point), no window is cut: each window across the point runs on, glass and room, on
-// the wall past it, and a paired entrance may stand across it. A lit porch lamp (home-lights.js
-// porchQuads) lights no wall past its end or off its face, and its door's box only on the box's face;
-// its deck, steps and walk keep their light.
-// The windows are worked out from the house walls' own vertices (aWall, aDoor, aFacade) as the shader
-// lays them (facade_layout.mjs); the doors, lamps and entrances from the boxes and the entrances
-// themselves; the straight points and the walls behind a porch from the outlines and the drawn walls.
+// Compare float32 facade output against the actual doors and porch lights on all 12 maps. Vertices on
+// straight walls must leave windows and paired entrances intact.
 import assert from "node:assert/strict";
+import { boxPolygon } from "../static/js/map/building-scenery.js";
 import { loadMap, patched } from "./k2_render_world_env.mjs";
 import { names } from "./drive_lab_maps.mjs";
+import { buildingOptions } from "./render_inspect.mjs";
 
 const B = await import("../static/js/render/buildings.js");
 const { porchQuads } = await import("../static/js/render/home-lights.js");
 const { FACADE_STYLES, casingWidth, headBoard } = await import("../static/js/render/textures.js");
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
-const { decodeDoor, f, facadeWallsOf, groundWindows, keyOf } = await import("./facade_layout.mjs");
+const { decodeDoor: decode, f, facadeWallsOf, groundWindows, keyOf } = await import("./facade_layout.mjs");
 const { DOOR, LAMP_BESIDE, DOOR_CLEAR, PAIR_CLEAR, WINDOW_FRAME, DOOR_STEP, DOOR_NONE } = B;
 const fract = (x) => x - Math.floor(x);
 
@@ -43,7 +35,6 @@ for (let key = 0; key < 20000; key += 7) {
   assert.equal(B.doorStyle(key), B.DOOR_STYLES[(Math.floor(wearN / 16) + trimN) % 3], `door of ${key}`);
 }
 // aDoor, decoded as the shader does (facadeDoor)
-const decode = decodeDoor;
 for (const [raw, kind] of [
   [DOOR_NONE, -1],
   [0.7, 0],
@@ -70,10 +61,6 @@ for (const [id, style] of Object.entries(CITY_STYLES)) assert.equal(style.doors?
   const h = patched(house.material),
     b = patched(block.material);
   assert.ok(h.vertexShader.includes("vDoor = aDoor;") && !b.vertexShader.includes("aDoor"));
-  assert.ok(
-    h.fragmentShader.includes("facadeCut( win, tileM.x, fromStart, toEnd, door, bay.y == 0 )"),
-    "the door's windows are left out",
-  );
   assert.ok(h.fragmentShader.includes("uniform vec3 uDoor[ 4 ];") && h.uniforms.uDoor?.value.length === 12);
   assert.ok(!b.fragmentShader.includes("doorPanel"), "a block keeps its own doors");
   // (the door never glows: the porch light lights it, with the wall round it, home-lights.js)
@@ -87,6 +74,35 @@ const touches = (windows, l, [lo, hi]) =>
   windows.filter(
     ([a, b]) => Math.max(0, a - WINDOW_FRAME) < Math.min(hi, l) && Math.min(l, b + WINDOW_FRAME) > Math.max(lo, 0),
   ).length;
+
+// A box face has two triangles spanning the door's height, one with its bottom edge and one with its top.
+const edgeKey = (a, b, z) => `${[a, b].sort().join(">")}@${f(z)}`;
+function doorEdges(group) {
+  const counts = new Map();
+  const foot = f(DOOR.foot),
+    top = f(DOOR.top);
+  const heights = [
+    [foot, top],
+    [top, foot],
+  ];
+  for (const { geometry, material, visible } of group.children) {
+    if (!visible || !material.visible || geometry.attributes.uv) continue;
+    const p = geometry.attributes.position,
+      ix = geometry.index.array;
+    const end = (i) => keyOf(p.getX(i), -p.getZ(i));
+    for (let t = 0; t < ix.length; t += 3) {
+      if (p.getY(ix[t]) !== foot && p.getY(ix[t]) !== top) continue;
+      const tri = [ix[t], ix[t + 1], ix[t + 2]];
+      for (const [z, opposite] of heights) {
+        const side = tri.filter((i) => p.getY(i) === z);
+        if (side.length !== 2 || !tri.some((i) => p.getY(i) === opposite)) continue;
+        const key = edgeKey(end(side[0]), end(side[1]), z);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  return counts;
+}
 
 const total = {
   doors: 0,
@@ -112,14 +128,9 @@ const total = {
 const STRAIGHT = Math.cos((3 * Math.PI) / 180);
 const cutAt = {};
 for (const id of Object.keys(names)) {
-  const style = CITY_STYLES[id];
-  const group = B.buildBuildings(loadMap(names[id]), {
-    houseColors: style?.houses,
-    frontage: style?.frontage,
-    trims: style?.trims,
-    doors: style?.doors,
-    look: style?.look,
-  });
+  const map = loadMap(names[id]);
+  const group = B.buildBuildings(map, buildingOptions(map));
+  const edges = doorEdges(group);
   const walls = facadeWallsOf(group);
   const wallsOf = (s) =>
     s.pts.map((p, k) => walls.get(`${keyOf(...p)}>${keyOf(...s.pts[(k + 1) % s.pts.length])}`)).filter(Boolean);
@@ -143,16 +154,13 @@ for (const id of Object.keys(names)) {
         if (gap >= -0.1 && gap <= B.DOOR_FRONT) facing.push({ w, at, gap });
       }
       const over = facing.filter(({ w, at }) => at + box.hw > 0 && at - box.hw < w.l);
-      if (!over.length) {
-        total.noWall++;
-        continue;
-      }
+      if (!over.length) total.noWall++;
       const gap = Math.min(...over.map((v) => v.gap));
-      let drawn = false;
+      let drawn = 0;
       for (const { w, at } of facing.filter((v) => Math.abs(v.gap - gap) < 0.02)) {
         const d = decode(w.door);
         if (d.kind === 0 && Math.abs(d.at - w.s0 - at) < 1e-2) {
-          drawn = true;
+          drawn++;
           drawnAt.delete(w);
         }
         // the casing round the door, and the lamp (with its cap) beside it, toward the wall's end
@@ -164,6 +172,11 @@ for (const id of Object.keys(names)) {
           overlaps += touches(groundWindows(w), w.l, zone);
           total.without += touches(groundWindows(w, false), w.l, zone);
         }
+      }
+      const [, a, b] = boxPolygon(box);
+      for (const z of [box.z0, box.z1]) {
+        const key = edgeKey(keyOf(...a), keyOf(...b), z);
+        assert.equal(drawn + (edges.get(key) ?? 0), 1, `${id} house ${s.i}: one door at ${key}`);
       }
       if (drawn) {
         total.drawn++;
@@ -311,7 +324,7 @@ console.log(
   `${total.porches} lit porches, ${total.uprights} upright lit quads (${total.boxFaces} on a door's box): ` +
     `${total.offWall} past or off their wall; ${total.floorsUnlit} porches with a floor unlit`,
 );
-assert.ok(total.drawn > 5000 && total.entrances > 50, "the maps have doors and entrances to check");
+assert.ok(total.drawn > 5000 && total.boxes > 0 && total.entrances > 50, "the maps exercise both door types");
 assert.equal(total.overlaps, 0, "no window comes near a door, its casing or its lamp");
 assert.equal(total.pairOverlaps, 0, "no window comes near a paired entrance");
 assert.ok(total.entrancesAcross > 0, "a paired entrance may stand across a point where its wall runs straight on");

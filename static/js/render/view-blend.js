@@ -55,8 +55,9 @@ export class ViewBlend {
   start(camera, look, ego, from, to, seconds = null) {
     carFrame(ego, this.inverse).invert();
     this.eye.copy(camera.position).applyMatrix4(this.inverse);
-    this.aim.copy(look).applyMatrix4(this.inverse);
     this.turn.setFromRotationMatrix(this.inverse).multiply(camera.quaternion);
+    // Mid-glide the rig's target can be behind the picture still on screen.
+    this.aim.set(0, 0, -camera.position.distanceTo(look)).applyQuaternion(this.turn).add(this.eye);
     this.held.setFromQuaternion(this.turn);
     this.fov = camera.fov;
     this.near = camera.near;
@@ -64,7 +65,7 @@ export class ViewBlend {
     this.to = to;
     const either = (views) => views.includes(from) || views.includes(to);
     this.onboard = either(ONBOARD);
-    this.down = either(["top"]);
+    this.down = either(["top"]) || (this.active && this.down);
     this.seconds = seconds ?? (either(HIGH) ? BLEND.high : BLEND.seconds);
     this.time = 0;
     this.round = null;

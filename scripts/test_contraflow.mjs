@@ -1,20 +1,13 @@
-// Contraflow cyclists: the layer and the streets it marks; cyclists riding against the one-way at the
-// driver's left, stopping for the stop signs and signals that face their way; traffic and the driven car
-// waiting short of the junction for one coming out of the street they turn into, and moving over (or
-// stopping, with no room to pass) for one coming the other way; the driven car's sensing, candidates and
-// rejections; what models are told; the audit and the metrics; nothing computed, drawn or reported with
-// the option off; checkpoints; and the "Both ways" challenge with Rules and the cautious agent.
-// node --experimental-default-type=module scripts/test_contraflow.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields, near } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { StopMemory, approachPhase, movementSignal, signalRule } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { RIDERS, contraControl, contraflowNotice, riderConflict, rideLateral } = await import(
   "../static/js/sim/contraflow.js"
@@ -24,46 +17,20 @@ const { DriveMetrics, failures } = await import("../static/js/bench/metrics.js")
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, situationClauses, buildQuestions } = await import("../static/js/brain/state.js");
+const { assertWaitTravel } = await import("./snapshot_helpers.mjs");
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
+const { challengeDrive } = await import("./challenge_drives.mjs");
 const { cloneState, DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { NIGHT_CAUTION_MPS } = await import("../static/js/sim/night-flash.js");
 const { Route } = await import("../static/js/map/route.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const MTL = load("bb9df59633e0"),
-  CGY = load("a53c5bcf6438"),
-  YEG = load("3e794edbefcb");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const MTL = fixtureMap(names.montreal),
+  CGY = fixtureMap(names.calgary),
+  YEG = fixtureMap(names.edmonton);
 const idle = { enabled: false, step() {} };
 const FRONT = CAR.length - CAR.rearOverhang;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -74,9 +41,10 @@ const DROLET = "e124",
   VILLENEUVE = "e336",
   BEYOND = "e337";
 
-function world({ contraflow = true, seed = 3, traffic = 0 } = {}) {
+function world({ map = MTL, overnight = false, contraflow = true, seed = 3, traffic = 0 } = {}) {
   setWeather("dry");
-  const w = new World(MTL, { seed, parked: 0, pedestrians: 0, contraflow });
+  const w = new World(map, { seed, parked: 0, pedestrians: 0, contraflow, nightFlash: overnight });
+  if (overnight) w.setClock({ hour: 1 });
   const fleet = new NpcFleet(w, { count: traffic, bikes: 0, seed: 5 });
   w.parked.nextDoor = 1e9;
   fleet.nextPark = 1e9;
@@ -86,20 +54,20 @@ function world({ contraflow = true, seed = 3, traffic = 0 } = {}) {
 }
 // The driven car on edge `edge`, its front `front` metres along, at `v`, routed on through `next`.
 function egoAt(w, edge, front, v = 0, next = [], goal = 30) {
-  const lanes = [
-    MTL.lane(edge, MTL.edges.get(edge).lanes - 1),
-    ...next.map((id) => MTL.lane(id, MTL.edges.get(id).lanes - 1)),
-  ];
+  const { map } = w;
+  const lanes = [edge, ...next].map((id) => map.lane(id, map.edges.get(id).lanes - 1));
   w.placeOnLane(lanes[0], front - FRONT);
   w.ego.v = v;
-  w.route = new Route(routeFromLanes(MTL, lanes, front - FRONT, goal), MTL, w.ego.spec);
-  w.destination = w.route.polyline?.at(-1) ?? null;
+  w.route = new Route(routeFromLanes(map, lanes, front - FRONT, goal), map, w.ego.spec);
+  w.destination = w.route.endPoint();
+  const last = lanes.at(-1);
+  assert.equal(Route.distanceBetween(w.destination, pointAt(last.pts, last.cum, goal)), 0);
   w.route.project(w.ego.x, w.ego.y);
 }
 // The driven car parked out of the way, near (x, y): riders more than 340 m from it ride off.
 function egoNear(w, x, y) {
-  const lane = MTL.laneList
-    .filter((l) => !MTL.contraflow.has(l.edge) && Math.hypot(l.pts[0][0] - x, l.pts[0][1] - y) > 40)
+  const lane = w.map.laneList
+    .filter((l) => !w.map.contraflow.has(l.edge) && Math.hypot(l.pts[0][0] - x, l.pts[0][1] - y) > 40)
     .sort((a, b) => Math.hypot(a.pts[0][0] - x, a.pts[0][1] - y) - Math.hypot(b.pts[0][0] - x, b.pts[0][1] - y))[0];
   w.placeOnLane(lane, Math.min(5, lane.length / 2));
 }
@@ -110,9 +78,7 @@ const snapOf = (w) => {
 
 await test("signal rules follow feature direction and treat a dark lamp as a stop sign", () => {
   const go = signalRule(null, null, 0, "straight", { direction: "go" });
-  assert.equal(go.light, "green");
-  assert.equal(go.stopSign, false);
-  assert.equal(go.cautionMps, Infinity);
+  assertFields(go, { light: "green", stopSign: false, cautionMps: Infinity });
   const stop = signalRule(null, null, 0, "straight", { direction: "stop" });
   assert.equal(stop.light, "red");
   const c = contraControl(MTL, MTL.edges.get("e159"));
@@ -144,8 +110,7 @@ await test("what faces a cyclist coming out of a contraflow block: the sign or s
 await test("with the option off nothing is built, stepped, drawn from a stream or reported", () => {
   const ctx = world({ contraflow: false, traffic: 8 });
   for (let k = 0; k < 60 * 20; k++) step(ctx);
-  assert.equal(ctx.world.contraflow.enabled, false);
-  assert.equal(ctx.world.contraflow.random, null);
+  assertFields(ctx.world.contraflow, { enabled: false, random: null });
   assert.equal(ctx.world.contraflow.riders.length, 0);
   assert.equal(ctx.world.contraflowSeen, false);
   assert.ok(!("contraflow_conflicts" in ctx.world.violations));
@@ -194,24 +159,30 @@ await test("in a free drive they ride against the traffic at the driver's left, 
   assert.ok(Math.abs(rideLateral(MTL.edges.get(VILLENEUVE)) + 1.0) < 0.01);
 });
 
+// The path's station is updated before the rider moves. Check its actual nose after this tick.
+const toLine = (n) => n.path.segs[0].line - projectPoint(n.path.pts, n.path.cum, n.front).s;
+
+function checkStopAndGo(ctx, n) {
+  egoNear(ctx.world, n.x, n.y);
+  let still = 0,
+    longest = 0;
+  for (let k = 0; k < 60 * 25; k++) {
+    step(ctx);
+    const gap = toLine(n);
+    if (gap < 0) {
+      assert.ok(longest >= 0.7 * 60, `stood ${longest} consecutive ticks at the line before crossing`);
+      if (gap < -0.5) return;
+    }
+    still = gap >= 0 && gap < 3 && Math.abs(n.v) < 0.2 ? still + 1 : 0;
+    longest = Math.max(longest, still);
+  }
+  assert.fail("the rider never went on past the line");
+}
+
 await test("a cyclist coming out at an all-way stop stops at the line before going on", () => {
   const ctx = world();
   const n = ctx.world.contraflow.place({ edge: "e303", at: 40, v: 4.5, v0: 4.5 });
-  egoNear(ctx.world, n.x, n.y);
-  const line = n.path.segs[0].line;
-  let stood = 0,
-    maxFront = -Infinity,
-    wentOn = false;
-  for (let k = 0; k < 60 * 25 && !wentOn; k++) {
-    step(ctx);
-    const front = n.path.s + n.spec.length - n.spec.rearOverhang;
-    if (front < line + 0.5) {
-      maxFront = Math.max(maxFront, front);
-      if (n.v < 0.2) stood += 1 / 60;
-    } else wentOn = true;
-  }
-  assert.ok(stood >= 0.7, `stood ${stood.toFixed(2)} s at the line`);
-  assert.ok(wentOn, "then went on");
+  checkStopAndGo(ctx, n);
 });
 
 await test("a cyclist waits at the junction line until the path through it is clear", () => {
@@ -314,63 +285,48 @@ await test("a cyclist coming out at a signal waits for its green", () => {
     c = contraControl(MTL, e),
     inter = MTL.intersections.get(c.id);
   // (a moment its light turns red)
+  const light = (t) => movementSignal(approachPhase(inter, c.ref, t), "straight");
   let t0 = 0;
-  while (
-    t0 < 300 &&
-    !(
-      movementSignal(approachPhase(inter, c.ref, t0), "straight") === "red" &&
-      movementSignal(approachPhase(inter, c.ref, t0 - 0.5), "straight") !== "red"
-    )
-  )
-    t0 += 0.5;
+  while (t0 < 300 && !(light(t0) === "red" && light(t0 - 0.5) !== "red")) t0 += 0.5;
+  assert.ok(t0 < 300, "found the start of a red phase");
   const ctx = world();
   ctx.world.t = t0;
+  assert.equal(light(ctx.world.t), "red");
   const n = ctx.world.contraflow.place({ edge: "e159", at: e.length - 25, v: 4, v0: 4.5 });
   egoNear(ctx.world, n.x, n.y);
-  const line = n.path.segs[0].line;
-  let crossedOnRed = false,
+  let stopped = false,
+    released = false,
     crossed = false;
-  for (let k = 0; k < 60 * 90 && !crossed; k++) {
+  for (let k = 0; k < 60 * 90; k++) {
+    const phase = light(ctx.world.t);
     step(ctx);
-    const front = n.path.s + n.spec.length - n.spec.rearOverhang;
-    if (front > line + 0.5) {
-      crossed = true;
-      crossedOnRed = movementSignal(approachPhase(inter, c.ref, ctx.world.t), "straight") === "red";
+    const gap = toLine(n);
+    if (phase === "red" && gap >= 0 && gap < 3 && n.v < 0.2) stopped = true;
+    if (stopped && !released && n.v >= 0.2) {
+      assert.equal(phase, "green", "pulled away on green");
+      released = true;
     }
+    if (!crossed && gap < 0) {
+      assert.ok(stopped && released, "stopped on red and then pulled away");
+      assert.equal(phase, "green", "first crossed the line on green");
+      crossed = true;
+    }
+    if (gap < -0.5) return;
   }
-  assert.ok(crossed && !crossedOnRed, `crossed ${crossed}, on red ${crossedOnRed}`);
+  assert.fail("the rider never crossed the line");
 });
 
 await test("overnight, a cyclist coming out at a signal flashing red stops at the line, as at a stop sign, before going on", () => {
   // (Avenue Laurier Est's signal: the side street's light flashes red from 23:00 to 05:00, sim/night-flash.js)
-  setWeather("dry");
-  const w = new World(MTL, { seed: 3, parked: 0, pedestrians: 0, contraflow: true, nightFlash: true });
-  w.setClock({ hour: 1 });
-  const fleet = new NpcFleet(w, { count: 0, bikes: 0, seed: 5 });
-  w.parked.nextDoor = 1e9;
-  fleet.nextPark = 1e9;
-  fleet.nextPull = 1e9;
-  w.contraflow.target = 0;
-  const ctx = { world: w, fleet, autopilot: idle };
+  const ctx = world({ map: MTL, overnight: true });
+  const w = ctx.world;
   const e = MTL.edges.get("e159"),
     c = contraControl(MTL, e),
     inter = MTL.intersections.get(c.id);
   assert.equal(movementSignal(approachPhase(inter, c.ref, w.t), "straight"), "flashing_red");
   assert.equal(signalRule(inter, c.ref, w.t, "straight").stopSign, true);
   const n = w.contraflow.place({ edge: "e159", at: e.length - 25, v: 4, v0: 4.5 });
-  egoNear(w, n.x, n.y);
-  const line = n.path.segs[0].line;
-  let stood = 0,
-    wentOn = false;
-  for (let k = 0; k < 60 * 25 && !wentOn; k++) {
-    step(ctx);
-    const front = n.path.s + n.spec.length - n.spec.rearOverhang;
-    if (front < line + 0.5) {
-      if (n.v < 0.2) stood += 1 / 60;
-    } else wentOn = true;
-  }
-  assert.ok(stood >= 0.7, `stood ${stood.toFixed(2)} s at the line`);
-  assert.ok(wentOn, "then went on");
+  checkStopAndGo(ctx, n);
 });
 
 await test("the driven car, turning into the street, waits short of the junction for one coming out, and no candidate goes on", () => {
@@ -395,10 +351,10 @@ await test("the driven car, turning into the street, waits short of the junction
   assert.ok(contraflowNotice(ctx.world, snap).wait);
 });
 
-await test("meeting one along a narrow contraflow street: the car moves over and stops, and moving past it closer than the passing distance is rejected", async () => {
+await test("meeting one along a narrow contraflow street: the car moves over, stops and resumes once clear", async () => {
   const ctx = world();
   egoAt(ctx.world, VILLENEUVE, 8, 5, [BEYOND], 70);
-  ctx.world.contraflow.place({ edge: BEYOND, at: 82, v: 4.5, v0: 4.5 });
+  const n = ctx.world.contraflow.place({ edge: BEYOND, at: 82, v: 4.5, v0: 4.5 });
   const snap = snapOf(ctx.world),
     cf = snap.contraflow_cyclist;
   assert.ok(
@@ -406,10 +362,11 @@ await test("meeting one along a narrow contraflow street: the car moves over and
     JSON.stringify(cf && { relation: cf.relation, wait: cf.wait, shift: cf.shift_m }),
   );
   assert.ok(cf.min_pass_m === 1 && cf.room_m < 1);
-  const cands = sampleCandidates(snap, ctx.world);
-  assert.ok(cands.filter((c) => c.law.kind === "lane").every((c) => c.law.detour?.shift > 0.3));
-  // (and a candidate that drives on past it is rejected)
+  const cands = sampleCandidates(snap, ctx.world),
+    lanes = cands.filter((c) => c.law.kind === "lane");
   simulateAll(cands, snap, ctx.world);
+  assert.ok(lanes.some((c) => c.id === "yield_to_contraflow_cyclist" && c.eligible));
+  assert.ok(lanes.every((c) => c.law.detour?.shift > 0.3));
   assert.ok(
     cands.every(
       (c) =>
@@ -423,17 +380,22 @@ await test("meeting one along a narrow contraflow street: the car moves over and
   ap.setBrain("rules");
   ap.setEnabled(true);
   const c2 = { ...ctx, autopilot: ap };
+  const { ego, route } = ctx.world;
   let stood = 0,
-    by = false;
+    clearAt = null;
   for (let k = 0; k < 60 * 30 && ap.enabled; k++) {
     step(c2);
     if (ap.firing) await ap.firing;
-    if (ctx.world.ego.v < 0.3) stood += 1 / 60;
-    const n = ctx.world.contraflow.riders[0];
-    if (n && ctx.world.ego.toLocal(n.x, n.y).ahead < -6) by = true;
+    if (clearAt === null) {
+      const p = route.project(ego.x, ego.y, route.hint);
+      if (ego.v < 0.3 && p.lateral > 0.3) stood += 1 / 60;
+      if (ego.toLocal(n.x, n.y).ahead < -6) clearAt = p.s;
+    }
   }
   const v = ctx.world.violations;
-  assert.ok(stood > 1 && by, `stood ${stood.toFixed(1)} s, cyclist by ${by}`);
+  assert.ok(stood > 1, `stopped to the right for ${stood.toFixed(1)} s`);
+  assert.notEqual(clearAt, null, "the cyclist rode past");
+  assert.ok(route.project(ego.x, ego.y, route.hint).s > clearAt + 10, "drove on after the cyclist cleared");
   assert.equal(v.collisions + v.failed_to_yield + (v.contraflow_conflicts || 0), 0, JSON.stringify(v));
   assert.equal(ctx.world.contraflowSeen, true);
 });
@@ -479,28 +441,20 @@ await test("traffic turning into the street waits for one coming out, and they n
   ctx.fleet.vehicles.push(car);
   egoAt(ctx.world, "e14", 5);
   const n = ctx.world.contraflow.place({ edge: VILLENEUVE, at: 18, v: 4.5, v0: 4.5 });
-  const junction = MTL.nodes.get(MTL.edges.get(VILLENEUVE).from);
-  let touched = 0,
-    enteredBeforeOut = false,
-    out = false;
+  let out = false,
+    turnedIn = false;
   for (let k = 0; k < 60 * 30; k++) {
     step(ctx);
     const seg = n.path.segs.find((g) => g.sEnd > n.path.s);
     if (seg && seg.id !== VILLENEUVE) out = true;
-    if (!out && car.path.currentEdge().id === VILLENEUVE && car.path.s - car.path.currentEdge().sStart > 2)
-      enteredBeforeOut = true;
-    const a = car.obb(),
-      b = n.obb();
-    if (
-      Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]) < 3.4 &&
-      Math.abs((a.center[0] - b.center[0]) * Math.sin(a.heading) - (a.center[1] - b.center[1]) * Math.cos(a.heading)) <
-        1.25
-    )
-      touched++;
+    const edge = car.path.currentEdge();
+    if (edge.id === VILLENEUVE) {
+      assert.ok(out, "the cyclist left Villeneuve before the car entered");
+      if (car.path.s - edge.sStart >= 10) turnedIn = true;
+    }
+    assert.equal(obbOverlap(car.obb(), n.obb(), 0), false, "the car and cyclist stayed clear");
   }
-  assert.ok(out && !enteredBeforeOut, `out ${out}, entered first ${enteredBeforeOut}`);
-  assert.equal(touched, 0);
-  assert.ok(Math.hypot(car.x - junction.x, car.y - junction.y) > 10, "and then turned in");
+  assert.ok(turnedIn, "the car drove at least 10 m along Villeneuve");
 });
 
 await test("what models are told: the state, the situation, the prompt and the motion question", () => {
@@ -517,12 +471,19 @@ await test("what models are told: the state, the situation, the prompt and the m
     state.contraflow_cyclist && state.contraflow_cyclist.yield === true && state.contraflow_cyclist.wait_in_m > 0,
   );
   assert.match(situationClauses(snap).join(" "), /against the one-way.*give way to it before entering/);
-  assert.match(SYSTEM_PROMPT, /yield_to_contraflow_cyclist/);
+  assertWaitTravel(
+    { ...snap, contraflow_cyclist: { ...snap.contraflow_cyclist, bumper_to_stop_m: 12 } },
+    eligible,
+    "yield_to_contraflow_cyclist",
+  );
+  const guidance = SYSTEM_PROMPT.split("\n").find((line) => line.includes("yield_to_contraflow_cyclist"));
+  assert.match(guidance, /min_passing_distance_m/);
+  assert.doesNotMatch(guidance, /driver's left|keep (?:to the )?right/i);
   const q = buildQuestions(snap, eligible, {});
   assert.match(q.questions?.motion?.criteria?.stop ?? JSON.stringify(q), /contraflow_cyclist\.wait_in_m/);
 });
 
-await test("the audit: cutting one off fails to yield and is a contraflow conflict; meeting one too close is one too; the metrics and coaching say so", () => {
+await test("the metrics and coaching report the contraflow conflict on a drive", () => {
   const ctx = world();
   egoAt(ctx.world, VILLENEUVE, 8, 6, [BEYOND], 70);
   const n = ctx.world.contraflow.place({ edge: BEYOND, at: 70, v: 4.5, v0: 4.5 });
@@ -561,10 +522,16 @@ await test("checkpoints keep the riders and their own stream", () => {
   ctx.world.contraflow.target = 2;
   egoAt(ctx.world, DROLET, 120);
   for (let k = 0; k < 60 * 5; k++) step(ctx);
+  const { riders } = ctx.world.contraflow;
+  assert.ok(riders.length > 0, "riders spawned before the checkpoint");
   const copy = cloneState({ world: ctx.world });
-  assert.equal(copy.world.contraflow.riders.length, ctx.world.contraflow.riders.length);
+  const copied = copy.world.contraflow.riders;
+  assert.equal(copied.length, riders.length);
+  for (const [i, rider] of riders.entries()) {
+    assert.equal(copied[i].id, rider.id);
+    assert.ok(copied[i] !== rider, `copied ${rider.id} independently`);
+  }
   assert.equal(copy.world.contraflow.random(), ctx.world.contraflow.random());
-  assert.equal(copy.world.contraflow.riders[0]?.id, ctx.world.contraflow.riders[0]?.id);
 });
 
 await test("restoring a recorder reconnects the riders' manager to the live world", () => {
@@ -576,32 +543,21 @@ await test("restoring a recorder reconnects the riders' manager to the live worl
   const recorder = new DriveRecorder(),
     clock = {};
   recorder.record({ ...ctx, clock, drive: null }, true);
+  ctx.world.contraflow.world = null;
   recorder.restore(0, { ...ctx, clock, setDrive() {} });
   assert.equal(ctx.world.contraflow.world === ctx.world, true);
 });
 
 await test("overnight, a cyclist coming up to a signal flashing amber keeps to the caution speed", () => {
   // (Edmonton: the contraflow block e410 ends at a signal whose side it is on flashes amber, sim/night-flash.js)
-  setWeather("dry");
-  const w = new World(YEG, { seed: 3, parked: 0, pedestrians: 0, contraflow: true, nightFlash: true });
-  w.setClock({ hour: 1 });
-  const fleet = new NpcFleet(w, { count: 0, bikes: 0, seed: 5 });
-  w.parked.nextDoor = 1e9;
-  fleet.nextPark = 1e9;
-  fleet.nextPull = 1e9;
-  w.contraflow.target = 0;
-  const ctx = { world: w, fleet, autopilot: idle };
+  const ctx = world({ map: YEG, overnight: true });
+  const w = ctx.world;
   const e = YEG.edges.get("e410"),
     c = contraControl(YEG, e);
   assert.equal(movementSignal(approachPhase(YEG.intersections.get(c.id), c.ref, w.t), "straight"), "flashing_amber");
   assert.equal(signalRule(YEG.intersections.get(c.id), c.ref, w.t, "straight").cautionMps, NIGHT_CAUTION_MPS);
   const n = w.contraflow.place({ edge: "e410", at: e.length - 80, v: 6.5, v0: 6.5 });
-  const lane = YEG.laneList
-    .filter((l) => !YEG.contraflow.has(l.edge) && Math.hypot(l.pts[0][0] - n.x, l.pts[0][1] - n.y) > 40)
-    .sort(
-      (a, b) => Math.hypot(a.pts[0][0] - n.x, a.pts[0][1] - n.y) - Math.hypot(b.pts[0][0] - n.x, b.pts[0][1] - n.y),
-    )[0];
-  w.placeOnLane(lane, Math.min(5, lane.length / 2));
+  egoNear(w, n.x, n.y);
   const line = n.path.segs[0].line;
   let fastest = 0,
     crossed = false;
@@ -626,16 +582,13 @@ await test("the challenge: Rules and the cautious agent wait short of the juncti
   );
   const scenario = challengeScenario(MTL, challenge);
   assert.equal(MTL.edges.get(scenario.start.edge).name, "Rue Drolet");
-  assert.equal(MTL.edges.get(scenario.contraflow.junction ? VILLENEUVE : "").name, "Rue Villeneuve Est");
+  const into = MTL.edges.get(scenario.route.edges[1]);
+  assertFields(into, { id: VILLENEUVE, name: "Rue Villeneuve Est", from: scenario.contraflow.junction });
+  assert.equal(scenario.contraflow.edge, BEYOND);
+  near(scenario.contraflow.at, 81.35, 0.01);
   for (const brain of ["rules", "cautious", "blind"]) {
-    let arrived = false;
-    const ctx = setupChallenge(MTL, challenge, {
-      brain: brain === "blind" ? "rules" : brain,
-      onEvent: (e) => {
-        if (e.type === "arrived") arrived = true;
-      },
-    });
-    const { world: w, fleet, autopilot } = ctx;
+    const { ctx, run } = challengeDrive(MTL, challenge, brain === "blind" ? "rules" : brain);
+    const { world: w, autopilot } = ctx;
     // (a car that never sees the cyclist)
     if (brain === "blind") {
       const sees = w.sees.bind(w);
@@ -643,23 +596,28 @@ await test("the challenge: Rules and the cautious agent wait short of the juncti
     }
     const n = w.contraflow.riders[0],
       metrics = new DriveMetrics(w.route.length),
-      junction = w.route.edgeStarts[1];
+      junction = w.route.laneEdgeStarts()[1],
+      front = w.ego.spec.length - w.ego.spec.rearOverhang;
+    assert.equal(n.path.segs[0].id, BEYOND);
+    assert.equal(n.path.segs[1].id, into.id);
+    assert.ok(n.path.segs[0].contra && n.path.segs[1].contra);
+    near(n.path.segs[1].sEnd - n.path.s, 65, 0.1, "rider's initial distance to Drolet");
     let maxFront = -Infinity,
       stood = 0;
-    while (w.t < 90 && autopilot.enabled && !arrived) {
-      const road = step({ world: w, fleet, autopilot });
-      metrics.record(w, autopilot.snap, road, 1 / 60);
-      if (autopilot.firing) await autopilot.firing;
+    const arrived = await run({ limit: 90, metrics }, () => {
       const seg = n.path.segs.find((g) => g.sEnd > n.path.s);
-      if (w.route && (seg?.id === VILLENEUVE || seg?.id === BEYOND)) {
-        maxFront = Math.max(maxFront, w.route.project(w.ego.x, w.ego.y, w.route.hint).s + FRONT);
+      if (w.route && (seg?.id === into.id || seg?.id === BEYOND)) {
+        maxFront = Math.max(maxFront, w.route.project(w.ego.x, w.ego.y, w.route.hint).s + front);
         if (w.ego.v < 0.3) stood += 1 / 60;
       }
-    }
+    });
     const v = w.violations,
       m = metrics.summary(w, autopilot, arrived);
     if (brain === "blind") {
-      assert.ok((v.contraflow_conflicts || 0) + v.collisions > 0 && !m.pass, `a blind car fails: ${JSON.stringify(v)}`);
+      assert.ok(
+        v.contraflow_conflicts > 0 && v.failed_to_yield > 0 && !m.pass,
+        `a blind car cuts off the rider: ${JSON.stringify(v)}`,
+      );
       continue;
     }
     assert.ok(arrived, `${brain} arrives`);
@@ -673,5 +631,4 @@ await test("the challenge: Rules and the cautious agent wait short of the juncti
   }
 });
 
-console.log(`${checks} contraflow checks passed`);
 process.exit(0);

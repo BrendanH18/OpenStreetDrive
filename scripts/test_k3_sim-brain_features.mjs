@@ -5,28 +5,20 @@
 // options, and the generated stage table in docs/feature-interface.md (`--write` rewrites it, `--print`
 // prints it).
 import fs from "node:fs";
-import { performance } from "node:perf_hooks";
 import assert from "./safe_assert.mjs";
-const { drive, run, state, started } = await import("./k2_sim_brain_fixture.mjs");
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run, state } = await import("./k2_sim_brain_fixture.mjs");
 const a = await import("../static/js/sim/feature-activity.js");
 const s = await import("../static/js/sim/feature-stages.js");
 const { featureScaffold, scaffoldProblem } = await import("../static/js/sim/feature-scaffold.js");
 const { stepPlan } = await import("../static/js/sim/step.js");
 const { FEATURES, SLOTS, recordProblem, registryProblem } = await import("../static/js/sim/features/index.js");
 const { freeDriveOptions } = await import("../static/js/sim/free-drive.js");
-const { StepProfiler } = await import("../static/js/sim/step-profile.js");
 
 if (process.argv.includes("--print")) {
   console.log(s.stageTableMarkdown());
   process.exit(0);
 }
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 const city = drive(),
   twin = drive(),
@@ -187,12 +179,16 @@ await test("stepPlan lists a step's stages and feature hooks in the order they r
     "audit",
   ];
   for (let i = 1; i < plan.length; i++) assert.ok(order.indexOf(plan[i].stage) >= order.indexOf(plan[i - 1].stage));
-  // (the profiler names the same stages: a profiled drive's stages are all in the plan, the driver's by its name)
-  const profiler = new StepProfiler();
-  const profiled = drive();
-  await run(profiled, 2, null, { profiler });
-  const stages = new Set(plan.map((x) => x.stage));
-  for (const row of profiler.report().stages) assert.ok(stages.has(row.stage) || row.stage === "autopilot", row.stage);
+  const calls = [];
+  const profiler = {
+    now: () => 0,
+    add: (stage, feature) => calls.push([stage === "autopilot" ? "driver" : stage, feature]),
+  };
+  await run(drive(), 1 / 60, null, { profiler });
+  assert.deepEqual(
+    plan.map(({ stage, feature }) => [stage, feature]),
+    calls,
+  );
   console.log(`  ${plan.length} entries, ${hooks.length} feature hooks`);
 });
 
@@ -201,6 +197,10 @@ await test("featureStages files every hook and field of a record under a stage",
   for (const name of Object.keys(SLOTS)) assert.ok(s.FEATURE_STAGES.includes(s.stageOfHook(name)));
   assert.equal(s.stageOfHook("sense"), "sensing");
   assert.equal(s.stageOfHook("trafficYield"), "traffic");
+  assert.equal(s.stageOfHook("evKerb"), "audit");
+  assert.equal(s.stageOfHook("evQueueHold"), "audit");
+  assert.equal(s.stageOfHook("evStop"), "sensing");
+  assert.equal(s.stageOfHook("emergencyHold"), "traffic");
   assert.equal(s.stageOfHook("aHookNobodyHas"), "other");
   const potholes = s.featureStages("potholes");
   assert.ok(potholes.sensing >= 3 && potholes.audit >= 2 && potholes.display >= 1, JSON.stringify(potholes));
@@ -245,7 +245,7 @@ await test("the stage table in docs/feature-interface.md is the one the records 
 await test("featureScaffold writes a record that loads and passes the registry's rules", async () => {
   const spec = {
     key: "fallenBranches",
-    title: "Fallen branches",
+    title: "Fallen\rbranches\non\u2028the\u2029road",
     metric: "branch_hits",
     failure: "drove over a fallen branch",
   };
@@ -257,10 +257,12 @@ await test("featureScaffold writes a record that loads and passes the registry's
   assert.equal(scaffold.registration, 'import fallenBranches from "./fallen-branches.js";');
   assert.equal(scaffold.checklist.length, 8);
   assert.ok(scaffold.checklist[4].includes("scripts/test_fallen_branches.mjs"));
-  // (the generated source is a module whose default export is a valid record, alone and beside the others)
-  const loaded = await import(`data:text/javascript,${encodeURIComponent(scaffold.files[path])}`);
-  const record = loaded.default;
+  assert.match(scaffold.checklist[5], /row to docs\/reference\/opt-in-features\.md.*agent rules to AGENTS\.md/);
+  const moduleUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
+  const registration = scaffold.registration.replace("./fallen-branches.js", moduleUrl(scaffold.files[path]));
+  const { default: record } = await import(moduleUrl(`${registration}\nexport default fallenBranches;`));
   assert.equal(record.key, "fallenBranches");
+  assert.equal(record.metric.label, spec.title);
   assert.equal(recordProblem(record), null);
   assert.equal(registryProblem([...FEATURES, record]), null);
   const built = record.build(null, { enabled: true });
@@ -270,6 +272,10 @@ await test("featureScaffold writes a record that loads and passes the registry's
 });
 
 await test("featureScaffold refuses names that cannot make a feature", () => {
+  const problem = (key) => scaffoldProblem({ key, title: "Branches", metric: "branch_hits", failure: "hit a branch" });
+  for (const key of ["class", "await", "eval", "hooks"]) assert.match(problem(key), /reserved as a module binding/);
+  for (const key of ["index", "hookLists", "blackIce"]) assert.match(problem(key), /\.js is already in use/);
+  for (const key of ["stepOuts", "ego", "parkHold", "audit"]) assert.match(problem(key), /already belongs to/);
   assert.equal(scaffoldProblem({ key: "x" }), "a scaffold needs a title");
   assert.match(
     scaffoldProblem({ key: "Fallen-Branches", title: "t", metric: "m", failure: "f" }),
@@ -291,5 +297,4 @@ await test("featureScaffold refuses names that cannot make a feature", () => {
   assert.equal(scaffoldProblem(null), "a scaffold takes { key, title, metric, failure }");
 });
 
-console.log(`${checks} checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

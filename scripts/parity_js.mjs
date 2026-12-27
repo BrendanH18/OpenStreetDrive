@@ -196,12 +196,17 @@ async function main(argv) {
     globalThis.document = { querySelector: () => null };
     const { MapData } = await import("../static/js/map/mapdata.js");
     const { routeFromLanes, browserRoute } = await import("../static/js/demo/routing.js");
-    const { NpcFleet } = await import("../static/js/sim/npc.js");
     output = {
-      turns: input.turns.map((item) => turnResult(item, { MapData, NpcFleet, browserRoute })),
+      turns: [],
       joins: input.joins.map((item) => joinResult(item, { MapData, routeFromLanes })),
-      sharp_limit: sharpLimitResults({ MapData, NpcFleet, browserRoute }),
+      sharp_limit: [],
     };
+    if (input.turns.length || (requested("turns") && !args.case && !args.match)) {
+      const { NpcFleet } = await import("../static/js/sim/npc.js");
+      const modules = { MapData, NpcFleet, browserRoute };
+      output.turns = input.turns.map((item) => turnResult(item, modules));
+      output.sharp_limit = sharpLimitResults(modules);
+    }
   }
   process.stdout.write(`${JSON.stringify(output, null, args.pretty ? 2 : 0)}\n`);
 }

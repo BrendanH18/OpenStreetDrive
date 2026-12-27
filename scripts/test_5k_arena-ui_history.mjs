@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import {
   compareResult,
   EVALUATION_HISTORY_KEY,
@@ -8,6 +8,7 @@ import {
   saveEvaluation,
   validateEvaluation,
 } from "../static/js/lab/history.js";
+import { local, times } from "./arena_history_fixtures.mjs";
 
 const drive = {
   challenge: "turn",
@@ -43,10 +44,16 @@ const run = {
   results: [drive],
 };
 const imported = (change, options) => validateEvaluation({ ...run, ...options, results: [{ ...drive, ...change }] });
-const bad = (change, error = /invalid evaluation result/) => assert.throws(() => imported(change), error);
+const bad = (change, error = /invalid evaluation result at attempt 2\b/) =>
+  assert.throws(
+    () => validateEvaluation({ ...run, results: [drive, { ...drive, challenge: "second", ...change }] }),
+    error,
+  );
+const traceError = /invalid decision trace at attempt 2\.$/;
+const timelineError = /invalid incident timeline at attempt 2\.$/;
 const choice = { id: 1, at_s: 0, source: "rules", motion: "drive", chosen_id: "hold" };
-const context = { ...choice, context_recorded: true, flags: [], error: null, state: {}, candidates: [] };
-const event = { at_s: 1, type: "brake", message: "Braked", decision_id: 1, decision_age_s: 1 };
+const context = { ...choice, at_s: 2, context_recorded: true, flags: [], error: null, state: {}, candidates: [] };
+const event = { at_s: 3, type: "brake", message: "Braked", decision_id: 1, decision_age_s: 1 };
 
 assert.equal(imported({}).results[0].off_road_s, 0.2);
 assert.equal(imported({ seed: -42 }).results[0].seed, -42);
@@ -60,6 +67,7 @@ assert.throws(
 );
 bad({ version: Number.MAX_SAFE_INTEGER + 1 });
 bad({ seed: Number.MAX_SAFE_INTEGER + 1 });
+bad({ engine_version: undefined }, /missing its evaluation conditions at attempt 2\.$/);
 bad({ car: " " });
 bad({ collisions: Infinity });
 bad({ red_lights: 1.5 });
@@ -76,6 +84,9 @@ bad({ glare_seconds: -1 });
 bad({ parked: "true" });
 bad({ trace_truncated: 0 });
 bad({ fallback_decisions: 1 });
+for (const field of ["model_share", "local_share", "fallback_share"]) bad({ [field]: 0.5 });
+bad({ model_share: 2 });
+assert.equal("model_share" in imported({}).results[0], false);
 bad({
   model_decisions: 1,
   partial_decisions: 2,
@@ -85,13 +96,19 @@ bad({
   local_share: 0,
   fallback_share: 0,
 });
-bad({ track: "open", flagged_choices: 0.5, flagged_by_check: { warning: 0.5 } });
+bad({ track: "open", flagged_choices: 1, flagged_by_check: { warning: 0.5, stop: 0.5 } });
+bad({ track: "open", flagged_choices: 1, flagged_by_check: { warning: -1, stop: 2 } });
+bad({
+  track: "open",
+  flagged_choices: Number.MAX_SAFE_INTEGER + 1,
+  flagged_by_check: { warning: Number.MAX_SAFE_INTEGER, stop: 1 },
+});
 bad({ track: "open", flagged_choices: 1, flagged_by_check: { "": 1 } });
 bad({ track: "open", flagged_choices: 2, flagged_by_check: { warning: 1 } });
 bad({ report: Object.assign([], drive.report) });
 bad({ report: { ...drive.report, incidents: [{ type: "near", message: " ", at_s: 0 }] } });
-bad({ decisions_trace: [{ ...choice, id: Number.MAX_SAFE_INTEGER + 1 }] }, /decision trace/);
-bad({ decisions_trace: [{ ...choice, headlights: true }] }, /decision trace/);
+bad({ decisions_trace: [{ ...choice, id: Number.MAX_SAFE_INTEGER + 1 }] }, traceError);
+bad({ decisions_trace: [{ ...choice, headlights: true }] }, traceError);
 bad(
   {
     decisions_trace: [
@@ -99,22 +116,26 @@ bad(
       { ...choice, id: 2 },
     ],
   },
-  /decision trace/,
+  traceError,
 );
-bad({ decisions_trace: [{ ...choice, id: 2 }, choice] }, /decision trace/);
-bad(
-  {
-    decisions_trace: [
-      { ...choice, repeats: 2, until_s: 1 },
-      { ...choice, id: 3, at_s: 0.9 },
-    ],
-  },
-  /decision trace/,
+bad({ decisions_trace: [{ ...choice, id: 2 }, choice] }, traceError);
+const folded = { ...choice, repeats: 2, until_s: 1 };
+const followedBy = (id, at_s = 2) => ({ decisions_trace: [folded, { ...choice, id, at_s }] });
+bad(followedBy(3, 0.9), traceError);
+for (const id of [1, 2]) bad(followedBy(id), traceError);
+for (const id of [3, 5]) assert.equal(imported(followedBy(id)).results[0].decisions_trace[1].id, id);
+bad({ decisions_trace: [{ ...folded, id: Number.MAX_SAFE_INTEGER }] }, traceError);
+for (const decision_age_s of [null, 90, 0.998]) {
+  bad({ decisions_trace: [context], events: [{ ...event, decision_age_s }] }, timelineError);
+}
+bad({ decisions_trace: [context], events: [{ ...event, decision_id: null }] }, timelineError);
+bad({ decisions_trace: [context], events: [event, { ...event, at_s: 2.8, decision_age_s: 0.8 }] }, timelineError);
+bad({ decisions_trace: [context], events: [{ ...event, count: 0 }] }, timelineError);
+assert.equal(
+  imported({ decisions_trace: [context], events: [{ ...event, decision_age_s: 0.999 }] }).results[0].events[0]
+    .decision_age_s,
+  0.999,
 );
-bad({ decisions_trace: [context], events: [{ ...event, decision_age_s: null }] }, /incident timeline/);
-bad({ decisions_trace: [context], events: [{ ...event, decision_id: null }] }, /incident timeline/);
-bad({ decisions_trace: [context], events: [event, { ...event, at_s: 0.8 }] }, /incident timeline/);
-bad({ decisions_trace: [context], events: [{ ...event, count: 0 }] }, /incident timeline/);
 assert.equal(
   imported({ decisions_trace: [context], events: [{ ...event, count: 2 }, event] }).results[0].events.length,
   2,
@@ -126,56 +147,72 @@ assert.equal(
 );
 assert.equal(compareResult(drive, undefined, "rules").reasons[0], "no baseline results");
 
-function local(initial) {
-  let raw = JSON.stringify(initial);
-  let writes = 0;
-  let removals = 0;
+function tracked(initial) {
+  const backing = local([
+    [EVALUATION_HISTORY_KEY, JSON.stringify(initial)],
+    ["other", "untouched"],
+  ]);
+  const writes = [],
+    removals = [];
   return {
-    getItem: (key) => (key === EVALUATION_HISTORY_KEY ? raw : null),
-    setItem: (_key, json) => {
-      raw = json;
-      writes++;
+    getItem: backing.getItem,
+    writes,
+    removals,
+    setItem: (key, json) => {
+      backing.setItem(key, json);
+      writes.push(key);
     },
-    removeItem: () => {
-      raw = null;
-      removals++;
+    removeItem: (key) => {
+      backing.removeItem(key);
+      removals.push(key);
     },
-    writes: () => writes,
-    removals: () => removals,
   };
 }
-const recovered = local([...Array(14).fill({ schema: "broken" }), run]);
+const recovered = tracked([...Array(14).fill({ schema: "broken" }), run]);
 assert.equal(readEvaluations(recovered).length, 1);
-assert.equal(readEvaluations(local([run, ...Array(15).fill(run)])).length, 10);
+assert.equal(readEvaluations(tracked([run, ...Array(15).fill(run)])).length, 10);
 assert.equal(readEvaluations({ getItem: () => "null" }).length, 0);
+const storage = tracked([run]);
+function unchanged() {
+  assert.equal(storage.writes.length, 0);
+  assert.equal(storage.removals.length, 0);
+  assert.equal(storage.getItem(EVALUATION_HISTORY_KEY), JSON.stringify([run]));
+  assert.equal(storage.getItem("other"), "untouched");
+}
 const blocked = {
-  ...local([run]),
+  ...storage,
   getItem: () => {
     throw new Error("Temporary read failure");
   },
 };
 assert.throws(() => saveEvaluation(run, blocked), /Temporary read failure/);
-assert.equal(blocked.writes(), 0);
+unchanged();
 const blockedHistory = await openEvaluationHistory({ storage: blocked });
 await assert.rejects(blockedHistory.remove(run), /Temporary read failure/);
-assert.equal(blocked.writes(), 0);
-const storage = local([run]);
+unchanged();
 const store = await openEvaluationHistory({ storage });
 assert.equal((await store.remove({})).length, 1);
-assert.equal(storage.writes(), 0);
+unchanged();
 assert.equal((await store.remove(run)).length, 0);
-assert.equal(storage.removals(), 1);
+assert.deepEqual(storage.removals, [EVALUATION_HISTORY_KEY]);
+assert.equal(storage.getItem(EVALUATION_HISTORY_KEY), null);
+assert.equal(storage.getItem("other"), "untouched");
 assert.equal(readEvaluations(storage).length, 0);
 
-const small = local([run]);
+const small = tracked([run]);
 const write = small.setItem;
+const attempts = [];
 small.setItem = (key, json) => {
-  if (JSON.parse(json).length > 1) throw Object.assign(new Error("No space"), { name: "NS_ERROR_DOM_QUOTA_REACHED" });
+  const size = JSON.parse(json).length;
+  attempts.push(size);
+  if (size > 1) throw Object.assign(new Error("No space"), { name: "NS_ERROR_DOM_QUOTA_REACHED" });
   write(key, json);
 };
 const newer = { ...run, created_at: "2026-11-26T18:00:00Z" };
 assert.equal(saveEvaluation(newer, small)[0].created_at, newer.created_at);
-assert.equal(readEvaluations(small).length, 1);
+assert.deepEqual(attempts, [2, 1]);
+assert.deepEqual(small.writes, [EVALUATION_HISTORY_KEY]);
+assert.deepEqual(times(readEvaluations(small)), [newer.created_at]);
 assert.equal(imported({ report: { ...drive.report, qualified: false } }).results[0].pass, true);
 assert.equal(imported({ report: { ...drive.report, score: 0 } }).results[0].pass, true);
 assert.equal(imported({ parked: false }).results[0].failures[0], "not parked");
@@ -196,7 +233,7 @@ assert.equal(imported(counts).results[0].local_share, 0.167);
 assert.equal(imported(counts).results[0].fallback_share, 0.333);
 assert.equal(imported(counts).results[0].partial_decisions, 1);
 assert.equal(imported({ track: "open", flagged_choices: 0, flagged_by_check: {} }).results[0].pass, true);
-const authored = local([run]);
+const authored = tracked([run]);
 const authoredSnapshot = authored.getItem(EVALUATION_HISTORY_KEY);
 assert.equal(readEvaluations(authored)[0].created_at, run.created_at);
 assert.equal(authored.getItem(EVALUATION_HISTORY_KEY), authoredSnapshot);
@@ -204,6 +241,5 @@ const old = imported(
   { decisions_trace: [context], events: [{ ...event, decision_age_s: null }] },
   { schema: "jev-agent-evaluation-v2" },
 );
-assert.equal(old.results[0].events[0].decision_id, 1);
+assertFields(old.results[0].events[0], { decision_id: 1, decision_age_s: null });
 assert.equal(imported({ trace_truncated: true }).results[0].trace_truncated, true);
-console.log("Arena import validation and fallback history checks passed");

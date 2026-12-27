@@ -6,7 +6,7 @@
 // the bus, in its lane (the curb lane). On the challenge's `street` where it has one.
 import { BUS } from "../../sim/vehicle.js";
 import { BUS_YIELD_LIMIT_MPS, busStopFront, curbShift } from "../../sim/bus.js";
-import { ONCOMING_TRIGGER_M, laneScenario, pick, reach, stepAuthored } from "./shared/kit.js";
+import { ONCOMING_TRIGGER_M, streetScenario, reach, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "bus-pulling-out",
@@ -26,57 +26,47 @@ export const challenge = {
 };
 
 const BUS_START_M = 100;
-const busSiteCache = new WeakMap();
-function busSites(map, street) {
-  if (!busSiteCache.has(map)) {
-    const sites = [],
-      seen = new Set();
-    (map.transit?.routes || []).forEach(
-      (route) =>
-        route.mode !== "tram" &&
-        route.runs.forEach((run, runIndex) => {
-          for (const stop of run.stops) {
-            const k = run.edges.indexOf(stop.edge),
-              e = map.edges.get(stop.edge),
-              prev = map.edges.get(run.edges[k - 1]);
-            if (k < 1 || !e || !prev || seen.has(stop.id) || e.ring || prev.ring || e.limit > BUS_YIELD_LIMIT_MPS)
-              continue;
-            const front = busStopFront(map, e.id, stop.s);
-            if (front === null || map.classifyTurn(map.turnAngle(prev.id, e.id)) !== "straight") continue;
-            const rear = front - BUS.length;
-            if (rear < 3 || prev.length + rear < BUS_START_M + 10) continue;
-            seen.add(stop.id);
-            sites.push({
-              prev: map.lane(prev.id, prev.lanes - 1),
-              lane: map.lane(e.id, e.lanes - 1),
-              rear,
-              bus: { route: route.id, run: runIndex, stop: stop.id, edge: e.id, front },
-            });
-          }
-        }),
-    );
-    sites.sort((a, b) => a.bus.stop.localeCompare(b.bus.stop));
-    busSiteCache.set(map, sites);
-  }
-  const sites = busSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+function busSites(map) {
+  const sites = [],
+    seen = new Set();
+  (map.transit?.routes || []).forEach(
+    (route) =>
+      route.mode !== "tram" &&
+      route.runs.forEach((run, runIndex) => {
+        for (const stop of run.stops) {
+          const k = run.edges.indexOf(stop.edge),
+            e = map.edges.get(stop.edge),
+            prev = map.edges.get(run.edges[k - 1]);
+          if (k < 1 || !e || !prev || seen.has(stop.id) || e.ring || prev.ring || e.limit > BUS_YIELD_LIMIT_MPS)
+            continue;
+          const front = busStopFront(map, e.id, stop.s);
+          if (front === null || map.classifyTurn(map.turnAngle(prev.id, e.id)) !== "straight") continue;
+          const rear = front - BUS.length;
+          if (rear < 3 || prev.length + rear < BUS_START_M + 10) continue;
+          seen.add(stop.id);
+          sites.push({
+            prev: map.lane(prev.id, prev.lanes - 1),
+            lane: map.lane(e.id, e.lanes - 1),
+            rear,
+            bus: { route: route.id, run: runIndex, stop: stop.id, edge: e.id, front },
+          });
+        }
+      }),
+  );
+  sites.sort((a, b) => a.bus.stop.localeCompare(b.bus.stop));
+  return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const bus = pick(
-      busSites(map, challenge.street),
-      random,
-      "This map has no bus stop on a street with a limit of 60 km/h or less.",
-    );
-    return {
-      lane: bus.prev,
-      startS: Math.max(5, bus.prev.length - (BUS_START_M - bus.rear)),
-      through: [bus.lane],
-      fields: { bus: bus.bus },
-    };
-  });
+export const scenario = streetScenario(
+  busSites,
+  "This map has no bus stop on a street with a limit of 60 km/h or less.",
+  (bus) => ({
+    lane: bus.prev,
+    startS: Math.max(5, bus.prev.length - (BUS_START_M - bus.rear)),
+    through: [bus.lane],
+    fields: { bus: bus.bus },
+  }),
+);
 
 export function placeBus(world, fleet, { route: routeId, run: runIndex, stop: stopId, edge, front }) {
   const map = world.map,

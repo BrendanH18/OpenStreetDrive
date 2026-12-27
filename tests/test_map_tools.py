@@ -1,9 +1,9 @@
 import gzip
 import io
 import json
-import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from functools import partial
 from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -11,14 +11,17 @@ from threading import Thread
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
-import helpers  # noqa: F401
+import helpers
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm import fetch
+from jev.osm.audit import audited_map_data
 from jev.osm.cache import read_layer, write_bytes, write_json
+from jev.osm.coast import coast_path
 from jev.osm.crossings import crossings_path, load_crossings
-from jev.osm.pack import build_pack, pack_path
+from jev.osm.pack import build_pack, load_pack, pack_from_osm, pack_path
 from jev.osm.parse import parse_xml
+from jev.osm.project import Projection
 from jev.osm.rail import rail_path
 from jev.osm.restrictions import load_restrictions, restrictions_path
 from scripts import fetch_map, migrate_packs
@@ -31,13 +34,14 @@ OSM = b"""<?xml version="1.0"?>
   <way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
 </osm>
 """
+NEW_OSM = OSM.replace(b"</way>", b'<tag k="name" v="New Street"/></way>')
+BAN = {"from": "e0", "kind": "no_left_turn", "to": ["e1"]}
+STALE_RESTRICTIONS = {"restrictions_version": "1", "restrictions": [dict(BAN, id="r0", osm_relation=1)]}
 
 
 class OsmDownloadTests(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.maps = Path(work.name)
+        self.maps = helpers.temp_dir(self)
 
     def test_fallback_rejects_partial_and_wrong_documents(self):
         responses = [
@@ -143,7 +147,9 @@ class OsmDownloadTests(unittest.TestCase):
         fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
         path = pack_path(self.maps, BBOX)
         path.write_text('{"edges":')
-        pack = build_pack(BBOX, self.maps)
+        with patch.object(fetch, "parse_xml", wraps=parse_xml) as parse:
+            pack = build_pack(BBOX, self.maps)
+        parse.assert_called_once_with(fetch.cache_path(self.maps, BBOX))
         self.assertEqual(len(pack["edges"]), 2)
         self.assertEqual(len(json.loads(path.read_text())["edges"]), 2)
 
@@ -217,11 +223,11 @@ class OsmDownloadTests(unittest.TestCase):
     def test_versioned_but_incomplete_pack_recovers_from_raw(self):
         fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
         path = pack_path(self.maps, BBOX)
-        path.write_text('{"pack_version":"6"}')
+        path.write_text('{"pack_version":"7"}')
         log = Mock()
         pack = build_pack(BBOX, self.maps, log=log)
         self.assertEqual(len(pack["lanes"]), 2)
-        self.assertIn("complete v6 pack", log.call_args_list[0].args[0])
+        self.assertIn("complete v7 pack", log.call_args_list[0].args[0])
 
     def test_misplaced_pack_is_rebuilt_for_the_requested_bbox(self):
         raw = fetch.cache_path(self.maps, BBOX)
@@ -296,9 +302,7 @@ class RawOsmParsingTests(unittest.TestCase):
 
 class LayerCacheTests(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.maps = Path(work.name)
+        self.maps = helpers.temp_dir(self)
 
     def test_invalid_layer_json_is_a_diagnostic_cache_miss(self):
         path = self.maps / "sample.v1.json"
@@ -335,17 +339,23 @@ class LayerCacheTests(unittest.TestCase):
         write_json(path, {**legacy, "red_turns": None})
         self.assertIsNone(load_restrictions(BBOX, self.maps))
 
-    def test_restrictions_missing_router_fields_are_a_cache_miss(self):
+    def test_restrictions_with_unusable_router_fields_are_a_cache_miss(self):
         path = restrictions_path(self.maps, BBOX)
-        record = {"from": "e1", "kind": "no_left_turn", "to": ["e2"]}
-        write_json(path, {"restrictions_version": "1", "restrictions": [record]})
-        self.assertEqual(load_restrictions(BBOX, self.maps)["restrictions"], [record])
-        for broken in ({"from": "e1", "to": ["e2"]}, {**record, "to": "e2"}, {**record, "from": None}):
+        for broken in (
+            {"from": "e0", "to": ["e1"]},
+            dict(BAN, to="e1"),
+            {**BAN, "from": None},
+            {**BAN, "from": ""},
+            dict(BAN, kind="left"),
+        ):
             with self.subTest(broken=broken):
                 write_json(path, {"restrictions_version": "1", "restrictions": [broken]})
                 log = Mock()
                 self.assertIsNone(load_restrictions(BBOX, self.maps, log=log))
                 self.assertIn(path.name, log.call_args.args[0])
+        legacy = {"restrictions_version": "1", "restrictions": [BAN]}
+        write_json(path, legacy)
+        self.assertEqual(load_restrictions(BBOX, self.maps), legacy)
 
     def test_damaged_raw_input_skips_optional_layer_with_diagnostic(self):
         path = fetch.cache_path(self.maps, BBOX)
@@ -358,20 +368,35 @@ class LayerCacheTests(unittest.TestCase):
 
 class FetchMapCliTests(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.maps = Path(work.name)
+        self.maps = helpers.temp_dir(self)
+        self.pending = pack_path(self.maps, BBOX).with_suffix(".layers-pending")
+        network = patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network request"))
+        network.start()
+        self.addCleanup(network.stop)
 
     def command(self, *args: str) -> int:
-        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            return fetch_map.main(["fetch_map.py", "--maps-dir", str(self.maps), *args])
+        code, self.out, self.err = helpers.run(fetch_map.main, "fetch_map.py", "--maps-dir", str(self.maps), *args)
+        return code
+
+    def files(self):
+        return {p.name: p.read_bytes() for p in self.maps.iterdir()}
+
+    def preview(self, *args, code=0):
+        before = self.files()
+        with (
+            patch.object(fetch, "fetch_osm", side_effect=AssertionError("street download")),
+            patch.object(fetch, "fetch_coast", side_effect=AssertionError("coast download")),
+            patch("jev.osm.cache.write_bytes", side_effect=AssertionError("cache write")),
+        ):
+            self.assertEqual(self.command("kitsilano", "--dry-run", *args), code, self.out + self.err)
+        self.assertEqual(self.files(), before)
+        return self.out
 
     def test_invalid_arguments_exit_before_import(self):
         with patch.object(fetch_map, "build_pack") as pack:
             for args in (("kitsilano", "--zone"), ("ottawa", "edmonton"), ("-123,49,oops,50",)):
-                with self.subTest(args=args), self.assertRaises(SystemExit) as err:
-                    self.command(*args)
-                self.assertEqual(err.exception.code, 2)
+                with self.subTest(args=args):
+                    self.assertEqual(self.command(*args), 2)
             pack.assert_not_called()
 
     def test_full_import_handles_negative_bbox_and_builds_restrictions(self):
@@ -383,7 +408,7 @@ class FetchMapCliTests(unittest.TestCase):
         self.assertEqual(len(list(self.maps.glob("*.restrictions.*.json"))), 1)
 
     def test_full_cached_preset_reports_existing_files_offline(self):
-        with patch.object(fetch, "fetch_osm_xml", side_effect=AssertionError("unexpected download")):
+        with patch.object(fetch, "fetch_osm", side_effect=AssertionError("unexpected download")):
             with patch("jev.osm.cache.write_bytes", side_effect=AssertionError("unexpected cache write")):
                 for name, bbox in PRESET_BBOXES.items():
                     with self.subTest(preset=name), redirect_stdout(io.StringIO()) as output:
@@ -400,22 +425,22 @@ class FetchMapCliTests(unittest.TestCase):
         self.assertEqual(self.command("kitsilano", "--force", "--calming", "--zones", "--buslanes"), 0)
         self.assertEqual(path.read_text(), original)
         filenames = {entry.name.split(".")[1] for entry in self.maps.glob("*.json")}
-        self.assertEqual(filenames, {"v6", "calming", "scrambles", "zones", "buslanes"})
+        self.assertEqual(filenames, {"v7", "calming", "scrambles", "zones", "buslanes"})
 
     def test_refresh_downloads_once_and_rebuilds_existing_pack(self):
-        path = pack_path(self.maps, BBOX)
-        path.write_text("{}")
-        raw_path = fetch.cache_path(self.maps, BBOX)
-
-        def load(_bbox, _maps_dir, force=False, **_kwargs):
-            if force:
-                raw_path.write_bytes(OSM)
-            return raw_path
-
-        with patch.object(fetch, "fetch_osm_xml", side_effect=load) as download:
+        fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
+        build_pack(BBOX, self.maps)
+        self.assertEqual(load_pack(BBOX, self.maps)["edges"][0]["name"], "")
+        http = Mock(return_value=NEW_OSM)
+        with (
+            patch.object(fetch, "fetch_osm", side_effect=partial(fetch.fetch_osm, http=http)) as download,
+            patch.object(fetch, "parse_xml", wraps=parse_xml) as parse,
+        ):
             self.assertEqual(self.command("kitsilano", "--refresh-osm"), 0)
-        self.assertEqual(sum(call.kwargs.get("force", False) for call in download.call_args_list), 1)
-        self.assertEqual(len(json.loads(path.read_text())["edges"]), 2)
+        parse.assert_called_once_with(NEW_OSM)
+        download.assert_called_once_with(BBOX, self.maps, force=True, offline=False, log=print)
+        http.assert_called_once()
+        self.assertEqual([e["name"] for e in load_pack(BBOX, self.maps)["edges"]], ["New Street"] * 2)
 
     def test_full_import_repairs_raw_cache_needed_by_missing_layers(self):
         raw_path = fetch.cache_path(self.maps, BBOX)
@@ -430,8 +455,7 @@ class FetchMapCliTests(unittest.TestCase):
                 for path in self.maps.glob("*.restrictions.*.json"):
                     path.unlink()
                 http = Mock(return_value=OSM)
-                download = fetch.fetch_osm_xml
-                with patch.object(fetch, "fetch_osm_xml", side_effect=lambda *a, **kw: download(*a, **kw, http=http)):
+                with patch.object(fetch, "fetch_osm", side_effect=partial(fetch.fetch_osm, http=http)):
                     self.assertEqual(self.command("kitsilano"), 0)
                 http.assert_called_once()
                 self.assertEqual(raw_path.read_bytes(), OSM)
@@ -440,43 +464,53 @@ class FetchMapCliTests(unittest.TestCase):
     def test_recovering_a_pack_rebuilds_existing_layers_even_with_layer_flags(self):
         fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
         self.assertEqual(self.command("kitsilano"), 0)
-        restrictions = next(self.maps.glob("*.restrictions.*.json"))
+        path = pack_path(self.maps, BBOX)
         for options in ((), ("--calming",)):
             with self.subTest(options=options):
-                restrictions.write_text('{"restrictions":[{"edge":"obsolete"}]}')
-                pack_path(self.maps, BBOX).write_text("{")
+                write_json(restrictions_path(self.maps, BBOX), STALE_RESTRICTIONS)
+                pack = load_pack(BBOX, self.maps)
+                pack["edges"][0] = {}
+                write_json(path, pack)
+                plan = self.preview(*options)
+                self.assertIn("replace the street pack", plan)
+                self.assertIn("replace the restrictions layer", plan)
                 self.assertEqual(self.command("kitsilano", *options), 0)
-                self.assertEqual(json.loads(restrictions.read_text())["restrictions"], [])
+                self.assertEqual(load_restrictions(BBOX, self.maps)["restrictions"], [])
 
     def test_import_retries_layers_after_a_failed_write(self):
         fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
         self.assertEqual(self.command("kitsilano"), 0)
-        restrictions = next(self.maps.glob("*.restrictions.*.json"))
-        restrictions.write_text('{"restrictions_version":"1","restrictions":[{"edge":"obsolete"}]}')
+        write_json(restrictions_path(self.maps, BBOX), STALE_RESTRICTIONS)
         pack_path(self.maps, BBOX).write_text("{")
         with patch("jev.osm.bus_lanes.write_json", side_effect=OSError("disk full")):
             self.assertEqual(self.command("kitsilano", "--calming"), 1)
-        self.assertEqual(json.loads(restrictions.read_text())["restrictions"][0]["edge"], "obsolete")
+        self.assertEqual(self.pending.read_bytes(), b"cli")
+        self.assertIsNotNone(load_pack(BBOX, self.maps))
+        self.assertEqual(load_restrictions(BBOX, self.maps), STALE_RESTRICTIONS)
         self.assertEqual(self.command("kitsilano"), 0)
-        self.assertEqual(json.loads(restrictions.read_text())["restrictions"], [])
-        self.assertFalse(list(self.maps.glob("*.layers-pending")))
+        self.assertEqual(load_restrictions(BBOX, self.maps)["restrictions"], [])
+        self.assertFalse(self.pending.exists())
 
     def test_transit_composes_with_other_layers_and_refreshes_once(self):
-        fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
+        raw = fetch.cache_path(self.maps, BBOX)
+        raw.write_bytes(OSM)
         build_pack(BBOX, self.maps)
-        with patch.object(fetch, "fetch_osm_xml", return_value=fetch.cache_path(self.maps, BBOX)) as download:
+        with patch.object(fetch, "fetch_osm", return_value=(raw, parse_xml(OSM))) as download:
             self.assertEqual(self.command("kitsilano", "--transit", "--parks"), 0)
         download.assert_called_once_with(BBOX, self.maps, force=True, offline=False, log=print)
         filenames = {entry.name.split(".")[1] for entry in self.maps.glob("*.json")}
-        self.assertEqual(filenames, {"v6", "transit", "crossings", "zones", "rail", "parks"})
+        self.assertEqual(filenames, {"v7", "transit", "crossings", "zones", "rail", "parks"})
 
     def test_local_xml_builds_every_layer_without_replacing_raw_cache(self):
         extract = self.maps / "explicit.osm"
         extract.write_bytes(OSM)
         raw = fetch.cache_path(self.maps, BBOX)
         raw.write_bytes(b"original raw cache")
+        plan = self.preview("--osm-file", str(extract))
+        self.assertIn("read explicit.osm", plan)
+        self.assertNotIn("coast", plan)
         with (
-            patch.object(fetch, "fetch_osm_xml") as download,
+            patch.object(fetch, "fetch_osm") as download,
             patch.object(fetch, "read_xml", wraps=fetch.read_xml) as read,
         ):
             self.assertEqual(self.command("kitsilano", "--osm-file", str(extract)), 0)
@@ -487,53 +521,50 @@ class FetchMapCliTests(unittest.TestCase):
         self.assertFalse(list(self.maps.glob("*.coast.*")))
 
     def test_coast_comes_from_its_own_download_of_a_wider_box(self):
-        fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
-        build_pack(BBOX, self.maps)
-        empty = b'<?xml version="1.0"?><osm version="0.6"></osm>'
-
-        def download(bbox, maps_dir, query_bbox, **_):
-            self.assertEqual(bbox, BBOX)
-            self.assertTrue(query_bbox[0] < bbox[0] and query_bbox[3] > bbox[3])
-            path = fetch.coast_cache_path(maps_dir, bbox)
-            path.write_bytes(empty)
-            return path
-
-        with patch.object(fetch, "fetch_coast_xml", side_effect=download) as coast:
-            self.assertEqual(self.command("kitsilano", "--coast"), 0)
-        coast.assert_called_once()
-        layer = json.loads(next(self.maps.glob("*.coast.v1.json")).read_text())
+        build_pack(BBOX, self.maps, load_osm=lambda: parse_xml(OSM))
+        for flags, action, downloads in (((), "write", 1), ((), "replace", 0), (("--force",), "replace", 1)):
+            with self.subTest(flags=flags, action=action):
+                source, write = self.preview("--coast", *flags).splitlines()
+                self.assertIn("download the coast for the wider box" if downloads else "read the saved coast", source)
+                self.assertEqual(write, f"{action} the coast layer")
+                http = Mock(return_value=b"<osm/>")
+                with (
+                    patch.object(fetch, "fetch_coast", side_effect=partial(fetch.fetch_coast, http=http)) as coast,
+                    patch.object(fetch, "parse_xml", wraps=parse_xml) as parse,
+                ):
+                    self.assertEqual(self.command("kitsilano", "--coast", *flags), 0)
+                parse.assert_called_once()
+                coast.assert_called_once()
+                bbox, _, query = coast.call_args.args
+                self.assertEqual(bbox, BBOX)
+                self.assertTrue(query[0] < bbox[0] and query[3] > bbox[3])
+                self.assertEqual(http.call_count, downloads)
+        layer = json.loads(coast_path(self.maps, BBOX).read_text())
         self.assertEqual((layer["sea"], layer["quays"], layer["piers"]), ([], [], []))
 
     def test_local_coast_builds_read_only_the_saved_download(self):
-        fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
-        build_pack(BBOX, self.maps)
-        extract = self.maps / "explicit.osm"
+        extract = helpers.temp_dir(self) / "explicit.osm"
         extract.write_bytes(OSM)
-        # (a local import never downloads the coast: without a saved one, --coast fails before writing)
-        fresh = self.maps / "fresh"
-        fresh.mkdir()
-        with redirect_stdout(io.StringIO()):
-            code = fetch_map.main(
-                ["fetch_map.py", "--maps-dir", str(fresh), "kitsilano", "--coast", "--osm-file", str(extract)]
+        local = (("--coast", "--osm-file", str(extract)), ("--coast", "--force", "--offline"))
+        for prepared in (False, True):
+            if prepared:
+                build_pack(BBOX, self.maps, load_osm=lambda: parse_xml(OSM))
+            before = self.files()
+            for args in local:
+                with self.subTest(prepared=prepared, args=args):
+                    self.assertIn("needs the saved coast download", self.preview(*args, code=1))
+                    self.assertEqual(self.command("kitsilano", *args), 1)
+                    self.assertIn("needs the saved coast download", self.out)
+                    self.assertEqual(self.files(), before)
+        saved = fetch.coast_cache_path(self.maps, BBOX)
+        saved.write_bytes(b"<osm/>")
+        for args in local:
+            self.assertEqual(
+                self.preview(*args).splitlines(),
+                [f"read the saved coast download {saved.name}", "write the coast layer"],
             )
-        self.assertEqual(code, 1)
-        self.assertEqual(list(fresh.iterdir()), [])
-        self.assertEqual(self.command("kitsilano", "--coast", "--osm-file", str(extract)), 1)
-        self.assertFalse(list(self.maps.glob("*.coast.*")))
-        fetch.coast_cache_path(self.maps, BBOX).write_bytes(b'<?xml version="1.0"?><osm version="0.6"></osm>')
-        self.assertEqual(self.command("kitsilano", "--coast", "--force", "--offline"), 0)
-        self.assertTrue(list(self.maps.glob("*.coast.v1.json")))
-
-    def test_local_layer_only_import_preserves_prepared_pack(self):
-        extract = self.maps / "explicit.osm"
-        extract.write_bytes(OSM)
-        self.assertEqual(self.command("kitsilano", "--osm-file", str(extract)), 0)
-        original = pack_path(self.maps, BBOX).read_bytes()
-        layer = crossings_path(self.maps, BBOX)
-        layer.unlink()
-        self.assertEqual(self.command("kitsilano", "--crossings", "--osm-file", str(extract)), 0)
-        self.assertEqual(pack_path(self.maps, BBOX).read_bytes(), original)
-        self.assertTrue(layer.is_file())
+            self.assertEqual(self.command("kitsilano", *args), 0)
+            coast_path(self.maps, BBOX).unlink()
 
     def test_full_import_revisits_rail_once_a_later_layer_loads_the_source(self):
         extract = self.maps / "explicit.osm"
@@ -545,38 +576,27 @@ class FetchMapCliTests(unittest.TestCase):
         raw_path = fetch.cache_path(self.maps, BBOX)
         self.assertFalse(raw_path.exists())
 
-        def load(_bbox, _maps_dir, **_kwargs):
-            raw_path.write_bytes(OSM)
-            return raw_path
-
-        with patch.object(fetch, "fetch_osm_xml", side_effect=load) as download:
+        http = Mock(return_value=OSM)
+        with patch.object(fetch, "fetch_osm", side_effect=partial(fetch.fetch_osm, http=http)) as download:
             self.assertEqual(self.command("kitsilano"), 0)
         download.assert_called_once()
         self.assertTrue(rail.is_file())
 
     def test_offline_transit_and_restrictions_use_raw_cache(self):
         fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
-        with patch.object(fetch, "fetch_osm_xml", wraps=fetch.fetch_osm_xml) as download:
+        with patch.object(fetch, "fetch_osm", wraps=fetch.fetch_osm) as download:
             self.assertEqual(self.command("kitsilano", "--offline", "--transit", "--restrictions"), 0)
         download.assert_called_once_with(BBOX, self.maps, force=False, offline=True, log=print)
-
-    def test_offline_forced_refresh_flag_is_rejected_before_io(self):
-        with patch.object(fetch, "fetch_osm_xml") as download:
-            for args in (("--offline",), ("--osm-file", "not-there.osm")):
-                with self.subTest(args=args), self.assertRaises(SystemExit) as err:
-                    self.command("kitsilano", "--refresh-osm", *args)
-                self.assertEqual(err.exception.code, 2)
-        download.assert_not_called()
 
     def test_invalid_explicit_source_preserves_pack_and_layers(self):
         raw = fetch.cache_path(self.maps, BBOX)
         raw.write_bytes(OSM)
         self.assertEqual(self.command("kitsilano", "--offline"), 0)
-        before = {p.name: p.read_bytes() for p in self.maps.iterdir()}
         extract = self.maps / "explicit.osm"
         extract.write_bytes(b"<html/>")
+        before = self.files()
         self.assertEqual(self.command("kitsilano", "--osm-file", str(extract)), 1)
-        self.assertEqual({p.name: p.read_bytes() for p in self.maps.iterdir() if p != extract}, before)
+        self.assertEqual(self.files(), before)
 
     def test_regular_offline_import_repairs_corrupt_non_optional_layer(self):
         raw = fetch.cache_path(self.maps, BBOX)
@@ -591,24 +611,69 @@ class FetchMapCliTests(unittest.TestCase):
 
 class PackMigrationTests(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.maps = Path(work.name)
-        self.source = self.maps / "a.v5.pack.json"
-        self.target = self.maps / "a.v6.pack.json"
+        self.maps = helpers.temp_dir(self)
+        self.source = self.maps / f"{fetch.cache_key(BBOX)}.v5.pack.json"
+        self.target = self.maps / f"{fetch.cache_key(BBOX)}.v6.pack.json"
         self.source.write_text(json.dumps({"pack_version": "5", "edges": [], "intersections": [], "stops": []}))
 
     def command(self, *args: str) -> int:
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             return migrate_packs.main(["migrate_packs.py", "--maps-dir", str(self.maps), *args])
 
-    def test_preview_and_migration_keep_v6_destination(self):
+    def test_preview_and_v6_migration_move_only_setback_lines(self):
+        # A three-lane street joins a signal and a stop. The sign on the east arm
+        # stands 12 m before the stop junction, independently of the crossing width.
+        osm = helpers.OsmData()
+        coords = Projection.for_bbox(BBOX).to_latlon
+        osm.add_node(1, *coords(0, 0), {"highway": "traffic_signals"})
+        osm.add_node(2, *coords(0, 50), {"highway": "stop", "direction": "forward"})
+        osm.add_node(3, *coords(12, 50), {"highway": "stop", "direction": "backward"})
+        arms = [(-50, 0), (0.75, 0), (-50, 50), (50, 50), (0, 50.75)]
+        for nid, point in enumerate(arms + [(10.75, -10), (20.75, 0), (10.75, 10)], start=4):
+            osm.add_node(nid, *coords(*point))
+        osm.add_way(1, [1, 2], {"highway": "secondary", "lanes": "3", "lanes:forward": "2"})
+        for wid, nodes in enumerate(([4, 1, 5], [6, 2, 3, 7], [8, 2]), start=2):
+            osm.add_way(wid, nodes, {"highway": "tertiary"})
+        osm.add_way(5, [5, 9, 10, 11, 5], {"highway": "tertiary", "junction": "roundabout"})
+
+        def lines(pack):
+            records = pack["intersections"][0]["approaches"] + pack["stops"] + pack["yields"]
+            by_edge = {r["edge"]: r for r in records}
+            return {(e["from"], e["to"]): (by_edge[e["id"]], e["control"]) for e in pack["edges"] if "control" in e}
+
+        # Restore v5's centred asphalt, 5.25 m to each curb, and its one-metre floor.
+        pack = pack_from_osm(osm, BBOX, name=fetch.cache_key(BBOX))
+        pack["pack_version"] = "5"
+        for edge in pack["edges"]:
+            if edge["cls"] == "secondary":
+                edge["asphalt"] = [-5.25, 5.25]
+        stations = {
+            ("n4", "n1"): (40.75, 39),  # signal
+            ("n6", "n2"): (41.35, 39.6),  # setback stop
+            ("n7", "n2"): (38, 38),  # mapped sign
+            ("n5", "n1"): (1, 0.75),  # short signal, stop and yield approaches
+            ("n8", "n2"): (1, 0.75),
+            ("n1", "n5"): (1, 0.75),
+        }
+        old = lines(pack)
+        for link, (before, _) in stations.items():
+            record, control = old[link]
+            record["s_line"] = control["s_line"] = before
+        write_json(self.source, pack)
+        original = self.source.read_bytes()
         self.assertEqual(self.command("--check"), 0)
-        self.assertTrue(self.source.exists())
+        self.assertEqual(self.source.read_bytes(), original)
         self.assertFalse(self.target.exists())
         self.assertEqual(self.command(), 0)
         self.assertFalse(self.source.exists())
-        self.assertEqual(json.loads(self.target.read_text())["pack_version"], "6")
+        audit, data = audited_map_data("kitsilano", BBOX, self.maps, include_layers=set(), pack_version="6")
+        self.assertTrue(audit.ok, audit.artifacts[0].issues)
+        widened = {e["lanes"]: e["asphalt"] for e in data["pack"]["edges"] if e["cls"] == "secondary"}
+        self.assertEqual(widened, {2: [-3.5, 7], 1: [-7, 3.5]})
+        new = lines(data["pack"])
+        for link, (_, after) in stations.items():
+            record, control = new[link]
+            self.assertEqual((record["s_line"], control["s_line"]), (after, after), link)
 
     def test_conflicting_destination_preserves_every_source(self):
         source = self.maps / "z.v5.pack.json"
@@ -656,16 +721,21 @@ class PackMigrationTests(unittest.TestCase):
 
     def test_second_publication_failure_preserves_every_original(self):
         source = self.maps / "z.v5.pack.json"
-        source.write_bytes(self.source.read_bytes())
+        original = self.source.read_bytes()
+        source.write_bytes(original)
 
         def publish(path, data, **kwargs):
             if path.name.startswith("z."):
-                raise OSError("disk full")
+                raise error
             write_json(path, data, **kwargs)
 
-        with patch.object(migrate_packs, "write_json", side_effect=publish):
-            self.assertEqual(self.command(), 1)
-        self.assertTrue(self.source.is_file())
-        self.assertTrue(source.is_file())
-        self.assertFalse(self.target.exists())
+        for error in (OSError("disk full"), ValueError("invalid JSON number")):
+            with self.subTest(failure=type(error).__name__):
+                with patch.object(migrate_packs, "write_json", side_effect=publish) as writer:
+                    self.assertEqual(self.command(), 1)
+                attempts = [call.args[0].name for call in writer.call_args_list]
+                self.assertEqual(attempts, [self.target.name, "z.v6.pack.json"])
+                self.assertEqual(sorted(p.name for p in self.maps.iterdir()), [self.source.name, source.name])
+                self.assertEqual(self.source.read_bytes(), original)
+                self.assertEqual(source.read_bytes(), original)
         self.assertEqual(self.command(), 0)

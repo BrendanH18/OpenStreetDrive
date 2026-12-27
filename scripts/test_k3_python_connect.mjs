@@ -1,4 +1,3 @@
-// Third-thousand batch (06, python): the text, checks and search behind the Connect a model dialog.
 import assert from "./safe_assert.mjs";
 import {
   activityText,
@@ -85,14 +84,20 @@ assert.equal(closestModel(models, "lab/smal"), "lab/small");
 assert.equal(closestModel(models, "unknwon"), "lab/unknown");
 assert.equal(closestModel(models, "something-else"), null);
 
-const saved = { model: "lab/big", endpoint: "https://a.example/v1" };
-assert.equal(savedEndpoint([saved], " lab/big ", "https://a.example/v1/")?.model, "lab/big");
-assert.equal(savedEndpoint([saved], "lab/big", "https://b.example/v1"), undefined);
+const endpoint = "https://a.example/v1";
+const saved = [
+  { endpoint, model: "lab/small", name: "small" },
+  { endpoint, model: "lab/big", name: "main" },
+  { endpoint, model: "lab/big", name: "backup" },
+];
+const savedName = (name) => savedEndpoint(saved, " lab/big ", `${endpoint}/`, name)?.name;
+assert.equal(savedName(), "main");
+assert.equal(savedName("backup"), "backup");
+assert.equal(savedName("new"), "main");
+assert.equal(savedEndpoint(saved, "lab/big", "https://b.example/v1"), undefined);
 assert.equal(activityText({}), "no calls yet");
 assert.equal(
   activityText({ calls: 1, errors: 2, latency_ms: { mean: 81.6 }, spent_usd: 0.01, cooldown_s: 3.2 }),
   "1 call · 2 errors · 82 ms average · $0.0100 spent · resting for 4 s",
 );
 assert.equal(readinessText([{}, { available: false }, {}]), "2 ready · 1 needs a key");
-
-console.log("test_k3_python_connect: PASS");

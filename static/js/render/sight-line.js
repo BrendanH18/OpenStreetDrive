@@ -38,8 +38,10 @@ export function openShare(index, from, to, { slim = false, pad = 0 } = {}) {
       const along = ((o.x - x) * dx + (o.y - y) * dy) / length,
         aside = Math.abs((o.x - x) * dy - (o.y - y) * dx) / length,
         reach = o.radius + pad;
-      if (aside < reach && along > -reach && along < length + reach)
-        first = Math.min(first, Math.max(0, along - Math.sqrt(reach * reach - aside * aside)) / length);
+      if (aside < reach) {
+        const halfChord = Math.sqrt(reach * reach - aside * aside);
+        if (along + halfChord > 0) first = Math.min(first, Math.max(0, along - halfChord) / length);
+      }
     }
   }
   return first;

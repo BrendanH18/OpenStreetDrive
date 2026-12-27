@@ -73,7 +73,10 @@ export class AtlasMap {
     const other = this.source?.id !== source.id;
     this.source = source;
     this.cursor = null;
-    if (other) this.fit();
+    if (other) {
+      this.stopGlide();
+      this.fit();
+    }
     this.repaint();
   }
 
@@ -95,6 +98,8 @@ export class AtlasMap {
       Object.keys(this.insets).every((side) => Math.abs(this.insets[side] - insets[side]) < 2);
     if (same) return;
     const moved = this.isMoved();
+    const framed = this.framed;
+    this.stopGlide();
     Object.assign(this, { width: w, height: tall, ratio, insets });
     this.canvas.width = Math.round(w * ratio);
     this.canvas.height = Math.round(tall * ratio);
@@ -102,10 +107,13 @@ export class AtlasMap {
     this.picture.width = this.canvas.width;
     this.picture.height = this.canvas.height;
     if (!moved) this.fit();
-    else this.home = this.homeView();
+    else {
+      this.home = this.homeView();
+      this.view = { ...this.view, width: w, height: tall };
+    }
     this.repaint();
     // (a phone turned on its side still shows the trip)
-    if (this.framed) this.frame(this.framed);
+    if (framed) this.frame(framed);
   }
 
   homeView() {
@@ -136,10 +144,14 @@ export class AtlasMap {
     this.framed = points;
   }
 
-  // Moves there in one short step, or at once with reduced motion (ui/a11y-settings.js).
-  goTo(view) {
+  stopGlide() {
     this.framed = null;
     cancelAnimationFrame(this.gliding);
+  }
+
+  // Moves there in one short step, or at once with reduced motion (ui/a11y-settings.js).
+  goTo(view) {
+    this.stopGlide();
     const from = this.view;
     const still = document.body.classList.contains("reduce-motion");
     if (!from || still || document.hidden) {
@@ -215,7 +227,7 @@ export class AtlasMap {
   }
 
   point(place) {
-    if (this.cursor === place || (place && this.cursor?.name === place.name && this.cursor.id === place.id)) return;
+    if (this.cursor === place || (place?.id != null && this.cursor?.id === place.id)) return;
     this.cursor = place;
     this.canvas.style.cursor = place ? "pointer" : "";
     this.onPoint?.(place);
@@ -241,6 +253,7 @@ export class AtlasMap {
     const others = [...this.pointers].filter(([id]) => id !== ev.pointerId).map(([, p]) => p);
     this.pointers.set(ev.pointerId, at);
     if (!this.view) return;
+    this.stopGlide();
     let next = { ...this.view, ox: this.view.ox + at[0] - was[0], oy: this.view.oy + at[1] - was[1] };
     if (others.length) {
       const [other] = others;
@@ -268,6 +281,7 @@ export class AtlasMap {
   wheel(ev) {
     if (!this.view || ev.ctrlKey === undefined) return;
     ev.preventDefault();
+    this.stopGlide();
     const lines = ev.deltaMode === 1 ? 20 : 1;
     this.view = this.kept(
       zoomView(this.view, Math.exp(-ev.deltaY * lines * (ev.ctrlKey ? 0.01 : 0.0016)), this.local(ev)),
@@ -307,7 +321,6 @@ export class AtlasMap {
 
   // The view is moving: draw it without its names until it stands still.
   stir() {
-    if (this.pointers.size) this.framed = null;
     this.settled = false;
     clearTimeout(this.settling);
     this.settling = setTimeout(() => {

@@ -38,15 +38,16 @@
 
 import { rng } from "../common.js";
 import { cellKey, laneKey } from "../map/keys.js";
-import { pointAt, headingAt } from "../map/mapdata.js";
 import { GUTTER } from "../map/streets.js";
+import { obbOverlap } from "./collision.js";
 import { CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
-import { CELL, MAIN, QUIET, marksAlong } from "./lane-hazards.js";
+import { CELL, MAIN, QUIET, indexLaneHazards, laneHazard, marksAlong, offsetText } from "./lane-hazards.js";
 import {
   crossesPothole,
   easeLength,
   inPothole,
+  laneShift,
   slowCap,
   wheelPoints,
   wheelRoom,
@@ -135,24 +136,9 @@ export function puddleOnLane(map, edgeId, laneIdx, s, { id, width = 1, a = 2, de
     kerb = e.asphalt[1] - lane.offset + GUTTER,
     b = width / 2,
     offset = kerb - b;
-  const p = pointAt(lane.pts, lane.cum, s),
-    h = headingAt(lane.pts, lane.cum, s);
-  return {
-    id,
-    edge: edgeId,
-    lane: laneIdx,
-    s,
-    offset,
-    a,
-    b,
-    depth,
-    shape,
-    x: p[0] + Math.sin(h) * offset,
-    y: p[1] - Math.cos(h) * offset,
-    heading: h,
-    lane_w: e.lane_width,
-    puddle: true,
-  };
+  const puddle = laneHazard(lane, edgeId, laneIdx, s, { id, offset, a, b, depth, shape });
+  puddle.puddle = true;
+  return puddle;
 }
 
 // The puddles of a world. With `enabled`, placed in every kerb lane of the map from their own random
@@ -215,25 +201,9 @@ export class Puddles {
 
   // Replace the puddles (a challenge places its own: lab/challenges/dont-splash.js).
   setList(list) {
-    this.list = list.filter(Boolean);
-    this.grid = new Map();
-    this.byLane = new Map();
+    indexLaneHazards(this, list);
     this.byId = new Map();
-    this.version++;
-    for (const h of this.list) {
-      this.byId.set(h.id, h);
-      const r = Math.max(h.a, h.b) + 0.5;
-      for (let i = Math.floor((h.x - r) / CELL); i <= Math.floor((h.x + r) / CELL); i++)
-        for (let j = Math.floor((h.y - r) / CELL); j <= Math.floor((h.y + r) / CELL); j++) {
-          const key = cellKey(i, j);
-          if (!this.grid.has(key)) this.grid.set(key, []);
-          this.grid.get(key).push(h);
-        }
-      const key = laneKey(h.edge, h.lane);
-      if (!this.byLane.has(key)) this.byLane.set(key, []);
-      this.byLane.get(key).push(h);
-    }
-    for (const l of this.byLane.values()) l.sort((x, y) => x.s - y.s);
+    for (const h of this.list) this.byId.set(h.id, h);
   }
 
   // The puddles within about r of (x, y).
@@ -305,12 +275,8 @@ export function puddlesAhead(world, p, frontS, lane, limit, visible = null) {
   const ease = easeLength(limit),
     center = lane ? lane.center : 0,
     lateralNow = lane ? lane.lateral : 0;
-  const seen = visible
-    ? (
-        (set) => (o) =>
-          set.has(o)
-      )(new Set(visible))
-    : null;
+  const visibleSet = visible ? new Set(visible) : null;
+  const seen = visibleSet ? (o) => visibleSet.has(o) : null;
   const ahead = [];
   for (const set of sets) {
     for (const m of marksAlong(set, route)) {
@@ -324,16 +290,7 @@ export function puddlesAhead(world, p, frontS, lane, limit, visible = null) {
       const eta = Math.max(0, m.s - h.a - frontS) / Math.max(3, ego.v);
       const people = splashRisk(world, h, eta, seen);
       if (!people.length) continue;
-      let shift = wheelRoom(dl, h, laneW, spec);
-      const full = m.s - h.a - wb - 1;
-      // (too late to ease over that far: it slows instead)
-      if (
-        shift !== null &&
-        shift !== 0 &&
-        full - s < ease * 0.5 * Math.min(1, Math.abs(shift - lateralNow) / 0.5) &&
-        Math.abs(shift - lateralNow) > 0.25
-      )
-        shift = null;
+      const { shift, full } = laneShift(m, dl, laneW, spec, s, ease, lateralNow);
       const mps = planSpeed(h);
       ahead.push({
         id: h.id,
@@ -470,7 +427,8 @@ export function npcPuddle(world, n, front, base = 0, busy = false, heading = bas
 
 // The puddles (and potholes full of water) a vehicle's tyres are in, with the speed it is going through
 // them faster than their splash speed: [{ h, over }] (render/puddles.js spray, and the audit).
-export function wheelsInWater(world, v) {
+// The audit also keeps a pass open while the body straddles the water between axle contacts.
+export function wheelsInWater(world, v, straddled = null) {
   const sets = waterSets(world);
   if (!sets.length) return [];
   const spec = v.spec || CAR,
@@ -481,6 +439,11 @@ export function wheelsInWater(world, v) {
   for (const set of sets)
     for (const h of set.near(v.x + (c * spec.wheelbase) / 2, v.y + (sn * spec.wheelbase) / 2, spec.wheelbase / 2 + 3)) {
       if (wheels.some(([x, y]) => inPothole(h, x, y))) out.push({ h, over: Math.abs(v.v) - splashSpeed(h) });
+      else if (
+        straddled &&
+        obbOverlap(v.obb(), { center: [h.x, h.y], heading: h.heading, halfLength: h.a, halfWidth: h.b })
+      )
+        straddled.add(h.id);
     }
   return out;
 }
@@ -494,6 +457,7 @@ export function auditPuddles(world) {
   else if (world.weather === "snow") world.puddlesRained = false;
   if (!puddlesLie(world)) {
     world.puddleWarn = null;
+    if (world.puddleCalls?.size) world.puddleCalls.clear();
     return;
   }
   const ego = world.ego,
@@ -528,7 +492,7 @@ export function auditPuddles(world) {
   }
   world.puddleWarn = warn;
   const here = new Set();
-  for (const { h, over } of wheelsInWater(world, ego)) {
+  for (const { h, over } of wheelsInWater(world, ego, calls.size ? here : null)) {
     here.add(h.id);
     if (over <= SPLASH_OVER_MPS) continue;
     const people = splashRisk(world, h);
@@ -560,16 +524,17 @@ export function puddleNotice(world, snap) {
   if (!world.puddles?.enabled) return null;
   const h = snap?.puddle_splash;
   if (!h || h.starts_in_m > NOTICE_M) return null;
+  const what = h.kind === "pothole" ? "WATER-FILLED POTHOLE" : "PUDDLE BY THE KERB";
   if (h.room && h.shift_m)
     return {
       key: `${h.id}:round`,
       slow: false,
-      text: `PUDDLE BY THE KERB · PEOPLE ON THE SIDEWALK · EASE ${Math.abs(h.shift_m).toFixed(1)} M LEFT`,
+      text: `${what} · PEOPLE ON THE SIDEWALK · EASE ${offsetText(h.shift_m).toUpperCase()}`,
     };
   if (h.room) return null;
   return {
     key: `${h.id}:slow`,
     slow: world.ego.v > h.speed_mps + 0.5,
-    text: `PUDDLE BY THE KERB · PEOPLE ON THE SIDEWALK · SLOW`,
+    text: `${what} · PEOPLE ON THE SIDEWALK · SLOW`,
   };
 }

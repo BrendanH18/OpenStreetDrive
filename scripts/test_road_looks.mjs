@@ -1,6 +1,3 @@
-// The looks of the street (render/road-surface.js, road-marks.js, roads.js, potholes.js) that must agree
-// with the drive: lane arrows say what the traffic does, every bundled city has its own wear, paint and
-// hazards lie where they did and as large, and nothing drawn on the ground sinks under it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { KITSILANO, SASKATOON, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
@@ -16,6 +13,9 @@ const { GeoBuilder } = await import("../static/js/render/geo.js");
 const { buildPotholes } = await import("../static/js/render/potholes.js");
 const { buildPuddles } = await import("../static/js/render/puddles.js");
 const { LAYER } = await import("../static/js/render/scene.js");
+const { WeatherView } = await import("../static/js/render/weather.js");
+const { retireActor } = await import("../static/js/render/actor-resources.js");
+const weatherFor = (scene) => new WeatherView({ scene, camera: new THREE.PerspectiveCamera(), quality: "low" });
 
 // --- every bundled city wears its own way ---
 const cities = [
@@ -66,8 +66,16 @@ assert.ok(arrows > 10, `${arrows} approaches with arrows`);
 }
 
 // --- paint: its own size, whatever the quad's, and facing up ---
-const facesUp = (builder) => {
-  const p = builder.toGeometry().getAttribute("position");
+function* lanePoints(p, { x, y, heading }) {
+  const c = Math.cos(heading),
+    s = Math.sin(heading);
+  for (let i = 0; i < p.count; i++) {
+    const dx = p.getX(i) - x,
+      dy = -p.getZ(i) - y;
+    yield [dx * c + dy * s, dx * s - dy * c];
+  }
+}
+const facesUp = (p) => {
   for (let i = 0; i < p.count; i += 3) {
     const cross =
       (p.getZ(i + 1) - p.getZ(i)) * (p.getX(i + 2) - p.getX(i)) -
@@ -79,10 +87,15 @@ const facesUp = (builder) => {
 for (const turns of [["left"], ["right"], ["straight"], ["left", "straight"], ["straight", "right"]]) {
   const b = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
   laneArrow(b, 10, 20, 0.7, turns);
-  assert.equal(facesUp(b), true, `${turns} faces the sky`);
   const g = b.toGeometry();
-  g.computeBoundingSphere();
+  assert.ok(facesUp(g.attributes.position), `${turns} faces the sky`);
   assert.ok(g.boundingSphere.radius < 2.6, "an arrow fits in its lane");
+  const tips = new Set();
+  for (const [ahead, right] of lanePoints(g.attributes.position, { x: 10, y: 20, heading: 0.7 })) {
+    if (ahead > 1.8 && Math.abs(right) < 0.1) tips.add("straight");
+    if (ahead > 0 && Math.abs(right) > 0.8) tips.add(right < 0 ? "left" : "right");
+  }
+  assert.deepEqual(tips, new Set(turns), `arrowheads for ${turns}`);
 }
 {
   const b = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
@@ -121,47 +134,72 @@ for (const turns of [["left"], ["right"], ["straight"], ["left", "straight"], ["
   assert.equal((low.match(/texture2D\( (?:crackMap|wearMacro)/g) ?? []).length, 3);
 }
 
+// Project each rough outline onto the two axes of the simulated ellipse.
+function reach(mesh, h) {
+  let along = 0,
+    across = 0;
+  for (const [u, v] of lanePoints(mesh.geometry.attributes.position, h)) {
+    if (Math.hypot(u, v) > 5) continue; // Another hole in the same mesh.
+    along = Math.max(along, Math.abs(u));
+    across = Math.max(across, Math.abs(v));
+  }
+  return [along, across];
+}
+
 // --- potholes: where the simulation has them, as large as they were ---
 {
   const list = [
-    { x: 30, y: 12, heading: 0.4, a: 0.6, b: 0.45, shape: 7 },
+    { x: 30, y: 12, heading: 0.4, a: 0.6, b: 0.25, shape: 7 },
     { x: 80, y: -5, heading: 2, a: 0.8, b: 0.5, shape: 21 },
   ];
-  const [rim, hole] = buildPotholes({ weather: "dry", potholes: { list } }).children;
-  const reach = (mesh, h) => {
-    const p = mesh.geometry.getAttribute("position");
-    let far = 0;
-    for (let i = 0; i < p.count; i++) {
-      const d = Math.hypot(p.getX(i) - h.x, -p.getZ(i) - h.y);
-      if (d < 5) far = Math.max(far, d);
-    }
-    return far;
-  };
+  const mount = (weather) => buildPotholes({ weather, potholes: { list } });
+  const group = mount("dry"),
+    [rim, hole] = group.children;
   for (const h of list) {
-    assert.ok(reach(hole, h) > 0.85 * h.a && reach(hole, h) < 1.3 * h.a, "the hole is the simulation's size");
-    assert.ok(reach(rim, h) > reach(hole, h), "in a rim of broken asphalt");
+    const [along, across] = reach(hole, h),
+      [outerA, outerB] = reach(rim, h);
+    assert.ok(along > 0.85 * h.a && along < 1.3 * h.a, `lengthwise radius ${along}`);
+    assert.ok(across > 0.85 * h.b && across < 1.3 * h.b, `crosswise radius ${across}`);
+    assert.ok(outerA > along && outerB > across, "in a rim of broken asphalt");
   }
   const floor = patched(hole.material).fragmentShader;
   for (const added of ["pitWall", "pitStone"]) assert.ok(floor.includes(added), added);
   assert.ok(hole.material.color.getHex() === 0x2c2a27 && rim.renderOrder < hole.renderOrder);
   assert.ok(hole.renderOrder < LAYER.marking);
-  const wet = buildPotholes({ weather: "rain", potholes: { list } }).children[1];
-  assert.ok(wet.material.roughness < 0.1, "full of water in the rain");
+  const weather = weatherFor(group);
+  const floors = new Map(),
+    disposed = [];
+  for (const name of ["dry", "rain", "snow", "fog", "dry"]) {
+    const fresh = mount(name);
+    weather.apply(name);
+    weather.applySurfaces(fresh);
+    for (const [i, mesh] of [rim, hole].entries()) {
+      const expected = fresh.children[i].material;
+      assert.ok(mesh.material.color.equals(expected.color), `${name} tint`);
+      assert.equal(mesh.material.roughness, expected.roughness);
+      assert.equal(mesh.material.depthWrite, false);
+    }
+    const wet = name === "rain" || name === "snow";
+    const material = hole.material;
+    assert.equal(material.roughness < 0.1, wet, `water in ${name}`);
+    if (!floors.has(wet)) {
+      floors.set(wet, material.id);
+      material.addEventListener("dispose", () => disposed.push(material.id));
+    }
+    assert.equal(material.id, floors.get(wet), "reuse the floor");
+    retireActor(fresh);
+  }
+  assert.notEqual(floors.get(false), floors.get(true));
+  assert.equal(disposed.length, 0);
+  retireActor(group);
+  assert.deepEqual(disposed.sort(), [...floors.values()].sort(), "retire both floors once");
 }
 
 // --- puddles: where the simulation has them, as large, and a mirror right across ---
 {
   const h = { x: 12, y: 4, heading: 0.3, a: 2, b: 0.3, shape: 5 };
   const [water] = buildPuddles({ weather: "rain", puddles: { enabled: true, list: [h] } }).children;
-  const p = water.geometry.getAttribute("position");
-  let along = 0,
-    across = 0;
-  for (let i = 0; i < p.count; i++) {
-    const dx = p.getX(i) - h.x,
-      dy = -p.getZ(i) - h.y;
-    along = Math.max(along, Math.abs(dx * Math.cos(h.heading) + dy * Math.sin(h.heading)));
-    across = Math.max(across, Math.abs(dx * Math.sin(h.heading) - dy * Math.cos(h.heading)));
-  }
+  const [along, across] = reach(water, h);
   assert.ok(along > 0.85 * h.a && along < 1.2 * h.a && across > 0.85 * h.b && across < 1.2 * h.b);
   assert.equal(water.material.defines.PUDDLE_BIAS, "1.0");
 }

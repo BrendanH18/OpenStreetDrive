@@ -1,6 +1,16 @@
-import { calmingNotice } from "../traffic-calming.js";
+import { drivingNotice, slowStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { r1 } from "../../common.js";
-import { CALM_EARLY_M, HIT_OVER_MPS, calmingAhead, deviceOf, pathCalmLimit, slowsFor } from "../traffic-calming.js";
+import {
+  CALM_EARLY_M,
+  HIT_OVER_MPS,
+  approachSpeed,
+  calmingAhead,
+  calmingNotice,
+  deviceOf,
+  pathCalmLimit,
+  slowsFor,
+} from "../traffic-calming.js";
 import { comfort } from "../vehicle.js";
 import { current as weather } from "../weather.js";
 
@@ -8,8 +18,8 @@ import { current as weather } from "../weather.js";
 // from which the car slows to it comfortably by CALM_EARLY_M before it; in poor weather, no faster than
 // the weather allows.
 function calmingSpeed(tc) {
-  const lim = tc.speed_mps * Math.min(weather.speed, 1);
-  return tc.over ? lim : Math.sqrt(lim * lim + 2 * comfort().decel * 0.6 * Math.max(0, tc.starts_in_m - CALM_EARLY_M));
+  if (tc.over) return tc.speed_mps;
+  return approachSpeed(tc.speed_mps, tc.starts_in_m - CALM_EARLY_M, comfort().decel * 0.6);
 }
 
 // Crossing a speed hump, table, cushion or bump with the front axle faster than its speed plus
@@ -45,40 +55,22 @@ function auditCalming(world) {
 export default {
   key: "calming",
   view: () => import("../../render/traffic-calming.js"),
-  coach: {
-    init: () => ({
-      humpHits: 0,
-      calmed: false,
-    }),
+  coach: incidentCoach({
     seen: "calmed",
-    events: {
-      hump_hit(score, ev) {
-        score.humpHits++;
-        score.incident(
-          "hump_hit",
-          `Took a ${ev.kind === "table" ? "speed table" : `speed ${ev.kind}`} at ${Math.round(ev.kmh)} km/h`,
-          { device: ev.device, kmh: ev.kmh },
-        );
-      },
+    counter: "humpHits",
+    event: "hump_hit",
+    message: (ev) => `Took a ${ev.kind === "table" ? "speed table" : `speed ${ev.kind}`} at ${Math.round(ev.kmh)} km/h`,
+    details: (ev) => ({ device: ev.device, kmh: ev.kmh }),
+    report: "hump_hits",
+    reportOrder: 4,
+    deductions: [{ at: "comfort", order: 0, weight: 8 }],
+    tip: {
+      at: "afterBusLanes",
+      order: 1,
+      text: "Slow right down for speed humps: 30 km/h for a hump or a cushion, 40 for a speed table and a crawl for a bump. Brake before it, not on it, and keep to that speed until the rear wheels are over.",
     },
-    reports: [{ at: "end", order: 4, read: (score) => (score.calmed ? { hump_hits: score.humpHits } : {}) }],
-    deductions: [{ at: "comfort", order: 0, counter: "humpHits", weight: 8 }],
-    tips: [
-      {
-        at: "afterBusLanes",
-        order: 1,
-        when: (score) => score.humpHits,
-        text: "Slow right down for speed humps: 30 km/h for a hump or a cushion, 40 for a speed table and a crawl for a bump. Brake before it, not on it, and keep to that speed until the rear wheels are over.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 13,
-    duration: 2000,
-    read: (world) => calmingNotice(world),
-    style: (line) => (line.slow ? "safety" : ""),
-  },
+  }),
+  notice: drivingNotice("beforeLeftOnRed", 13, calmingNotice, slowStyle, 2000),
   perceptionLine(snap) {
     const tc = snap.traffic_calming;
     const text = tc
@@ -101,10 +93,11 @@ export default {
     run(world, snap) {
       if (!world.calming || !snap.route || !snap.routeProj) return;
       const spec = world.ego.spec;
-      const c = calmingAhead(snap.route, snap.routeProj.s, snap.ego.front_m, spec.rearOverhang);
+      const c = calmingAhead(snap.route, snap.routeProj.s, snap.ego.front_m, spec.rearOverhang, weather.speed);
       if (!c || !slowsFor(spec, c)) return;
       snap.traffic_calming = c;
-      snap.limit = Math.min(snap.limit, calmingSpeed(c));
+      // desiredSpeed scales the limit for weather. The crossing speed already includes that factor.
+      snap.limit = Math.min(snap.limit, calmingSpeed(c) / Math.min(1, weather.speed));
     },
   },
   target: {

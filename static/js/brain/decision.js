@@ -50,7 +50,7 @@ export function registerDecisionAgents(decision, { demo = false } = {}) {
     !!jev?.configured,
     demo ? "needs the local app" : jev?.configured ? "" : "no TypeSafe key",
   );
-  return syncEndpointAgents("decision", decision?.endpoints ?? [], decisionBrainFor);
+  return syncEndpointAgents("decision", decision?.endpoints, decisionBrainFor);
 }
 export const decisionBrainFor = (id) => {
   const e = agentDefinition(id)?.decision;

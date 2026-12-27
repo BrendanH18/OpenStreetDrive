@@ -19,6 +19,21 @@ const HOLD_DECEL = 3;
 // Waiting there, it keeps its turn until it moves off faster than this.
 const MOVING_MPS = 1;
 
+function firstVan(path, front, list, direction, match) {
+  for (let i = 0; i < path.edges.length; i++) {
+    const e = path.edges[i];
+    if (e.sEnd < path.s) continue;
+    if (e.sStart - front > VAN_LOOK_M) break;
+    for (let v = 0; v < list.length; v++) {
+      const d = list[v];
+      if (d[direction] !== e.id) continue;
+      const result = match(d, e);
+      if (result !== null) return result;
+    }
+  }
+  return null;
+}
+
 // Where driver `n`, its front `front` along its path, coming the other way along a van's street, waits
 // for someone going round the van ahead of it (goingRound): HOLD_M short of the end of the way round,
 // or, already past that (one that turned in at the junction after the other had started round, say),
@@ -27,24 +42,13 @@ const MOVING_MPS = 1;
 // Metres from its front, or null. `n.vanHeld` is the van it waits for, which the way round counts as
 // coming (sim/double-parked.js arrival).
 function oncomingHold(world, vans, n, front) {
-  const path = n.path,
-    map = world.map;
-  for (let i = 0; i < path.edges.length; i++) {
-    const pe = path.edges[i];
-    if (pe.sEnd < path.s) continue;
-    if (pe.sStart - front > VAN_LOOK_M) break;
-    for (let v = 0; v < vans.vans.length; v++) {
-      const d = vans.vans[v],
-        hold = d.opposite === pe.id ? holdFor(world, map, d, pe, n, front) : null;
-      if (hold) return hold;
-    }
-  }
-  return null;
+  return firstVan(n.path, front, vans.vans, "opposite", (d, pe) => holdFor(world, d, pe, n, front));
 }
 
 // The same for the van `d` standing across street `pe` of its path.
-function holdFor(world, map, d, pe, n, front) {
-  const e = map.edges.get(d.edge),
+function holdFor(world, d, pe, n, front) {
+  const map = world.map,
+    e = map.edges.get(d.edge),
     k = (pe.sEnd - pe.sStart) / Math.max(1, map.edges.get(pe.id).length),
     at = (s) => pe.sStart + (e.length - s) * k;
   // (its front already past the way round, or nobody going round it ahead of it)
@@ -61,18 +65,7 @@ function holdFor(world, map, d, pe, n, front) {
 // once it is close enough, nobody waits ahead of it, and there is time to clear the oncoming lane.
 // Once it has started across it carries on round.
 function vanAhead(world, vans, n, front, all, defaultDriver) {
-  const path = n.path;
-  for (let i = 0; i < path.edges.length; i++) {
-    const e = path.edges[i];
-    if (e.sEnd < path.s) continue;
-    if (e.sStart - front > VAN_LOOK_M) break;
-    for (let v = 0; v < vans.vans.length; v++) {
-      const d = vans.vans[v],
-        plan = d.edge === e.id ? roundVan(world, d, e, n, front, all, defaultDriver) : null;
-      if (plan) return plan;
-    }
-  }
-  return null;
+  return firstVan(n.path, front, vans.vans, "edge", (d, e) => roundVan(world, d, e, n, front, all, defaultDriver));
 }
 
 // The same for the van `d` on street `e` of its path: null once past it, or still far from it.
@@ -119,7 +112,7 @@ function roundVan(world, d, e, n, front, all, defaultDriver) {
     lineAt: go ? (s) => detourAt(detour, s) - shift : null,
     ignore: go ? d.van : null,
     waitGap: !go && waitGap > -1 ? waitGap : null,
-    limit: front > detour.to + 2 ? Infinity : Math.sqrt(PASS_MPS * PASS_MPS + 2 * PASS_DECEL * Math.max(0, waitGap)),
+    limit: Math.sqrt(PASS_MPS * PASS_MPS + 2 * PASS_DECEL * Math.max(0, waitGap)),
   };
 }
 

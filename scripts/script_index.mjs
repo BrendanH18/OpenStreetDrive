@@ -10,7 +10,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain, parseOptions, writeArtifact } from "./cli_tools.mjs";
+import { isMain, parseOptions, runCliSync, showHelp, writeArtifact } from "./cli_tools.mjs";
+import { mask } from "./import_graph.mjs";
 
 const USAGE = `Usage: node scripts/script_index.mjs [--write | --check | --missing | --find TEXT] [--root DIR] [--json PATH]
   --write      rewrite the table in docs/reference/scripts.md between its markers
@@ -124,7 +125,8 @@ export function findScripts(root, text, index = scriptIndex(root)) {
   const out = [];
   for (const row of index) {
     const source = readFileSync(path.join(root, row.file), "utf8");
-    const usage = /(?:USAGE|HELP|usage)\s*=\s*`([^`]*)`/.exec(source)?.[1] ?? "";
+    const help = /\b(?:USAGE|HELP|usage)\s*=\s*(?:`((?:\\.|[^`\\])*)`|\[([\s\S]*?)\]\s*\.join\s*\()/.exec(source);
+    const usage = help?.[2] === undefined ? (help?.[1] ?? "") : [...mask(help[2]).strings.values()].join("\n");
     const about = `${row.file} ${opening(source, row.file)}`.toLowerCase();
     if (!words.length || !words.every((w) => about.includes(w) || usage.toLowerCase().includes(w))) continue;
     const options = usage.split("\n").filter((line) => {
@@ -142,10 +144,7 @@ export function findScripts(root, text, index = scriptIndex(root)) {
 
 function main(argv) {
   const { help, args } = parseOptions(argv, ["find", "root", "json"], ["write", "check", "missing"]);
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   if (["write", "check", "missing", "find"].filter((name) => args[name] !== undefined).length > 1)
     throw new Error("Choose one of --write, --check, --missing and --find.");
   const root = args.root ? path.resolve(args.root) : REPO;
@@ -188,11 +187,4 @@ function main(argv) {
   return code;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(`script_index: ${error.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "script_index");

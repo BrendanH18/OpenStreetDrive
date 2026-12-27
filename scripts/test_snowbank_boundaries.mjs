@@ -1,43 +1,21 @@
 // Partial routes through snowbank narrowings and priority after a car appears inside.
-// node --experimental-default-type=module scripts/test_snowbank_boundaries.mjs
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
-const { routeFromLanes } = await import("../static/js/demo/routing.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Route } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Snowbanks, narrowingTurn, auditSnowbanks } = await import("../static/js/sim/snowbanks.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { rng } = await import("../static/js/common.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { pointAt, headingAt, projectPoint } from "../static/js/map/mapdata.js";
+import { routeFromLanes } from "../static/js/demo/routing.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Route } from "../static/js/map/route.js";
+import { World } from "../static/js/sim/world.js";
+import { narrowingTurn, auditSnowbanks } from "../static/js/sim/snowbanks.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { rng } from "../static/js/common.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { sampleCandidates, simulateAll } from "../static/js/brain/candidates.js";
 
-const root = new URL("../data/maps/", import.meta.url),
-  key = "623b012bc8b5";
-const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-for (const name of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-  "bridges",
-]) {
-  const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-  if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-}
-const map = new MapData(pack);
+const map = fixtureMap(names.kitsilano);
 function make(edge) {
   const w = new World(map, { seed: 3, pedestrians: 0, weather: "snow" });
-  const sb = (w.snowbanks = new Snowbanks(w));
+  const sb = w.snowbanks;
   sb.enabled = true;
   sb.random = rng(3);
   const L = map.edges.get(edge).cum.at(-1);

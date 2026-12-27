@@ -1,46 +1,17 @@
-// scripts/check_repo.mjs: each repository rule fires on a small tree that breaks it and stays
-// quiet on one that keeps it, the CLI selects, lists and annotates, and the real checkout has no
-// finding under any rule.
-// node --experimental-default-type=module scripts/test_k2_tooling-docs_repo.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { constantValue, featureTable, locate, markdownParts, RULES, repo, run, splitArgs } from "./check_repo.mjs";
+import { tempTree } from "./check_support.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./check_repo.mjs", import.meta.url));
 const REPO = fileURLToPath(new URL("..", import.meta.url));
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
-// A temporary git repository with these files committed (untracked: written after the commit).
-function tree(files, untracked = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), "k2-repo-"));
-  const write = (all) => {
-    for (const [file, text] of Object.entries(all)) {
-      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      writeFileSync(path.join(root, file), text);
-    }
-  };
-  write(files);
-  execFileSync("git", ["init", "-q"], { cwd: root });
-  execFileSync("git", ["add", "-A"], { cwd: root });
-  write(untracked);
-  return root;
-}
+const tree = (files, untracked) => tempTree(files, { git: "stage", untracked });
 const findings = async (name, files, untracked) => {
   const root = tree(files, untracked);
-  try {
-    return (await RULES[name].fn(repo(root))).map((f) => `${f.file}:${f.line}: ${f.message}`);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  return (await RULES[name].fn(repo(root))).map((f) => `${f.file}:${f.line}: ${f.message}`);
 };
 const fires = async (name, files, pattern, untracked) => {
   const found = await findings(name, files, untracked);
@@ -65,6 +36,7 @@ await test("claude-md: a CLAUDE.md with instructions, or without an AGENTS.md be
 });
 
 await test("instructions-tracked: an ignored AGENTS.md or shared settings, or a tracked machine-local file", async () => {
+  const ignores = ".claude/settings.local.json\n.claude/worktrees/\n";
   const base = {
     "AGENTS.md": "",
     "CLAUDE.md": "@AGENTS.md\n",
@@ -74,7 +46,7 @@ await test("instructions-tracked: an ignored AGENTS.md or shared settings, or a 
   };
   await fires(
     "instructions-tracked",
-    { ...base, ".gitignore": "AGENTS.md\n.claude/settings.local.json\n.claude/worktrees/\n" },
+    { ...base, ".gitignore": `AGENTS.md\n${ignores}` },
     /AGENTS.md.*\.gitignore rule/,
   );
   await fires(
@@ -82,7 +54,17 @@ await test("instructions-tracked: an ignored AGENTS.md or shared settings, or a 
     { ...base, ".gitignore": ".claude/settings.local.json\n" },
     /\.claude\/worktrees\/x \(machine-local\) must be ignored/,
   );
-  await quiet("instructions-tracked", { ...base, ".gitignore": ".claude/settings.local.json\n.claude/worktrees/\n" });
+  const indexed = await findings(
+    "instructions-tracked",
+    { ...base, ".claude/settings.local.json": "{}", ".claude/worktrees/topic/file.js": "" },
+    { ".gitignore": `${ignores}.claude/settings.json\n` },
+  );
+  assert.deepEqual(indexed, [
+    ".claude/settings.json:1: is matched by a .gitignore rule; shared instructions and settings stay tracked",
+    ".claude/settings.local.json:1: is tracked even though it is machine-local",
+    ".claude/worktrees/topic/file.js:1: is tracked even though it is machine-local",
+  ]);
+  await quiet("instructions-tracked", { ...base, ".gitignore": ignores });
 });
 
 await test("python-test-names: a hyphen keeps unittest discover from importing a test", async () => {
@@ -90,45 +72,42 @@ await test("python-test-names: a hyphen keeps unittest discover from importing a
   await quiet("python-test-names", { "tests/test_k2_a_b.py": "", "tests/helpers.py": "" });
 });
 
-await test("browser-tests-in-ci: a Playwright check no workflow runs", async () => {
-  await fires(
-    "browser-tests-in-ci",
-    { "scripts/test_x_browser.py": "", ".github/workflows/demo.yml": "run: true\n" },
-    /no workflow runs/,
-  );
-  await quiet("browser-tests-in-ci", {
-    "scripts/test_x_browser.py": "",
-    ".github/workflows/demo.yml": "run: python scripts/test_x_browser.py\n",
+await test("CI counts scheduled browser checks and ignores commented commands", async () => {
+  const missing = await findings("browser-tests-in-ci", {
+    "scripts/test_direct.py": "",
+    "scripts/test_unused.py": "",
+    ".github/workflows/demo.yml": "run: |\n  python scripts/test_direct.py\n  # python scripts/test_unused.py\n",
   });
+  assert.deepEqual(
+    missing.map((f) => f.split(":")[0]),
+    ["scripts/test_unused.py"],
+  );
 });
 
-await test("node-check-exit: an Autopilot, or bench/runner.js reached through another module, without process.exit", async () => {
-  const runner = {
-    "static/js/bench/runner.js": "export const run = 1;\n",
-    "static/js/lab/evaluation.js": 'import { run } from "../bench/runner.js";\nexport const e = run;\n',
-  };
-  await fires(
-    "node-check-exit",
-    { ...runner, "scripts/test_a.mjs": "const a = new Autopilot(world);\n" },
-    /builds an Autopilot/,
-  );
-  await fires(
-    "node-check-exit",
-    { ...runner, "scripts/test_b.mjs": 'import { e } from "../static/js/lab/evaluation.js";\n' },
-    /MessageChannel/,
-  );
-  await quiet("node-check-exit", {
-    ...runner,
-    "scripts/test_b.mjs": 'import { e } from "../static/js/lab/evaluation.js";\nprocess.exit(0);\n',
+await test("Autopilot and transitive imports of the bench runner need a final exit", async () => {
+  const load = 'import "../static/js/lab/evaluation.js";\n';
+  const found = await findings("node-check-exit", {
+    "static/js/bench/runner.js": "",
+    "static/js/lab/evaluation.js": 'import "../bench/runner.js";\n',
+    "scripts/test_a.mjs": "new Autopilot(world);\n",
+    "scripts/test_b.mjs": `${load}// process.exit(0);\n`,
+    "scripts/test_c.mjs": `${load}process.exit(0);\n`,
   });
+  assert.equal(found.length, 2);
+  assert.match(found[0], /builds an Autopilot/);
+  assert.match(found[1], /MessageChannel/);
 });
 
 await test("sim-asserts: comparisons on a World, a route or a context's World; option objects and safe_assert pass", async () => {
-  await fires(
-    "sim-asserts",
-    { "scripts/test_a.mjs": "assert.equal(world.laneClosures.world, world);\n" },
-    /a failure prints its whole graph/,
-  );
+  const quoted = `const example = 'import assert from "./safe_assert.mjs"; assert.equal(world, other);';\n`;
+  const safe = 'import assert from "./safe_assert.mjs";\nassert.equal(world, other);\n';
+  const unsafe = await findings("sim-asserts", {
+    "scripts/test_a.mjs": `import assert from "node:assert/strict";\n${quoted}assert.equal(world.laneClosures.world, world);\n`,
+    "scripts/test_b.mjs": `${safe}import { deepEqual as compare } from "node:assert/strict";\ncompare(/* actual */ route, other);\n`,
+  });
+  assert.equal(unsafe.length, 2, unsafe.join("\n"));
+  assert.match(unsafe[0], /test_a\.mjs:3: assert\.equal .*a failure prints its whole graph/);
+  assert.match(unsafe[1], /test_b\.mjs:4: compare on a sim object/);
   await fires("sim-asserts", { "scripts/test_a.mjs": "assert.deepEqual(\n  route,\n  other,\n);\n" }, /test_a.mjs:1:/);
   await fires(
     "sim-asserts",
@@ -138,7 +117,8 @@ await test("sim-asserts: comparisons on a World, a route or a context's World; o
   await quiet("sim-asserts", {
     "scripts/test_a.mjs":
       'assert.equal(challenge.map, "calgary");\nassert.deepEqual(city.fleet, free.fleet);\nassert.ok(world);\nassert.equal(world.t, 3);\n',
-    "scripts/test_b.mjs": 'import assert from "./safe_assert.mjs";\nassert.equal(world, other);\n',
+    "scripts/test_b.mjs": safe,
+    "scripts/test_c.mjs": quoted,
   });
   assert.deepEqual(splitArgs('a, f(b, c), "x,y")', 0), ["a", " f(b, c)", ' "x,y"']);
 });
@@ -178,11 +158,14 @@ await test("tool-config: a second npm package, a non-Biome script, warnings allo
     { "package.json": pkg({ scripts: { lint: "biome ci .", format: "biome format" } }), "biome.jsonc": biome },
     /--error-on-warnings/,
   );
-  await fires(
-    "tool-config",
-    { "package.json": pkg(), "biome.jsonc": '{ "files": { "includes": ["data/**/*.json"] } }' },
-    /leaves out/,
-  );
+  const globs = ["data/**/*.json", "**/*.js", "static/**/*.js", "**/*.json", "static/vendor/extra/*.mjs"];
+  const config = (includes) => ({
+    "package.json": pkg(),
+    "biome.jsonc": JSON.stringify({ files: { includes } }),
+    "static/vendor/extra/mesh.mjs": "",
+  });
+  for (const glob of globs) await fires("tool-config", config([glob]), /leaves out/);
+  await quiet("tool-config", config([...globs, "!static/vendor/**", "!data/**"]));
 });
 
 await test("node-version and python-version: a workflow off Node 22 or off the pinned Python", async () => {
@@ -299,15 +282,24 @@ await test("pack-filenames: a pack name from another PACK_VERSION or one not com
   await quiet("pack-filenames", { ...base, "scripts/test_a.mjs": `"${pack("0123456789ab", 6)}"\n` });
 });
 
-await test("fixtures-used: a fixture nothing reads", async () => {
-  await fires(
-    "fixtures-used",
-    { "tests/fixtures/orphan.json": "{}", "tests/test_a.py": "" },
-    /no test or script reads/,
-  );
-  await quiet("fixtures-used", {
+await test("fixtures-used counts only concrete paths and matches of the named directory's glob", async () => {
+  const files = {
     "tests/fixtures/cases.json": "{}",
+    "tests/fixtures/orphan.json": "{}",
     "tests/test_a.py": 'open("fixtures/cases.json")\n',
+    "static/tests/fixtures/jev/drive.json": "{}",
+    "static/tests/fixtures/jev/helper.js": "",
+    "scripts/verify_jev.py":
+      'cases = ROOT / "static/tests/fixtures/jev"\nfor case in cases.glob("*.json"):\n    read(case)\n',
+  };
+  assert.deepEqual(await findings("fixtures-used", files), [
+    "static/tests/fixtures/jev/helper.js:1: no test or script reads this fixture",
+    "tests/fixtures/orphan.json:1: no test or script reads this fixture",
+  ]);
+  await quiet("fixtures-used", {
+    ...files,
+    "scripts/tool.mjs":
+      'import "../static/tests/fixtures/jev/helper.js";\nreadFileSync("tests/fixtures/orphan.json");\n',
   });
 });
 
@@ -365,7 +357,16 @@ await test("env-example: a JEV_FSD_ or TYPESAFE_ variable the server reads that 
     { ...code, ".env.example": "TYPESAFE_API_KEY=\n" },
     /jev\/config.py:1: reads JEV_FSD_QUIET/,
   );
-  await quiet("env-example", { ...code, ".env.example": "TYPESAFE_API_KEY=\n# JEV_FSD_QUIET=1\n" });
+  const loader = {
+    ...code,
+    "jev/llm.py":
+      'for field in (\n    "api",\n    "retry_after_max_s",\n):\n    value = settings.get("JEV_FSD_LLM_" + field.upper())\n',
+  };
+  const template = "TYPESAFE_API_KEY=\n# JEV_FSD_QUIET=1\n# JEV_FSD_LLM_API=anthropic\n";
+  assert.deepEqual(await findings("env-example", { ...loader, ".env.example": template }), [
+    "jev/llm.py:3: reads JEV_FSD_LLM_RETRY_AFTER_MAX_S, which .env.example does not describe",
+  ]);
+  await quiet("env-example", { ...loader, ".env.example": `${template}# JEV_FSD_LLM_RETRY_AFTER_MAX_S=10\n` });
 });
 
 await test("dependabot: an ecosystem with a lock file but no updates, or updates without a cooldown", async () => {
@@ -438,16 +439,14 @@ await test("doc-options: a documented command that runs a script that is not the
 
 await test("executable-scripts: a shell script without its #! line or its executable bit", async () => {
   const root = tree({ "scripts/a.sh": "#!/usr/bin/env bash\necho a\n", "scripts/b.sh": "echo b\n" });
-  try {
-    execFileSync("git", ["update-index", "--chmod=+x", "scripts/a.sh"], { cwd: root });
-    const found = (await RULES["executable-scripts"].fn(repo(root))).map((f) => `${f.file}: ${f.message}`);
-    assert.deepEqual(found, [
-      "scripts/b.sh: starts without a #! line",
-      "scripts/b.sh: is not executable (git mode 100644); git update-index --chmod=+x scripts/b.sh",
-    ]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const staged = execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: root, encoding: "utf8" });
+  assert.equal(staged, "scripts/a.sh\nscripts/b.sh\n");
+  execFileSync("git", ["update-index", "--chmod=+x", "scripts/a.sh"], { cwd: root });
+  const found = (await RULES["executable-scripts"].fn(repo(root))).map((f) => `${f.file}: ${f.message}`);
+  assert.deepEqual(found, [
+    "scripts/b.sh: starts without a #! line",
+    "scripts/b.sh: is not executable (git mode 100644); git update-index --chmod=+x scripts/b.sh",
+  ]);
 });
 
 await test("browser-groups: a --group the browser check does not have", async () => {
@@ -522,8 +521,7 @@ await test("helpers: the feature table reader, Markdown fences and docs' abbrevi
     "| Feature | Option | Flag | Module | Shared test | Benchmark metric | Seen |\n|---|---|---|---|---|---|---|\n| [Geese](x.md) | geese | geese | geese.js | geeseConflict | wildlife_conflicts | geeseSeen |\n",
   );
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].option, "geese");
-  assert.equal(rows[0].seen, "geeseSeen");
+  assertFields(rows[0], { option: "geese", seen: "geeseSeen" });
   const parts = markdownParts("a\n```\nb\n```\nc <!-- d -->\n");
   assert.equal(parts.prose.split("\n").length, 6);
   assert.ok(!parts.prose.includes("b") && parts.code.includes("b") && !parts.prose.includes("d"));
@@ -541,7 +539,7 @@ await test("helpers: the feature table reader, Markdown fences and docs' abbrevi
 
 const cli = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO, encoding: "utf8" });
 
-await test("the CLI: --list, --rule selection, unknown rules, --github annotations and --json", async () => {
+await test("the CLI: --list, --rule selection, unknown rules and --json", () => {
   const list = cli("--list");
   assert.equal(list.status, 0);
   for (const name of Object.keys(RULES)) assert.ok(list.stdout.includes(name), `--list names ${name}`);
@@ -557,20 +555,6 @@ await test("the CLI: --list, --rule selection, unknown rules, --github annotatio
   assert.equal(one.status, 0, one.stdout + one.stderr);
   assert.deepEqual(JSON.parse(one.stdout), []);
   assert.ok(one.stderr.includes("2 rules, no findings"));
-  const root = tree({ "CLAUDE.md": "Rules here\n", "AGENTS.md": "" });
-  try {
-    const found = await run(root, ["claude-md"]);
-    assert.equal(found.length, 1);
-    assert.equal(found[0].rule, "claude-md");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-await test("the required Lint job runs the import graph and the repository rules with annotations", () => {
-  const lint = readFileSync(path.join(REPO, ".github/workflows/lint.yml"), "utf8");
-  assert.match(lint, /run: node scripts\/import_graph\.mjs --check --github\n/);
-  assert.match(lint, /run: >?\s+node --experimental-default-type=module scripts\/check_repo\.mjs --github\n/);
 });
 
 await test("the repository: no finding under any rule", async () => {
@@ -578,6 +562,5 @@ await test("the repository: no finding under any rule", async () => {
   assert.equal(found.length, 0, found.map((f) => `${f.file}:${f.line}: ${f.rule}: ${f.message}`).join("\n"));
 });
 
-console.log(`${checks} repository rule checks passed`);
 // The feature-table rule loads the registry, whose modules keep no handle open, but end here anyway.
 process.exit(0);

@@ -1,31 +1,14 @@
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { linkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { linkSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import suite from "../data/suites/v1.json" with { type: "json" };
+import { fails as expect, jsonFixtureWriter, submissionCli as run } from "./check_support.mjs";
 import { readArtifactJson } from "./recording_artifacts.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "jev-repeat-plan-"));
-const cli = fileURLToPath(new URL("./compare_repeats.mjs", import.meta.url));
-const compare = (...args) => {
-  const result = spawnSync(process.execPath, ["--experimental-default-type=module", cli, ...args], {
-    encoding: "utf8",
-    timeout: 5000,
-  });
-  if (result.error) throw result.error;
-  return result;
-};
-const expect = (result, diagnostic) => {
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, diagnostic);
-};
-const save = (name, data) => {
-  const file = join(dir, `${name}.json`);
-  writeFileSync(file, JSON.stringify(data));
-  return file;
-};
+const compare = (...args) => run("compare_repeats.mjs", ...args);
+const save = jsonFixtureWriter(dir, ".json");
 const driver = "llm:fixture";
 const manifest = {
   format: "jev-run-manifest/2",
@@ -103,9 +86,7 @@ try {
   const shown = compare("--show-plan", "--plan", savedPlan);
   assert.equal(shown.status, 0, shown.stderr);
   const displayed = JSON.parse(shown.stdout);
-  assert.equal(displayed.recordings, 2);
-  assert.equal(displayed.drives_per_recording, 62);
-  assert.equal(displayed.total_drives, 124);
+  assertFields(displayed, { recordings: 2, drives_per_recording: 62, total_drives: 124 });
   assert.equal(displayed.ids[0], "door-zone");
   expect(compare("--show-plan"), /requires only --plan FILE/);
   expect(compare("--show-plan", "--plan", savedPlan, "--driver", driver), /requires only --plan FILE/);
@@ -246,4 +227,3 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
-console.log("Offline repeat plan validation, measurement checks and JSON output passed.");

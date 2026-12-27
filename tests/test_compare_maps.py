@@ -1,22 +1,20 @@
 """Smoke the offline comparison end to end with bundled and staged map files."""
 
-import io
 import json
 import shutil
-import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm.cache import decode_json, write_json
+from jev.osm.coast import coast_path
 from jev.osm.fetch import cache_key
 from jev.osm.map_diff import collection_changes, fields_between, mapped_geometry
 from jev.osm.pack import pack_path
 from jev.osm.parks import parks_path
+from jev.osm.project import Projection
 from jev.osm.zones import zones_path
 from scripts import compare_maps
 
@@ -25,32 +23,25 @@ KEY = cache_key(BBOX)
 
 
 def invoke(*args, current=MAPS_DIR, reference=MAPS_DIR):
-    with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors:
-        try:
-            code = compare_maps.main(["--against", str(reference), "--maps-dir", str(current), *args])
-        except SystemExit as error:
-            code = error.code
-    return code, output.getvalue(), errors.getvalue()
+    return helpers.run(compare_maps.main, "--against", str(reference), "--maps-dir", str(current), *args)
 
 
 class MapDiffTests(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.current = Path(directory.name)
+        self.current = helpers.temp_dir(self)
         self.pack_file = pack_path(self.current, BBOX)
         self.pack = decode_json(pack_path(MAPS_DIR, BBOX).read_bytes())
         write_json(self.pack_file, self.pack)
 
-    def compare(self, *args, expected=0, format="json"):
-        code, out, err = invoke("--area", "Kitsilano", "--format", format, *args, current=self.current)
+    def compare(self, *args, expected=0, format="json", area="Kitsilano", reference=MAPS_DIR):
+        code, out, err = invoke("--area", area, "--format", format, *args, current=self.current, reference=reference)
         self.assertEqual(code, expected, (out[:1000], err))
         self.assertEqual(err, "")
         return json.loads(out) if format != "text" else out
 
     def test_all_bundled_maps_are_unchanged_and_the_comparison_is_read_only(self):
         with (
-            patch("jev.osm.fetch.fetch_osm_xml", side_effect=AssertionError("download")),
+            patch("jev.osm.fetch.fetch_osm", side_effect=AssertionError("download")),
             patch("jev.osm.fetch.read_xml", side_effect=AssertionError("raw OSM")),
             patch("jev.osm.cache.write_bytes", side_effect=AssertionError("write")),
         ):
@@ -82,27 +73,15 @@ class MapDiffTests(unittest.TestCase):
         self.assertNotIn("changes", data["maps"][0])
 
     def test_check_detects_boolean_to_number_edits_in_metadata_and_records(self):
-        with tempfile.TemporaryDirectory() as directory:
-            reference = Path(directory)
-            self.pack["reviewed"] = False
-            self.pack["buildings"][0]["review"] = [True]
-            write_json(pack_path(reference, BBOX), self.pack)
-            self.pack["reviewed"] = 0
-            self.pack["buildings"][0]["review"] = [1]
-            write_json(self.pack_file, self.pack)
-            code, out, err = invoke(
-                "--area",
-                "kitsilano",
-                "--layer",
-                "pack",
-                "--check",
-                "--format",
-                "json",
-                current=self.current,
-                reference=reference,
-            )
-        self.assertEqual((code, err), (1, ""))
-        self.assertEqual(json.loads(out)["counts"], {"metadata": 1, "modified": 1})
+        reference = helpers.temp_dir(self)
+        self.pack["reviewed"] = False
+        self.pack["buildings"][0]["review"] = [True]
+        write_json(pack_path(reference, BBOX), self.pack)
+        self.pack["reviewed"] = 0
+        self.pack["buildings"][0]["review"] = [1]
+        write_json(self.pack_file, self.pack)
+        data = self.compare("--layer", "pack", "--check", expected=1, reference=reference)
+        self.assertEqual(data["counts"], {"metadata": 1, "modified": 1})
 
     def test_reorder_pairs_reference_and_current_indices_after_an_insertion(self):
         old = [{"id": "a"}, {"id": "b"}]
@@ -133,6 +112,42 @@ class MapDiffTests(unittest.TestCase):
         self.assertTrue(
             any(item["file"] == newer.name and item["status"] == "invalid" for item in data["maps"][0]["current"])
         )
+
+        write_json(self.current / base.name, dict(crossings, crossings_version="1"))
+        crossing["edge"] = "absent"
+        write_json(newer, crossings)
+        data = self.compare("--layer", "crossings", expected=1)
+        self.assertFalse(data["valid"])
+        self.assertEqual(data["counts"], {"modified": 1})
+        report = data["maps"][0]
+        self.assertEqual(report["changes"][0]["fields"][0]["path"], "/markings")
+        invalid = next(item for item in report["current"] if item["file"] == newer.name)
+        self.assertIn("unknown edge", invalid["issues"][0]["message"])
+
+    def test_geojson_exports_coast_lines_and_orients_polygon_rings(self):
+        coast = decode_json(coast_path(MAPS_DIR, BBOX).read_bytes())
+        outer = [[0, 0], [0, 6], [6, 0]]
+        hole = [[1, 1], [2, 1], [1, 2]]
+        coast["sea"].append({"id": "sea", "outer": outer, "holes": [hole]})
+        coast["piers"].append({"id": "pier", "name": "Dock", "ring": outer})
+        coast["shores"].append({"id": "shore", "pts": outer[:2]})
+        coast["quays"].append(
+            {"id": "quay", "edge": self.pack["edges"][0]["id"], "pts": outer[1:], "widths": [1, 1], "gap": 1}
+        )
+        write_json(coast_path(self.current, BBOX), coast)
+        data = self.compare("--layer", "coast", format="geojson")
+        shapes = {item["properties"]["collection"]: item["geometry"] for item in data["features"]}
+        projection = Projection.for_bbox(BBOX)
+
+        def line(points):
+            return [[round(v, 7) for v in reversed(projection.to_latlon(*p))] for p in points]
+
+        closed = line([[0, 0], [6, 0], [0, 6], [0, 0]])
+        island = line([[1, 1], [1, 2], [2, 1], [1, 1]])
+        self.assertEqual(shapes["sea"], {"type": "Polygon", "coordinates": [closed, island]})
+        self.assertEqual(shapes["piers"], {"type": "Polygon", "coordinates": [closed]})
+        self.assertEqual(shapes["shores"], {"type": "LineString", "coordinates": line(outer[:2])})
+        self.assertEqual(shapes["quays"], {"type": "LineString", "coordinates": line(outer[1:])})
 
     def test_missing_required_layer_is_not_a_mass_removal(self):
         data = self.compare("--layer", "crossings", expected=1)

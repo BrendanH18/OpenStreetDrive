@@ -4,24 +4,16 @@
 // the speeding chime, spoken guidance and the spoken status. Display and input only: nothing here
 // writes simulation state (the world is only read: the car, its road and what is near it).
 
-import { $, h } from "../common.js";
+import { $, h, setText } from "../common.js";
 import { accessibilitySettings } from "./a11y-settings.js";
 import { Announcer, incidentsReadout, statusReadout } from "./announcer.js";
-import { RangeRate, rearGap } from "./audio-cues.js";
+import { RangeRate, parkingInterval, rearGap } from "./audio-cues.js";
 import { SoundScene } from "./audio-scene.js";
 import { Captions, soundCaption } from "./captions.js";
-import {
-  analogPedalsPreference,
-  controlsSettings,
-  readPadButtons,
-  tiltPreference,
-  touchActionsPreference,
-  touchOpacityPreference,
-  touchRangePreference,
-  touchSizePreference,
-} from "./controls-settings.js";
+import { controlsSettings, tiltPreference } from "./controls-settings.js";
 import { SpeedingCue } from "./drive-audio.js";
-import { BUTTON, buttonName, getPedalLayout } from "./gamepad.js";
+import { BUTTON, BUTTON_ACTIONS, PAD_ACTION_LABELS, buttonName, deviceName, getPedalLayout } from "./gamepad.js";
+import { usableBindings } from "./guidance.js";
 import { HelpView } from "./help-view.js";
 import { SHORTCUT_KEYS } from "./input.js";
 import { InputMonitor } from "./input-monitor.js";
@@ -29,7 +21,6 @@ import { bindingKeys, bindingsPreference, copyBindings } from "./key-bindings.js
 import { Narrator } from "./narrator.js";
 import { t } from "./strings.js";
 import { TiltSteering } from "./tilt.js";
-import { STEER_RANGES } from "./touch.js";
 import { WheelInput, isWheel } from "./wheel.js";
 
 // The physical and spoken feedback for a drive event: gamepad rumble (strength, ms), a phone
@@ -67,17 +58,6 @@ const HELP_ROWS = [
   ["K", "Read out speed, limit, street, heading, guidance and conditions; press again for the drive's incidents"],
   ["+ / −", "Zoom the focused driving view; double-click or double-tap recentres it"],
 ];
-const GAMEPAD_ROWS = [
-  ["Right stick", "Turn the 360° camera"],
-  ["In dialogs", "D-pad or left stick moves, ← → change a value, A selects, B goes back"],
-];
-// Help rows that name pad buttons, relabelled for the pad in use: [buttons, text].
-const PAD_ROWS = [
-  [[BUTTON.LS, BUTTON.RS], "Click: read out the status / recentre the camera"],
-  [[BUTTON.LB, BUTTON.RB], "In dialogs: previous / next tab"],
-];
-// The static help's Xbox names, and which button each one is.
-const XBOX = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Menu: 9 };
 
 export class DriveAssists {
   constructor({
@@ -115,11 +95,7 @@ export class DriveAssists {
         actions: input.actions,
         blocked: () => input.isBlocked() || this.hooks.blocked(),
         onConnect: (pad, { pedals }) => {
-          const name =
-            String(pad.id || "wheel")
-              .split("(")[0]
-              .trim()
-              .slice(0, 32) || "wheel";
+          const name = deviceName(pad, "wheel");
           this.hooks.badge?.(
             `STEERING WHEEL CONNECTED · ${name} · ${pedals ? "paddles indicate" : "set up its pedals in Settings › Controls"}`,
           );
@@ -138,12 +114,20 @@ export class DriveAssists {
       onAmbienceVolume: (value) => audio.setAmbienceVolume?.(value),
       onStreetVolume: (value) => audio.setStreetVolume?.(value),
       onWeatherVolume: (value) => audio.setWeatherVolume?.(value),
-      onPadButtons: (table) => this.pad?.setButtonActions(table),
+      onPadButtons: (table) => {
+        this.pad?.setButtonActions(table);
+        this.labelPad(this.padFamily);
+      },
       onTouch: () => this.applyTouch(),
       padFamily: () => this.pad?.family() ?? "xbox",
       wheel: this.wheel,
       tilt: this.tilt,
-      testSound: () => !!audio.enabled && audio.test?.() !== false,
+      testSound: () => {
+        if (!audio.enabled) return false;
+        if (audio.volume === 0) return "muted";
+        if (audio.levels.car === 0 && audio.levels.signals === 0) return "levels";
+        return audio.test?.() === false ? "unavailable" : true;
+      },
     });
     audio.setAlertVolume(this.controls.alertVolume());
     audio.setAmbienceVolume?.(this.controls.ambienceVolume());
@@ -160,9 +144,14 @@ export class DriveAssists {
     for (const [name, nodes] of Object.entries(sections))
       settingsRoot?.querySelector(`[data-settings-slot="${name}"]`)?.replaceWith(...nodes);
     this.extendHelp(keysHelp);
-    if (keysHelp?.querySelector(".keys-section-heading"))
-      this.help = new HelpView(keysHelp, { getBindings: () => input.bindings, onFirstDrive });
     this.showBindings();
+    if (keysHelp?.querySelector(".keys-section-heading"))
+      this.help = new HelpView(keysHelp, {
+        getBindings: () => input.bindings,
+        shortcutsEnabled: input.actions.shortcutsEnabled,
+        onFirstDrive,
+      });
+    $("#letter-shortcuts")?.addEventListener("change", () => this.showBindings());
     input.onDevice = () => this.monitor.update();
     this.autostart();
   }
@@ -176,7 +165,8 @@ export class DriveAssists {
     this.pad = pad;
     if (!pad) return;
     pad.ignore = isWheel;
-    pad.setButtonActions?.(readPadButtons());
+    pad.setButtonActions?.(this.controls.padButtons());
+    this.labelPad(pad.family());
   }
 
   // main.js's notices: `badge(text)` for a connection, `lost(driving, what)` when a device goes.
@@ -186,16 +176,17 @@ export class DriveAssists {
 
   // The touch steering slide the settings ask for (for TouchControls).
   touchRange() {
-    return STEER_RANGES[touchRangePreference.read()];
+    return this.controls.touchRange();
   }
 
   // Apply the touch options to the controls once they exist (and whenever they change).
   applyTouch(touch = this.getTouch()) {
     if (!touch) return;
-    touch.setAnalogPedals?.(analogPedalsPreference.read());
-    touch.setSize?.(touchSizePreference.read());
-    touch.setOpacity?.(touchOpacityPreference.read());
-    touch.showActions?.(touchActionsPreference.read());
+    const { analog, size, opacity, actions } = this.controls.touchOptions();
+    touch.setAnalogPedals?.(analog);
+    touch.setSize?.(size);
+    touch.setOpacity?.(opacity);
+    touch.showActions?.(actions);
     touch.haptics = this.controls.vibration();
   }
 
@@ -246,16 +237,21 @@ export class DriveAssists {
       ]);
     lists[0].append(...rows(HELP_ROWS));
     const pad = lists[lists.length - 1];
-    pad.append(...GAMEPAD_ROWS.flatMap(([keys, text]) => [h("dt", {}, keys), h("dd", {}, text)]));
+    const position = (kbd) => BUTTON[kbd.textContent.toUpperCase()];
+    pad.append(...rows([["LS / RS", ""]]));
+    this.padRows = [];
+    for (const term of pad.querySelectorAll("dt")) {
+      const buttons = [...term.querySelectorAll("kbd")].map(position);
+      if (buttons.some((button) => Object.hasOwn(BUTTON_ACTIONS, button)))
+        this.padRows.push({ buttons, detail: term.nextElementSibling });
+    }
+    this.padNavigation = h("dd");
     pad.append(
-      ...PAD_ROWS.flatMap(([buttons, text]) => [
-        h(
-          "dt",
-          {},
-          ...buttons.flatMap((b, i) => [i ? " / " : "", h("kbd", { "data-pad-button": String(b) }, buttonName(b))]),
-        ),
-        h("dd", {}, text),
-      ]),
+      h("dt", {}, "Right stick"),
+      h("dd", {}, "Turn the 360° camera"),
+      h("dt", {}, "In dialogs"),
+      this.padNavigation,
+      ...rows([["LB / RB", "In dialogs: previous / next tab"]]),
       h("dt", {}, "Steering wheel"),
       h(
         "dd",
@@ -264,30 +260,40 @@ export class DriveAssists {
       ),
     );
     // (the static rows name Xbox buttons: mark them so they follow the pad in use)
-    for (const kbd of pad.querySelectorAll("kbd:not([data-pad-button])"))
-      if (Object.hasOwn(XBOX, kbd.textContent)) kbd.dataset.padButton = String(XBOX[kbd.textContent]);
+    for (const kbd of pad.querySelectorAll("kbd")) kbd.dataset.padButton = String(position(kbd));
     this.padHelp = pad;
     this.labelPad("xbox");
   }
 
-  // Name the help's pad buttons for a family, with the triggers as the pedal setting has them.
+  // Driving follows the button table. Dialog navigation always uses the same physical buttons.
   labelPad(family) {
     this.padFamily = family;
-    const swapped = getPedalLayout() === "swapped";
-    for (const kbd of this.padHelp?.querySelectorAll("kbd[data-pad-button]") || []) {
+    this.pedalLayout = getPedalLayout();
+    if (!this.padHelp) return;
+    const actions = this.pad?.buttonActions ?? this.controls.padButtons();
+    const action = (button) => (button === BUTTON.A ? "Hard brake (hold)" : PAD_ACTION_LABELS[actions[button]]);
+    for (const { buttons, detail } of this.padRows) detail.textContent = buttons.map(action).join(" / ");
+    const select = buttonName(BUTTON.A, family);
+    const back = buttonName(BUTTON.B, family);
+    this.padNavigation.textContent = `D-pad or left stick moves, ← → adjust, ${select} selects, ${back} goes back`;
+    for (const kbd of this.padHelp.querySelectorAll("kbd[data-pad-button]")) {
       let button = Number(kbd.dataset.padButton);
-      if (swapped && (button === BUTTON.LT || button === BUTTON.RT))
+      if (this.pedalLayout === "swapped" && (button === BUTTON.LT || button === BUTTON.RT))
         button = button === BUTTON.LT ? BUTTON.RT : BUTTON.LT;
       const name = buttonName(button, family);
-      if (kbd.textContent !== name) kbd.textContent = name;
+      setText(kbd, name);
     }
   }
 
   // Keep the keyboard help's driving rows on the keys in use.
   showBindings() {
-    const b = this.input.bindings;
-    $("#keyboard-drive-keys")?.replaceChildren(...bindingKeys(b, ["throttle", "left", "brake", "right"]));
-    $("#keyboard-hard-brake-keys")?.replaceChildren(...bindingKeys(b, ["hardBrake"]));
+    const shortcuts = this.input.actions.shortcutsEnabled?.() !== false;
+    const b = usableBindings(this.input.bindings, shortcuts);
+    const drive = ["throttle", "left", "brake", "right"];
+    $("#keyboard-drive-keys")?.replaceChildren(
+      ...(drive.every((action) => b[action].length) ? bindingKeys(b, drive) : ["Set keys in Settings › Controls"]),
+    );
+    $("#keyboard-hard-brake-keys")?.replaceChildren(...(b.hardBrake.length ? bindingKeys(b, ["hardBrake"]) : ["Off"]));
     this.controls.refreshKeys();
     this.help?.refresh();
   }
@@ -389,12 +395,13 @@ export class DriveAssists {
   soundScene(world, throttle) {
     const ego = world?.ego,
       scene = this.ears;
-    scene.eventCount = 0;
-    if (!world?.paused && (this.audio.enabled || this.captions.enabled)) scene.read(world);
+    if (!world?.paused && (this.audio.enabled || this.captions.enabled)) {
+      scene.read(world);
+      if (this.captions.enabled) this.captionScene(scene);
+    } else scene.eventCount = 0;
     scene.throttle = throttle;
     scene.traffic = trafficNear(world);
     scene.rearGap = undefined;
-    if (this.captions.enabled) this.captionScene(scene);
     if (ego && this.controls.parkingSensor() && Number.isFinite(ego.v) && ego.v < -0.1) {
       let near = [];
       try {
@@ -440,6 +447,7 @@ export class DriveAssists {
   frame({
     speed,
     limit,
+    units,
     manual,
     paused,
     ego = null,
@@ -471,17 +479,27 @@ export class DriveAssists {
     }
     this.wasFinished = finished;
     if (this.a11y.values.guidance) {
-      const lines = this.narrator.frame({ nav, limitMps: limit, autopilot, paused, signal, finished, speeding: chime });
+      const lines = this.narrator.frame({
+        nav,
+        limitMps: limit,
+        units,
+        autopilot,
+        paused,
+        signal,
+        finished,
+        speeding: chime,
+      });
       for (const line of lines) this.announcer.say(line.text, { assertive: line.assertive });
     }
     if (this.captions.enabled) {
       if (signal && !paused) this.captions.show("indicator", t(`caption.indicator.${signal}`), 1000);
-      const gap = this.audio.sensorGap ?? this.scene?.rearGap;
       if (reversing && !paused) {
-        if (Number.isFinite(gap) && gap <= 1.8)
+        const gap = this.scene?.rearGap;
+        const interval = parkingInterval(gap);
+        if (interval != null)
           this.captions.show(
             "reverse",
-            gap <= 0.4 ? t("caption.parking.close") : t("caption.parking", { distance: Math.round(gap * 10) / 10 }),
+            interval === 0 ? t("caption.parking.close") : t("caption.parking", { distance: Math.round(gap * 10) / 10 }),
             700,
           );
         else this.captions.show("reverse", t("caption.reverse"), 1000);
@@ -494,7 +512,6 @@ export class DriveAssists {
     if (touch) touch.haptics = this.controls.vibration();
     const family = this.pad?.family() ?? "xbox";
     if (family !== this.padFamily || getPedalLayout() !== this.pedalLayout) {
-      this.pedalLayout = getPedalLayout();
       this.labelPad(family);
       this.controls.refreshPad?.();
     }

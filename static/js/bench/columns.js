@@ -134,9 +134,9 @@ export const CSV_FIXED = ["id", "pass", "failures", "simulation_error"];
 export const CSV_EXTRA = ["progress", "pace"];
 export function csvTable(results, { tagsOf = (result) => result.tags } = {}) {
   const headers = [...CSV_FIXED, ...ROUTE_TAGS, ...CSV_EXTRA, ...COLUMNS.map(([key]) => key)];
-  const rows = results.map((result) => {
+  const rows = results.map((result, index) => {
     const scored = scoredResult(result);
-    const tags = tagsOf(result) || {};
+    const tags = tagsOf(result, index) || {};
     return [
       result.id ?? result.challenge,
       result.pass,

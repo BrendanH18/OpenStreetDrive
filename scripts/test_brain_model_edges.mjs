@@ -1,22 +1,16 @@
-import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { strictMap } from "./drive_lab_maps.mjs";
 import { decisionResult, JevBrain } from "../static/js/brain/jev.js";
 import { LlmBrain, llmDecision, registerLlmAgents, checkLlmEndpoints } from "../static/js/brain/llm.js";
 import { registerDecisionAgents } from "../static/js/brain/decision.js";
 import { checkedStatus } from "../static/js/brain/endpoints.js";
 import { agentAvailable, agentDefinition } from "../static/js/brain/registry.js";
-import { MapData } from "../static/js/map/mapdata.js";
 import { CHALLENGES } from "../static/js/lab/challenges.js";
 import { setupChallenge } from "../static/js/lab/evaluation.js";
 import { stepWorld } from "../static/js/sim/step.js";
-
+import { testAsync as test } from "./named_checks.mjs";
 globalThis.document = { querySelector: () => null };
-let checks = 0;
-async function test(name, run) {
-  await run();
-  checks++;
-  console.log(name);
-}
+
 const endpoint = {
   id: "llm:edges",
   name: "edges",
@@ -190,7 +184,9 @@ await test("Endpoint refresh retains the probe label through a stats-only update
   await checkLlmEndpoints();
   assert.deepEqual(sync({ ...endpoint, input_tokens: 55 }), []);
   assert.equal(checkedStatus(endpoint.id), "unreachable");
-  assert.equal(agentDefinition(endpoint.id).note, "unreachable");
+  const definition = agentDefinition(endpoint.id);
+  assert.equal(definition.note, "unreachable");
+  assert.equal(definition.llm.input_tokens, 55);
 });
 await test("An older probe finishing later cannot overwrite a newer endpoint status", async () => {
   const old = pendingProbe();
@@ -254,16 +250,7 @@ await test("Duplicate endpoint definitions are reconciled using the last entry",
   assert.equal(agentDefinition(endpoint.id).label, replaced.label);
 });
 
-const dir = new URL("../data/maps/", import.meta.url);
-const key = "623b012bc8b5";
-const pack = JSON.parse(readFileSync(new URL(`${key}.v6.pack.json`, dir)));
-for (const name of readdirSync(dir)
-  .filter((name) => name.startsWith(`${key}.`) && /\.v[12]\.json$/.test(name))
-  .sort()) {
-  const [, layer] = name.split(".");
-  pack[layer] = JSON.parse(readFileSync(new URL(name, dir)));
-}
-const map = new MapData(pack);
+const map = strictMap("kitsilano");
 function makeDrive(decide) {
   const ctx = setupChallenge(map, CHALLENGES[0]);
   ctx.autopilot.brains.custom = { decide };
@@ -304,9 +291,7 @@ await test("A malformed provider failure cannot corrupt accumulated spend or lat
     });
   });
   await fire(autopilot);
-  assert.equal(autopilot.totals.calls, 1);
-  assert.equal(autopilot.totals.tokens, 0);
-  assert.equal(autopilot.totals.cost, 0);
+  assertFields(autopilot.totals, { calls: 1, tokens: 0, cost: 0 });
   assert.equal(autopilot.lastDecision.meta.latency_ms, 0);
 });
 await test("Decision diagnostics identify the applied driver and fallback paths independently of provider metadata", async () => {
@@ -353,5 +338,4 @@ await test("A decision observer failure reaches the next live step and also reje
   assert.equal(world.violations.fallbacks, 0);
 });
 
-console.log(`${checks} model edge checks passed.`);
 process.exit(0);

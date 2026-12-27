@@ -1,40 +1,18 @@
-// LLM endpoint drivers in the browser: prompt building, answer handling and the Rules fallback.
-// node --experimental-default-type=module scripts/test_llm_agent.mjs   (no server, no network)
-import assert from "node:assert/strict";
-import fs from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
+const { decisionRequest, endpointHarness } = await import("./drive_checks.mjs");
+const { RulesBrain } = await import("../static/js/brain/rules.js");
 const { SYSTEM_PROMPT, buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
 const { LlmBrain, llmDecision, registerLlmAgents, llmSummary, defaultLlmId, llmBrainFor } = await import(
   "../static/js/brain/llm.js"
 );
 const { agentDefinitions, agentAvailable, agentOptionLabel } = await import("../static/js/brain/registry.js");
 
-const map = new MapData(
-  JSON.parse(fs.readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url))),
-);
-let assertions = 0;
-async function test(name, fn) {
-  await fn();
-  assertions++;
-  console.log(`✓ ${name}`);
-}
-
-// The decision request the autopilot would build at the start of a challenge.
-function decisionRequest(challenge = CHALLENGES[0]) {
-  const { world } = setupChallenge(map, challenge);
-  const snap = buildSnapshot(world, null);
-  const candidates = sampleCandidates(snap, world);
-  const { eligible, rejected } = simulateAll(candidates, snap, world);
-  const state = toJevState(snap, candidates, { rejected }, "test style");
-  const { questions, local } = buildQuestions(snap, eligible, {});
-  return { snap, eligible, request: { epoch: 0, state, questions, local, candidates, eligible, flags: [] } };
-}
+const map = fixtureMap("623b012bc8b5.v7.pack.json");
 
 const ENDPOINT = {
   id: "llm:mock",
@@ -56,17 +34,9 @@ const NO_KEY = {
 };
 registerLlmAgents({ endpoints: [ENDPOINT, NO_KEY] });
 
-// A stand-in for /api/llm/decide. `reply(body)` returns the server's JSON or { status, error }.
-const calls = [];
-function serve(reply) {
-  globalThis.fetch = async (path, { body, signal } = {}) => {
-    const parsed = JSON.parse(body);
-    calls.push({ path, body: parsed });
-    const out = await reply(parsed, signal);
-    const status = out.status || 200;
-    return { ok: status < 400, status, json: async () => (status < 400 ? out : { error: out.error }) };
-  };
-}
+const { calls, serve, firstDecision } = endpointHarness((challenge = CHALLENGES[0]) =>
+  setupChallenge(map, challenge, { brain: ENDPOINT.id }),
+);
 const meta = {
   model: "mock-1",
   endpoint: "mock",
@@ -93,7 +63,7 @@ const good = (body) => ({
   },
 });
 
-const { snap, eligible, request } = decisionRequest();
+const { snap, eligible, request } = decisionRequest(setupChallenge(map, CHALLENGES[0]));
 const prompt = buildLlmPrompt(snap, request);
 const input = JSON.parse(prompt.messages[1].content);
 
@@ -121,6 +91,17 @@ await test("the prompt carries what Jev sees: observations, situation rules and 
     for (const key of ["steer", "speed", "end_speed", "vs_target", "progress_m", "outcome"])
       assert.ok(key in c, `${c.id} ${key}`);
 });
+await test("the prompt reports the 30 km/h school zone in the morning and omits it at night", () => {
+  const school = CHALLENGES.find((c) => c.id === "school-zone");
+  const observedFor = (challenge) => {
+    const { snap, request } = decisionRequest(setupChallenge(map, challenge));
+    return JSON.parse(buildLlmPrompt(snap, request).messages[1].content).observed;
+  };
+  const zone = observedFor(school).speed_zone;
+  assert.equal(zone?.kind, "school");
+  assertFields(zone, { in_zone: true, limit: 8.3 });
+  assert.equal("speed_zone" in observedFor({ ...school, time: "night" }), false);
+});
 await test("the expected answer lists exactly the asked fields and offered ids", () => {
   assert.deepEqual(prompt.expect.candidate, Object.keys(request.questions.vector.criteria));
   assert.deepEqual(input.answer, prompt.expect);
@@ -146,8 +127,7 @@ await test("parsed answers become decisions; locally resolved questions keep the
     motion: { type: "choice", choice: "drive", probabilities: { drive: 1 }, confidence: 1, local: true },
   };
   const d = llmDecision({ candidate: "keep_lane_target", reason: "clear road" }, { local }, { source: "llm:mock" });
-  assert.equal(d.motion, "drive");
-  assert.equal(d.candidateId, "keep_lane_target");
+  assertFields(d, { motion: "drive", candidateId: "keep_lane_target" });
   assert.equal(d.answers.motion.local, true);
   assert.equal(d.answers.vector.choice, "keep_lane_target");
   assert.equal(d.meta.reason, "clear road");
@@ -181,9 +161,7 @@ await test("the brain posts the prompt with the endpoint name only and returns t
   assert.equal(calls[0].body.endpoint, "mock");
   assert.ok(!JSON.stringify(calls[0].body).includes("127.0.0.1:9"), "the browser never sends a URL");
   assert.equal(d.candidateId, preferred(prompt.expect));
-  assert.equal(d.meta.source, "llm:mock");
-  assert.equal(d.meta.live_call, true);
-  assert.equal(d.meta.input_tokens, 900);
+  assertFields(d.meta, { source: "llm:mock", live_call: true, input_tokens: 900 });
   assert.equal(brain.timeoutMs, 2750);
   assert.ok(brain.questionDriven);
 });
@@ -202,24 +180,30 @@ await test("an unusable reply throws with its spend and trace attached", async (
   );
 });
 
-// Through the autopilot: the same harness as Jev, with the fallback reason recorded.
-async function firstDecision(reply, configure = () => {}) {
-  serve(reply);
-  const ctx = setupChallenge(map, CHALLENGES[0], { brain: "llm:mock" });
-  configure(ctx.autopilot);
-  ctx.autopilot.step(1 / 60, 0);
-  await ctx.autopilot.firing;
-  return ctx;
-}
-await test("a valid answer executes the chosen eligible candidate and counts the live call", async () => {
-  const { autopilot, world } = await firstDecision(good);
+await test("a valid answer executes the model's own choice and counts the live call", async () => {
+  const rules = new RulesBrain().decideSync(snap, eligible);
+  const choice = eligible
+    .slice(1)
+    .find((c) => c.id !== rules.candidateId && c.law.kind === "lane" && c.law.vTarget > 0)?.id;
+  assert.ok(choice, "a drive option other than the first or Rules' choice");
+  const { autopilot, world } = await firstDecision((body) => {
+    const reply = good(body);
+    reply.answer.candidate = choice;
+    return reply;
+  });
   const d = autopilot.lastDecision;
   assert.equal(d.meta.source, "llm:mock");
-  assert.ok(d.candidates.find((c) => c.id === d.chosenId)?.eligible);
-  assert.equal(autopilot.totals.calls, 1);
-  assert.equal(autopilot.totals.tokens, 900);
+  assertFields(d, { motion: "drive", chosenId: choice });
+  assert.equal(autopilot.executing.candidate.id, choice);
+  assertFields(autopilot.totals, { calls: 1, tokens: 900 });
   assert.equal(world.violations.fallbacks, 0);
 });
+// A real Rules decision on the same approach includes any stop override.
+const challenge = CHALLENGES.find((c) => c.id === "amber-clear");
+const { autopilot: rules } = setupChallenge(map, challenge);
+rules.step(1 / 60, 0);
+const expected = rules.lastDecision;
+assert.notEqual(expected.chosenId, expected.candidates.find((c) => c.eligible).id);
 for (const [name, reply, configure, pattern] of [
   [
     "invalid output",
@@ -253,19 +237,19 @@ for (const [name, reply, configure, pattern] of [
   ],
 ]) {
   await test(`${name} falls back to Rules and records why`, async () => {
-    const { autopilot, world } = await firstDecision(reply, configure);
+    const { autopilot, world } = await firstDecision(reply, { challenge, configure });
     const d = autopilot.lastDecision;
     assert.equal(d.meta.source, "rules_fallback");
     assert.match(d.meta.error, pattern);
-    assert.ok(d.candidates.find((c) => c.id === d.chosenId)?.eligible);
+    assertFields(d, { motion: expected.motion, chosenId: expected.chosenId });
+    assert.equal(autopilot.executing.candidate.id, expected.chosenId);
     assert.equal(world.violations.fallbacks, 1);
     if (/invalid|malformed/.test(name)) {
       // the call happened: it counts its call, tokens and cost
       assert.equal(d.meta.input_tokens, 900);
       assert.equal(autopilot.totals.calls, 1);
       assert.ok(d.trace.request.messages);
-      assert.equal(autopilot.totals.tokens, 900);
-      assert.equal(autopilot.totals.cost, 0.0002);
+      assertFields(autopilot.totals, { tokens: 900, cost: 0.0002 });
     }
   });
 }
@@ -301,5 +285,4 @@ await test("the setup dialog's changes add, update and remove drivers, and the L
   assert.equal(llmBrainFor("llm:luna"), null);
   assert.ok(agentDefinitions().some((d) => d.id === "rules") && agentDefinitions().some((d) => d.id === "jev")); // built-ins stay
 });
-console.log(`${assertions} LLM agent checks passed.`);
 process.exit(0); // the runner's MessageChannel would otherwise keep Node alive

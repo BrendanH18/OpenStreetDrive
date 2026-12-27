@@ -1,21 +1,11 @@
-// Node 22: node --experimental-default-type=module scripts/test_k2_sim-brain_errors.mjs
-// Clear errors for bad inputs to the World and the decision cycle, raised before anything moves: placing
-// the car on a missing lane or at a distance that is not finite, a map with nowhere to start, an unknown
-// intersection's phase, and sensing, sampling, the decision state and the questions without what they need.
 import assert from "node:assert/strict";
+import { test } from "./named_checks.mjs";
 const { drive, map } = await import("./k2_sim_brain_fixture.mjs");
 const { World } = await import("../static/js/sim/world.js");
 const { MapData } = await import("../static/js/map/mapdata.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
-
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 test("placeOnLane refuses a missing lane or a distance that is not finite, leaving the car where it was", () => {
   const { world } = drive({ city: false });
@@ -91,5 +81,4 @@ test("sensing, sampling, the state and the questions say what they are missing",
   assert.ok(buildQuestions(snap, eligible).questions);
 });
 
-console.log(`${checks} error checks passed`);
 process.exit(0);

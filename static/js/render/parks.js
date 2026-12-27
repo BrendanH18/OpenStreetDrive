@@ -9,16 +9,19 @@
 // so placement draws on its own hashes and keeps clear of the trees, signs and buildings the
 // simulation knows about. The layer adds at most seven draws for a whole map.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
 import { sceneryFor } from "../map/scenery.js";
+import { area as signedArea, finiteRing, inside, polygonParts } from "../map/waters.js";
 import { FootprintIndex } from "./buildings.js";
 import { curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
 import { GeoBuilder, RibbonPath, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
+import { circleGrid } from "./spatial.js";
 import { concreteTexture, grassTexture, withMacroVariation } from "./textures.js";
 import { naturalLawn } from "./lawn.js";
-import { glowsAtNight, lighting } from "./atmosphere.js";
+import { addLanterns, lighting } from "./atmosphere.js";
 import { snowable } from "./weather.js";
 import { inWater, waterBodies, waterGeometry, waterMaterial } from "./water.js";
 
@@ -37,51 +40,27 @@ const PATH_M = 1.8;
 const SHORE_M = 2.4;
 const PATH_PARK_M2 = 5000; // a park this big gets a path along its long diagonal; four times this, both
 
-const signedArea = (ring) => {
-  let a = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
-  return a / 2;
-};
-const finite = (ring) =>
-  Array.isArray(ring) && ring.length >= 3 && ring.every((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]));
 const openRing = (ring) =>
   ring.length > 3 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1] ? ring.slice(0, -1) : ring;
-function inside(ring, x, y) {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i],
-      [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
 
 // The closed lawn and garden areas, each as { id, kind, outer, holes, area, rect }.
 export function parkAreas(map) {
   const out = [];
   for (const a of map?.parks ?? []) {
     if (!a?.closed || !(LAWN_KINDS.has(a.kind) || a.kind === "garden") || !Array.isArray(a.rings)) continue;
-    const rings = a.rings.filter(finite).map(openRing);
-    if (!rings.length) continue;
-    rings.sort((p, q) => Math.abs(signedArea(q)) - Math.abs(signedArea(p)));
-    const outer = rings[0];
-    const area = Math.abs(signedArea(outer)) - rings.slice(1).reduce((s, r) => s + Math.abs(signedArea(r)), 0);
-    if (!(area > 20)) continue;
-    out.push({
-      id: String(a.id),
-      kind: a.kind === "garden" ? "garden" : "lawn",
-      outer,
-      holes: rings.slice(1),
-      area,
-      rect: minRect(outer),
-    });
+    const rings = a.rings.filter(finiteRing).map(openRing);
+    for (const { id, outer, holes } of polygonParts(String(a.id), rings)) {
+      const area = Math.abs(signedArea(outer)) - holes.reduce((s, r) => s + Math.abs(signedArea(r)), 0);
+      if (!(area > 20)) continue;
+      out.push({ id, kind: a.kind === "garden" ? "garden" : "lawn", outer, holes, area, rect: minRect(outer) });
+    }
   }
   return out;
 }
 export const inPark = (park, x, y) => inside(park.outer, x, y) && !park.holes.some((h) => inside(h, x, y));
 
 // Fill a ring with holes into a builder, facing up.
-function fill(builder, outer, holes, uvScale, extras = null) {
+function fill(builder, outer, holes, uvScale) {
   const contour = outer.map(([x, y]) => new THREE.Vector2(x, y));
   const holeContours = holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
   const pts = [...outer, ...holes.flat()];
@@ -91,7 +70,6 @@ function fill(builder, outer, holes, uvScale, extras = null) {
   } catch {
     return;
   }
-  const ex = extras && [extras, extras, extras];
   for (const [i, j, k] of tris) {
     const [a, b, c] = [pts[i], pts[j], pts[k]].map(([x, y]) => [x, y, 0]);
     builder.tri(
@@ -101,7 +79,6 @@ function fill(builder, outer, holes, uvScale, extras = null) {
       [a, b, c].map((p) => [p[0] * uvScale, p[1] * uvScale]),
       null,
       [0, 0, 1],
-      ex,
     );
   }
 }
@@ -124,10 +101,7 @@ export function lawnMaterial() {
   const material = naturalLawn(
     new THREE.MeshStandardMaterial({ color: 0xe4f2d2, roughness: 0.93, vertexColors: true }),
   );
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "lawn-stripes", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -154,8 +128,7 @@ export function lawnMaterial() {
           diffuseColor.rgb *= 1.0 + 0.16 * sheen;
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `lawn-stripes-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
@@ -167,10 +140,7 @@ export function gardenMaterial() {
     new THREE.MeshStandardMaterial({ map: grassTexture(), color: 0xffffff, roughness: 0.9 }),
     "grass",
   );
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "garden-beds", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vBedXZ;")
       .replace(
@@ -198,8 +168,7 @@ export function gardenMaterial() {
           diffuseColor.rgb = mix( mulch, mix( leaves, bloom, flower ), plant );
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `garden-beds-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
@@ -222,18 +191,12 @@ function looseMaterial(color, surface, roughness, { puddles = false } = {}) {
           "#include <common>",
           `#include <common>
           uniform float pathWet;
-          varying vec2 vPathXZ;
-          float pathHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
-          float pathNoise( vec2 p ) {
-            vec2 i = floor( p ), f = fract( p );
-            f = f * f * ( 3.0 - 2.0 * f );
-            return mix( mix( pathHash( i ), pathHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( pathHash( i + vec2( 0.0, 1.0 ) ), pathHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-          }`,
+          varying vec2 vPathXZ;`,
         )
         .replace(
           "#include <map_fragment>",
           `#include <map_fragment>
-          float pathPuddle = pathWet * smoothstep( 0.6, 0.68, 0.7 * pathNoise( vPathXZ * 0.8 ) + 0.3 * pathNoise( vPathXZ * 3.1 + 2.0 ) );
+          float pathPuddle = pathWet * smoothstep( 0.6, 0.68, 0.7 * snowNoise( vPathXZ * 0.8 ) + 0.3 * snowNoise( vPathXZ * 3.1 + 2.0 ) );
           diffuseColor.rgb *= 1.0 - 0.45 * pathPuddle;`,
         )
         .replace(
@@ -246,29 +209,17 @@ function looseMaterial(color, surface, roughness, { puddles = false } = {}) {
   return snowable(withMacroVariation(material, 0.08, 0.3), surface);
 }
 
-// Is a point clear of solid scenery (trees, posts, buildings and their porches) by `r`?
+// Clearances from solid scenery for path points and the footprints of park fixtures.
 const clearances = new WeakMap();
 function clearance(map) {
   if (clearances.has(map)) return clearances.get(map);
-  const cell = 20,
-    grid = new Map();
-  const put = (x, y, r) => {
-    const k = `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
-    if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push([x, y, r]);
-  };
+  const { put, clear: circles } = circleGrid(20);
   const scenery = sceneryFor(map);
   for (const c of scenery.circles ?? [])
     if (Number.isFinite(c.x) && Number.isFinite(c.y)) put(c.x, c.y, c.radius ?? 0.3);
   const footprints = new FootprintIndex(buildingShapes(map).map((b) => b.pts));
-  const test = (x, y, r) => {
-    const gx = Math.floor(x / cell),
-      gy = Math.floor(y / cell);
-    for (let i = gx - 1; i <= gx + 1; i++)
-      for (let j = gy - 1; j <= gy + 1; j++)
-        for (const [cx, cy, cr] of grid.get(`${i},${j}`) ?? []) if (Math.hypot(x - cx, y - cy) < r + cr) return false;
-    return !footprints.near(x, y, r) && (map.roadDistance?.(x, y)?.distance ?? 99) > r + 2;
-  };
+  const ground = (x, y, r) => !footprints.near(x, y, r) && (map.roadDistance?.(x, y)?.distance ?? 99) > r + 2;
+  const test = { point: (x, y, r) => circles(x, y, r) && ground(x, y, r), circles, ground };
   clearances.set(map, test);
   return test;
 }
@@ -277,8 +228,7 @@ function clearance(map) {
 // of each diagonal that lie inside the park, out of buildings and water and around tree trunks.
 // Each is { pts: [[x, y], [x, y]], ux, uy } in sim meters.
 export function parkPaths(map, parks = parkAreas(map), water = waterBodies(map)) {
-  const clear = clearance(map);
-  const wet = (x, y) => water.some((w) => inside(w.outer, x, y));
+  const clear = clearance(map).point;
   const paths = [];
   for (const park of parks) {
     if (park.kind !== "lawn" || park.area < PATH_PARK_M2 || !park.rect) continue;
@@ -307,7 +257,7 @@ export function parkPaths(map, parks = parkAreas(map), water = waterBodies(map))
       for (let s = 0; s <= len; s += 1) {
         const x = p[0] + dx * s,
           y = p[1] + dy * s;
-        const ok = inPark(park, x, y) && !wet(x, y) && clear(x, y, PATH_M / 2 + 0.4);
+        const ok = inPark(park, x, y) && !inWater(water, x, y) && clear(x, y, PATH_M / 2 + 0.4);
         if (ok && !run) run = { from: s, to: s };
         else if (ok) run.to = s;
         else close();
@@ -323,7 +273,7 @@ export function parkPaths(map, parks = parkAreas(map), water = waterBodies(map))
 // lanterns, shifting along its path, else it is left out; `report` counts those.
 export const PATH_LAMP_M = 32;
 export function pathLamps(map, paths = parkPaths(map), report = null) {
-  const clear = clearance(map);
+  const clear = clearance(map).point;
   const spacing = curbSpacing(map);
   const out = [];
   for (const path of paths) {
@@ -352,7 +302,7 @@ export function pathLamps(map, paths = parkPaths(map), report = null) {
 
 // Benches every so often beside each path, facing it, each with a litter bin at one end on some.
 export function parkFurniture(map, paths = parkPaths(map)) {
-  const clear = clearance(map);
+  const clear = clearance(map).point;
   const out = [];
   for (const path of paths) {
     const [p, q] = path.pts;
@@ -387,7 +337,7 @@ function furnitureInto(b, f) {
   const { x, y, ux, uy } = f;
   const at = (a, c) => [x + ux * a - uy * c, y + uy * a + ux * c];
   if (f.kind === "bench") {
-    const back = f.back; // +1: the back is on the right of (ux, uy)
+    const back = -f.back; // at() measures left, while the path side is positive to the right
     for (const [c, z0] of [
       [-0.12, 0.42],
       [0.06, 0.42],
@@ -426,7 +376,7 @@ export function parkGrounds(
   water = waterBodies(map),
   paths = parkPaths(map, parks, water),
 ) {
-  const clear = clearance(map);
+  const { circles, ground } = clearance(map);
   // (beyond the map's extent the filler city stands on the grass)
   const [x0, y0, x1, y1] = map.extent ?? [-Infinity, -Infinity, Infinity, Infinity];
   const out = [];
@@ -440,23 +390,27 @@ export function parkGrounds(
   for (const park of parks) {
     if (park.kind !== "lawn" || !park.rect) continue;
     const { cx, cy, ux, uy, hl: parkL, hw: parkW } = park.rect;
+    const heading = Math.atan2(uy, ux);
     const own = [];
     GROUNDS.forEach((g, n) => {
       if (park.area < g.min) return;
       const { hl, hw } = g;
+      const halfLength = hl + GROUND_MARGIN_M,
+        halfWidth = hw + GROUND_MARGIN_M;
       const fits = (x, y) => {
-        // (a grid over its footprint, close enough to catch a tree standing on it)
+        if (!circles(x, y, 0.8, { center: [x, y], heading, halfLength, halfWidth })) return false;
+        // Sample the remaining clearances across the footprint and its margin.
         const na = Math.max(1, Math.ceil(hl / 2)),
           nc = Math.max(1, Math.ceil(hw / 2));
         for (let i = -na; i <= na; i++)
           for (let j = -nc; j <= nc; j++) {
-            const a = (i / na) * (hl + GROUND_MARGIN_M),
-              c = (j / nc) * (hw + GROUND_MARGIN_M);
+            const a = (i / na) * halfLength,
+              c = (j / nc) * halfWidth;
             const px = x + ux * a - uy * c,
               py = y + uy * a + ux * c;
             if (px < x0 || px > x1 || py < y0 || py > y1) return false;
             if (!inPark(park, px, py) || inWater(water, px, py)) return false;
-            if (!clear(px, py, 0.8) || !offPath(px, py, 0.4)) return false;
+            if (!ground(px, py, 0.8) || !offPath(px, py, 0.4)) return false;
           }
         return own.every((o) => Math.hypot(o.x - x, o.y - y) > Math.hypot(o.hl, o.hw) + Math.hypot(hl, hw) + 1);
       };
@@ -661,13 +615,12 @@ export function buildParks(map) {
   }
 
   const ground = (builder, material, layer, name) => {
-    if (builder.empty) return null;
+    if (builder.empty) return;
     const mesh = new THREE.Mesh(builder.toGeometry(), material);
     mesh.name = name;
     groundLayer(mesh, layer);
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
-    return mesh;
   };
   ground(lawn, lawnMaterial(), PARK_LAYER.lawn, "Park lawns");
   ground(garden, gardenMaterial(), PARK_LAYER.garden, "Garden beds");
@@ -694,18 +647,7 @@ export function buildParks(map) {
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }
-  if (!heads.empty) {
-    // the lanterns glow warm after dark
-    const glass = glowsAtNight(
-      new THREE.MeshStandardMaterial({ color: 0xf2ead8, emissive: 0xffd9a0, roughness: 0.3 }),
-      0,
-      2.2,
-    );
-    const mesh = new THREE.Mesh(heads.toGeometry(), glass);
-    mesh.name = "Park lanterns";
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
-  }
+  addLanterns(group, heads, "Park lanterns");
   group.userData.counts = {
     parks: parks.filter((p) => p.kind === "lawn").length,
     gardens: parks.filter((p) => p.kind === "garden").length,

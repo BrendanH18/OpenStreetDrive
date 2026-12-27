@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { near } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { cumulative } from "../static/js/map/mapdata.js";
 import * as bus from "../static/js/sim/bus.js";
@@ -53,82 +53,48 @@ const route = (y = 0) => [
   [200, y],
 ];
 
-test("reject bus signs outside the mapped edge", () => {
-  assert.equal(bus.busStopFront(mapOf(), "road", -5), null);
-  assert.equal(bus.busStopFront(mapOf(), "road", 201), null);
-  assert.equal(bus.busStopFront(mapOf(), "road", NaN), null);
+test("bus stops need a usable position and length and must clear the stop line", () => {
+  const road = mapOf();
+  for (const s of [-5, 201, NaN]) assert.equal(bus.busStopFront(road, "road", s), null);
+  for (const length of [-1, Infinity]) assert.equal(bus.busStopFront(road, "road", 40, length), null);
+  for (const edge of [{ cum: [] }, { control: { type: "yield" } }])
+    assert.equal(bus.busStopFront(mapOf({ ...street, ...edge }), "road", 40), 41);
+  const controlled = mapOf({ ...street, control: { s_line: 70 } });
+  assert.equal(bus.busStopFront(controlled, "road", 68.5), 69.5);
+  assert.equal(bus.busStopFront(controlled, "road", 68.51), null);
 });
 
-test("reject an invalid transit vehicle length at a stop", () => {
-  assert.equal(bus.busStopFront(mapOf(), "road", 40, -1), null);
-  assert.equal(bus.busStopFront(mapOf(), "road", 40, Infinity), null);
-});
-
-test("fall back to the street length when no cumulative length exists", () => {
-  assert.equal(bus.busStopFront(mapOf({ ...street, cum: [] }), "road", 40), 41);
-});
-
-test("ignore a non-stop control while placing a bus stop", () => {
-  assert.equal(bus.busStopFront(mapOf({ ...street, control: { type: "yield" } }), "road", 40), 41);
-});
-
-test("cut off transit stops half a metre before a stop line", () => {
-  const map = mapOf({ ...street, control: { s_line: 70 } });
-  assert.equal(bus.busStopFront(map, "road", 68.5), 69.5);
-  assert.equal(bus.busStopFront(map, "road", 68.51), null);
-});
-
-test("skip holes and incomplete runs while building parking exclusions", () => {
+test("cache parking exclusions for stops that can fit the whole coach", () => {
   const map = mapOf();
-  map.transit = {
-    routes: [null, { mode: "tram" }, { mode: "bus", runs: [null, {}, { stops: [null, { edge: "road", s: 40 }] }] }],
-  };
-  assert.equal(bus.busZones(map).get("road").length, 1);
-});
-
-test("cache the parking exclusions of a map", () => {
-  const map = mapOf();
+  const stops = [null, { edge: "road", s: 199 }, { edge: "road", s: 40 }];
+  map.transit = { routes: [null, { mode: "tram" }, { mode: "bus", runs: [null, {}, { stops }] }] };
   const zones = bus.busZones(map);
-  assert.equal(bus.busZones(map) === zones, true);
+  assert.deepEqual(zones.get("road"), [[41 - BUS.length - 10, 44]]);
+  assert.ok(bus.busZones(map) === zones);
 });
 
-test("exclude stops whose coach cannot fit behind the end of the street", () => {
-  const map = mapOf();
-  map.transit = { routes: [{ mode: "bus", runs: [{ stops: [{ edge: "road", s: 199 }] }] }] };
-  assert.equal(bus.busZones(map).size, 0);
+test("only a curb lane with valid geometry and bus width allows a shift", () => {
+  for (const edge of [
+    { lanes: 1 },
+    { ...street, lane_offsets: [NaN] },
+    { ...street, ring: true },
+    { ...street, lanes: 2 },
+  ])
+    assert.equal(bus.curbShift(edge, 0), 0);
+  for (const width of [-1, Infinity]) assert.equal(bus.curbShift(street, 0, width), 0);
 });
 
-test("cover the length of the coach and the two ends of its parking exclusion", () => {
-  const map = mapOf();
-  map.transit = { routes: [{ mode: "bus", runs: [{ stops: [{ edge: "road", s: 40 }] }] }] };
-  const [from, to] = bus.busZones(map).get("road")[0];
-  assert.equal(from, 41 - BUS.length - 10);
-  assert.equal(to, 44);
-});
-
-test("fall back to the lane centre for curb shifts with no geometry", () => {
-  assert.equal(bus.curbShift({ lanes: 1 }, 0), 0);
-  assert.equal(bus.curbShift({ ...street, lane_offsets: [NaN] }, 0), 0);
-});
-
-test("reject a nonpositive or infinite curb-shift vehicle width", () => {
-  assert.equal(bus.curbShift(street, 0, -1), 0);
-  assert.equal(bus.curbShift(street, 0, Infinity), 0);
-});
-
-test("keep buses in their lanes on roundabout rings and inner lanes", () => {
-  assert.equal(bus.curbShift({ ...street, ring: true }, 0), 0);
-  assert.equal(bus.curbShift({ ...street, lanes: 2 }, 0), 0);
-});
-
-test("reject non-finite headings and normalize large ones without an unbounded loop", () => {
+test("whole turns preserve the bus gap and yield decision, even for large headings", () => {
   const coach = busAt();
   assert.equal(bus.busRelation(actor(20, 0, Infinity), coach), null);
-  assert.equal(bus.busRelation(actor(20, 0, 2 ** 55 * (2 * Math.PI)), coach)?.inLane, true);
-});
-
-test("a one-revolution heading difference still goes the bus's way", () => {
-  assert.equal(bus.busRelation(actor(20, 0, 2 * Math.PI), busAt()).inLane, true);
+  for (const turns of [0, 1, 2 ** 55]) {
+    const driver = actor(45, 0, turns * (2 * Math.PI));
+    const relation = bus.busRelation(driver, coach);
+    assert.equal(relation.inLane, true);
+    near(relation.behind_m, 5 - BUS.rearOverhang - (CAR.length - CAR.rearOverhang));
+    assert.equal(relation.beside, true);
+    assert.equal(bus.busYield(driver, coach), null);
+  }
 });
 
 test("default the transit width and unstarted curb shift for an authored relation", () => {
@@ -153,22 +119,15 @@ test("use the observer's vehicle length to measure the front-to-rear gap", () =>
   assert.ok(Math.abs(bus.busRelation(driver, coach).behind_m - (25 - BUS.rearOverhang)) < 1e-9);
 });
 
-test("do not grant a bus right of way from an invalid speed limit", () => {
-  assert.equal(bus.busHasRightOfWay(busAt({ limit: null })), false);
-  assert.equal(bus.busHasRightOfWay(busAt({ limit: -5 })), false);
-});
-
-test("include a bus at the configured speed-limit tolerance and exclude one beyond it", () => {
+test("a bus has right of way up to the inclusive speed limit", () => {
+  for (const limit of [null, -5, bus.BUS_YIELD_LIMIT_MPS + 0.001])
+    assert.equal(bus.busHasRightOfWay(busAt({ limit })), false);
   assert.equal(bus.busHasRightOfWay(busAt({ limit: bus.BUS_YIELD_LIMIT_MPS })), true);
-  assert.equal(bus.busHasRightOfWay(busAt({ limit: bus.BUS_YIELD_LIMIT_MPS + 0.001 })), false);
 });
 
-test("reject a bus pullout without finite signal time and road limit", () => {
+test("missing signal time, road limit or driver speed blocks a pullout", () => {
   assert.equal(bus.busMayPullOut(busAt({ t: NaN }), []), false);
   assert.equal(bus.busMayPullOut(busAt({ limit: Infinity }), []), false);
-});
-
-test("wait for a driver in the target lane whose speed is unknown", () => {
   assert.equal(bus.busMayPullOut(busAt(), [null, actor(20, 0, 0, NaN)]), false);
 });
 
@@ -220,10 +179,12 @@ test("project the school-bus rear end for following drivers and front end for on
   const east = school.schoolBusHold(route(), [0, 200], 12, coach);
   const west = school.schoolBusHold(route().reverse(), [0, 200], 100, coach);
   assert.equal(east.relation, "behind");
-  assert.ok(Math.abs(east.gap_m - (coach.x - SCHOOL_BUS.rearOverhang - 12)) < 1e-9);
-  assert.equal(east.gap_m - east.stop_m, school.BEHIND_M);
+  near(east.gap_m, coach.x - SCHOOL_BUS.rearOverhang - 12);
+  near(east.gap_m - east.stop_m, 5);
   assert.equal(west.relation, "oncoming");
-  assert.equal(Math.round(west.gap_m - west.stop_m), school.ONCOMING_M);
+  const front = coach.x + SCHOOL_BUS.length - SCHOOL_BUS.rearOverhang;
+  near(west.gap_m, 200 - front - 100);
+  near(west.gap_m - west.stop_m, 10);
 });
 
 test("return the same school-bus approach on a straight path and in the audit frame", () => {
@@ -235,17 +196,12 @@ test("return the same school-bus approach on a straight path and in the audit fr
   assert.ok(Math.abs(hold.gap_m - relation.ahead_m) < 1e-9);
 });
 
-test("ignore school buses across a perpendicular path", () => {
-  assert.equal(school.schoolBusHold(route(), [0, 200], 0, { ...coach, psi: Math.PI / 2 }), null);
-});
-
-test("apply the school-bus sideways cutoff at the near end", () => {
-  assert.equal(school.schoolBusHold(route(school.SIDE_M), [0, 200], 0, coach)?.relation, "behind");
-  assert.equal(school.schoolBusHold(route(school.SIDE_M + 0.01), [0, 200], 0, coach), null);
-});
-
-test("disregard the school bus once the observer's nose has passed its near end", () => {
-  assert.equal(school.schoolBusHold(route(), [0, 200], 60, coach), null);
+test("hold only for an aligned school bus still ahead within the sideways cutoff", () => {
+  const hold = (offset, front = 0, bus = coach) => school.schoolBusHold(route(offset), [0, 200], front, bus);
+  assert.equal(hold(0, 0, { ...coach, psi: Math.PI / 2 }), null);
+  assert.equal(hold(school.SIDE_M)?.relation, "behind");
+  assert.equal(hold(school.SIDE_M + 0.01), null);
+  assert.equal(hold(0, 60), null);
 });
 
 test("do not accept a route that revisits the school bus after already passing it", () => {
@@ -321,26 +277,17 @@ test("stop behind the streetcar's doors in the curb lane and its rear in its own
   assert.ok(Math.abs(curb.stop_m - same.stop_m - tram.DOOR_M) < 1e-9);
 });
 
-test("exclude the outside lane too far left of the streetcar", () => {
+test("the adjacent lane stays held from the streetcar's tail to its rear doors", () => {
+  const tail = streetcar.x - STREETCAR.rearOverhang;
+  const hold = (front) => tram.streetcarHold(route(-3.2), [0, 200], front, streetcar);
   assert.equal(tram.streetcarHold(route(3.2), [0, 200], 12, streetcar), null);
+  assert.ok(hold(tail).stop_m < 0);
+  assert.equal(hold(tail + 0.1)?.beside, true);
+  assert.equal(hold(tail + tram.DOOR_M + 0.1), null);
 });
 
-test("carry the adjacent-lane hold past the tail until reaching the rear doors", () => {
-  const tail = streetcar.x - STREETCAR.rearOverhang;
-  assert.equal(tram.streetcarHold(route(-3.2), [0, 200], tail + 0.1, streetcar)?.beside, true);
-  assert.equal(tram.streetcarHold(route(-3.2), [0, 200], tail + tram.DOOR_M + 0.1, streetcar), null);
-});
-
-test("continue the streetcar hold just beyond its target while short of the doors", () => {
-  const tail = streetcar.x - STREETCAR.rearOverhang;
-  assert.ok(tram.streetcarHold(route(-3.2), [0, 200], tail, streetcar).stop_m < 0);
-});
-
-test("ignore a streetcar outside the lookahead", () => {
+test("streetcar holds need a valid path within the lookahead", () => {
   assert.equal(tram.streetcarHold(route(), [0, 200], 12, streetcar, 10), null);
-});
-
-test("reject misaligned path distances in a streetcar hold", () => {
   assert.equal(tram.streetcarHold(route(), [0], 12, streetcar), null);
   assert.equal(tram.streetcarHold(route(), [0, Infinity], 12, streetcar), null);
 });

@@ -11,15 +11,19 @@
 // comparison; --resume skips the repeats already saved complete, so an interrupted study continues
 // instead of paying again. --dry-run prints the commands without driving.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { format } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isHeldoutRun } from "../static/js/bench/heldout.js";
-import { isMain, parseOptions, readJson, wholeNumber } from "./cli_tools.mjs";
-import { appendText, describeReport, loadReports, writeJsonReport } from "./run_groups.mjs";
+import { driverKind } from "../static/js/brain/recording.js";
+import { completeBenchmark } from "./bench_baseline.mjs";
+import { checkFiles, isMain, parseOptions, readJson, runCliSync, showHelp, wholeNumber } from "./cli_tools.mjs";
+import { appendText, loadReports, writeJsonReport } from "./run_groups.mjs";
+import { runCost } from "./run_manifest.mjs";
 import { repeatSpread, spreadIssues, spreadMarkdown, spreadText } from "./run_spread.mjs";
 
 const RUNNER = fileURLToPath(new URL("./bench_node.mjs", import.meta.url));
+const MAX_REPEATS = 20;
 // Options the wrapper owns or that do not make a repeatable suite run.
 export const RESERVED = Object.freeze([
   "json",
@@ -53,14 +57,14 @@ export function reservedOptions(forwarded) {
   ].map((name) => `--${name}`);
 }
 
-const repeatCost = (report) => report.results.reduce((sum, result) => sum + (Number(result.cost_usd) || 0), 0);
-export const repeatFile = (dir, index) => join(dir, `repeat-${index}.json`);
+// Keep ".." after a symlink intact even when the study directory has yet to be created.
+export const repeatFile = (dir, index) => format({ dir, base: `repeat-${index}.json` });
 
 // Whether `file` already holds a complete saved run (for --resume).
 export function completeRepeat(file) {
   if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
   try {
-    return describeReport(readJson(file), file).stopped === null;
+    return completeBenchmark(readJson(file));
   } catch {
     return false;
   }
@@ -68,7 +72,7 @@ export function completeRepeat(file) {
 
 // The bench_node.mjs options a directory's repeats were driven with, beside them (and not named .json,
 // so that the directory still reads as a set of reports).
-export const optionsFile = (dir) => join(dir, "repeat-options.txt");
+export const optionsFile = (dir) => format({ dir, base: "repeat-options.txt" });
 
 // Refuse to mix two studies in one directory, before anything is driven or paid for.
 function requireSameStudy(dir, plan, forwarded, resume) {
@@ -112,11 +116,13 @@ export function repeatPlan({ repeats, dir, forwarded = [], resume = false }) {
 
 const USAGE = [
   "Usage: node --experimental-default-type=module scripts/bench_repeat.mjs --repeats N --dir DIRECTORY [options] -- [bench_node options]",
-  "  --repeats <N>          how many times to drive the suite (2 to 20)",
+  `  --repeats <N>          how many times to drive the suite (2 to ${MAX_REPEATS})`,
   "  --dir <directory>      where each repeat's report goes (repeat-1.json, repeat-2.json, ...); created if absent",
   "  --resume               skip the repeats already saved complete in the directory",
   "  --until-varied         stop as soon as a drive's verdict has varied between the repeats so far",
-  "  --max-cost <usd>       start no repeat that would take the repeats' total cost past this, at their mean so far",
+  "  --max-cost <usd>       forecast the total using the mean of all completed repeats in the directory",
+  "                         the first paid repeat needs a positive allowance and has no estimate",
+  "                         use the server spend limit for a hard cap",
   "  --dry-run              print the commands and stop",
   "  --markdown             print the spread as Markdown",
   "  --json <path|->        save the spread as jev-run-spread/1 (- for stdout, .gz to compress)",
@@ -138,24 +144,28 @@ export function main(argv, { spawn = spawnSync, out = (text) => process.stdout.w
     ["repeats", "dir", "max-cost", "max-score-range", "json", "summary"],
     ["resume", "until-varied", "dry-run", "markdown", "check"],
   );
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const { args } = parsed;
   if (args.repeats === undefined || !args.dir)
     throw new Error("Give --repeats N and --dir DIRECTORY. Use --help for usage.");
   if (args.markdown && args.json === "-") throw new Error("Choose either --markdown or --json - for stdout.");
-  const repeats = wholeNumber("repeats", args.repeats, 0, { min: 2, max: 20 });
+  const repeats = wholeNumber("repeats", args.repeats, 0, { min: 2, max: MAX_REPEATS });
   let maxScoreRange = null;
   if (args["max-score-range"] !== undefined) {
     if (!/^\d+(?:\.\d+)?$/.test(args["max-score-range"]))
       throw new Error("--max-score-range needs a number of points.");
     maxScoreRange = Number(args["max-score-range"]);
   }
-  if (args["max-cost"] !== undefined && !/^\d+(?:\.\d+)?$/.test(args["max-cost"]))
+  const maxCost = args["max-cost"] === undefined ? null : Number(args["max-cost"]);
+  if (maxCost !== null && (!/^\d+(?:\.\d+)?$/.test(args["max-cost"]) || !Number.isFinite(maxCost)))
     throw new Error("--max-cost needs an amount in US dollars.");
-  const plan = repeatPlan({ repeats, dir: args.dir, forwarded, resume: Boolean(args.resume) });
+  const dir = statSync(args.dir, { throwIfNoEntry: false }) ? realpathSync.native(args.dir) : args.dir;
+  // A shorter resume still owns every study file and owes the cost of all completed repeats.
+  const study = repeatPlan({ repeats: MAX_REPEATS, dir, forwarded, resume: Boolean(args.resume) });
+  const plan = study.slice(0, repeats);
+  const paid = driverKind(forwardedValue(forwarded, "brain"));
+  const budgeted = maxCost !== null && plan.some((step) => !step.skip);
+  if (budgeted && maxCost === 0 && paid) throw new Error("--max-cost must be positive to start a paid repeat.");
   if (args["dry-run"]) {
     for (const step of plan)
       out(
@@ -163,31 +173,52 @@ export function main(argv, { spawn = spawnSync, out = (text) => process.stdout.w
       );
     return 0;
   }
-  mkdirSync(args.dir, { recursive: true });
-  writeFileSync(optionsFile(args.dir), `${JSON.stringify(forwarded)}\n`);
-  const files = [];
+  mkdirSync(dir, { recursive: true });
+  checkFiles(
+    {},
+    {
+      "repeat-options": optionsFile(dir),
+      ...Object.fromEntries(study.map((step) => [`repeat-${step.index}`, step.file])),
+      json: args.json === "-" ? undefined : args.json,
+      summary: args.summary,
+    },
+  );
+  const completed = new Map();
+  let spentMicros = 0;
+  let counted = 0;
+  const include = (step) => {
+    const [entry] = loadReports([step.file]);
+    if (step.index <= repeats) completed.set(step.index, entry);
+    if (!budgeted) return;
+    const { results, summary, manifest } = entry.report;
+    const totals = [summary, manifest].filter((row) => row?.cost_usd != null);
+    if (paid && !totals.length && results.some((result) => result.cost_usd == null))
+      throw new Error(`${step.file} lacks a complete cost for --max-cost.`);
+    // A saved total can include costs absent from individual drives. Never charge both.
+    const cost = Math.max(runCost(results), ...totals.map((row) => runCost([row])));
+    spentMicros += Math.round(cost * 1e6);
+    counted++;
+  };
+  for (const step of study) if (step.skip && (budgeted || step.index <= repeats)) include(step);
+  const spreadSoFar = () => repeatSpread(plan.map((step) => completed.get(step.index)).filter(Boolean));
+  writeFileSync(optionsFile(dir), `${JSON.stringify(forwarded)}\n`);
   for (const step of plan) {
-    if (
-      args["until-varied"] &&
-      files.length > 1 &&
-      spreadIssues(repeatSpread(loadReports(files)), { check: true }).length
-    ) {
-      console.error(`[repeat ${step.index}/${repeats}] not needed: a verdict has already varied`);
-      break;
-    }
-    if (args["max-cost"] !== undefined && files.length && !step.skip) {
-      const spent = files.reduce((sum, file) => sum + repeatCost(readJson(file)), 0);
-      if (spent + spent / files.length > Number(args["max-cost"])) {
-        console.error(
-          `[repeat ${step.index}/${repeats}] not started: ${files.length} cost $${spent.toFixed(2)} and --max-cost is $${args["max-cost"]}`,
-        );
-        break;
-      }
-    }
-    files.push(step.file);
     if (step.skip) {
       console.error(`[repeat ${step.index}/${repeats}] already complete: ${step.file}`);
       continue;
+    }
+    if (args["until-varied"] && completed.size > 1 && spreadSoFar().drives.varied) {
+      console.error(`[repeat ${step.index}/${repeats}] not needed: a verdict has already varied`);
+      break;
+    }
+    // Compare the mean projection in one division, without adding floating-point dollar amounts.
+    const projected = spentMicros * (counted + 1);
+    if (!Number.isSafeInteger(projected)) throw new Error("Projected repeat cost exceeds the supported range.");
+    if (counted && projected / (counted * 1e6) > maxCost) {
+      const message = `[repeat ${step.index}/${repeats}] not started: ${counted} cost $${(spentMicros / 1e6).toFixed(2)} and --max-cost is $${args["max-cost"]}`;
+      if (!completed.size) throw new Error(message);
+      console.error(message);
+      break;
     }
     console.error(`[repeat ${step.index}/${repeats}] driving into ${step.file}`);
     // (the runner's own lines go to stderr, so stdout carries the spread alone)
@@ -198,8 +229,9 @@ export function main(argv, { spawn = spawnSync, out = (text) => process.stdout.w
         `Repeat ${step.index} ended with status ${run.status ?? run.signal}: the spread needs every repeat.`,
       );
     if (!completeRepeat(step.file)) throw new Error(`Repeat ${step.index} left no complete report at ${step.file}.`);
+    include(step);
   }
-  const spread = repeatSpread(loadReports(files));
+  const spread = spreadSoFar();
   if (args.json) writeJsonReport(args.json, spread);
   if (args.summary) appendText(args.summary, spreadMarkdown(spread));
   if (args.json !== "-") out(args.markdown ? spreadMarkdown(spread) : spreadText(spread));
@@ -208,11 +240,4 @@ export function main(argv, { spawn = spawnSync, out = (text) => process.stdout.w
   return issues.length ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

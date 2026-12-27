@@ -13,9 +13,8 @@
 // the runs compare (identical, or different without --check), 1 with --check and any difference,
 // 2 when the inputs cannot be compared (unreadable, different kinds, or other run conditions without
 // --any-conditions).
-import { fstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, matchesGlob } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { statSync } from "node:fs";
+import { basename, matchesGlob } from "node:path";
 import { isHeldoutRun } from "../static/js/bench/heldout.js";
 import {
   meanScoreDelta,
@@ -32,10 +31,14 @@ import {
   jsonDifferences,
   parseOptions,
   readJson,
+  readStdin,
+  reportPaths,
+  showHelp,
+  splitCli,
   wholeNumber,
   writeArtifact,
 } from "./cli_tools.mjs";
-import { appendSummary, markdownCell } from "./run_summary.mjs";
+import { appendSummary, hasScoreMeasurements, markdownCell } from "./run_summary.mjs";
 
 export const COMPARISON_FORMAT = "jev-run-comparison/1";
 // Wall-clock measurements: they vary from run to run on the same tree.
@@ -43,7 +46,7 @@ export const TIMING_FIELDS = ["wall_ms", "latency_p50_ms", "latency_p95_ms"];
 // Config keys that say when, where or by which build a run was made, not what was driven.
 const PROVENANCE_CONFIG = ["engine", "started_at", "completed", "stopped", "map_label"];
 const ARENA_PROVENANCE = ["engine", "stopped"];
-const ARENA_DRIVE_CONDITIONS = ["map", "pack", "seed", "version", "weather", "time", "car"];
+export const ARENA_DRIVE_CONDITIONS = ["map", "pack", "seed", "version", "weather", "time", "car"];
 const record = (value) => value && typeof value === "object" && !Array.isArray(value);
 
 // "bench" (a seeded suite: results keyed by `id`, with a config), "arena" (challenges and road tests:
@@ -109,7 +112,16 @@ export function runConditions(report, kind = reportKind(report)) {
     };
   }
   const summary = { ...report.summary };
-  for (const key of [...ARENA_PROVENANCE, "drives", "passed", "cost_usd", "flagged_choices", "planned", "next"])
+  for (const key of [
+    ...ARENA_PROVENANCE,
+    "drives",
+    "passed",
+    "cost_usd",
+    "additional_attempt_cost_usd",
+    "flagged_choices",
+    "planned",
+    "next",
+  ])
     delete summary[key];
   return {
     ...summary,
@@ -127,6 +139,16 @@ function comparableSummary(report, kind) {
 
 const sameValue = (a, b) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
 const knownVerdict = (row) => (typeof row.pass === "boolean" && !row.stopped ? row.pass : null);
+export const changedArenaConditions = (before, after) =>
+  ARENA_DRIVE_CONDITIONS.filter((name) => !sameValue(before[name], after[name]));
+
+// A reordered benchmark can also set "only". Check the original roster when it is available.
+function partialSelection(report, rows) {
+  const suite = report.manifest?.suite;
+  const generated = suite?.generated_ids;
+  if (!Array.isArray(generated)) return suite?.only === true;
+  return generated.length !== rows.size || generated.some((id) => !rows.has(id));
+}
 
 // Whether the drives whose verdict changed (`flips`) lean one way by more than chance: the sign test on
 // the newly failing against the newly passing. Null when no verdict changed.
@@ -157,6 +179,8 @@ export function compareReports(
   const withScores = scoreDeltas && !heldout;
   const originalBefore = indexedResults(before, key, "before", heldout);
   const originalAfter = indexedResults(after, key, "after", heldout);
+  const prefiltered =
+    withScores && (partialSelection(before, originalBefore) || partialSelection(after, originalAfter));
   const selected = Boolean(only || match || exclude);
   if (heldout && selected) throw new Error("Held-out runs require a whole-run comparison.");
   const keep = (id) =>
@@ -192,6 +216,7 @@ export function compareReports(
     .sort()
     .map((name) => ({ field: name, before: sa[name] ?? null, after: sb[name] ?? null }));
   const drive_conditions = [];
+  const scorePairs = [];
   let matchedVerdicts = 0;
   const drives = [...driven].map(([id, result]) => {
     const old = saved.get(id);
@@ -200,7 +225,7 @@ export function compareReports(
     const beforeVerdict = knownVerdict(old);
     if (beforeVerdict !== null && afterVerdict !== null) matchedVerdicts++;
     if (kind === "arena") {
-      const changed = ARENA_DRIVE_CONDITIONS.filter((name) => !sameValue(old[name], result[name]));
+      const changed = changedArenaConditions(old, result);
       if (changed.length) {
         drive_conditions.push({
           id,
@@ -216,8 +241,11 @@ export function compareReports(
         limit,
       },
     );
+    const scored =
+      withScores && !old.stopped && !result.stopped && hasScoreMeasurements(old) && hasScoreMeasurements(result);
+    if (scored) scorePairs.push([old, result]);
     const scoreDelta =
-      withScores && differences.length ? { ...scoreDeltaParts(old, result), text: scoreDeltaText(old, result) } : null;
+      scored && differences.length ? { ...scoreDeltaParts(old, result), text: scoreDeltaText(old, result) } : null;
     return {
       id,
       status: differences.length ? "changed" : "same",
@@ -232,13 +260,7 @@ export function compareReports(
   const flips = drives.filter((drive) => drive.verdict);
   const labels = { before: before.suite_version ?? null, after: after.suite_version ?? null };
   const stopped = { before: stopReason(before), after: stopReason(after) };
-  const scoreChange = withScores
-    ? meanScoreDelta(
-        [...driven]
-          .filter(([id, result]) => saved.has(id) && !result.stopped && !saved.get(id).stopped)
-          .map(([id, result]) => [saved.get(id), result]),
-      )
-    : null;
+  const scoreChange = meanScoreDelta(scorePairs);
   return {
     format: COMPARISON_FORMAT,
     kind,
@@ -258,6 +280,7 @@ export function compareReports(
     },
     verdict_pairs: matchedVerdicts,
     ...(missing_declared ? { missing_declared } : {}),
+    ...(prefiltered ? { prefiltered } : {}),
     ...(filtered_out ? { filtered_out } : {}),
     ...(stopped.before || stopped.after
       ? { stopped: heldout ? { before: Boolean(stopped.before), after: Boolean(stopped.after) } : stopped }
@@ -274,23 +297,27 @@ export function compareReports(
     newly_passing: heldout
       ? []
       : flips.filter(({ verdict }) => verdict.before === false && verdict.after === true).map(({ id }) => id),
-    ...(scoreChange ? { score_change: scoreChange, verdict_change: verdictChange(flips) } : {}),
+    ...(scoreChange ? { score_change: scoreChange } : {}),
+    ...(withScores && matchedVerdicts ? { verdict_change: verdictChange(flips) } : {}),
     identical: !conditions.length && !drive_conditions.length && !summary.length && count("same") === drives.length,
     drives: heldout ? [] : drives,
   };
 }
 
-// The reports under a directory (by file name), or the one file given.
-function reportFiles(directory) {
-  return readdirSync(directory)
-    .filter((name) => /\.json(?:\.gz)?$/.test(name) && statSync(join(directory, name)).isFile())
-    .sort();
+// Keep the paths we listed for both the comparison and the output checks, including unpaired files.
+function reportsByName(directory) {
+  const files = reportPaths(directory).filter((file) => statSync(file).isFile());
+  return new Map(files.map((file) => [basename(file), file]));
+}
+
+export function pairReports(beforeDir, afterDir) {
+  return pairFiles(reportsByName(beforeDir), reportsByName(afterDir));
 }
 
 // Prefer exact file names, then pair their plain/gzip counterparts.
-export function pairReports(beforeDir, afterDir) {
-  const a = reportFiles(beforeDir);
-  const b = new Set(reportFiles(afterDir));
+function pairFiles(before, after) {
+  const a = [...before.keys()];
+  const b = new Set(after.keys());
   const names = new Map(a.filter((name) => b.delete(name)).map((name) => [name, name]));
   for (const name of a) {
     if (names.has(name)) continue;
@@ -300,7 +327,7 @@ export function pairReports(beforeDir, afterDir) {
   return {
     pairs: a
       .filter((name) => names.has(name))
-      .map((name) => ({ name, before: join(beforeDir, name), after: join(afterDir, names.get(name)) })),
+      .map((name) => ({ name, before: before.get(name), after: after.get(names.get(name)) })),
     only_before: a.filter((name) => !names.has(name)),
     only_after: [...b],
   };
@@ -431,23 +458,8 @@ const USAGE = [
 const VALUED = ["ignore", "fields", "only", "match", "exclude", "limit", "json", "summary", "fail-on-score-drop"];
 const SWITCHES = ["markdown", "summary-only", "score-deltas", "check", "check-regressions", "any-conditions"];
 
-// Options anywhere among the paths; an option's value is never a path.
 export function splitArguments(argv) {
-  const options = [];
-  const paths = [];
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (token === "--") {
-      paths.push(...argv.slice(i + 1));
-      break;
-    }
-    if (token === "-h" || token.startsWith("--")) {
-      options.push(token);
-      const next = argv[i + 1];
-      if (VALUED.includes(token.slice(2)) && next && next !== "-h" && !next.startsWith("--")) options.push(argv[++i]);
-    } else paths.push(token);
-  }
-  return { options, paths };
+  return splitCli(argv, VALUED, (next) => next !== "" && next !== "-h");
 }
 
 function finiteNumbers(key, value) {
@@ -457,14 +469,7 @@ function finiteNumbers(key, value) {
 }
 
 function readReport(file) {
-  if (file !== "-") return readJson(file, { reviver: finiteNumbers });
-  try {
-    const bytes = readFileSync(0);
-    const json = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(json), finiteNumbers);
-  } catch (error) {
-    throw new Error(`Cannot read stdin: ${error.message}`, { cause: error });
-  }
+  return file === "-" ? readStdin(finiteNumbers) : readJson(file, { reviver: finiteNumbers });
 }
 
 function comparisonStatus(rows, unpaired, args, selectors) {
@@ -494,10 +499,16 @@ function comparisonStatus(rows, unpaired, args, selectors) {
     if (
       unpaired.length ||
       comparisons.some(
-        (c) => c.heldout || c.stopped || c.missing_declared || c.filtered_out || c.score_change?.drives !== shown(c),
+        (c) =>
+          c.heldout ||
+          c.stopped ||
+          c.missing_declared ||
+          c.prefiltered ||
+          c.filtered_out ||
+          c.score_change?.drives !== shown(c),
       )
     )
-      throw new Error("--fail-on-score-drop requires every drive of two complete, tuned runs.");
+      throw new Error("--fail-on-score-drop requires every drive of two complete, tuned runs to have a score.");
     const dropped = rows.filter((row) => row.comparison.score_change?.exact_max_drop > limit + 1e-9);
     for (const row of dropped)
       console.error(
@@ -511,10 +522,7 @@ function comparisonStatus(rows, unpaired, args, selectors) {
 function compareCommand(argv) {
   const { options, paths } = splitArguments(argv);
   const parsed = parseOptions(options, VALUED, SWITCHES);
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const { args } = parsed;
   if (paths.length !== 2) throw new Error("Give two reports or two directories: BEFORE AFTER. Use --help for usage.");
   if (paths.every((path) => path === "-")) throw new Error("Only one report can come from stdin.");
@@ -540,15 +548,12 @@ function compareCommand(argv) {
     throw new Error("Give two report files or two directories, not one of each.");
   let pairs, unpaired, inputs;
   if (dirs[0]) {
-    const found = pairReports(paths[0], paths[1]);
+    const [before, after] = paths.map(reportsByName);
+    const found = pairFiles(before, after);
     pairs = found.pairs;
     unpaired = [...found.only_before.map((n) => `${n} (before)`), ...found.only_after.map((n) => `${n} (after)`)];
     if (!pairs.length) throw new Error(`No report in ${paths[0]} has a namesake in ${paths[1]}.`);
-    inputs = [
-      ...pairs.flatMap(({ before, after }) => [before, after]),
-      ...found.only_before.map((name) => join(paths[0], name)),
-      ...found.only_after.map((name) => join(paths[1], name)),
-    ];
+    inputs = [...before.values(), ...after.values()];
   } else {
     pairs = [{ name: paths[1] === "-" ? "stdin" : basename(paths[1]), before: paths[0], after: paths[1] }];
     unpaired = [];
@@ -556,18 +561,8 @@ function compareCommand(argv) {
   }
   const outputs = { json: args.json === "-" ? undefined : args.json, summary: args.summary };
   if (outputs.json || outputs.summary) {
-    checkFiles({}, outputs);
+    checkFiles({}, outputs, { stdin: paths.includes("-") });
     for (const input of inputs) checkFiles({ input }, outputs);
-    if (paths.includes("-")) {
-      const input = fstatSync(0);
-      if (input.isFile()) {
-        for (const [name, path] of Object.entries(outputs)) {
-          const output = path && statSync(path, { throwIfNoEntry: false });
-          if (output && input.dev === output.dev && input.ino === output.ino)
-            throw new Error(`--${name} and stdin need different files.`);
-        }
-      }
-    }
   }
   const rows = pairs.map(({ name, before, after }) => {
     try {

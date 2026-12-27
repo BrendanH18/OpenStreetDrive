@@ -306,10 +306,8 @@ LLM = Pillar(
     reserved=_reserved_llm_name,
     default_fields=("max_tokens", "extra_body", "token_field", "system_role", "temperature"),
 )
-
-
-def providers_public(settings: Settings) -> List[dict]:
-    return LLM.providers_public(settings)
+providers_public = LLM.providers_public
+custom_key_env = LLM.custom_key_env
 
 
 def public(settings: Settings, registry: LlmRegistry) -> dict:
@@ -322,10 +320,6 @@ def slug(model: str) -> str:
     tail = model.rsplit("/", 1)[-1].lower()
     name = re.sub(r"[^a-z0-9_-]+", "-", tail).strip("-_")[:32].strip("-_")
     return name if re.match(r"^[a-z0-9]", name) else ""
-
-
-def custom_key_env(name: str) -> str:
-    return LLM.custom_key_env(name)
 
 
 def _free_name(entries: list, name: str, model: str, base_url: str) -> str:
@@ -691,6 +685,8 @@ def save_endpoint(pillar: Pillar, settings: Settings, registry, body: dict) -> d
             for field in ("price_per_mtok_input", "price_per_mtok_output"):
                 if body.get(field) in (None, "") and (field in body or not same_model):
                     raw.pop(field, None)
+            if not same_model or raw.get("price_per_mtok_input") is None:
+                raw.pop("price_per_mtok_cached_input", None)
         for field in pillar.default_fields:
             if field not in p:
                 continue
@@ -754,7 +750,7 @@ def remove_endpoint(pillar: Pillar, settings: Settings, registry, body: dict) ->
         ):
             try:
                 envfile.forget_key(settings.env_file.parent, settings.env_file.name, var=key_env)
-            except (OSError, UnicodeError) as err:
+            except (envfile.EnvFileError, OSError, UnicodeError) as err:
                 registry.reload()
                 raise SetupError("Endpoint removed, but its private key could not be removed from .env.") from err
         registry.reload()

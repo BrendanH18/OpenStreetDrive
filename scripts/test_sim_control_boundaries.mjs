@@ -1,17 +1,16 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { BUS, HERITAGE_STREETCAR, Vehicle } from "../static/js/sim/vehicle.js";
-globalThis.document = { querySelector: () => null };
-const S = await import("../static/js/sim/signals.js");
-const { Outages, darkControl } = await import("../static/js/sim/outage.js");
-const { controlAt } = await import("../static/js/sim/features/index.js");
-const { flashControl, flashMain, setNightFlash } = await import("../static/js/sim/night-flash.js");
-const { approachTo } = await import("../static/js/sim/priority.js");
-const { busLaneActive, legalBusLane, reservedLane, routeBusLane } = await import("../static/js/sim/bus-lanes.js");
-const { BUS_SIGNAL_S, busMayPullOut, busRelation } = await import("../static/js/sim/bus.js");
-const { isEmergencyVehicle } = await import("../static/js/sim/emergency.js");
-const { approach, trainAt, trainSpan, trainState } = await import("../static/js/sim/rail.js");
-const { ringBusy, ringJoining } = await import("../static/js/sim/roundabout.js");
+import * as S from "../static/js/sim/signals.js";
+import { Outages, darkControl } from "../static/js/sim/outage.js";
+import { controlAt } from "../static/js/sim/features/index.js";
+import { flashControl, flashMain, setNightFlash } from "../static/js/sim/night-flash.js";
+import { approachTo } from "../static/js/sim/priority.js";
+import { busLaneActive, legalBusLane, reservedLane, routeBusLane } from "../static/js/sim/bus-lanes.js";
+import { BUS_SIGNAL_S, busMayPullOut, busRelation } from "../static/js/sim/bus.js";
+import { isEmergencyVehicle } from "../static/js/sim/emergency.js";
+import { approach, trainAt, trainSpan, trainState } from "../static/js/sim/rail.js";
+import { ringBusy, ringJoining } from "../static/js/sim/roundabout.js";
 
 const signal = (options = {}) => ({
   id: "signal",
@@ -114,9 +113,7 @@ test("Keep a zero or non-finite physics tick from counting as stop time", () => 
   const memory = new S.StopMemory();
   const ctl = stop("one");
   for (const dt of [0, Infinity, NaN, -1]) memory.update(ctl, 1, 0, dt);
-  assert.equal(memory.state, "approaching");
-  assert.equal(memory.stoppedFor, 0);
-  assert.equal(memory.stops, 0);
+  assertFields(memory, { state: "approaching", stoppedFor: 0, stops: 0 });
   assert.equal(memory.update(ctl, 1, 0, 0.7), "completed");
 });
 
@@ -134,8 +131,7 @@ test("Discard a completed stop after changing from a stop sign to a different si
   const memory = new S.StopMemory();
   memory.update(stop("one"), 1, 0, 0.7);
   assert.equal(memory.update(control(), 1, 0, 0.1), "stopped");
-  assert.equal(memory.completed, false);
-  assert.equal(memory.controlId, "signal");
+  assertFields(memory, { completed: false, controlId: "signal" });
 });
 
 test("Preserve distinct outage stop identities when approaches share a source control object", () => {
@@ -174,8 +170,7 @@ test("Return a flashing side street to its two-way stop after power is restored"
   assert.equal(world.outages.since("signal"), 10);
   world.outages.restore("signal");
   const restored = controlAt(world, ctl, "side");
-  assert.equal(restored.night_flash, true);
-  assert.equal(restored.all_way, false);
+  assertFields(restored, { night_flash: true, all_way: false });
   assert.equal(world.outages.since("signal"), null);
 });
 
@@ -183,10 +178,13 @@ test("Find an approach when a grouped signal includes a vertex with its own junc
   const inter = signal({ vertices: ["signal", "far"] });
   const world = flashWorld(inter);
   const v = new Vehicle();
-  v.path = { s: 0, edges: [{ id: "side", to: "signal", sStart: 0, sEnd: 30 }] };
-  const result = approachTo(world.map, v, "signal");
-  assert.equal(result.edge, "side");
-  assert.equal(result.to_node_m, 30 - (v.spec.length - v.spec.rearOverhang));
+  for (const to of inter.vertices) {
+    v.path = { s: 0, edges: [{ id: "side", to, sStart: 0, sEnd: 30 }] };
+    assert.deepEqual(approachTo(world.map, v, "signal"), { edge: "side", to_node_m: 26.4 });
+  }
+  world.map.edges.set("unlisted", { cls: "residential" });
+  v.path.edges[0].id = "unlisted";
+  assert.equal(approachTo(world.map, v, "signal"), null);
 });
 
 test("Skip turn and route geometry work on roads without reserved bus lanes", () => {

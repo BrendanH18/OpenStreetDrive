@@ -28,8 +28,8 @@ export function speedIn(mps, units = "kmh") {
   return Number.isFinite(mps) ? Math.abs(mps) * speedFactor(units) : null;
 }
 
-// The whole figure the cluster shows, held until the speed moves 0.7 of a unit past it (as
-// guidance.js's steadyKmh does for km/h, which this matches exactly for "kmh").
+// Hold the cluster's figure until the speed moves 0.7 of a unit past it, so a car holding
+// 49.5 km/h does not flicker between 49 and 50.
 export function steadySpeed(mps, shown = null, units = "kmh") {
   const value = speedIn(mps, units);
   if (value === null) return null;

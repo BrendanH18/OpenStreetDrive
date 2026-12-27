@@ -99,7 +99,43 @@ export function h(tag, attrs = {}, ...children) {
   }
   return node;
 }
+
+export function svgNode(tag, attrs = {}, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  if (children.length) node.append(...children);
+  return node;
+}
+
+export function actionButton(label, onclick, options = "chip-button") {
+  const attrs = typeof options === "string" ? { class: options } : options;
+  return h("button", { type: "button", ...attrs, onclick }, label);
+}
+export function selectInput(attrs, choices, value) {
+  const select = h(
+    "select",
+    attrs,
+    choices.map(([id, label]) => h("option", { value: String(id) }, label)),
+  );
+  if (value !== undefined) select.value = String(value);
+  return select;
+}
+export function tableHead(labels) {
+  return h(
+    "thead",
+    {},
+    h(
+      "tr",
+      {},
+      labels.map((label) => h("th", { scope: "col" }, label)),
+    ),
+  );
+}
 export const $ = (sel, root = document) => root.querySelector(sel);
+export const setText = (node, value) => {
+  const text = String(value);
+  if (node && node.textContent !== text) node.textContent = text;
+};
 
 export function percentile(values, p) {
   if (!values.length) return null;
@@ -130,11 +166,7 @@ export function rng(seed) {
   random.setState = (value) => {
     a = value >>> 0;
   };
-  random.clone = () => {
-    const next = rng(0);
-    next.setState(a);
-    return next;
-  };
+  random.clone = () => rng(a);
   return random;
 }
 

@@ -2,9 +2,6 @@
 // insights, Settings > City life, the garage, the display choices, help, the minimap's new
 // controls and the loading meter. The page markup runs in a detached root, as in ui-tests.js, so the
 // live HUD is untouched. Run on /tests, or: await import('/tests/k2-hud-ui-tests.js').then(m => m.runK2HudTests())
-import { Hud } from "../js/ui/hud.js";
-import { Insights } from "../js/ui/insights.js";
-import { HUD_DEFAULTS, createStore } from "../js/ui/hud-layout.js";
 import { FEATURE_GROUPS } from "../js/ui/feature-groups.js";
 import { GaragePage } from "../js/ui/garage-page.js";
 import { VEHICLE_MODELS, getVehicleModel } from "../js/sim/vehicle-models.js";
@@ -13,41 +10,22 @@ import { Minimap } from "../js/render/minimap.js";
 import { MAP_PALETTE } from "../js/render/street-map.js";
 import { cumulative } from "../js/map/mapdata.js";
 import { bindMapPicker } from "../js/ui/map-picker.js";
-
-const memoryStorage = () => {
-  const map = new Map();
-  return {
-    map,
-    getItem: (key) => (map.has(key) ? map.get(key) : null),
-    setItem: (key, value) => map.set(key, String(value)),
-    removeItem: (key) => map.delete(key),
-  };
-};
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+import { tick } from "./storage-fixtures.js";
+import { captureCopy, localListeners, overrideProperty, withTestHud } from "./ui-tests.js";
 
 export async function runK2HudTests() {
   const results = [];
   const check = (name, ok, detail = "") => results.push({ name: `K2 HUD: ${name}`, ok: !!ok, detail });
   try {
-    await runChecks(check);
+    await withTestHud((fixture) => runChecks(check, fixture));
   } catch (error) {
     check("the checks ran to the end", false, String(error?.stack || error));
   }
   return results;
 }
 
-async function runChecks(check) {
-  const html = await fetch("/").then((r) => r.text());
-  const page = new DOMParser().parseFromString(html, "text/html");
-  const root = document.createElement("div");
-  root.append(page.querySelector("#hud"));
-  const storage = memoryStorage();
-  const layout = createStore(HUD_DEFAULTS);
+async function runChecks(check, { root, storage, hud, insights, $ }) {
   const htmlRoot = document.documentElement;
-  const lookBefore = ["data-hud-scale", "data-hud-surface", "data-hud-theme"].map((n) => [n, htmlRoot.getAttribute(n)]);
-  const hud = new Hud(root, { layout, storage });
-  const insights = new Insights(root, layout, { storage });
-  const $ = (id) => root.querySelector(`#${id}`);
   const base = {
     ego: { v: 10, psi: 0 },
     road: { limit: 13.9, name: "Test Road" },
@@ -77,18 +55,30 @@ async function runChecks(check) {
     "just over the limit stays amber",
     hud.el.cluster.classList.contains("speeding") && !hud.el.cluster.classList.contains("well-over"),
   );
-  update({ road: { limit: 8.33 } });
+  const reduced = { road: { limit: 8.33 } };
+  update(reduced);
   check(
     "a new limit pulses the sign and shows the old one",
-    $("limit-was").textContent === "was 50" &&
+    $("limit").textContent === "30" &&
+      $("limit-was").textContent === "was 50" &&
       !$("limit-was").hidden &&
       $("limit-sign").classList.contains("limit-changed"),
   );
-  update({ road: { limit: 8.33 } }, 5000);
+  hud.setUnits("mph");
+  update(reduced, 3999);
   check(
-    "the old limit leaves after a few seconds",
+    "switching to mph updates both limits during the original pulse",
+    $("limit").textContent === "20" &&
+      $("limit-was").textContent === "was 30" &&
+      !$("limit-was").hidden &&
+      $("limit-sign").classList.contains("limit-changed"),
+  );
+  update(reduced, 1);
+  check(
+    "the pulse still ends four seconds after the limit changed",
     $("limit-was").hidden && !$("limit-sign").classList.contains("limit-changed"),
   );
+  hud.setUnits("kmh");
   update({ road: null });
   check("an unknown limit says so on the sign", $("limit-sign").title === "No posted speed limit is known here");
   update({ autopilot: true, target: 13.9 });
@@ -209,6 +199,7 @@ async function runChecks(check) {
   // Notices
   clearTimeout(hud.badgeTimer);
   hud.el.badge.hidden = true;
+  hud.noticeTime = () => 5;
   hud.badge("Collision", "alert");
   hud.badge("Weather: rain");
   check(
@@ -217,7 +208,7 @@ async function runChecks(check) {
   );
   hud.badge("Collision", "alert");
   check("a repeat counts up instead of restarting", hud.el.badge.textContent === "Collision ×2");
-  hud.expireBadge();
+  hud.expireBadge(true);
   check(
     "the waiting notice shows when the alert ends",
     !hud.el.badge.hidden && hud.el.badge.textContent === "Weather: rain",
@@ -235,17 +226,22 @@ async function runChecks(check) {
     held && hud.badgeTimer !== null && !hud.el.badge.hidden,
   );
   hud.expireBadge(true);
-  const hidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
-  Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-  hud.badge("Signal ahead");
-  hud.expireBadge();
-  const kept = !hud.el.badge.hidden;
-  Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
-  document.dispatchEvent(new Event("visibilitychange"));
-  delete document.hidden;
-  if (hidden) Object.defineProperty(Document.prototype, "hidden", hidden);
-  check("a notice that runs out in a hidden tab waits for the tab", kept && !hud.el.badge.hidden && !hud.badgeResume);
-  hud.expireBadge(true);
+  let hidden = true;
+  const restoreVisibility = overrideProperty(document, "hidden", { get: () => hidden });
+  try {
+    const events = new EventTarget();
+    hud.badge("Signal ahead");
+    const timer = hud.badgeTimer;
+    localListeners(events, () => hud.expireBadge());
+    const kept = !hud.el.badge.hidden && !!hud.badgeResume;
+    hidden = false;
+    events.dispatchEvent(new Event("visibilitychange"));
+    const resumed = !hud.el.badge.hidden && !hud.badgeResume && hud.badgeTimer !== timer;
+    hud.expireBadge();
+    check("hidden expiry waits for a fresh timer in the visible tab", kept && resumed && hud.el.badge.hidden);
+  } finally {
+    restoreVisibility();
+  }
   const level = $("notice-level");
   level.value = "important";
   level.dispatchEvent(new Event("change"));
@@ -287,12 +283,16 @@ async function runChecks(check) {
   check("the log colours alerts", rows[0].classList.contains("alert"));
   check("Copy is offered while the log has notices", !$("notice-log-copy").disabled);
   hud.setSettingsSubtitle("Test world · seed 7");
-  $("notice-log-copy").click();
-  const copiedLines = String(hud.lastCopiedLog).split("\n");
+  const copyLog = () => $("notice-log-copy").click();
+  const copiedLines = (await captureCopy(copyLog)).split("\n");
   check(
     "the copied log names the world first, then its rows oldest first",
-    copiedLines[0] === "Notices · Test world · seed 7" &&
+    $("notice-log-copy").textContent === "Copied" &&
+      copiedLines[0] === "Notices · Test world · seed 7" &&
       copiedLines.length === hud.noticeLog.entries.length + 1 &&
+      copiedLines[1] === "0:05  Collision" &&
+      copiedLines[2] === "0:05  Weather: rain" &&
+      copiedLines[3] === "0:05  Collision" &&
       copiedLines.at(-1).endsWith("Ran a red light"),
     copiedLines.slice(0, 2).join(" | "),
   );
@@ -300,12 +300,20 @@ async function runChecks(check) {
   alertsOnly.checked = true;
   alertsOnly.dispatchEvent(new Event("change"));
   const alertRows = [...$("notice-log").children];
+  const attempted = await captureCopy(copyLog, true);
   check(
     "Alerts only lists just the alerts, and is remembered",
     alertRows.length > 0 &&
       alertRows.length < rows.length &&
       alertRows.every((row) => row.classList.contains("alert")) &&
       storage.getItem("jev-fsd-ui-notice-log-alerts") === "true",
+  );
+  check(
+    "a rejected Copy reports the block and attempted only the alert rows",
+    $("notice-log-copy").textContent === "Blocked" &&
+      attempted.split("\n").length === alertRows.length + 1 &&
+      attempted.includes("Kerb strike ×2") &&
+      !attempted.includes("Weather: rain"),
   );
   alertsOnly.checked = false;
   alertsOnly.dispatchEvent(new Event("change"));
@@ -362,38 +370,64 @@ async function runChecks(check) {
   );
   const filter = $("feature-switches-filter");
   const boxes = () => [...root.querySelectorAll("[data-feature-flag]")];
+  const all = $("feature-switches-all");
+  const none = $("feature-switches-none");
+  const undo = $("feature-switches-reset");
   filter.value = "puddle";
   filter.dispatchEvent(new Event("input"));
+  const onChange = hud.city.onChange;
+  const changes = [];
+  hud.city.onChange = (count) => {
+    changes.push(count);
+    onChange(count);
+  };
+  hud.initFeatureSwitches(new URLSearchParams("buses=0"));
+  const before = new Map(boxes().map((box) => [box, box.checked]));
   const shown = boxes().filter((box) => !box.parentElement.hidden);
   check(
     "the filter shows only matching switches and hides empty groups",
-    shown.length > 0 &&
+    shown.some((box) => box.dataset.featureFlag === "puddles") &&
       shown.every((box) => /puddle/i.test(box.parentElement.dataset.switch)) &&
       root.querySelector('[data-feature-group="vehicles"]').hidden,
   );
   check(
-    "with a filter, the bulk buttons act on the shown switches",
-    $("feature-switches-none").textContent === "Shown off",
-  );
-  check(
-    "the count line says how many switches the filter shows",
-    hud.featureCount.textContent.includes(` · ${shown.length} shown`),
+    "a filtered redraw reports once with the visible count and matching bulk buttons",
+    changes.join() === "0" &&
+      hud.featureCount.textContent === `${before.size - 1} of ${before.size} enabled · ${shown.length} shown` &&
+      all.textContent === "Shown on" &&
+      all.disabled &&
+      none.textContent === "Shown off" &&
+      !none.disabled &&
+      undo.disabled,
     hud.featureCount.textContent,
   );
   check(
     "each switch's tooltip names its link flag",
     shown.every((box) => box.parentElement.title === `Link flag: ?${box.dataset.featureFlag}=0 turns this off`),
   );
-  $("feature-switches-none").click();
-  const changedCount = boxes().filter((box) => box.checked !== box.defaultChecked).length;
+  none.click();
   check(
     "Shown off turns off only the filtered switches",
-    changedCount === shown.filter((b) => b.defaultChecked).length,
+    boxes().every((box) => box.checked === (shown.includes(box) ? false : before.get(box))) &&
+      !all.disabled &&
+      none.disabled &&
+      !undo.disabled,
   );
   check(
     "switches waiting to apply are marked, and so is the City life tab",
     shown.every((box) => box.parentElement.classList.contains("changed") === (box.checked !== box.defaultChecked)) &&
       $("settings-tab-features").dataset.pending === "true",
+  );
+  undo.click();
+  hud.city.onChange = onChange;
+  check(
+    "Undo restores the running drive under the filter and clears the pending mark",
+    changes.join() === `0,${shown.length},0` &&
+      boxes().every((box) => box.checked === before.get(box)) &&
+      $("settings-tab-features").dataset.pending === "false" &&
+      undo.disabled &&
+      all.disabled &&
+      !none.disabled,
   );
   filter.value = "zzzz";
   filter.dispatchEvent(new Event("input"));
@@ -407,14 +441,6 @@ async function runChecks(check) {
       $("feature-switches-no-match").hidden &&
       $("feature-switches-all").textContent === "All on",
   );
-  $("feature-switches-reset").click();
-  check(
-    "Undo changes returns the switches to the running drive",
-    boxes().every((box) => box.checked === box.defaultChecked) &&
-      $("settings-tab-features").dataset.pending === "false" &&
-      $("feature-switches-reset").disabled,
-  );
-
   const preset = (id) => root.querySelector(`[data-city-preset="${id}"]`);
   preset("quiet").click();
   const quiet = boxes().filter((box) => box.checked);
@@ -430,7 +456,31 @@ async function runChecks(check) {
   quiet[0].checked = false;
   quiet[0].dispatchEvent(new Event("change", { bubbles: true })); // (a click on a detached page sends none)
   check("a switch of one's own leaves the preset", preset("quiet").getAttribute("aria-pressed") === "false");
-  $("feature-switches-reset").click();
+  hud.toggleSettings(true);
+  const offer = root.querySelector(".city-offer");
+  const world = (weather, time) => {
+    $("settings-tab-world").click();
+    $("weather").choices.el.querySelector(`[data-value="${weather}"]`).click();
+    hud.chooseTime(time);
+    $("settings-tab-features").click();
+  };
+  world("dry", "night");
+  for (const [id, weather, time] of [
+    ["winter", "snow", "night"],
+    ["school", "dry", "08:15"],
+  ]) {
+    preset(id).click();
+    const offered = !offer.hidden && offer.dataset.preset === id;
+    world(weather, time);
+    const matched = offer.hidden;
+    world("dry", "night");
+    check(
+      `the ${id} offer follows changes on the World page in both directions`,
+      offered && matched && !offer.hidden && offer.dataset.preset === id,
+    );
+  }
+  undo.click();
+  hud.toggleSettings(false);
 
   // Garage (without a renderer, as where there is no 3D: the cars are drawings)
   const driven = { model: getVehicleModel("sedan"), paint: "1f5fd6" };
@@ -500,12 +550,15 @@ async function runChecks(check) {
     "Settings names the running world under its title",
     $("settings-subtitle").textContent.trim() === "Practice grid · seed 7 · 16 traffic cars",
   );
-  const copied = await hud.copyDriveLink("http://127.0.0.1/?seed=7");
-  check(
-    "Copy drive link reports what happened",
-    $("copy-drive-link-status").textContent ===
-      (copied ? "Link copied" : "Copying is blocked here; copy the address bar instead"),
-  );
+  for (const blocked of [false, true]) {
+    const copied = await captureCopy(() => $("copy-drive-link").click(), blocked);
+    check(
+      blocked ? "a blocked drive link copy points to the address bar" : "Copy drive link writes the current address",
+      copied === location.href &&
+        $("copy-drive-link-status").textContent ===
+          (blocked ? "Copying is blocked here; copy the address bar instead" : "Link copied"),
+    );
+  }
   const theme = $("hud-theme");
   theme.value = "light";
   theme.dispatchEvent(new Event("change"));
@@ -524,9 +577,6 @@ async function runChecks(check) {
       htmlRoot.getAttribute("data-hud-scale") === "standard" &&
       theme.value === "dark",
   );
-  for (const [name, value] of lookBefore)
-    value === null ? htmlRoot.removeAttribute(name) : htmlRoot.setAttribute(name, value);
-
   // Help
   const fresh = $("keys-toggle").classList.contains("fresh");
   hud.toggleKeys(true);

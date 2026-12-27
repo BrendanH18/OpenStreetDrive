@@ -1,34 +1,23 @@
-// The second compound drive (ROADMAP 9.3; lab/challenges/first-snow.js): listed apart from the
-// challenges and the road tests, so the numbered suites are as they were; one deterministic drive on
-// packed snow through its three situations in order; Rules and the cautious agent on both tracks; a
-// driver who only eases off for the person on the crossover cannot stop in time on snow and leaves it
-// before the far curb; what two saved arena runs of it take; and the saved model case.
-//   node --experimental-default-type=module scripts/test_compound_first_snow.mjs [--write-snapshot]
+// Keep First snow outside the numbered challenge and road-test suites (ROADMAP 9.3).
+// node --experimental-default-type=module scripts/test_compound_first_snow.mjs [--write-snapshot]
 import assert from "node:assert/strict";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
+import { testAsync as test } from "./named_checks.mjs";
 const { load } = await import("./drive_lab_maps.mjs");
 const { CHALLENGES, COMPOUND_DRIVES, challengeById, challengeScenario } = await import(
   "../static/js/lab/challenges.js"
 );
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { EVALUATION_SCHEMA, validateEvaluation } = await import("../static/js/lab/history.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
-const { failures } = await import("../static/js/bench/metrics.js");
+const { paddle } = await import("../static/js/sim/work-zone.js");
+const { checkBudget, checkHistory, checkTracks, forcedChoice } = await import("./compound_checks.mjs");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
-const { questionBudget } = await import("../static/js/brain/introspect.js");
 const { activeSuite } = await import("./canonical_suite.mjs");
 const drive = await import("../static/js/lab/challenges/first-snow.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 const lesson = drive.challenge,
   map = load(lesson.map),
   DT = 1 / 60;
@@ -89,16 +78,32 @@ const results = {},
 for (const brain of ["rules", "cautious"])
   for (const track of ["guarded", "open"]) {
     const key = `${brain}:${track}`;
+    const entered = new Set(),
+      passed = new Set();
     results[key] = await evaluateChallenge(map, lesson, {
       brain,
       track,
-      onStep: ({ world, fleet }) => {
-        const c = world.challenge.compound;
-        stages[key] = {
-          ...c.stage,
-          zoneCars: c.zone.zoneCarIds.length,
-          zoneCarsLeft: c.zone.zoneCarIds.filter((id) => fleet.vehicles.some((v) => v.id === id)).length,
-        };
+      onStep: ({ world }) => {
+        const { stage, zone } = world.challenge.compound;
+        if (!zone.triggered) return;
+        const s = (stages[key] ??= { stage, cars: zone.zoneCarIds.length });
+        if (s.firstSlow !== undefined) return;
+        const z = world.workZones.zones.find((w) => w.id === zone.workZoneId);
+        const shown = paddle(z, "closed");
+        if (shown === "slow") {
+          s.firstSlow = world.t;
+          return;
+        }
+        assert.equal(shown, "stop", key);
+        s.stop ??= world.t;
+        if (zone.released) s.release ??= world.t;
+        if (z.phase === "clear") s.clear ??= world.t;
+        for (const { v, side, body } of world.workZones.movers(z)) {
+          if (side !== "open" || !zone.zoneCarIds.includes(v.id)) continue;
+          if (body.lo > z.d0 && body.hi < z.d1) entered.add(v.id);
+          if (entered.has(v.id) && body.hi <= z.d0) passed.add(v.id);
+        }
+        s.passed = passed.size;
       },
     });
     const r = results[key];
@@ -108,9 +113,30 @@ for (const brain of ["rules", "cautious"])
   }
 
 await test("the three situations come in order: the far curb, then the flagger's STOP, then SLOW", () => {
+  assert.equal(Object.keys(stages).length, 4);
   for (const [key, s] of Object.entries(stages)) {
-    assert.equal(s.crossed > 0 && s.crossed < s.zone && s.zone < s.slow, true, `${key}: ${JSON.stringify(s)}`);
-    assert.equal(s.zoneCars, 3, key);
+    const { crossed, zone, slow } = s.stage;
+    assert.ok(crossed > 0 && crossed < zone && zone <= s.stop && s.stop < s.release, key);
+    assert.ok(s.release <= s.clear && s.clear < s.firstSlow, `${key}: ${JSON.stringify(s)}`);
+    assert.equal(s.cars, 3, key);
+    assert.equal(s.passed, s.cars, `${key}: oncoming cars through the one lane before SLOW`);
+    assert.equal(slow, s.firstSlow, key);
+  }
+});
+
+await test("neither a timeout nor a missing work zone counts as SLOW", () => {
+  for (const missing of [false, true]) {
+    const { world, fleet, autopilot } = setupChallenge(map, lesson);
+    const { zone, stage } = world.challenge.compound;
+    world.placeOnLane(map.lane("e238", 0), drive.ZONE_A - 20);
+    drive.step(world, fleet);
+    assert.ok(zone.triggered && !zone.released);
+    if (missing) world.workZones.zones.length = 0;
+    else world.t += 40;
+    drive.step(world, fleet);
+    assert.equal(zone.released, true);
+    assert.equal(stage.slow, undefined);
+    autopilot.setEnabled(false);
   }
 });
 
@@ -128,79 +154,30 @@ await test("Rules and the cautious agent complete it cleanly, with a hazard even
   }
 });
 
-await test("the built-in drivers drive the open track exactly as the guarded one", () => {
-  const strip = ({ track, flagged_choices, flagged_by_check, decisions_trace, wall_ms, report, ...rest }) => rest;
-  for (const brain of ["rules", "cautious"]) {
-    assert.equal(
-      JSON.stringify(strip(results[`${brain}:open`])),
-      JSON.stringify(strip(results[`${brain}:guarded`])),
-      brain,
-    );
-    assert.equal(results[`${brain}:open`].flagged_choices, 0, brain);
-  }
-});
+await checkTracks(test, results);
 
-// A driver who drives as Rules does, but takes `id` whenever it is on offer from `from` to `to` seconds
-// into the drive: the forced choice of scripts/driver_latitude.mjs.
-async function forced(id, from, to) {
-  const ctx = setupChallenge(map, lesson, { brain: "rules" }),
-    { world, autopilot } = ctx,
-    start = world.t;
-  const rules = autopilot.brains.rules,
-    original = rules.decideSync.bind(rules);
-  let taken = 0,
-    arrived = false;
-  rules.decideSync = (snap, eligible) => {
-    const r = original(snap, eligible),
-      t = world.t - start;
-    if (t >= from && t < to && eligible.some((c) => c.id === id) && r.candidateId !== id) {
-      taken++;
-      Object.assign(r, { motion: "drive", candidateId: id });
-    }
-    return r;
-  };
-  autopilot.onEvent = (e) => {
-    if (e.type === "arrived") arrived = true;
-  };
-  while (world.t - start < lesson.limit_s && autopilot.enabled) {
-    stepWorld(ctx, DT, world.t * 1000);
-    if (autopilot.firing) await autopilot.firing;
-  }
-  const { red_lights_run, stop_signs_run, ...rest } = world.violations;
-  return { taken, failed: failures({ ...rest, arrived, red_lights: red_lights_run, stop_signs: stop_signs_run }) };
-}
-
-await test("a driver who only eases off for the person on the crossover cannot stop on snow, and goes early", async () => {
-  // (an ordinary manoeuvre the safety filter offers, slowing to three quarters of the target speed for
-  // three seconds instead of stopping: the latitude the drive keeps)
+await test("holding speed while steering left goes early on snow, easing off leaves room to stop", async () => {
+  const forced = forcedChoice.bind(null, map, lesson);
+  // Both manoeuvres are offered on the guarded track. Only the first crosses the occupied hold line.
+  const holding = await forced("left_0.5_hold", 6, 9);
+  assert.equal(holding.taken > 0, true);
+  assert.equal(holding.early, "x2317854682");
+  assert.deepEqual(holding.failed, [EARLY]);
   const easing = await forced("keep_lane_cautious", 7, 10);
   assert.equal(easing.taken > 0, true);
-  assert.deepEqual(easing.failed, [EARLY]);
+  assert.equal(easing.early, null);
+  assert.deepEqual(easing.failed, []);
   // (the same driver with nothing forced is Rules, and passes)
-  assert.deepEqual((await forced("keep_lane_cautious", 0, 0)).failed, []);
+  const control = await forced("keep_lane_cautious", 0, 0);
+  assert.equal(control.taken, 0);
+  assert.deepEqual(control.failed, []);
 });
 
-// (two saved runs with Rules and the cautious agent, counted as UTF-16, as lab/history.js does)
-const saved = [results["rules:guarded"], results["cautious:guarded"]];
-const run = {
-  schema: EVALUATION_SCHEMA,
-  challenge_version: 2,
-  created_at: "2026-12-10T00:00:00Z",
-  status: "complete",
-  results: saved,
-};
-const bytes = JSON.stringify([run, run]).length * 2;
-await test("its results survive being saved, and two saved runs stay a small part of the history budget", () => {
-  assert.equal(validateEvaluation(JSON.parse(JSON.stringify(run))).results.length, 2);
-  assert.equal(bytes < 0.05 * 9 * 1024 * 1024, true, String(bytes));
-});
-console.log(
-  `Compound drive history: ${bytes} bytes, ${((bytes / (9 * 1024 * 1024)) * 100).toFixed(1)}% of the 9 MB cap for "${lesson.id}" with two drivers, twice`,
-);
+await checkHistory(test, results, lesson, "2026-12-10");
 
 // The saved model case (`uv run scripts/verify_jev.py data/snapshots/first_snow.json`): the decision
 // seven seconds in, on snow, with the person still on the crossover in the car's lane, from the
-// production pipeline. Not yet checked live.
+// production pipeline.
 const snapshotUrl = new URL("../data/snapshots/first_snow.json", import.meta.url);
 async function modelCase() {
   const ctx = setupChallenge(map, lesson, { brain: "rules" }),
@@ -241,35 +218,30 @@ await test("the model case is the crossover on snow, with the person still in th
   assert.equal(built.state.pedestrian?.in_path && built.state.pedestrian?.yield, true);
   assert.deepEqual(built.expect.vector_in, ["stop_for_pedestrian"]);
   assert.equal(Object.hasOwn(built.questions.vector.criteria, "keep_lane_cautious"), true);
+  const { vector, motion } = built.questions;
+  for (const id of ["stop_for_pedestrian", "change_right_hold", "change_right_slow"])
+    assert.equal(Object.hasOwn(vector.criteria, id), true, id);
+  for (const question of [motion, vector]) {
+    assert.match(question.instructions, /Stop 2 m short.*stop_for_pedestrian.*far curb/);
+    assert.match(question.instructions, /Complete any required stop or yield first\. Then choose a `change_right_\*`/);
+    assert.match(question.instructions, /within 138 m/);
+  }
+  const stop = built.state.candidates.find((c) => c.id === "stop_for_pedestrian");
+  assert.ok(stop.end_speed > 0);
+  const end = vector.criteria.stop_for_pedestrian.match(/ends ([\d.]+) m short of the crosswalk at ([\d.]+) m\/s/);
+  assert.ok(end);
+  assert.equal(Number(end[2]), stop.end_speed);
+  assert.ok(Math.abs(Number(end[1]) + stop.progress_m - built.state.pedestrian.crossing_m) < 0.16);
 });
 
 if (process.argv.includes("--write-snapshot")) {
   fs.writeFileSync(snapshotUrl, `${JSON.stringify(built, null, 2)}\n`);
   console.log(`wrote ${snapshotUrl.pathname}`);
 }
-await test("the saved model case is that decision, under the cost ceilings", () => {
+await test("the saved crossover decision matches and its instructions fit the per-question budget", () => {
   const saved = JSON.parse(fs.readFileSync(snapshotUrl, "utf8"));
   assert.equal(JSON.stringify(saved), JSON.stringify(built), "rewrite it with --write-snapshot");
-  // (each question's instructions stay under the 4,000-character target, the measure AGENTS.md,
-  // jev/decide.py and scripts/admission_evidence.mjs use: brain/introspect.js questionBudget)
-  const budget = questionBudget(saved.questions);
-  const sizes = budget.questions.map((q) => `${q.id} ${q.chars}`).join(", ");
-  assert.equal(
-    budget.questions.every((q) => !q.overTarget),
-    true,
-    `question instructions: ${sizes}`,
-  );
-  // (all the questions as sent, criteria included, for comparison with the first record's figure)
-  const questions = Object.values(saved.questions)
-    .map((q) => JSON.stringify(q))
-    .join("").length;
-  // (a Jev decision stays under 5,500 input tokens: at most four characters a token here)
-  const request = JSON.stringify({ state: saved.state, questions: saved.questions }).length;
-  assert.equal(request / 4 < 5500, true, `request: ${request} characters`);
-  console.log(
-    `  model case: instructions ${sizes} characters (${questions} with criteria), ${request} request characters, expect ${JSON.stringify(saved.expect)}`,
-  );
+  checkBudget(saved, lesson);
 });
 
-console.log(`${checks} compound drive checks passed`);
 process.exit(0);

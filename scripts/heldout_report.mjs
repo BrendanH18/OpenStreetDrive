@@ -6,22 +6,21 @@
 //
 // The held-out policy (docs/rules-baseline.md) is built in: no held-out route is ever named, only
 // counts, rates and means are printed, and when the held-out set does worse the report says what to
-// do next (record it, reproduce the failure on a fresh tuned seed, fix it there) and names a seed
-// that is neither held out nor already used by a committed run.
-import { readdirSync } from "node:fs";
+// do next (record it, reproduce the failure on a fresh tuned seed, fix it there).
 import { fileURLToPath } from "node:url";
 import { HELDOUT_SEEDS } from "../static/js/bench/heldout.js";
-import { markdownCell, markdownTable } from "../static/js/bench/report.js";
+import { failureCounts, markdownCell, markdownTable } from "../static/js/bench/report.js";
 import { partMeans } from "../static/js/bench/score-display.js";
-import { driverScores } from "../static/js/bench/scores.js";
 import { fisherExact, wilsonInterval } from "../static/js/bench/stats.js";
-import { isMain, parseOptions, readJson } from "./cli_tools.mjs";
+import { checkAnalysisFiles, isMain, parseOptions, readJson } from "./cli_tools.mjs";
 import {
   appendText,
   differingConditions,
   groupByDriver,
   loadReports,
+  reportFiles,
   requireWholeHeldout,
+  savedScores,
   splitCli,
   writeJsonReport,
 } from "./run_groups.mjs";
@@ -31,6 +30,7 @@ const RUNS = fileURLToPath(new URL("../data/runs/", import.meta.url));
 const TAGS = ["length_m", "signals", "stops", "lefts", "rights"];
 const SCORES = ["score", "progress", "pace", "comfort", "margin", "time_lost_s_per_km"];
 const round = (x, d = 3) => (Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
+const passGap = (tuned, heldout) => (tuned.passed / tuned.n - heldout.passed / heldout.n) * 100;
 
 // The smallest suite seed above 0 that is neither held out nor in `used`: where to reproduce a
 // held-out failure without tuning against the held-out routes.
@@ -41,20 +41,23 @@ export function freshTunedSeed(used = []) {
   return seed;
 }
 
-// The suite seeds the saved runs under `directory` were made with (unreadable files are skipped).
-export function usedSeeds(directory = RUNS) {
+const configSeeds = (config) =>
+  [config?.seed, ...(Array.isArray(config?.seeds) ? config.seeds : [])].map(Number).filter(Number.isSafeInteger);
+
+// Seeds in readable saved runs, or null if the directory itself could not be read.
+export function usedSeeds(directory = RUNS, args = {}) {
   const seeds = new Set();
-  let names = [];
+  let files;
   try {
-    names = readdirSync(directory).filter((name) => /\.json(?:\.gz)?$/.test(name));
+    files = reportFiles(directory, { skipUnreadable: true });
   } catch {
-    return [];
+    return null;
   }
-  for (const name of names) {
+  // Protect every inventory file, including those with no usable seed or invalid JSON.
+  checkAnalysisFiles(files, args);
+  for (const file of files) {
     try {
-      const config = readJson(`${directory}/${name}`).config;
-      for (const seed of [config?.seed, ...(Array.isArray(config?.seeds) ? config.seeds : [])])
-        if (Number.isSafeInteger(seed)) seeds.add(seed);
+      for (const seed of configSeeds(readJson(file).config)) seeds.add(seed);
     } catch {
       // (not a run this tool can read: it claims no seed)
     }
@@ -62,15 +65,11 @@ export function usedSeeds(directory = RUNS) {
   return [...seeds].sort((a, b) => a - b);
 }
 
-// One side's aggregate: routes, passes with their interval, scores, failure reasons, the mix of
-// routes and who decided. No route is named.
+// Only report aggregate results. Individual routes must stay anonymous.
 function side(entry) {
   const results = entry.report.results;
   const passed = results.filter((result) => result.pass).length;
-  const reasons = {};
-  for (const result of results)
-    for (const reason of new Set(result.failures || [])) reasons[reason] = (reasons[reason] || 0) + 1;
-  const scores = driverScores(results);
+  const scores = savedScores(results);
   const mix = Object.fromEntries(
     TAGS.map((tag) => {
       const values = results.map((result) => result.tags?.[tag]).filter(Number.isFinite);
@@ -81,12 +80,12 @@ function side(entry) {
     report: entry.name,
     routes: results.length,
     ...wilsonInterval(passed, results.length),
-    scores: Object.fromEntries(SCORES.map((key) => [key, scores[key]])),
-    failures: Object.entries(reasons)
+    scores: Object.fromEntries(SCORES.map((key) => [key, scores?.[key] ?? null])),
+    failures: failureCounts(results)
       .sort(([a, m], [b, n]) => n - m || a.localeCompare(b))
       .map(([reason, count]) => ({ reason, count })),
     route_mix: mix,
-    parts: partMeans(results),
+    parts: scores ? partMeans(results) : [],
   };
 }
 
@@ -128,14 +127,18 @@ export function heldoutGap(tuned, heldout, { anyConditions = false, used = [] } 
     );
   const a = side(tuned);
   const b = side(heldout);
-  const gap = round((a.rate - b.rate) * 100, 1);
+  const gap = passGap(a, b);
+  const displayedGap = round(gap, 1);
   const p = fisherExact(a.passed, a.n, b.passed, b.n);
   const overlap = a.low <= b.high && b.low <= a.high;
   const next = [];
   if (b.passed < b.n) {
+    const seed = used === null ? null : freshTunedSeed([...used, ...configSeeds(tuned.report.config)]);
     next.push(
       "Record the held-out failures as they are; do not replay, debug or tune against a held-out route",
-      `Reproduce each failure on a fresh tuned seed (for example --seed ${freshTunedSeed(used)}, which no committed run or held-out set uses) and fix it there`,
+      seed === null
+        ? "The saved runs directory could not be read. Check for a fresh tuned seed before reproducing each failure"
+        : `Reproduce and fix each failure on a fresh tuned seed (for example --seed ${seed}, unused by the supplied reports and readable saved runs)`,
       "Rerun the held-out set once, after the fix, and report it apart from the tuned suites",
     );
   }
@@ -146,7 +149,7 @@ export function heldoutGap(tuned, heldout, { anyConditions = false, used = [] } 
     differing_conditions: differ,
     tuned: a,
     heldout: b,
-    gap_points: gap,
+    gap_points: displayedGap,
     p,
     intervals_overlap: overlap,
     within_noise: p >= 0.05,
@@ -154,8 +157,8 @@ export function heldoutGap(tuned, heldout, { anyConditions = false, used = [] } 
       gap <= 0
         ? `the held-out routes did no worse than the tuned ones (${b.passed}/${b.n} against ${a.passed}/${a.n})`
         : p >= 0.05
-          ? `the held-out pass rate is ${gap} points lower, which ${a.n + b.n} routes cannot tell from chance (p ${p})`
-          : `the held-out pass rate is ${gap} points lower, more than chance explains (p ${p})`,
+          ? `the held-out pass rate is ${displayedGap} points lower, which ${a.n + b.n} routes cannot tell from chance (p ${p})`
+          : `the held-out pass rate is ${displayedGap} points lower, more than chance explains (p ${p})`,
     scores: SCORES.map((key) => ({
       score: key,
       tuned: a.scores[key],
@@ -172,7 +175,9 @@ export function heldoutGap(tuned, heldout, { anyConditions = false, used = [] } 
 
 // Pair each driver's tuned and held-out report among `entries`; a driver without exactly one of each
 // is an error that names what it has.
-export function heldoutPairs(entries, options) {
+export function heldoutPairs(entries, { anyConditions, used = [] } = {}) {
+  if (!entries.length) throw new Error("Expected at least one tuned and held-out report pair.");
+  const excluded = used === null ? null : [...used, ...entries.flatMap((entry) => configSeeds(entry.report.config))];
   const gaps = [];
   for (const [driver, reports] of groupByDriver(entries)) {
     const held = reports.filter((entry) => entry.heldout);
@@ -181,7 +186,7 @@ export function heldoutPairs(entries, options) {
       throw new Error(
         `${driver} needs one tuned and one held-out report: found ${tuned.length} tuned and ${held.length} held out.`,
       );
-    gaps.push(heldoutGap(tuned[0], held[0], options));
+    gaps.push(heldoutGap(tuned[0], held[0], { anyConditions, used: excluded }));
   }
   return gaps;
 }
@@ -196,7 +201,7 @@ export function gapText(g) {
     `  tuned    ${rate(g.tuned)} · score ${g.tuned.scores.score ?? "—"} · failures: ${reasons(g.tuned.failures)}`,
     `  held out ${rate(g.heldout)} · score ${g.heldout.scores.score ?? "—"} · failures: ${reasons(g.heldout.failures)}`,
     `  route mix (tuned, held out): ${TAGS.map((tag) => `${tag} ${g.tuned.route_mix[tag] ?? "—"}, ${g.heldout.route_mix[tag] ?? "—"}`).join(" · ")}`,
-    `  driving measures (tuned, held out): ${g.measures.map((row) => `${row.label} ${pct(row.tuned)}, ${pct(row.heldout)}`).join(" · ")}`,
+    `  driving measures (tuned, held out): ${g.measures.map((row) => `${row.label} ${pct(row.tuned)}, ${pct(row.heldout)}`).join(" · ") || "—"}`,
   ];
   if (g.differing_conditions.length) lines.push(`  conditions differ: ${g.differing_conditions.join(", ")}`);
   for (const step of g.next) lines.push(`  next: ${step}`);
@@ -296,9 +301,9 @@ export function main(argv) {
       throw new Error("--max-score-drop needs a number of score points.");
     maxScoreDrop = Number(args["max-score-drop"]);
   }
-  const gaps = heldoutPairs(loadReports(paths), {
+  const gaps = heldoutPairs(loadReports(paths, args), {
     anyConditions: Boolean(args["any-conditions"]),
-    used: usedSeeds(args.runs ?? RUNS),
+    used: usedSeeds(args.runs, args),
   });
   const markdown = (gaps.length > 1 ? `${gapsMarkdown(gaps)}\n` : "") + gaps.map(gapMarkdown).join("\n");
   if (args.json) writeJsonReport(args.json, gaps.length === 1 ? gaps[0] : { format: GAP_FORMAT, drivers: gaps });
@@ -307,7 +312,7 @@ export function main(argv) {
   if (maxGap === null && maxScoreDrop === null) return 0;
   let failed = false;
   if (maxGap !== null) {
-    for (const g of gaps.filter((g) => g.gap_points > maxGap)) {
+    for (const g of gaps.filter((g) => passGap(g.tuned, g.heldout) > maxGap + 1e-12)) {
       console.error(
         `heldout_report: ${g.driver}'s held-out pass rate is ${g.gap_points} points below its tuned one (limit ${maxGap}).`,
       );

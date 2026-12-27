@@ -79,7 +79,8 @@ export function buildStreetSigns(map, { anisotropy = 8 } = {}) {
     tile.page.chunks.get(key).push({ ...plate, tile });
   }
   // The last page holds only the labels left over: keep just its rows in use.
-  if (pages.length) trimPage(pages.at(-1));
+  if (!pages.length) return root;
+  trimPage(pages.at(-1));
   const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x7b8585, roughness: 0.6, metalness: 0.65 });
   const poleGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1, 5);
   const transform = new THREE.Object3D();
@@ -116,7 +117,6 @@ export function buildStreetSigns(map, { anisotropy = 8 } = {}) {
       }
     }
   root.userData.signCount = count;
-  if (!pages.length) return root;
   root.userData.atlas = pages[0].texture;
   root.userData.atlasPages = pages.length;
   return root;

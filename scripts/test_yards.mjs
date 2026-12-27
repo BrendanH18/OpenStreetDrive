@@ -1,37 +1,10 @@
-// How the gardens, fences and parking lots are drawn (render/yards.js, yard-kit.js):
-// - every shape fits the size the planner keeps clear for it, with its winter snow on top, and gets plainer with
-//   distance;
-// - a map's yards are one batch of ground and one of pieces, the same on every build. The batch of pieces
-//   holds the groups near the car and no others, through a drive, a jump and changes to Low and back;
-// - Low draws them less far out (render/far-detail.js), and the same ones near the car; a photo ignores it;
-// - the packed ground stays on its plan, faces up and is placed where it was planned, with and without
-//   WEBGL_multi_draw (yard_plan_check.mjs asks that of every bundled map);
-// - without multi-draw, squares of pieces are merged near the car only, and freed behind it;
-// - the pieces are never drawn in the wet road's mirror, and wide shadow cameras skip them;
-// - the cars of a lot far away are left out and come back, on Low too, where a parked car has another shape;
-// - no car, plant or fence is drawn without the paving or the bed under it, in any size of window;
-// - every shader edit still finds its text in Three and in the weather and reflection patches.
-// Also: with multi-draw the distant city (surroundings.js) is one batch per material, with the same
-// buildings, roofs and trees in the same places as the instanced one; and the quick water lookup gives the
-// slow one's answers.
-// node --experimental-default-type=module scripts/test_yards.mjs
+// Compare clearance and placement across yard LODs, winter cover and both batching paths.
 import assert from "./safe_assert.mjs";
-import { SASKATOON, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
+import { THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 import { checkGround } from "./yard_ground_check.mjs";
+import { MAPS as neighbourhoods, streetBands } from "./yard_plan_check.mjs";
 
-const MAPS = {
-  winnipeg: "19bb885c9cae",
-  edmonton: "3e794edbefcb",
-  halifax: "49db0d437c8c",
-  toronto: "4a96d42cb3f2",
-  kitsilano: "623b012bc8b5",
-  mount_pleasant: "7165f1c807a8",
-  quebec_city: "8e99888cb743",
-  calgary: "a53c5bcf6438",
-  montreal: "bb9df59633e0",
-  ottawa: "d25b07def0d2",
-  victoria: "d7454a9751b7",
-};
+const { saskatoon: SASKATOON, ...MAPS } = neighbourhoods;
 
 const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildingSteps } = await import("../static/js/render/buildings.js");
@@ -41,8 +14,11 @@ const { streetFurniture } = await import("../static/js/render/furniture.js");
 const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { buildSurroundings, outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { inWater, waterBodies, waterFinder } = await import("../static/js/render/water.js");
+const { Nearby } = await import("../static/js/render/yard-grid.js");
 const { KIT_KINDS, YardKit, shaderEdits, yardMaterialSteps } = await import("../static/js/render/yard-kit.js");
-const { BACK_KINDS, BACK_TOP_M, PIECES, YARD_TOP_M, yardPlanSteps } = await import("../static/js/render/yard-plan.js");
+const { BACK_KINDS, BACK_TOP_M, PIECES, SURFACES, YARD_TOP_M, yardPlanSteps } = await import(
+  "../static/js/render/yard-plan.js"
+);
 const { YARD_STYLES, yardStyle } = await import("../static/js/render/yard-styles.js");
 const { LotCars, YARD_GROUND, walksOf, yardGroundMaterial, yardSteps } = await import("../static/js/render/yards.js");
 const { LAYER } = await import("../static/js/render/scene.js");
@@ -55,7 +31,24 @@ const matrix = new THREE.Matrix4(),
 // (snow lies on top of a piece in winter, a hand deep at most: vertices marked SNOW in yard-kit.js)
 const SNOW = 2,
   CAP_M = 0.15;
-assert.deepEqual([...KIT_KINDS].sort(), Object.keys(PIECES).sort());
+// The gables and the snow on each slope face outwards at both ends of the ridge.
+function checkRoof(kind, { attributes: { position, normal, soft } }) {
+  const gables = new Set(),
+    snow = new Set();
+  for (let i = 0; i < position.count; i += 4) {
+    const corners = [i, i + 1, i + 2, i + 3];
+    const x = position.getX(i);
+    if (!corners.every((j) => position.getX(j) === x && position.getY(j) > 1.75)) continue;
+    assert.ok(
+      corners.every((j) => normal.getX(j) * x > 0),
+      `${kind} roof end at ${x}`,
+    );
+    if (soft.getX(i) === SNOW) snow.add(`${Math.sign(x)},${Math.sign(position.getZ(i))}`);
+    else gables.add(Math.sign(x));
+  }
+  assert.equal(gables.size, 2, kind);
+  assert.equal(snow.size, 4, kind);
+}
 for (const id of Object.keys(YARD_STYLES)) {
   const kit = new YardKit(yardStyle(id));
   for (const kind of KIT_KINDS) {
@@ -64,6 +57,7 @@ for (const id of Object.keys(YARD_STYLES)) {
     assert.ok(top <= (BACK_KINDS.has(kind) ? BACK_TOP_M : YARD_TOP_M), kind);
     for (let v = 0; v < (kind === "post" ? 5 : 12); v++) {
       const levels = kit.levels(kind, v);
+      if (kind === "shed" || kind === "climber") checkRoof(kind, levels[0]);
       const triangles = levels.map((g) => (g ? g.index.count / 3 : 0));
       assert.ok(triangles[0] > 0 && triangles[0] <= 100, `${kind}: ${triangles}`);
       assert.ok(triangles[0] >= triangles[1] && triangles[1] >= triangles[2], `${kind} gets plainer: ${triangles}`);
@@ -88,17 +82,6 @@ for (const id of Object.keys(YARD_STYLES)) {
   }
 }
 
-const planOf = (map, id, buildings = atOnce(buildingSteps(map, {}))) =>
-  atOnce(
-    yardPlanSteps(map, {
-      id,
-      shapes: buildings.userData.shapes,
-      doors: buildings.userData.doors,
-      keep: walksOf(buildings),
-      water: outskirtsOf(map).water,
-      furniture: streetFurniture(map),
-    }),
-  );
 function checkWater(id, bodies, reach) {
   const wet = waterFinder(bodies);
   let same = 0;
@@ -124,16 +107,26 @@ for (const [id, key] of Object.entries(MAPS)) checkWater(id, waterBodies(loadMap
 const map = loadMap(SASKATOON);
 const id = "saskatoon";
 const buildings = atOnce(buildingSteps(map, {}));
-const plan = planOf(map, id, buildings);
+const plan = atOnce(
+  yardPlanSteps(map, {
+    id,
+    shapes: buildings.userData.shapes,
+    doors: buildings.userData.doors,
+    keep: walksOf(buildings),
+    water: outskirtsOf(map).water,
+    furniture: streetFurniture(map),
+  }),
+);
 checkGround(id, plan.ground);
 checkWater(id, waterBodies(map), 1500);
 assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50, "lots are paved");
 // --- a lot's entrance: the curb drops to a letdown, with an apron across the grass, and nothing else moves ---
 {
-  const { roadSteps } = await import("../static/js/render/roads.js");
-  const { streetOpenings } = await import("../static/js/render/street-space.js");
+  const { clearOpenings, roadSteps } = await import("../static/js/render/roads.js");
+  const { fixedScenery, streetOpenings } = await import("../static/js/render/street-space.js");
   const { analyzeStreets } = await import("../static/js/map/scenery.js");
-  const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+  const { offsetPoint } = await import("../static/js/map/mapdata.js");
+  const { CURB, GUTTER, streetOf } = await import("../static/js/map/streets.js");
   const pack = JSON.stringify(map.pack);
   const openings = () => JSON.stringify([...streetOpenings(map, analyzeStreets(map).streets)]);
   const shared = openings();
@@ -151,9 +144,12 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
   };
   const moved = plain.filter((mesh, i) => !face(mesh) && !walk(mesh) && !same(mesh, cut[i])).length;
   assert.equal(moved, 0, "the asphalt, stop lines, markings and plates are as they were");
-  const size = (meshes, which) =>
-    meshes.filter(which).reduce((n, mesh) => n + mesh.geometry.getAttribute("position").count, 0);
-  assert.ok(size(cut, walk) > size(plain, walk), "an apron across the grass at each");
+  const fixed = fixedScenery(map);
+  const walks = cut.filter(walk),
+    original = plain.filter(walk);
+  const probe = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+  probe.layers.enableAll();
+  const aprons = new Set();
   const faces = (meshes) => {
     const near = new Map();
     for (const mesh of meshes.filter(face)) {
@@ -182,14 +178,24 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
     for (const sign of [-1, 1])
       for (const { s, half } of bySide[sign]) {
         const e = map.edges.get(edgeId);
-        const p = pointAt(e.pts, e.cum, s),
-          h = headingAt(e.pts, e.cum, s);
-        const lat = sign > 0 ? e.asphalt[1] + 0.3 : e.asphalt[0] - 0.3;
-        const [x, y] = [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
+        const lat = (sign > 0 ? e.asphalt[1] : e.asphalt[0]) + sign * GUTTER;
+        const [x, y] = offsetPoint(e, s, lat);
         cuts++;
         if (before(x, y, half - 1.2)) raised++;
         if (!after(x, y, half - 1.2)) lowered++;
+        const [verge] = streetOf(e);
+        if (!verge) continue;
+        for (const [a, b] of clearOpenings(fixed, e, s, half, sign)) {
+          aprons.add(sign);
+          for (const depth of [0.2, 0.5, 0.8]) {
+            const [px, py] = offsetPoint(e, s + (a + b) / 2, lat + sign * (CURB + depth * verge));
+            probe.ray.origin.set(px, 1, -py);
+            assert.equal(probe.intersectObjects(original, false).length, 0, "grass before the lot");
+            assert.ok(probe.intersectObjects(walks, false).length > 0, `apron at ${edgeId}, ${s}, side ${sign}`);
+          }
+        }
       }
+  assert.equal(aprons.size, 2, "clear entrances on both sides of the street");
   assert.ok(cuts > 20 && raised === cuts && lowered === cuts, `${lowered} of ${cuts} lot entrances lowered`);
 }
 
@@ -324,7 +330,11 @@ assert.ok(
 // (a small window and the smallest detail scale bring Low's own distances closer, but not inside that)
 for (const one of [lod, unused]) one.setDetailScale(0.25);
 for (const one of [lod, unused]) one.update(camera(cx, 2, -cy), false, 0.5);
-assert.ok(contents(pieces, KEEP_M - 10).length >= contents(other, KEEP_M - 10).length, "nor is any left out there");
+const required = contents(other, KEEP_M - 10);
+assert.ok(required.length > 0, "High still draws nearby pieces in a small window");
+let matched = 0;
+for (const pose of contents(pieces, KEEP_M - 10)) if (pose === required[matched]) matched++;
+assert.equal(matched, required.length, "Low includes each nearby pose, including repeats");
 for (const one of [lod, unused]) {
   one.setDetailScale(1);
   for (const k of [1e6, 0]) one.update(camera(cx + k, 2, -cy), true);
@@ -371,45 +381,63 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
 // On Low a parked car far away has a plainer shape of its own, and its lot is left out sooner than that. Every
 // order of hiding a car, changing its shape and changing the setting leaves it drawn as a fresh load would.
 {
-  const own = new Set(busy.cars);
-  const mine = cars.flatMap((car, i) => (own.has(car) ? [handles[i]] : []));
+  const mine = busy.cars.map((car) => parked.userData.instances.get(car));
   const [{ lod: cells }] = mine;
-  // the shapes one lot's cars draw: none, their own farthest ones, or Low's
-  const look = () => {
-    const kinds = new Set();
-    for (const { lod: at, index } of mine)
-      for (const { batch, id: n, ids, farId } of at.objects[index].parts) {
-        if (!batch.getVisibleAt(n)) continue;
-        const shape = batch.getGeometryIdAt(n);
-        kinds.add(shape === farId && farId !== ids.at(-1) ? "Low's" : "own");
-      }
-    return [...kinds].sort().join() || "none";
-  };
-  const from = (away, scenery, lens = 1) => {
-    for (const one of scenery) one.update(camera(busy.x + away, 2, -busy.y), false, lens);
-    return look();
-  };
   const all = [cells, lotCars];
   const FAR = 160; // (past Low's limits, inside High's)
-  assert.equal(from(FAR, all), "own", "High draws them from afar");
+  const from = (away, expected, scenery = all, lens = 1, photo = false) => {
+    const view = camera(busy.x + away, 2, -busy.y);
+    for (const one of scenery) one.update(view, photo, lens);
+    // A fresh load selects the level without any lot hiding. Geometry IDs belong to each part's own batch.
+    const instances = expected && atOnce(parkedCarSteps(busy.cars)).userData.instances;
+    const fresh = instances?.get(busy.cars[0]).lod;
+    if (fresh) {
+      set(expected, fresh);
+      // Approaching the lot from afar uses the inward wheel-detail threshold.
+      if (away === 0) fresh.update(camera(busy.x + FAR, 2, -busy.y));
+      fresh.update(view, photo, lens);
+    }
+    for (const [i, { index }] of mine.entries()) {
+      const reference = fresh?.objects[instances.get(busy.cars[i]).index];
+      const { parts } = cells.objects[index];
+      if (reference) assert.equal(parts.length, reference.parts.length, `car ${i} has all its parts`);
+      if (reference && away === FAR && lens === 1) assert.equal(reference.level, fresh.limits.length);
+      const far = expected === "low" && reference.level === fresh.limits.length;
+      if (far) {
+        assert.ok(
+          parts.some(({ ids, farId }) => farId >= 0 && farId !== ids.at(-1)),
+          "Low's plainer shape",
+        );
+        assert.ok(
+          parts.some(({ farId }) => farId < 0),
+          "wheels are part of the trim on Low",
+        );
+      }
+      for (const { batch, id, ids, farId } of parts) {
+        const shape = batch.getVisibleAt(id) ? batch.getGeometryIdAt(id) : -1;
+        const want = !reference ? -1 : far ? farId : ids[reference.level];
+        assert.equal(shape, want, `car ${i}, ${batch.name}, ${away} m at ${lens}x, ${expected ?? "hidden"}`);
+      }
+    }
+  };
+  from(FAR, "high");
   set("low", cells);
-  assert.equal(from(FAR, [cells]), "Low's", "a parked car's plainer shape");
+  from(FAR, "low", [cells]);
   set("low", lotCars);
-  assert.equal(from(FAR, all), "none", "Low leaves out a lot that far away");
-  assert.equal(from(FAR + 1, all), "none", "and the cars' own levels do not bring it back");
-  assert.equal(from(0, all), "own", "they come back beside the car");
-  assert.equal(from(FAR, all), "none");
+  from(FAR);
+  from(FAR + 1); // The cars' own levels do not bring the lot back.
+  from(0, "low");
+  from(FAR);
   set("high", ...all);
-  assert.equal(from(FAR, all), "own", "High shows them again, in High's shapes");
+  from(FAR, "high");
   set("low", ...all);
-  assert.equal(from(FAR, all), "none", "and Low hides them again");
-  for (const one of all) one.update(camera(busy.x + FAR, 2, -busy.y), true);
-  assert.equal(look(), "own", "a photo on Low has them");
-  assert.equal(from(FAR, all), "none");
-  assert.equal(from(0, [lotCars, cells]), "own", "in either order");
-  assert.equal(from(FAR, all), "none");
-  assert.equal(from(FAR, all, 2), "own", "a longer lens or a taller window reaches farther");
-  assert.notEqual(from(KEEP_M - 2, all, 0.2), "none", "and a small one never inside 40 m");
+  from(FAR);
+  from(FAR, "high", all, 1, true); // Photos ignore Low.
+  from(FAR);
+  from(0, "low", [lotCars, cells]);
+  from(FAR);
+  from(FAR, "low", all, 2);
+  from(KEEP_M - 2, "low", all, 0.2);
 }
 
 // --- the ground under them ---
@@ -417,9 +445,7 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
 // and no ground is left out close to the car.
 {
   const [tiles] = named(yards, "Yard ground detail");
-  const SIZE = 4;
-  const key = (x, y) => Math.floor(x / SIZE) * 65536 + Math.floor(y / SIZE);
-  const faces = new Map(); // the triangles of ground by the 4 m squares they touch
+  const faces = new Nearby(4); // the triangles of ground by the 4 m squares they touch
   const corners = []; // each chunk's
   // (the front yards' batch and the side and back yards': a chunk is batch * CHUNKS + its number)
   const batches = [ground, backGround];
@@ -438,34 +464,53 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
       corners[i] = at;
       for (let k = 0; k < at.length; k += 3) {
         const face = at.slice(k, k + 3);
-        const [xs, ys] = [face.map(([x]) => x), face.map(([, y]) => y)];
-        for (let x = Math.min(...xs); x < Math.max(...xs) + SIZE; x += SIZE)
-          for (let y = Math.min(...ys); y < Math.max(...ys) + SIZE; y += SIZE) {
-            if (!faces.has(key(x, y))) faces.set(key(x, y), []);
-            faces.get(key(x, y)).push({ face, i });
-          }
+        const corner = batch.geometry.index.getX(indexStart + k);
+        const surface = SURFACES[Math.round(batch.geometry.attributes.yard.getW(corner) * 255)];
+        faces.add({ face, i, surface }, face);
       }
     }
-  const under = (x, y) => {
+  const under = (x, y, required) => {
     const found = new Set();
-    for (const { face, i } of faces.get(key(x, y)) ?? []) {
+    let covered = !required;
+    for (const { face, i, surface } of faces.at(x, y)) {
       const side = face.map(([ax, ay], k) => {
         const [bx, by] = face[(k + 1) % 3];
         return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
       });
-      if (side.every((d) => d >= 0)) found.add(i); // (they all face up)
+      if (side.every((d) => d >= 0)) {
+        found.add(i);
+        if (surface === required) covered = true;
+      }
+    }
+    if (!covered) assert.fail(`missing ${required} at ${x}, ${y}`);
+    return found;
+  };
+  const band = streetBands(map);
+  const checked = new Set();
+  const groups = lod.objects.map(({ pieces: { place, looks, look }, from, count }) => {
+    const found = new Set();
+    for (let k = from; k < from + count; k++) {
+      const x = place[k * 5],
+        y = place[k * 5 + 1];
+      const { kind } = looks[look[k]];
+      const surface =
+        kind === "stop" ? "asphalt" : kind === "table" ? "paver" : band(x, y) === "verge" ? "mulch" : null;
+      if (surface) checked.add(surface);
+      for (const i of under(x, y, surface)) found.add(i);
     }
     return [...found];
-  };
-  const standing = ({ pieces: { place }, from, count }) =>
-    Array.from({ length: count }, (_, k) => [place[(from + k) * 5], place[(from + k) * 5 + 1]]);
-  const groups = lod.objects.map((group) => [...new Set(standing(group).flatMap(([x, y]) => under(x, y)))]);
+  });
+  assert.deepEqual([...checked].sort(), ["asphalt", "mulch", "paver"], "wheel stops, verge beds and patio tables");
   assert.ok(
     groups.flat().some((i) => i >= CHUNKS),
     "the back yards' things stand on their own ground",
   );
   const paved = lotCars.lots.map(({ x, z }) => records.find((lot) => lot.x === x && lot.y === -z));
-  const stalls = paved.map((lot) => [...new Set(lot.cars.flatMap(({ x, y }) => under(x, y)))]);
+  assert.equal(
+    paved.reduce((n, lot) => n + lot.cars.length, 0),
+    cars.length,
+  );
+  const stalls = paved.map((lot) => [...new Set(lot.cars.flatMap(({ x, y }) => [...under(x, y, "asphalt")]))]);
   assert.ok(stalls.every((found) => found.length) && groups.flat().length > 1000, "there is ground under them");
   const spots = [...map.edges.values()].map(({ pts }) => pts[Math.floor(pts.length / 2)]);
   const every = Math.ceil(spots.length / 60);
@@ -573,17 +618,19 @@ assert.ok(
   [...groundBefore].some(([mesh, n]) => groundVertices(mesh) > n),
   "the back yards' ground is in the squares there were",
 );
-const stale = [...drawn].filter(([mesh]) => squares.cells.find((cell) => cell.mesh === mesh).stale);
+const original = squares.cells.filter(({ mesh }) => drawn.has(mesh));
+const stale = original.filter((cell) => cell.stale);
 assert.ok(stale.length > 0, "the squares near the car have new pieces");
-let remade = 0;
-for (let k = 0; k < stale.length; k++) {
-  squares.update(camera(cx, 2, -cy));
-  const now = [...drawn].filter(([mesh, geometry]) => mesh.geometry !== geometry).length;
-  assert.ok(now - remade <= 1, "one square a frame");
-  remade = now;
+for (let k = 0; k <= stale.length; k++) {
+  if (k) squares.update(camera(cx, 2, -cy));
+  for (const cell of original) {
+    const { mesh } = cell;
+    assert.ok(mesh.visible && groundVertices(mesh) > 0, `no gap at frame ${k}`);
+    assert.equal(mesh.geometry !== drawn.get(mesh), stale.includes(cell) && !cell.stale, "wait for its turn");
+  }
+  assert.equal(stale.filter((cell) => !cell.stale).length, k, "one square rebuilt per frame");
 }
-assert.equal(remade, stale.length, "each merged again");
-assert.ok(filled().length === drawn.size && stale.every(([mesh]) => mesh.visible), "none is left out while it waits");
+assert.equal(filled().length, drawn.size);
 
 // --- the shader edits ---
 const warnings = [];

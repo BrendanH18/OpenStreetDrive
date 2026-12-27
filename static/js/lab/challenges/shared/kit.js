@@ -8,8 +8,9 @@
 // - `step(world, fleet)` (optional): run every step; by default `stepAuthored`, which sets the hazard
 //   off (`release`) once the car comes within `trigger` of `world.challenge.at`.
 import { routeFromLanes } from "../../../demo/routing.js";
-import { pointAt, headingAt, wrapAngle } from "../../../map/mapdata.js";
-import { Vehicle } from "../../../sim/vehicle.js";
+import { cumulative, pointAt, headingAt, projectPoint, wrapAngle } from "../../../map/mapdata.js";
+import { CAR, Vehicle } from "../../../sim/vehicle.js";
+import { ParkedVehicle, TrafficVehicle } from "../../../sim/traffic-vehicle.js";
 import { NpcPath } from "../../../sim/npc.js";
 import { StopMemory, approachPhase } from "../../../sim/signals.js";
 import { Pedestrian } from "../../../sim/pedestrians.js";
@@ -49,8 +50,95 @@ export function pick(sites, random, message) {
   return sites[Math.floor(random() * sites.length)];
 }
 
+export function preferStreet(sites, street) {
+  const on = sites.filter((s) => s.lane.edgeRef.name === street);
+  return on.length ? on : sites;
+}
+
+// Sorting before the seeded draw makes the lesson independent of the map's edge order.
+export const byLaneEdge = (a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge));
+
+// A single block on the rightmost lane. Authored distances are in street metres.
+export function blockPlan(map, edge, start, goal, fields) {
+  const lane = map.lane(edge.id, edge.lanes - 1);
+  const scale = lane.length / edge.length;
+  return { lane, startS: start * scale, goalS: goal * scale, extend: 0, fields };
+}
+
+// Search the map once, then apply this drive's preferences and seed on every visit.
+// Sites can be complete lane plans or carry the inputs to a plan built after the draw.
+// A null preference draws from all sites, even if the challenge names a street.
+export function streetScenario(findSites, message, plan = null, prefer = preferStreet) {
+  const cache = new WeakMap();
+  return (map, challenge) =>
+    laneScenario(map, challenge, (map, { street }, random, lanes) => {
+      if (!cache.has(map)) cache.set(map, findSites(map, lanes));
+      const sites = cache.get(map);
+      const site = pick(prefer ? prefer(sites, street, map) : sites, random, message);
+      return plan ? plan(site, map) : site;
+    });
+}
+
+export function turnCounts(route) {
+  return {
+    lefts: route.turns.filter((t) => t.dir === "left").length,
+    rights: route.turns.filter((t) => t.dir === "right").length,
+  };
+}
+
+export function routeTags(map, route) {
+  return { length_m: Math.round(cumulative(route.polyline).at(-1)), ...routeCounts(map, route) };
+}
+
+export function routeCounts(map, route) {
+  return {
+    signals: route.edges.filter((id) => map.edges.get(id).control?.type === "signal").length,
+    stops: route.edges.filter((id) => map.edges.get(id).control?.type === "stop").length,
+    ...turnCounts(route),
+  };
+}
+
 // The lane straight on into `edge` from `start`, as far right as `start` is.
 export const straightOn = (map, start, edge) => map.lane(edge, Math.min(start.idx, map.edges.get(edge).lanes - 1));
+
+// If the approach is too short, start on the street leading straight into it.
+export function straightStart(map, lane, startS) {
+  if (startS >= 5) return { lane, startS, ahead: null };
+  const before = (map.inn.get(lane.edgeRef.from) || [])
+    .map((id) => map.edges.get(id))
+    .find(
+      (b) =>
+        !b.ring &&
+        !b.control &&
+        map.classifyTurn(map.turnAngle(b.id, lane.edge)) === "straight" &&
+        b.length + startS > 8,
+    );
+  if (!before) return null;
+  const start = straightOn(map, lane, before.id);
+  return { lane: start, startS: startS + start.length, ahead: lane };
+}
+
+// Authored route counts describe the lesson. The starting lane can differ from
+// the route's first lane (for example, when merging into a turn lane).
+export function routeScenario(challenge, lane, s, route, fields, counts) {
+  const [x, y] = pointAt(lane.pts, lane.cum, s);
+  return {
+    id: challenge.id,
+    start: { edge: lane.edge, lane: lane.idx, s, x, y, psi: headingAt(lane.pts, lane.cum, s) },
+    route,
+    goal: route.polyline.at(-1),
+    traffic_seed: challenge.seed,
+    ...fields,
+    tags: {
+      length_m: Math.round(cumulative(route.polyline).at(-1)),
+      signals: 0,
+      stops: 0,
+      lefts: 0,
+      rights: 0,
+      ...counts,
+    },
+  };
+}
 
 // A drive along a chain of lanes. `find(map, challenge, random, lanes)` picks the site (`random` is
 // seeded from the challenge, `lanes` are its plainLanes) and returns the plan:
@@ -96,29 +184,7 @@ export function laneScenario(map, challenge, find = null) {
     goal = plan?.goalS;
   const goalS = goal === undefined ? last.length - 10 : typeof goal === "function" ? goal(last, length) : goal;
   const route = routeFromLanes(map, chain, startS, Math.max(10, goalS));
-  const p = pointAt(start.pts, start.cum, startS);
-  return {
-    id: challenge.id,
-    start: {
-      edge: start.edge,
-      lane: start.idx,
-      s: startS,
-      x: p[0],
-      y: p[1],
-      psi: headingAt(start.pts, start.cum, startS),
-    },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    ...(plan?.fields || {}),
-    tags: {
-      length_m: Math.round(length),
-      signals: chain.filter((l) => l.edgeRef.control?.type === "signal").length,
-      stops: chain.filter((l) => l.edgeRef.control?.type === "stop").length,
-      lefts: route.turns.filter((t) => t.dir === "left").length,
-      rights: route.turns.filter((t) => t.dir === "right").length,
-    },
-  };
+  return routeScenario(challenge, start, startS, route, plan?.fields, routeCounts(map, route));
 }
 
 // --- Installing ----------------------------------------------------------------------------------
@@ -161,6 +227,61 @@ export function finishInstall(world, fleet) {
   fleet.nextPull = 1e9;
 }
 
+export function parkCar(world, side, s, lat, number, color, style) {
+  const p = pointAt(side.pts, side.cum, s),
+    h = headingAt(side.pts, side.cum, s);
+  const car = new ParkedVehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0);
+  Object.assign(car, { id: `challenge_parked_${number}`, color, style, curb: "right", edge: side.id, stay: true });
+  world.parked.add(car);
+}
+
+// Give an authored car the same path, stop memory and field layout as ordinary traffic.
+// The lane and rear axle station fix both its initial pose and the start of that path.
+export function placeTrafficCar(map, fleet, lane, s, { v = 0, spec = CAR, plan, ...fields }) {
+  const [x, y] = pointAt(lane.pts, lane.cum, s);
+  const car = new TrafficVehicle(x, y, headingAt(lane.pts, lane.cum, s), v, spec);
+  Object.assign(car, { frozen: 0, waiting: 0, ...fields });
+  car.stopMem = new StopMemory();
+  car.path = new NpcPath(map, fleet.random);
+  car.path.start(lane.edge, lane.idx, s, plan);
+  fleet.vehicles.push(car);
+  return car;
+}
+
+// Distances run back from the reference bumper along the opposing lane. The car's axle is farther back.
+export function placeOpposingCars(map, fleet, random, opposite, front, { count, distance, gap, held }) {
+  const lane = map.lane(opposite, 0),
+    limit = lane.edgeRef.limit,
+    first = projectPoint(lane.pts, lane.cum, front).s - distance - (CAR.length - CAR.rearOverhang),
+    ids = [];
+  for (let i = 0; i < count; i++) {
+    const s = first - i * gap;
+    const car = placeTrafficCar(map, fleet, lane, s, {
+      id: `challenge_oncoming_${i + 1}`,
+      color: [0x9b1e1e, 0xb0b5b9][i % 2],
+      v0: limit,
+      driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.5 + random() * 0.3, lcRate: 0 },
+      v: held ? 0 : limit,
+      frozen: held ? 1e6 : 0,
+    });
+    ids.push(car.id);
+  }
+  return ids;
+}
+
+export function queueCar(map, fleet, random, lane, s, index, plan) {
+  const car = placeTrafficCar(map, fleet, lane, s, {
+    id: `challenge_queue_${index + 1}`,
+    color: [0x3d5a80, 0xb0b5b9, 0x6b2737, 0x2f4f3a][index % 4],
+    v0: 11,
+    driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.6 + random() * 0.4, lcRate: 0 },
+    plan,
+    frozen: 1e6,
+    ...(index === 0 ? { signal: "left" } : {}),
+  });
+  return car.id;
+}
+
 // A car parked at the curb beside the hazard point (The door zone, Joining the flow).
 export function placeCurbCar(world, { lane, hazardS, p, psi, offset }) {
   const ep = pointAt(lane.edgeRef.pts, lane.edgeRef.cum, hazardS);
@@ -173,29 +294,41 @@ export function placeCurbCar(world, { lane, hazardS, p, psi, offset }) {
   world.challenge.carId = car.id;
 }
 
+export function placeWalker(world, from, to, psi, { id, speed, look, ...flags }) {
+  const ped = new Pedestrian({
+    id,
+    x: from[0],
+    y: from[1],
+    psi,
+    v: 0,
+    speed,
+    ...flags,
+    path: [{ p: to, cross: { node: null, from, to, jaywalk: true } }],
+    crossing: null,
+    waiting: 0,
+    phase: 0,
+    look,
+    at: null,
+  });
+  ped.frozen = 1e6;
+  world.crowd.list.push(ped);
+  return ped.id;
+}
+
 // A person waiting to walk across the street at the hazard point, from the scenario's `crossing`
 // where it has one (Rain check, Around the corner).
 export function placeCrossingPedestrian(world, challenge, scenario, { psi, offset }) {
   const from = scenario.crossing?.from || offset(5.5),
     to = scenario.crossing?.to || offset(-5.5);
-  const crossing = { node: null, from, to, jaywalk: true };
-  const ped = new Pedestrian({
+  world.challenge.pedestrianId = placeWalker(world, from, to, psi + Math.PI / 2, {
     id: "challenge_pedestrian",
-    x: from[0],
-    y: from[1],
-    psi: psi + Math.PI / 2,
-    v: 0,
     speed: 1.35,
-    path: [{ p: to, cross: crossing }],
-    crossing: null,
-    waiting: 0,
-    phase: 0,
     look: challenge.seed,
-    at: null,
   });
-  ped.frozen = 1e6;
-  world.crowd.list.push(ped);
-  world.challenge.pedestrianId = ped.id;
+}
+
+export function installCrossing(world, _fleet, challenge, scenario, at) {
+  placeCrossingPedestrian(world, challenge, scenario, at);
 }
 
 // --- Stepping ------------------------------------------------------------------------------------
@@ -230,7 +363,29 @@ export function releasePedestrian(world, state) {
   ped.crossing = ped.path[0].cross;
 }
 
+export const stepCrossing = (world, fleet) =>
+  stepAuthored(world, fleet, { release: (world, _fleet, state) => releasePedestrian(world, state) });
+
+export function thawCars(fleet, ids) {
+  for (const id of ids || []) {
+    const car = fleet.vehicles.find((v) => v.id === id);
+    if (car) car.frozen = 0;
+  }
+}
+
 // --- Traffic set off at the trigger --------------------------------------------------------------
+
+function releaseCar(map, fleet, lane, s, plan, { id, color, v, v0, react }) {
+  const car = placeTrafficCar(map, fleet, lane, s, {
+    id,
+    color,
+    v0,
+    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react, lcRate: 0 },
+    v,
+    plan,
+  });
+  return car.id;
+}
 
 // With the car 45 m from its stop line, two cars 20 m apart (1.8 s at 11 m/s, too short a gap to
 // turn in) set off on the opposite approach, the first 60 m before its own line, both going straight
@@ -255,24 +410,24 @@ export function releaseOncoming(world, fleet, { edge, then, lane: which }) {
   const laneOf = (id) => (which === "curb" ? map.edges.get(id).lanes - 1 : 0);
   return oncomingStarts(map, edge).map(([id, s, through], i) => {
     const plan = [...through.map(([e]) => [e, laneOf(e)]), [then, laneOf(then)]];
-    const lane = map.lane(id, laneOf(id)),
-      p = pointAt(lane.pts, lane.cum, s);
-    const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
-    Object.assign(car, {
+    return releaseCar(map, fleet, map.lane(id, laneOf(id)), s, plan, {
       id: `challenge_${which === "curb" ? "cross" : "oncoming"}_${i + 1}`,
       color: i ? 0x2b3a55 : 0x9b1e1e,
+      v,
       v0: v,
-      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
-      frozen: 0,
-      waiting: 0,
+      react: 0.5,
     });
-    car.path.start(id, laneOf(id), s, plan);
-    fleet.vehicles.push(car);
-    return car.id;
   });
 }
+
+export const oncomingStepAt = (m) => (world, fleet) =>
+  stepAuthored(world, fleet, {
+    trigger: reach(m),
+    release: (world, fleet, state) => {
+      state.oncomingIds = releaseOncoming(world, fleet, state.oncoming);
+    },
+  });
+export const stepOncoming = oncomingStepAt(ONCOMING_TRIGGER_M);
 
 // Unprotected left turns: a signalled approach at least 90 m long whose route turns left onto a
 // street at least 60 m long, opposite an approach of the same signal (heading within 20 deg of
@@ -310,9 +465,29 @@ export function oncomingSites(map) {
       green = approachPhase(inter, edge.id, t) === "green" && approachPhase(inter, opposite, t) === "green";
     if (green) sites.push({ lane: map.lane(edge.id, 0), left, opposite, straight });
   }
-  sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
+  sites.sort(byLaneEdge);
   leftSites.set(map, sites);
   return sites;
+}
+
+export function allWayApproach(map, edge, approaches) {
+  if (edge.length < 90 || edge.control.s_line < 75) return null;
+  const exit = (id, dir, min = 0) =>
+    map.successors(id).find((o) => map.classifyTurn(map.turnAngle(id, o)) === dir && map.edges.get(o).length > min);
+  const at = (turn, min) =>
+    approaches.find(
+      (id) =>
+        id !== edge.id &&
+        Math.abs(wrapAngle(map.headingIn(id) - map.headingIn(edge.id) - turn)) < 0.35 &&
+        map.edges.get(id).control.s_line >= min,
+    );
+  const straight = exit(edge.id, "straight", 60),
+    fromRight = at(Math.PI / 2, 40),
+    opposite = at(Math.PI, 60);
+  const across = fromRight && exit(fromRight, "straight"),
+    left = opposite && exit(opposite, "left");
+  if (!straight || !across || !left) return null;
+  return { lane: map.lane(edge.id, edge.lanes - 1), straight, fromRight, across, opposite, left };
 }
 
 // At an all-way stop, with the car 45 m from its line: from the right, a hesitant driver 22 m from
@@ -335,23 +510,24 @@ export function releaseAllWay(world, fleet, cars) {
       s = e.control.s_line - back;
     const turn = map.classifyTurn(map.turnAngle(edge, then)),
       next = map.edges.get(then);
-    const p = pointAt(lane.pts, lane.cum, s),
-      car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
-    Object.assign(car, {
+    const plan = [[then, turn === "left" ? 0 : Math.min(lane.idx, next.lanes - 1)]];
+    return releaseCar(map, fleet, lane, s, plan, {
       id,
       color: [0x9b1e1e, 0x2b3a55, 0xeeeeea][i % 3],
+      v,
       v0: Math.min(11, e.limit || 11),
-      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
-      frozen: 0,
-      waiting: 0,
+      react,
     });
-    car.path.start(edge, lane.idx, s, [[then, turn === "left" ? 0 : Math.min(lane.idx, next.lanes - 1)]]);
-    fleet.vehicles.push(car);
-    return car.id;
   });
 }
+
+export const stepAllWay = (world, fleet) =>
+  stepAuthored(world, fleet, {
+    trigger: reach(ONCOMING_TRIGGER_M),
+    release: (world, fleet, state) => {
+      state.allWayIds = releaseAllWay(world, fleet, state.allWay);
+    },
+  });
 
 // Cars on the through road, each from its `start` ([edge, s, edges before the approach's own]) going
 // straight on at up to 10 m/s. (The blind corner, and After midnight.)
@@ -362,20 +538,6 @@ export function releaseThrough(world, fleet, cars) {
       lane = map.lane(edge, e.lanes - 1),
       v = Math.min(10, e.limit || 10);
     const plan = [...through, then].map((id) => [id, map.edges.get(id).lanes - 1]);
-    const p = pointAt(lane.pts, lane.cum, s),
-      car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
-    Object.assign(car, {
-      id,
-      color: [0x9b1e1e, 0x2b3a55][i % 2],
-      v0: v,
-      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.6, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
-      frozen: 0,
-      waiting: 0,
-    });
-    car.path.start(edge, lane.idx, s, plan);
-    fleet.vehicles.push(car);
-    return car.id;
+    return releaseCar(map, fleet, lane, s, plan, { id, color: [0x9b1e1e, 0x2b3a55][i % 2], v, v0: v, react: 0.6 });
   });
 }

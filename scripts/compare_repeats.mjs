@@ -2,6 +2,7 @@
 // node --experimental-default-type=module scripts/compare_repeats.mjs [--plan FILE] tape1.json.gz tape2.json.gz [...]
 import { hash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { decidedByTotals } from "../static/js/bench/metrics.js";
 import { FEATURE_METRICS } from "../static/js/sim/features/index.js";
@@ -15,12 +16,13 @@ import {
   isDateTime,
   isId,
   isRecord,
+  manifestPackIssue,
   readArtifactJson,
   readRecordingJson,
 } from "./recording_artifacts.mjs";
 import { authoredDrive } from "./canonical_suite.mjs";
 import { runCost } from "./run_manifest.mjs";
-import { isMain } from "./cli_tools.mjs";
+import { isMain, markdownCell as cell } from "./cli_tools.mjs";
 
 // Audit counters and sampled durations from DriveMetrics.summary: the core verdict fields and every
 // registered feature's metric (sim/features/index.js), so a new feature's counter is compared without
@@ -105,18 +107,14 @@ export function readPlan(path) {
       (plan.engine_version !== undefined && !isId(plan.engine_version)) ||
       (plan.engine !== undefined &&
         (typeof plan.engine !== "string" || !/^node v[0-9]+\.[0-9]+\.[0-9]+$/.test(plan.engine))) ||
-      !plan.drivers ||
-      typeof plan.drivers !== "object" ||
-      Array.isArray(plan.drivers) ||
+      !isRecord(plan.drivers) ||
       !Object.keys(plan.drivers).length
     )
       throw new Error("invalid arena repeat plan");
     for (const [driver, settings] of Object.entries(plan.drivers))
       if (
         !validDriver(driver) ||
-        !settings ||
-        typeof settings !== "object" ||
-        Array.isArray(settings) ||
+        !isRecord(settings) ||
         Object.values(settings).some((value) => !isId(value)) ||
         Object.keys(settings).some((key) => !["model", "provider_url", "effort"].includes(key))
       )
@@ -130,7 +128,8 @@ export function readPlan(path) {
           throw new Error(`invalid provider URL for ${driver}`);
       }
     }
-    const suite = readArtifactJson(new URL(`../data/suites/${plan.suite_version}.json`, import.meta.url).pathname);
+    const suitePath = fileURLToPath(new URL(`../data/suites/${plan.suite_version}.json`, import.meta.url));
+    const suite = readArtifactJson(suitePath);
     if (suite.version !== plan.suite_version || !isRecord(suite.arena?.drives) || !isRecord(suite.maps))
       throw new Error("the repeat plan's suite definition is inconsistent");
     return { ...plan, suite };
@@ -140,6 +139,16 @@ export function readPlan(path) {
 }
 
 export const repeatContentIdentity = (recording) => hash("sha256", canonicalJson(recording));
+
+// Older recordings omit manifest maps. Every fingerprint they do declare must agree.
+export function checkRepeatMaps(maps, fingerprints, path) {
+  if (maps === undefined) return;
+  if (
+    !isRecord(maps) ||
+    Object.entries(maps).some(([id, map]) => !isId(map?.fingerprint) || map.fingerprint !== fingerprints?.[id])
+  )
+    throw new Error(`${path} has a manifest map fingerprint that differs from the expected map data.`);
+}
 
 export function repeatModel(recording, path) {
   const { header } = recording;
@@ -225,11 +234,9 @@ function readRepeat(path, readTape) {
   const cost = runCost(drives);
   if (header.manifest?.cost_usd !== undefined && header.manifest.cost_usd !== cost)
     throw new Error(`${path} has a manifest cost that differs from its drives.`);
-  if (
-    header.manifest?.maps &&
-    Object.keys(header.manifest.maps).some((id) => header.manifest.maps[id]?.fingerprint !== header.maps?.[id])
-  )
-    throw new Error(`${path} has a manifest map fingerprint that differs from its tape.`);
+  checkRepeatMaps(header.manifest?.maps, header.maps, path);
+  if (manifestPackIssue(header.manifest, drives))
+    throw new Error(`${path} has a recorded pack version that differs from its manifest.`);
   const plan = header.arena.ids;
   const planned = new Set(Array.isArray(plan) ? plan : []);
   if (
@@ -341,10 +348,6 @@ function spread(values) {
 // whose verdict changed between repeats (the ones a single run cannot be trusted on) and the drives
 // that failed every repeat.
 export function repeatMarkdown(report) {
-  const cell = (value) =>
-    String(value)
-      .replace(/[\r\n]+/g, " ")
-      .replaceAll("|", "&#124;");
   const range = (s, digits = 1, meanDigits = digits) =>
     s
       ? s.min === s.max

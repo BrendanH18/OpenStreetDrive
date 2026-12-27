@@ -5,6 +5,12 @@
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
+// Rounding can put the last markers just beyond the last frame. Keep the recorded times for exports.
+export function playbackMarkers(items, duration) {
+  if (!(items.at(-1)?.t > duration)) return items;
+  return items.map((item) => (item.t > duration ? { ...item, t: duration } : item));
+}
+
 // What motion was in force along the drive, as bands for a strip under the time slider: one band
 // per run of decisions with the same motion, with its share of the drive.
 export function motionBands(choices, duration) {
@@ -28,9 +34,8 @@ export function motionBands(choices, duration) {
 
 // How long each decision stayed in force: until the next decision, or the end of the drive.
 export function heldDurations(choices, duration) {
-  return choices.map((choice, index) =>
-    Math.max(0, (choices[index + 1]?.t ?? Math.max(duration, choice.t)) - choice.t),
-  );
+  const markers = playbackMarkers(choices, duration);
+  return markers.map((choice, index) => Math.max(0, (markers[index + 1]?.t ?? duration) - choice.t));
 }
 
 // The stretches the car stood still (under 0.5 km/h) for at least `minimum` seconds.
@@ -57,7 +62,7 @@ export const pastStop = (stops, time) => stops.find((stop) => time >= stop.from 
 export function driveStats(frames) {
   const duration = frames.at(-1).t;
   let distance = 0,
-    top = { kmh: 0, t: 0 },
+    top = { kmh: Math.abs(frames[0].ego.speed), t: frames[0].t },
     brake = { kmh_per_s: 0, t: 0 },
     moving = 0;
   for (let i = 1; i < frames.length; i++) {

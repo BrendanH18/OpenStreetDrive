@@ -99,14 +99,13 @@ function away(control, panel) {
 // sits in, its help and its choices.
 export function settingsIndex(root) {
   const index = [];
-  const seen = new Set();
   for (const panel of root.querySelectorAll("[data-settings-panel]")) {
     const tab = panel.dataset.settingsPanel;
     const title = panel.querySelector(".settings-page-title");
     const tabName = text(root.querySelector(`[data-settings-tab="${tab}"]`)) || text(title) || tab;
     if (title) index.push({ name: tabName, detail: "", tab, tabName: "Page", section: "", control: title });
     for (const control of panel.querySelectorAll("select, input, button, textarea, a[href]")) {
-      if (control.type === "hidden" || seen.has(control)) continue;
+      if (control.type === "hidden") continue;
       if (control.closest("[data-search-skip], [data-choices-for], [data-settings-go]") || away(control, panel))
         continue;
       const label =
@@ -115,7 +114,6 @@ export function settingsIndex(root) {
       const said = control.getAttribute("aria-label") ?? "";
       const name = text(label?.querySelector(".label")) || said || text(label) || text(control);
       if (!name || name.length > 80) continue;
-      seen.add(control);
       const help = (control.getAttribute("aria-describedby") ?? "")
         .split(/\s+/)
         .map((id) => text(id ? root.querySelector(`#${CSS.escape(id)}`) : null))

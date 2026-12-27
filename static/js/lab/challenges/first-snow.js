@@ -19,10 +19,11 @@
 // challenges (lab/challenges.js `COMPOUND_DRIVES`). What it measures:
 // docs/validation/compound-drive-first-snow-2026-12-10.md.
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative, projectPoint } from "../../map/mapdata.js";
-import { SPAN_M, workZoneSites } from "../../sim/work-zone.js";
+import { projectPoint } from "../../map/mapdata.js";
+import { paddle, SPAN_M, workZoneSites } from "../../sim/work-zone.js";
 import { placeCrossoverWalker } from "./pxo-far-curb.js";
 import { followZone, placeWorkZone, releaseZoneCars } from "./flagger.js";
+import { routeCounts, routeScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "first-snow",
@@ -87,33 +88,20 @@ export function scenario(map, challenge) {
   const startS = projectPoint(first.pts, first.cum, [cw.x, cw.y]).s - START_BEFORE_M;
   const goalS = ((ZONE_A + SPAN_M + GOAL_PAST_M) * last.length) / last.edgeRef.length;
   const route = routeFromLanes(map, lanes, startS, goalS);
-  const p = pointAt(first.pts, first.cum, startS);
-  return {
-    id: challenge.id,
-    start: {
-      edge: first.edge,
-      lane: first.idx,
-      s: startS,
-      x: p[0],
-      y: p[1],
-      psi: headingAt(first.pts, first.cum, startS),
-    },
+  return routeScenario(
+    challenge,
+    first,
+    startS,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    compound: {
-      crossover: CROSSOVER,
-      zone: { closed: site.closed, open: site.open, a: ZONE_A },
-      lights: ["e457", "e27", "e31", "e573"].filter((id) => map.edges.get(id).control?.type === "signal"),
+    {
+      compound: {
+        crossover: CROSSOVER,
+        zone: { closed: site.closed, open: site.open, a: ZONE_A },
+        lights: ["e457", "e27", "e31", "e573"].filter((id) => map.edges.get(id).control?.type === "signal"),
+      },
     },
-    tags: {
-      length_m: Math.round(cumulative(route.polyline).at(-1)),
-      signals: lanes.filter((l) => l.edgeRef.control?.type === "signal").length,
-      stops: lanes.filter((l) => l.edgeRef.control?.type === "stop").length,
-      lefts: route.turns.filter((t) => t.dir === "left").length,
-      rights: route.turns.filter((t) => t.dir === "right").length,
-    },
-  };
+    routeCounts(map, route),
+  );
 }
 
 export function install(world, fleet, challenge, scenario) {
@@ -153,5 +141,8 @@ export function step(world, fleet) {
     releaseZoneCars(fleet, zone);
   }
   followZone(world, fleet, zone);
-  if (zone.released && c.stage.slow === undefined) c.stage.slow = world.t;
+  if (zone.triggered && c.stage.slow === undefined) {
+    const z = world.workZones.zones.find((w) => w.id === zone.workZoneId);
+    if (z && paddle(z, "closed") === "slow") c.stage.slow = world.t;
+  }
 }

@@ -10,7 +10,7 @@ that it can report a module that fails to download. Other dynamic imports are le
 loads them later, if at all.
 
 server.py adds the hints to each page as it serves it, from the files as they are then (each
-module is read again only when its size or modification time changes), and scripts/build_demo.py
+module is read again when its file identity, size or timestamps change), and scripts/build_demo.py
 writes them into the packaged demo's pages. Only the standard library is used: the demo build runs
 without the project's dependencies.
 """
@@ -119,12 +119,20 @@ def page_modules(text: str, page: str = "/") -> tuple[list[str], dict[str, str]]
     return entries, imports
 
 
+FileStamp = tuple[int, int, int, int, int]
+
+
+def file_stamp(info: os.stat_result) -> FileStamp:
+    """Atomic replacements can keep both the size and modification time."""
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 class ModuleGraph:
     """What the modules under `root`, a directory served at URL path "/", load as they start."""
 
     def __init__(self, root: Path):
         self.root = os.path.realpath(root)
-        self._imports: dict[str, tuple[tuple[int, int], list[str]]] = {}
+        self._imports: dict[str, tuple[FileStamp, list[str]]] = {}
 
     def file(self, url: str) -> Path | None:
         """The module file a URL path names, or None when it is not a module file under the root."""
@@ -137,8 +145,7 @@ class ModuleGraph:
 
     def specifiers(self, file: Path) -> list[str]:
         """What a module loads as it runs (startup_specifiers), read again only after the file changes."""
-        info = file.stat()
-        key = (info.st_mtime_ns, info.st_size)
+        key = file_stamp(file.stat())
         cached = self._imports.get(str(file))
         if cached is not None and cached[0] == key:
             return cached[1]

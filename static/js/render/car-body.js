@@ -214,16 +214,16 @@ function seating(d) {
 }
 
 // Dark tubs over the wheels, and the floor pan, so nobody sees through the car from the kerb.
-function underneath(d, coarse) {
+function underneath(d, linerSides = 12) {
   const parts = [];
-  for (const [x, z] of wheelsAt(d.spec)) {
+  for (const [x, z] of linerSides ? wheelsAt(d.spec) : []) {
     const side = Math.sign(z),
       outer = d.half - 0.045,
       depth = 0.34;
     parts.push(
       ...tag("arch-liner", [
         finished(
-          archLiner(d.arch + 0.004, side * (outer - depth / 2), x, d.tire, depth, side, coarse ? 6 : 12),
+          archLiner(d.arch + 0.004, side * (outer - depth / 2), x, d.tire, depth, side, linerSides),
           BLACK,
           0,
           0.35,
@@ -306,14 +306,14 @@ function mirrors(tub, { paint, trim, chrome }, full) {
 }
 
 // Shut lines, handles and markers.
-function panelLines(tub, { trim, chrome }) {
+function panelLines(tub, { trim, chrome }, { plateY: plate, wide }) {
   const { d } = tub;
   const line = (end, path, half) => tag("shut-line", [finished(seam(tub, end, path, half), 0x08090a, 0)])[0];
   const top = (x) => d.shoulder(x) - 0.012;
   const low = (x) => d.sill(x) + d.cladding(x) + 0.025;
   const front = Math.min(d.cowl - 0.06, d.wb - d.arch - 0.13);
   const post = (d.windows[1][0] + d.windows[1][1]) / 2;
-  const doors = [front, post];
+  const rear = d.name === "sport" ? null : d.bed ? d.bed.front + 0.07 : 0.02;
   trim.push(
     line("side", [
       [front, low(front)],
@@ -325,7 +325,7 @@ function panelLines(tub, { trim, chrome }) {
       [post, top(post)],
     ]),
   );
-  if (d.name === "sport")
+  if (rear === null)
     trim.push(
       line("side", [
         [post, low(post)],
@@ -334,7 +334,6 @@ function panelLines(tub, { trim, chrome }) {
     );
   else {
     // (the rear door is cut away round the wheel arch)
-    const rear = d.bed ? d.bed.front + 0.07 : 0.02;
     const cut = d.arch + d.ring + 0.045;
     const path = d.bed
       ? [
@@ -354,7 +353,6 @@ function panelLines(tub, { trim, chrome }) {
         [front, low(front)],
       ]),
     );
-    doors.push(rear);
   }
   // the hood: along both fenders and across just behind the lamps
   const hood = [];
@@ -382,8 +380,6 @@ function panelLines(tub, { trim, chrome }) {
         ),
       ]),
     );
-  const plate = facePlaces(tub).plateY;
-  const wide = d.half / 0.95;
   trim.push(
     ...tag("lid-line", [
       finished(
@@ -412,7 +408,7 @@ function panelLines(tub, { trim, chrome }) {
     );
   };
   chrome.push(...handle(post + 0.17));
-  if (doors.length > 2) chrome.push(...handle(doors[2] + (d.bed ? 0.17 : 0.24)));
+  if (rear !== null) chrome.push(...handle(rear + (d.bed ? 0.17 : 0.24)));
   // North American side markers, amber ahead and red behind (the rear one is part of the tail lamps).
   const marker = (x, y, half) => [
     [x - half, y - 0.014, y + 0.014],
@@ -531,40 +527,20 @@ function cabin(tub, house, seat) {
     0.5,
   );
   const middle = (floor + belt) / 2 + 0.06;
-  add(
-    flatQuads(
-      both((s) => s).flatMap((s) => [
-        {
-          corners: [
-            [back, floor, s * wall],
-            [front, floor, s * wall],
-            [front, middle, s * wall],
-            [back, middle, s * wall],
-          ],
-          out: [0, 0, -s],
-        },
-      ]),
-    ),
-    dark,
-    0,
-    0.6,
-  );
-  add(
+  const panel = (low, high, extension) =>
     flatQuads(
       both((s) => ({
         corners: [
-          [back, middle, s * wall],
-          [front, middle, s * wall],
-          [front, belt, s * (wall + 0.03)],
-          [back, belt, s * (wall + 0.03)],
+          [back, low, s * wall],
+          [front, low, s * wall],
+          [front, high, s * (wall + extension)],
+          [back, high, s * (wall + extension)],
         ],
         out: [0, 0, -s],
       })),
-    ),
-    accent,
-    0,
-    0.7,
-  );
+    );
+  add(panel(floor, middle, 0), dark, 0, 0.6);
+  add(panel(middle, belt, 0.03), accent, 0, 0.7);
   if (!d.bed && d.backlight + d.backlightBow > d.xr + 0.7)
     add(
       flatQuads([
@@ -636,15 +612,14 @@ function cabin(tub, house, seat) {
   return tag("cabin", out);
 }
 
-const bodies = new Map(); // (a style's surfaces at one size, which every shape of it samples)
+const bodies = new WeakMap(); // (each design at one size, including its overhangs)
 function surfaces(style, spec) {
-  const key = `${style}:${spec.length}:${spec.width}:${spec.wheelbase}`;
-  if (!bodies.has(key)) {
-    const d = designFor(style, spec);
+  const d = designFor(style, spec);
+  if (!bodies.has(d)) {
     const tub = new Tub(d);
-    bodies.set(key, { d, tub, house: new Glasshouse(d, tub) });
+    bodies.set(d, { d, tub, house: new Glasshouse(d, tub) });
   }
-  return bodies.get(key);
+  return bodies.get(d);
 }
 
 // What the view from the driver's seat is fitted to (driver-seat.js): the body's surfaces, where the
@@ -720,10 +695,10 @@ export function carSolids(style, spec = CAR, { driver = false, cabin: seats = fa
     coupe = d.name === "sport";
   trim.push(...underneath(d));
   const mirror = mirrors(tub, lists, true);
-  panelLines(tub, lists);
+  const place = facePlaces(tub);
+  panelLines(tub, lists, place);
   roofGear(house, d, lists, { rack, full: true });
   const face = carFace(tub);
-  const place = facePlaces(tub);
   trim.push(...face.trim);
   chrome.push(...face.chrome);
 
@@ -882,14 +857,14 @@ export function carSolids(style, spec = CAR, { driver = false, cabin: seats = fa
     ]),
   );
 
-  // Plates and the unlit lenses. (the printed plate takes the rear one's place on the driver's car)
+  // Plates and the unlit lenses. Garage and driven cars get a printed rear plate instead.
   const white = (g, color = 0xc6cacd, finish = 0.2) => finished(g, color, finish);
   const [frontX, frontY] = place.frontPlate;
   plate.push(
     white(box(0.014, 0.115, 0.4, frontX + 0.016, frontY, 0)),
     white(box(0.015, 0.022, 0.4, frontX + 0.0165, frontY - 0.046, 0), 0x2c5a94),
   );
-  if (!driver)
+  if (!driver && !seats)
     plate.push(
       white(box(0.014, 0.15, 0.32, place.plateX - 0.012, place.plateY, 0)),
       white(box(0.015, 0.024, 0.32, place.plateX - 0.0125, place.plateY + 0.06, 0), 0x2c5a94),
@@ -1008,7 +983,7 @@ export function parkedSolids(style, rack, level) {
   const shell = level === "shell";
   const { paint, trim, glass } = skins(at, DETAIL[level]);
   const chrome = [];
-  trim.push(...underneath(d, true).slice(shell ? 0 : 4));
+  trim.push(...underneath(d, shell ? 6 : 0));
   if (shell) mirrors(tub, { paint, trim, chrome }, false);
   if (shell || rack === "box") roofGear(house, d, { trim, chrome }, { rack, full: false });
   const face = carFace(tub, level);
@@ -1090,31 +1065,24 @@ export function hullSolids({ style, rim, rack = "" }) {
     [[peak[0], house.point((n - 1) / 2 + 0.5, 1)[1], d.roofHalf(peak[0])], bl[1], tail, peak],
   ])
     pair(paint, [a, b, c, e], [0, 1, 0]);
-  const face = (x, low, high, wide, out) =>
+  const face = (list, x, low, high, left, right) =>
     quad(
-      dark,
+      list,
       [
-        [x, low, -wide],
-        [x, low, wide],
-        [x, high, wide],
-        [x, high, -wide],
+        [x, low, left],
+        [x, low, right],
+        [x, high, right],
+        [x, high, left],
       ],
-      [out, 0, 0],
+      [x > 0 ? 1 : -1, 0, 0],
     );
-  face(stations[0] + 0.01, sill, sill + 0.2, d.half * 0.6, 1);
+  const frontHalf = d.half * 0.6,
+    rearHalf = d.half * 0.84;
+  face(dark, stations[0] + 0.01, sill, sill + 0.2, -frontHalf, frontHalf);
+  face(dark, stations[3] - 0.01, sill, sill + 0.16, -rearHalf, rearHalf);
   const place = facePlaces(tub);
-  face(stations[3] - 0.01, sill, sill + 0.16, d.half * 0.84, -1);
   const lamps = [];
-  quad(
-    lamps,
-    [
-      [stations[3] - 0.012, place.tail[1] - 0.05, -d.half * 0.84],
-      [stations[3] - 0.012, place.tail[1] - 0.05, d.half * 0.84],
-      [stations[3] - 0.012, place.tail[1] + 0.05, d.half * 0.84],
-      [stations[3] - 0.012, place.tail[1] + 0.05, -d.half * 0.84],
-    ],
-    [-1, 0, 0],
-  );
+  face(lamps, stations[3] - 0.012, place.tail[1] - 0.05, place.tail[1] + 0.05, -rearHalf, rearHalf);
   if (rack === "box") {
     const [x, y, z] = boxPlace(house, d);
     const [a, b, c] = ROOF_BOX.map((size) => size * 0.48);
@@ -1167,16 +1135,7 @@ export function hullSolids({ style, rim, rack = "" }) {
     const s = Math.sign(z);
     circle(dark, x, z + s * 0.12, d.tire * 1.06, 6);
     circle(rims, x, z + s * 0.125, rimRadius(style, rim) * 1.2, 4);
-    quad(
-      dark,
-      [
-        [x, 0.01, z - WHEEL_HALF],
-        [x, 0.01, z + WHEEL_HALF],
-        [x, 2 * d.tire, z + WHEEL_HALF],
-        [x, 2 * d.tire, z - WHEEL_HALF],
-      ],
-      [x > 0 ? 1 : -1, 0, 0],
-    );
+    face(dark, x, 0.01, 2 * d.tire, z - WHEEL_HALF, z + WHEEL_HALF);
   }
   const shapes = {
     paint: flatQuads(paint),

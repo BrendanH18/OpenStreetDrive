@@ -1,22 +1,15 @@
-// Spring potholes: placement from their own stream (more on main streets, every one inside its lane);
-// the room in a lane to go round one; the driven car easing round one inside its lane where there is
-// room and slowing to drive over one where there isn't (sensing, candidates, the forward sims'
-// rejection, closed-loop Rules); traffic doing the same; the audit of a fast hit, its metrics, the
-// coaching and the drive's failure; what models and the HUD are told; checkpoints; the "Pothole
-// season" challenge with Rules and the cautious agent; and with the option off, nothing placed, drawn,
-// computed or reported.
+// Both the driver's tyres and the forward simulation must clear the pothole within the lane.
 // node --experimental-default-type=module scripts/test_potholes.mjs [--write-snapshot]
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step, drive } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { applyLaw } = await import("../static/js/sim/controller.js");
 const { rng } = await import("../static/js/common.js");
 const PH = await import("../static/js/sim/potholes.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
@@ -28,41 +21,13 @@ const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
+const { assertChallengeRoster, assertCheckpointReplay, assertNoDriveMetric, driveIgnoringHazard, stepInLane } =
+  await import("./challenge_drives.mjs");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 const { getVehicleModel } = await import("../static/js/sim/vehicle-models.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -4;
-  return new MapData(pack);
-};
-const MTL = load("bb9df59633e0");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const MTL = fixtureMap("bb9df59633e0", { utc: -4 });
 const idle = { enabled: false, step() {} };
 const lesson = CHALLENGES.find((c) => c.id === "pothole-season");
 const COMPACT = getVehicleModel("compact").spec;
@@ -95,32 +60,7 @@ function street({ potholes = true, weather = "dry", s = 10, v = 0, holes = [], b
   return { world, fleet, autopilot };
 }
 // The car's (or a vehicle's) lateral offset from the lane's centre.
-const lateralOf = (v) => {
-  let best = null;
-  for (let i = 0; i + 1 < lane.pts.length; i++) {
-    const a = lane.pts[i],
-      b = lane.pts[i + 1],
-      dx = b[0] - a[0],
-      dy = b[1] - a[1],
-      len = Math.hypot(dx, dy);
-    const t = Math.max(0, Math.min(1, ((v.x - a[0]) * dx + (v.y - a[1]) * dy) / (len * len))),
-      qx = a[0] + dx * t,
-      qy = a[1] + dy * t;
-    const d = Math.hypot(v.x - qx, v.y - qy);
-    if (!best || d < best.d) best = { d, lat: ((v.x - qx) * dy - (v.y - qy) * dx) / len };
-  }
-  return best.lat;
-};
-// Drive (lockstep) until `until` or `seconds`; per step, `each`.
-async function drive(ctx, seconds, each = () => {}, until = () => false) {
-  for (let k = 0; k < seconds * 60; k++) {
-    step(ctx);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    each();
-    if (until()) return true;
-  }
-  return false;
-}
+const lateralOf = (v) => projectPoint(lane.pts, lane.cum, [v.x, v.y]).lateral;
 // The speed a vehicle's tyres first go into pothole `h` at, or null if they never do.
 function entry(v, h) {
   return PH.wheelPoints(v).some(([x, y]) => PH.inPothole(h, x, y)) ? v.v : null;
@@ -208,18 +148,12 @@ await test("off: nothing placed, drawn, computed or reported, and the world step
     cands.some((c) => c.law.slowTo || c.id === "ease_round_pothole"),
     false,
   );
-  const metrics = new DriveMetrics(w.route.length);
-  metrics.record(w, snap, w.roadInfo(), 1 / 60);
-  assert.equal("pothole_hits" in metrics.summary(w, { totals: {} }, false), false);
+  assertNoDriveMetric(w, snap, "pothole_hits");
   const score = new DriveScore(w, {});
   score.record(w, w.roadInfo(), 1 / 60);
   assert.equal("pothole_hits" in score.snapshot(), false);
   assert.equal(toJevState(snap, cands, {}).pothole, undefined);
-  // (no other challenge turns it on)
-  assert.deepEqual(
-    CHALLENGES.filter((c) => c.potholes).map((c) => c.id),
-    ["pothole-season"],
-  );
+  assertChallengeRoster("potholes", ["pothole-season"]);
   // (a free drive's traffic steps exactly as in a world whose potholes object predates the option)
   const mk = () => {
     setWeather("dry");
@@ -248,9 +182,7 @@ await test("sensing and candidates: room means `ease_round_pothole`; keeping the
   const ctx = street({ s: 20, v: 9.5, holes: [{ s: 50, ...SMALL }] }),
     w = ctx.world;
   const snap = buildSnapshot(w);
-  assert.equal(snap.pothole.id, "t1");
-  assert.equal(snap.pothole.room, true);
-  assert.equal(snap.pothole.shift_m, 0.55);
+  assertFields(snap.pothole, { id: "t1", room: true, shift_m: 0.55 });
   assert.equal(Math.abs(snap.pothole.lateral_m - 0.75) < 0.05, true);
   assert.equal(snap.limit, 11.1, "room: no slowing");
   const cands = sampleCandidates(snap, w),
@@ -307,14 +239,15 @@ await test("the driven car (Rules) eases round one inside its lane where there i
       into ??= entry(w.ego, h);
       const lat = lateralOf(w.ego);
       maxLat = Math.max(maxLat, Math.abs(lat));
-      const ahead = (h.x - w.ego.x) * Math.cos(w.ego.psi) + (h.y - w.ego.y) * Math.sin(w.ego.psi);
+      const { ahead } = w.ego.toLocal(h.x, h.y);
       if (ahead < 8 && ahead > -3) slowest = Math.min(slowest, w.ego.v);
       if (latAt === null && ahead < w.ego.spec.wheelbase) latAt = lat;
     });
     assert.equal(into, null, "a wheel went into it");
     assert.equal(Math.sign(latAt), side);
     assert.equal(maxLat + COMPACT.width / 2 <= 1.75 + 0.05, true, `body out of the lane: ${maxLat}`);
-    assert.equal(slowest > 8.5, true, `slowed to ${slowest}`);
+    assert.ok(Number.isFinite(slowest) && slowest > 8.5, `slowest speed by the hole: ${slowest}`);
+    assert.ok(w.ego.toLocal(h.x, h.y).ahead < -h.a, "the rear wheels passed the hole");
     assert.equal(w.violations.pothole_hits ?? 0, 0);
     assert.equal(w.potholesSeen, true);
   }
@@ -345,65 +278,8 @@ await test("the driven car (Rules) slows to the pothole-safe speed for one it ca
   }
 });
 
-await test("traffic does the same: round one with room, inside its lane, at speed; slow over one without", () => {
-  for (const [hole, room] of [
-    [SMALL, true],
-    [{ ...SMALL, offset: -0.75 }, true],
-    [WIDE, false],
-  ]) {
-    const ctx = street({ s: 2, holes: [{ s: 100, ...hole }] }),
-      w = ctx.world,
-      h = w.potholes.list[0];
-    // (the driven car out of the way, on another street)
-    w.placeOnLane(MTL.lane("e157", 0), 20);
-    const p = pointAt(lane.pts, lane.cum, 20),
-      car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, 20), 10, CAR);
-    Object.assign(car, {
-      id: "npc",
-      kind: "car",
-      color: 0x777777,
-      v0: 11.1,
-      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.8, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(MTL, rng(9)),
-      frozen: 0,
-      waiting: 0,
-    });
-    car.path.start(EDGE, 0, 20, [[NEXT, 0]]);
-    ctx.fleet.vehicles.push(car);
-    w.npcs = ctx.fleet.vehicles;
-    let into = null,
-      maxLat = 0,
-      slowest = Infinity;
-    for (let k = 0; k < 14 * 60; k++) {
-      step(ctx);
-      into ??= entry(car, h);
-      maxLat = Math.max(maxLat, Math.abs(lateralOf(car)));
-      const ahead = (h.x - car.x) * Math.cos(car.psi) + (h.y - car.y) * Math.sin(car.psi);
-      if (ahead < 6 && ahead > -3) slowest = Math.min(slowest, car.v);
-    }
-    assert.equal(maxLat + CAR.width / 2 <= 1.75 + 0.1, true, `out of its lane: ${maxLat}`);
-    if (room) {
-      assert.equal(into, null, "its wheel went into it");
-      assert.equal(slowest > 9, true, `slowed to ${slowest}`);
-    } else {
-      assert.equal(into !== null && into <= PH.safeSpeed(h) + 0.4, true, `into it at ${into}`);
-      assert.equal(maxLat < 0.2, true);
-    }
-  }
-});
-
-await test("traffic: two it could each get round, too close together to shift between in time, it slows for the second", () => {
-  const ctx = street({
-      s: 2,
-      holes: [
-        { s: 100, ...SMALL },
-        { s: 125, ...SMALL, offset: -0.75 },
-      ],
-    }),
-    w = ctx.world,
-    [h1, h2] = w.potholes.list;
-  w.placeOnLane(MTL.lane("e157", 0), 20);
+function trafficCar({ world, fleet }) {
+  world.placeOnLane(MTL.lane("e157", 0), 20); // Keep the driven car on another street.
   const p = pointAt(lane.pts, lane.cum, 20),
     car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, 20), 10, CAR);
   Object.assign(car, {
@@ -418,27 +294,56 @@ await test("traffic: two it could each get round, too close together to shift be
     waiting: 0,
   });
   car.path.start(EDGE, 0, 20, [[NEXT, 0]]);
-  ctx.fleet.vehicles.push(car);
-  w.npcs = ctx.fleet.vehicles;
-  let into1 = null,
-    into2 = null;
-  for (let k = 0; k < 16 * 60; k++) {
+  fleet.vehicles.push(car);
+  return car;
+}
+
+function trafficTrace(holes, seconds) {
+  const ctx = street({ s: 2, holes }),
+    car = trafficCar(ctx),
+    passes = ctx.world.potholes.list.map((h) => ({ h, into: null, slowest: Infinity }));
+  let maxLat = 0;
+  for (let k = 0; k < seconds * 60; k++) {
     step(ctx);
-    into1 ??= entry(car, h1);
-    into2 ??= entry(car, h2);
+    maxLat = Math.max(maxLat, Math.abs(lateralOf(car)));
+    for (const pass of passes) {
+      const { h } = pass;
+      pass.into ??= entry(car, h);
+      const { ahead } = car.toLocal(h.x, h.y);
+      if (ahead < 6 && ahead > -3) pass.slowest = Math.min(pass.slowest, car.v);
+    }
   }
-  for (const [h, into] of [
-    [h1, into1],
-    [h2, into2],
-  ])
-    assert.equal(
-      into === null || into <= PH.safeSpeed(h) + 0.4,
-      true,
-      `into ${h.id} at ${into} (safe ${PH.safeSpeed(h)})`,
-    );
-  console.log(
-    `  (first: ${into1 === null ? "round it" : `over at ${(into1 * 3.6).toFixed(1)} km/h`}; second: ${into2 === null ? "round it" : `over at ${(into2 * 3.6).toFixed(1)} km/h`})`,
+  assert.ok(maxLat + CAR.width / 2 <= 1.75 + 0.1, `out of its lane: ${maxLat}`);
+  for (const { h, slowest } of passes) {
+    assert.ok(Number.isFinite(slowest), `no speed sample near ${h.id}`);
+    assert.ok(car.toLocal(h.x, h.y).ahead < -h.a - CAR.rearOverhang, `did not pass ${h.id}`);
+  }
+  return { passes, maxLat };
+}
+
+await test("traffic goes round small holes at speed and slows over a wide one", () => {
+  for (const offset of [-0.75, 0.75]) {
+    const [pass] = trafficTrace([{ s: 100, ...SMALL, offset }], 14).passes;
+    assert.equal(pass.into, null, "its wheel went into it");
+    assert.ok(pass.slowest > 9, `slowed to ${pass.slowest}`);
+  }
+  const { passes, maxLat } = trafficTrace([{ s: 100, ...WIDE }], 14);
+  const { h, into } = passes[0];
+  assert.ok(into !== null && into <= PH.safeSpeed(h) + 0.4, `into ${h.id} at ${into}`);
+  assert.ok(maxLat < 0.2);
+});
+
+await test("traffic slows at the first hole to leave time to shift for the second", () => {
+  const { passes } = trafficTrace(
+    [
+      { s: 100, ...SMALL },
+      { s: 125, ...SMALL, offset: -0.75 },
+    ],
+    16,
   );
+  assert.equal(passes[0].into, null);
+  assert.ok(passes[0].slowest < 9, "with just the first hole it keeps above 9 m/s");
+  assert.equal(passes[1].into, null);
 });
 
 await test("the audit: a wheel into one too fast is a hit, counted once, in the metrics, the coaching and the failures; slowly, none", () => {
@@ -448,9 +353,7 @@ await test("the audit: a wheel into one too fast is a hit, counted once, in the 
     const score = new DriveScore(w, { title: "test" }),
       metrics = new DriveMetrics(w.route.length);
     for (let k = 0; k < 60 * 10; k++) {
-      const p = w.route.project(w.ego.x, w.ego.y);
-      applyLaw(w.ego, { kind: "lane", offset: 0, vTarget: v, s0: p.s }, w.route, p.s, 1 / 60, w);
-      const road = step(ctx);
+      const road = stepInLane(ctx, v);
       score.record(w, road, 1 / 60);
       metrics.record(w, null, road, 1 / 60);
     }
@@ -488,11 +391,7 @@ await test("models and the HUD are told: the state, the situation, the outcome l
     cands = sampleCandidates(snap, w),
     { eligible } = simulateAll(cands, snap, w);
   const state = toJevState(snap, cands, {});
-  assert.equal(state.pothole.id, "t1");
-  assert.equal(state.pothole.room_in_lane, true);
-  assert.equal(state.pothole.ease_to_m, 0.6);
-  assert.equal(state.pothole.full_of_water, true);
-  assert.equal(state.pothole.more_ahead, 1);
+  assertFields(state.pothole, { id: "t1", room_in_lane: true, ease_to_m: 0.6, full_of_water: true, more_ahead: 1 });
   const text = situationClauses(snap).join(" ");
   assert.match(text, /ease_round_pothole/);
   assert.match(text, /looks like any puddle/);
@@ -515,24 +414,17 @@ await test("models and the HUD are told: the state, the situation, the outcome l
 });
 
 await test("checkpoints: a restored drive replays exactly", async () => {
-  const ctx = setupChallenge(MTL, lesson, { brain: "rules" }),
-    recorder = new DriveRecorder(),
-    clock = {};
+  const ctx = setupChallenge(MTL, lesson, { brain: "rules" });
   await drive(ctx, 4);
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const sig = () =>
-    JSON.stringify({
+  await assertCheckpointReplay(ctx, {
+    run: () => drive(ctx, 8),
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       t: ctx.world.t,
       hits: ctx.world.violations.pothole_hits ?? 0,
-    });
-  await drive(ctx, 8);
-  const first = sig();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  assert.equal(ctx.world.potholes.list.length, 4);
-  await drive(ctx, 8);
-  assert.equal(sig(), first);
+    }),
+    checkRestored: () => assert.equal(ctx.world.potholes.list.length, 4),
+  });
 });
 
 for (const brain of ["rules", "cautious"])
@@ -550,7 +442,7 @@ for (const brain of ["rules", "cautious"])
       () => {
         holes.forEach((h, i) => {
           into[i] ??= entry(w.ego, h);
-          const ahead = (h.x - w.ego.x) * Math.cos(w.ego.psi) + (h.y - w.ego.y) * Math.sin(w.ego.psi);
+          const { ahead } = w.ego.toLocal(h.x, h.y);
           if (lat[i] === null && ahead < w.ego.spec.wheelbase) lat[i] = lateralOf(w.ego);
         });
       },
@@ -572,18 +464,16 @@ for (const brain of ["rules", "cautious"])
   });
 
 await test(`"Pothole season": a driver who keeps going hits the wide one, and fails`, () => {
-  const ctx = setupChallenge(MTL, lesson, { brain: "rules" }),
-    w = ctx.world;
-  ctx.autopilot.setEnabled(false);
-  const blind = { ...ctx, autopilot: idle },
-    metrics = new DriveMetrics(w.route.length);
-  for (let k = 0; k < 30 * 60; k++) {
-    const p = w.route.project(w.ego.x, w.ego.y);
-    applyLaw(w.ego, { kind: "lane", offset: 0, vTarget: 9.5, s0: p.s }, w.route, p.s, 1 / 60, w);
-    metrics.record(w, null, step(blind), 1 / 60);
-  }
+  const hits = new Set();
+  const { world: w, summary } = driveIgnoringHazard(MTL, lesson, {
+    seconds: 30,
+    vTarget: 9.5,
+    onEvent(e) {
+      if (e.type === "pothole_hit") hits.add(e.pothole);
+    },
+  });
+  assert.ok(hits.has(w.challenge.widePothole), "the driver hit the wide pothole");
   assert.equal(w.violations.pothole_hits >= 2, true, JSON.stringify(w.violations));
-  const summary = metrics.summary(w, ctx.autopilot, true);
   assert.equal(failures(summary).includes("hit a pothole too fast"), true);
   console.log(`  (the driver who kept going: ${w.violations.pothole_hits} hits)`);
 });
@@ -591,47 +481,20 @@ await test(`"Pothole season": a driver who keeps going hits the wide one, and fa
 // Optional: the live-model case (`uv run scripts/verify_jev.py data/snapshots/pothole_season.json`), from
 // the challenge as the car comes up to the first pothole, with room to ease round it in the lane.
 if (process.argv.includes("--write-snapshot")) {
-  const ctx = setupChallenge(MTL, lesson, { brain: "rules" }),
-    w = ctx.world;
-  let snap = null,
-    candidates = null,
-    eligible = null,
-    rejected = null;
-  for (let k = 0; k < 20 * 60 && !snap; k++) {
-    step(ctx);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    const s = buildSnapshot(w);
-    if (!s.pothole?.room || s.pothole.starts_in_m > 24) continue;
-    const cs = sampleCandidates(s, w),
-      sim = simulateAll(cs, s, w);
-    if (sim.eligible.some((c) => c.id === "ease_round_pothole")) {
-      snap = s;
-      candidates = cs;
-      ({ eligible, rejected } = sim);
-    }
-  }
-  const { questions, local } = buildQuestions(snap, eligible),
-    state = toJevState(snap, candidates, { rejected });
-  // (round it, keeping its speed: no slowing to drive over it)
-  const round = eligible.filter((c) => c.id === "ease_round_pothole").map((c) => c.id);
-  fs.writeFileSync(
-    new URL("../data/snapshots/pothole_season.json", import.meta.url),
-    `${JSON.stringify(
-      {
-        name: "pothole_season",
-        state,
-        questions,
-        local,
-        expect: { ...(questions.motion ? { motion: "drive" } : {}), vector_in: round },
-      },
-      null,
-      2,
-    )}\n`,
+  const { findSnapshot, writeSnapshot } = await import("./snapshot_helpers.mjs");
+  const decision = await findSnapshot(
+    setupChallenge(MTL, lesson, { brain: "rules" }),
+    20,
+    (s) => s.pothole?.room && s.pothole.starts_in_m <= 24,
+    (choices) => choices.some((c) => c.id === "ease_round_pothole"),
   );
+  const { snap, eligible } = decision;
+  // (round it, with both wheel paths clear)
+  const round = eligible.filter((c) => c.id === "ease_round_pothole").map((c) => c.id);
+  writeSnapshot("pothole_season", decision, round);
   console.log(
     `wrote data/snapshots/pothole_season.json (pothole in ${snap.pothole.starts_in_m.toFixed(1)} m, ${eligible.length} eligible)`,
   );
 }
 
-console.log(`${checks} pothole checks passed`);
 process.exit(0);

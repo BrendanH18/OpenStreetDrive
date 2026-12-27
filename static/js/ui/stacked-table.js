@@ -39,3 +39,23 @@ export function stackTable(table) {
     new MutationObserver(() => labelCells(table)).observe(table, { childList: true, subtree: true });
   return table;
 }
+
+// Slash focuses the table search unless the user is typing in another field.
+export function tableSearchShortcut(findSearch) {
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.key !== "/" ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.defaultPrevented ||
+      event.target.matches?.("select, input, textarea, [contenteditable]")
+    )
+      return;
+    const search = findSearch();
+    if (!search) return;
+    event.preventDefault();
+    search.focus();
+    search.select();
+  });
+}

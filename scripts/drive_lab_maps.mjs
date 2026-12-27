@@ -5,8 +5,7 @@ const { MapData } = await import("../static/js/map/mapdata.js");
 
 // The street pack version the bundled maps are built at (jev/osm/pack.py PACK_VERSION; checked by
 // tests/test_500_tooling_maps.py, so a pack bump cannot leave the offline loaders reading old packs).
-export const PACK_VERSION = "6";
-const packVersion = PACK_VERSION;
+export const PACK_VERSION = "7";
 const bundled = new URL("../data/maps/", import.meta.url);
 export const names = Object.freeze({
   saskatoon: "ca5573a8d934",
@@ -22,6 +21,21 @@ export const names = Object.freeze({
   winnipeg: "19bb885c9cae",
   halifax: "49db0d437c8c",
 });
+
+export const cityKeys = Object.freeze([
+  names.kitsilano,
+  names.mount_pleasant,
+  names.victoria,
+  names.toronto,
+  names.montreal,
+  names.calgary,
+  names.ottawa,
+  names.winnipeg,
+  names.quebec_city,
+  names.saskatoon,
+  names.edmonton,
+  names.halifax,
+]);
 
 const layerArrays = {
   transit: ["routes", "stops"],
@@ -61,7 +75,7 @@ function readArtifact(directory, file, kind, version, fields, optional) {
 export function readPreparedMap(id, { directory = bundled, onWarning = console.warn } = {}) {
   if (!Object.hasOwn(names, id)) throw new Error(`Unknown drive-lab map ${JSON.stringify(id)}`);
   const key = names[id];
-  const pack = readArtifact(directory, `${key}.v${packVersion}.pack.json`, "pack", packVersion, [
+  const pack = readArtifact(directory, `${key}.v${PACK_VERSION}.pack.json`, "pack", PACK_VERSION, [
     "nodes",
     "edges",
     "lanes",
@@ -99,3 +113,37 @@ export function readPreparedMap(id, { directory = bundled, onWarning = console.w
 }
 
 export const load = (id) => new MapData(readPreparedMap(id));
+
+// Negative controls and version comparisons need the exact files requested. Never recover
+// from a broken file by silently switching the test to an older layer.
+export function readFixturePack(
+  name,
+  { layers = Object.keys(layerArrays), versions = [2, 1], utc, directory = bundled } = {},
+) {
+  const key = name.replace(/\.v\d+\.pack\.json$/, "");
+  const file = key === name ? `${key}.v${PACK_VERSION}.pack.json` : name;
+  const pack = JSON.parse(fs.readFileSync(new URL(file, directory)));
+  for (const layer of layers) {
+    for (const version of versions) {
+      const url = new URL(`${key}.${layer}.v${version}.json`, directory);
+      if (!fs.existsSync(url)) continue;
+      pack[layer] = JSON.parse(fs.readFileSync(url));
+      break;
+    }
+  }
+  if (utc !== undefined) pack.utc_offset = utc;
+  return pack;
+}
+
+export const fixtureMap = (name, options) => new MapData(readFixturePack(name, options));
+export const v1Map = (name, utc) =>
+  fixtureMap(name, { layers: ["transit", "crossings", "zones", "rail"], versions: [1], utc });
+export const bareMap = (name) => fixtureMap(name, { layers: [] });
+export const strictMap = (id) =>
+  new MapData(
+    readPreparedMap(id, {
+      onWarning(message) {
+        throw new Error(message);
+      },
+    }),
+  );

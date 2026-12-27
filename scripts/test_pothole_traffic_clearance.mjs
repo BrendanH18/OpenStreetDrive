@@ -1,51 +1,16 @@
 // A pothole shift must leave room beside parked cars. City s1-4 queued behind a car
 // that shifted toward the kerb, then treated a parked car as an immovable leader.
-// node --experimental-default-type=module scripts/test_pothole_traffic_clearance.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { npcPothole, potholeOnLane, safeSpeed, wheelPoints, inPothole } = await import("../static/js/sim/potholes.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const edge = {
-  id: "street",
-  from: "a",
-  to: "b",
-  pts: [
-    [0, 0],
-    [400, 0],
-  ],
-  length: 400,
-  lanes: 1,
-  lane_width: 3.2,
-  lane_offsets: [0],
-  asphalt: [-1.6, 3.7],
-  parking: [0, 2.1],
-  cls: "residential",
-  limit: 11.1,
-  oneway: true,
-  name: "Curb Street",
-};
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-20, -50, 420, 50],
-  edges: [edge],
-  lanes: [{ edge: edge.id, idx: 0, pts: edge.pts }],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 400, y: 0 },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
-const world = new World(map, { parked: 0, pedestrians: 0, potholes: true, followingDistance: true });
-Object.assign(world.ego, { x: -1000, y: -1000 });
-const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 3 });
-fleet.nextPull = fleet.nextPark = Infinity;
+import { clearanceStreet } from "./straight_roads.mjs";
+import { offstageFleet } from "./drive_setup.mjs";
+import { NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { npcPothole, potholeOnLane, safeSpeed, wheelPoints, inPothole } from "../static/js/sim/potholes.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+
+const { map, edge } = clearanceStreet();
+const { world, fleet } = offstageFleet(map, 3, { potholes: true, followingDistance: true });
 const car = Object.assign(new Vehicle(80, 0, 0, 4), {
   id: "traffic",
   v0: 10,
@@ -81,5 +46,4 @@ assert.ok(car.x > 140, `traffic carried on past the parked car and hole: x=${car
 assert.equal(touched, false);
 assert.equal(crossed, true, "took the hole slowly instead of squeezing toward the parked car");
 assert.ok(crossingSpeed <= safeSpeed(hole) + 0.5, `crossed at ${crossingSpeed} m/s`);
-console.log("✓ traffic slows over a pothole when easing round it would block it behind a parked car");
 process.exit(0);

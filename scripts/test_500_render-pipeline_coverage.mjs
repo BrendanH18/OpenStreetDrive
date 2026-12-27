@@ -1,6 +1,3 @@
-// Behaviour of the render pipeline's scenery, signal and post modules that no check pinned before:
-// signal lamp batches and materials, distant LOD shadows, the outskirts' geography, water, haze and
-// determinism, street tree colours and the occlusion's distance fade.
 import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
@@ -9,6 +6,7 @@ const { SignalBatch, glowSprite, signalGlowMaterial, signalLensMaterial } = awai
   "../static/js/render/signal-lamps.js"
 );
 const { chunkLOD } = await import("../static/js/render/lod.js");
+const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildSurroundings, haze, isWater, tintSurroundings, CHUNK } = await import(
   "../static/js/render/surroundings.js"
 );
@@ -157,17 +155,24 @@ assert.equal(
   false,
 );
 assert.equal(once.userData.counts.houses > 0, true);
-// No house stands inside the map (or its 8 m margin).
+// Only houses have gable roofs. Apartments share the walls batch but have offset centres.
 const m = new THREE.Matrix4(),
   p = new THREE.Vector3();
-let inside = 0;
-for (const o of once.children.filter((c) => c.name === "Surrounding buildings")) {
+const [x0, y0, x1, y1] = map.extent;
+const outside = (x, y) => Math.max(x0 - x, x - x1, y0 - y, y - y1) >= 8;
+assert.deepEqual(
+  [295, 305, 308].map((x) => outside(x, 0)),
+  [false, false, true],
+);
+let houses = 0;
+for (const o of once.children.filter((c) => c.name === "Surrounding roofs")) {
   for (let i = 0; i < o.count; i++) {
     p.setFromMatrixPosition(o.getMatrixAt(i, m));
-    if (p.x > -292 && p.x < 292 && -p.z > -292 && -p.z < 292) inside++;
+    assert.ok(outside(p.x, -p.z), `house within the map or its 8 m margin at ${p.x}, ${-p.z}`);
+    houses++;
   }
 }
-assert.equal(inside, 0);
+assert.equal(houses, once.userData.counts.houses);
 // A camera at a map edge needs the original crowns near the road and the
 // same height at the cheaper tree line. Each instance, including overhang,
 // must fit its culling bounds even in the far corner of a cell.
@@ -243,14 +248,29 @@ const plum = colours.find((c) => c.r > c.g),
 assert.equal(!!plum && !!green, true);
 // 10. A Vancouver map gets English Bay's water as a ground layer; elsewhere there is none.
 const { LAYER } = await import("../static/js/render/scene.js");
-const kits = buildSurroundings({ extent: [-300, -300, 300, 300], pack: { origin: { lat: 49.265, lon: -123.16 } } });
-const sea = kits.children.find((o) => o.renderOrder === LAYER.water);
-assert.equal(!!sea && sea.material.depthWrite === false && sea.receiveShadow, true);
 assert.equal(
   once.children.some((o) => o.renderOrder === LAYER.water),
   false,
 );
-assert.equal(kits.userData.counts.towers > 0 && kits.userData.counts.forest > 0, true);
+for (const multiDraw of [false, true]) {
+  setMultiDraw(multiDraw);
+  const kits = buildSurroundings({ extent: map.extent, pack: { origin: { lat: 49.265, lon: -123.16 } } });
+  const sea = kits.children.find((o) => o.renderOrder === LAYER.water);
+  assert.equal(!!sea && sea.material.depthWrite === false && sea.receiveShadow, true);
+  assert.ok(kits.userData.counts.towers > 0 && kits.userData.counts.forest > 0);
+  let conifers = 0;
+  for (const o of kits.children.filter((c) => c.name === "Stanley Park forest")) {
+    for (let i = 0; i < o.count; i++) {
+      extent.copy(o.geometry.boundingBox).applyMatrix4(o.getMatrixAt(i, m));
+      const scale = p.setFromMatrixScale(m);
+      assert.ok(Math.abs(extent.min.y) < 1e-5, "the conifer stands on the ground");
+      assert.ok(Math.abs(extent.max.y - extent.min.y - 1.9 * scale.x) < 1e-5);
+      conifers++;
+    }
+  }
+  assert.equal(conifers, kits.userData.counts.forest);
+}
+setMultiDraw(false);
 
 // 11. A colour lens takes its signal colour as its diffuse colour only while lit.
 const colourLens = signalLensMaterial({ colorLens: true });
@@ -276,4 +296,3 @@ const post = new PostFX(
 assert.ok(post.ao.gtaoMaterial.fragmentShader.includes("ao = mix(ao, 1.0, smoothstep(60.0, 160.0, -viewPos.z));"));
 assert.equal(post.ao.width === 32 && post.ao.height === 16, true, "occlusion runs at half resolution");
 post.dispose();
-console.log("Render pipeline coverage checks passed.");

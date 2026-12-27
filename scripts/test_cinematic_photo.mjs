@@ -1,4 +1,3 @@
-// node --experimental-default-type=module scripts/test_cinematic_photo.mjs
 import assert from "node:assert/strict";
 globalThis.document = { querySelector: () => null };
 const { CinematicCamera, CINEMATIC_SHOTS } = await import("../static/js/render/cinematic-camera.js");
@@ -11,10 +10,11 @@ const finite = (pose) => [...pose.position, ...pose.look, pose.fov, pose.lag].ev
 {
   const rig = new CinematicCamera();
   const ego = { x: 0, y: 0, psi: 0.4, v: 12, spec: VEHICLE_MODELS[1].spec };
-  const state = JSON.stringify(ego);
   const seen = [];
   for (let i = 0; i < 60 * 90; i++) {
+    const state = JSON.stringify(ego);
     const pose = rig.pose(ego, 1 / 60, 1.45);
+    assert.equal(JSON.stringify(ego), state, `${pose.shot} must leave vehicle state unchanged`);
     assert(finite(pose), `finite ${pose.shot}`);
     if (pose.cut) seen.push(pose.shot);
     ego.x += (Math.cos(ego.psi) * ego.v) / 60;
@@ -22,11 +22,6 @@ const finite = (pose) => [...pose.position, ...pose.look, pose.fov, pose.lag].ev
   }
   assert.deepEqual(seen.slice(0, CINEMATIC_SHOTS.length), CINEMATIC_SHOTS);
   assert.equal(seen[CINEMATIC_SHOTS.length], CINEMATIC_SHOTS[0], "sequence loops");
-  assert.equal(
-    JSON.stringify({ ...ego, x: 0, y: 0 }),
-    JSON.stringify({ ...JSON.parse(state), x: 0, y: 0 }),
-    "camera never modifies vehicle state",
-  );
 }
 
 // A trackside camera stays planted beside the road and cuts once the car has passed it.
@@ -34,6 +29,7 @@ const finite = (pose) => [...pose.position, ...pose.look, pose.fov, pose.lag].ev
   const rig = new CinematicCamera();
   const ego = { x: 100, y: 50, psi: 0, v: 15, spec: VEHICLE_MODELS[2].spec };
   const first = rig.pose(ego, 0);
+  const position = first.position.slice();
   assert.equal(first.shot, "trackside");
   assert(first.cut);
   assert(first.position[0] > ego.x + 17, "camera waits ahead of the car");
@@ -44,9 +40,10 @@ const finite = (pose) => [...pose.position, ...pose.look, pose.fov, pose.lag].ev
     ego.x += ego.v / 60;
     t += 1 / 60;
     pose = rig.pose(ego, 1 / 60);
+    if (!pose.cut) assert.deepEqual(pose.position, position, "the trackside camera stays planted");
   } while (!pose.cut && t < 20);
   assert(pose.cut && t < 9.1, "a passing car ends the trackside shot");
-  assert(ego.x - first.position[0] >= 21, "the shot holds until the car is well past");
+  assert(ego.x - position[0] >= 21, "the shot holds until the car is well past");
 }
 
 // A car that stops never reaches the trackside camera; the shot still ends at its maximum length.
@@ -114,7 +111,3 @@ for (const [key, range] of Object.entries(LOOK_RANGES)) {
   assert.equal(clampLook(key, "nope"), 0);
 }
 assert.equal(clampLook("unknown", 1), 0);
-
-console.log(
-  "Cinematic camera and photo mode checks passed: shot order, trackside cuts, stopped cars, kerb sides, aerial orbit, filenames and look ranges.",
-);

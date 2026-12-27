@@ -30,13 +30,13 @@ export const byId = (eligible, id) => list(eligible).find((c) => c.id === id) ??
 // The emergency stop, when it is on offer.
 export const brakeCandidate = (eligible) => byId(eligible, BRAKE_ID);
 
-// The best candidate by `value` (higher wins, the first of equals, non-finite values never).
+// Higher wins, the first of equals. A clear path has min_gap_m = Infinity.
 function best(eligible, value) {
   let winner = null;
   let top = -Infinity;
   for (const candidate of list(eligible)) {
     const v = value(candidate);
-    if (Number.isFinite(v) && v > top) {
+    if (typeof v === "number" && v > top) {
       winner = candidate;
       top = v;
     }
@@ -45,7 +45,7 @@ function best(eligible, value) {
 }
 
 export const mostProgress = (eligible) => best(eligible, (c) => sim(c, "progress_m") ?? NaN);
-export const widestGap = (eligible) => best(eligible, (c) => sim(c, "min_gap_m") ?? NaN);
+export const widestGap = (eligible) => best(eligible, (c) => c.sim?.min_gap_m);
 export const nearestSpeed = (eligible, target) =>
   Number.isFinite(target) ? best(eligible, (c) => -Math.abs((sim(c, "end_speed") ?? NaN) - target)) : null;
 // The least braking and cornering over the prediction.
@@ -229,10 +229,10 @@ function abortError() {
 // deadline; this lets your own code stop waiting (and stop a request) at the same moment.
 export function abortable(promise, signal) {
   if (!signal) return Promise.resolve(promise);
-  if (signal.aborted) return Promise.reject(abortError());
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(abortError());
-    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
     Promise.resolve(promise).then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
@@ -304,7 +304,7 @@ export function questionOptions(request) {
     name,
     options: Array.isArray(question?.options)
       ? question.options.map((option) => (typeof option === "string" ? option : (option?.id ?? option?.value ?? null)))
-      : [],
+      : Object.keys(question?.criteria ?? {}),
   }));
 }
 

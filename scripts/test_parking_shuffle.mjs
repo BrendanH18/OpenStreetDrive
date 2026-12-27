@@ -1,91 +1,15 @@
-// Parallel parking (sim/parallel-park.js): with neither swing to square up having the room, the car moves a
-// little way straight and swings again, rather than giving up. Kitsilano city seed 1 with parking (s1-12):
-// on Vine Street the first arc into a 7.32 m space overshot to 35.7 degrees, the second arc's front corner
-// would have come within CLEAR_M of the car in front, the swing the other way was blocked by it too, and
-// the car gave up ("stuck") after one leg, 0.95 m off the kerb at 33.5 degrees.
-// node --experimental-default-type=module scripts/test_parking_shuffle.mjs
+// Kitsilano s1-12 on Vine Street. A short straight shuffle makes room for the next parking swing.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { Route } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { speedControl } = await import("../static/js/sim/controller.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const P = await import("../static/js/sim/parallel-park.js");
+import { parkingStreet } from "../static/tests/straight-roads.js";
+import { Route } from "../static/js/map/route.js";
+import { World } from "../static/js/sim/world.js";
+import { Vehicle, CAR } from "../static/js/sim/vehicle.js";
+import { speedControl } from "../static/js/sim/controller.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import * as P from "../static/js/sim/parallel-park.js";
 
 const DT = 1 / 60;
-// A straight two-way street (as in scripts/test_parking_ego.mjs): one lane each way, a 2.4 m parking lane
-// each side, the kerb 5.9 m right of the centre line; travel is +x along `in`.
-const L = 220,
-  LANE = 1.75,
-  KERB = 5.9;
-const street = {
-  lanes: 1,
-  lane_width: 3.5,
-  width: 11.8,
-  lane_offsets: [LANE],
-  asphalt: [-KERB, KERB],
-  parking: [2.4, 2.4],
-  cls: "residential",
-  limit: 11.2,
-  oneway: false,
-  name: "Test Street",
-};
-const MAP = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-20, -40, L + 20, 40],
-  edges: [
-    {
-      id: "in",
-      from: "a",
-      to: "b",
-      pts: [
-        [0, 0],
-        [L, 0],
-      ],
-      length: L,
-      ...street,
-    },
-    {
-      id: "out",
-      from: "b",
-      to: "a",
-      pts: [
-        [L, 0],
-        [0, 0],
-      ],
-      length: L,
-      ...street,
-    },
-  ],
-  lanes: [
-    {
-      edge: "in",
-      idx: 0,
-      pts: [
-        [0, -LANE],
-        [L, -LANE],
-      ],
-    },
-    {
-      edge: "out",
-      idx: 0,
-      pts: [
-        [L, LANE],
-        [0, LANE],
-      ],
-    },
-  ],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: L, y: 0 },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
-const PARKED_Y = -(KERB - 1.25);
+const { MAP, LANE, KERB, PARKED_Y } = parkingStreet();
 
 // The space as on Vine Street: 7.32 m between the car behind and the car in front.
 const A = 120,
@@ -124,17 +48,22 @@ Object.assign(ego, {
 Object.assign(law, { phase: "in2", dir: -1, steer: 1, legs: 0, travelled: 0, sign: 1 });
 world.parking = law;
 
+// The front corner can swing another 20 cm along this arc, but 30 cm would leave under 40 cm clearance.
+assert.equal(P.parkRoom(ego, world, ego.spec.maxSteer, -0.2), true);
+assert.equal(P.parkRoom(ego, world, ego.spec.maxSteer, -0.3), false);
 const phases = new Set();
 let touched = false;
 for (let k = 0; k < 120 / DT && law.phase !== "parked" && law.phase !== "stuck"; k++) {
   P.stepParking(ego, law, world, DT, speedControl);
   phases.add(law.phase);
+  if (law.phase === "shuffle") assert.ok(ego.v <= 0, "no forward creep while straightening the wheels to back up");
   touched ||= world.parked.list.some((c) => obbOverlap(ego.obb(), c.obb()));
 }
 assert.ok(phases.has("shuffle"), `a straight leg to make room (${[...phases].join(", ")})`);
 assert.equal(law.phase, "parked", `parks (${law.phase} after ${law.legs} legs)`);
 assert.equal(touched, false, "never touches the parked cars");
 const pose = P.parkedPose(ego, plan);
+assert.ok(pose.within_kerb, "both right tyres within the kerb limit");
 assert.ok(pose.kerb_m >= 0 && pose.kerb_m <= P.KERB_MAX_M, `within the kerb (${pose.kerb_m} m)`);
 assert.ok(pose.angle_deg < 3, `parallel (${pose.angle_deg} degrees)`);
 for (const c of world.obstaclesNear(ego.x, ego.y, 10))

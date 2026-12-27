@@ -27,8 +27,9 @@ real routes (up to four at a time, `?buses=0` takes them off) and stop at the ro
 they signal, pull in to the curb, wait 10 to 25 s with their doors open, signal left and pull out.
 Where the limit is 60 km/h or less, traffic and the driven car coming up behind a bus at a stop
 that is signalling to pull out let it go first (BC Motor Vehicle Act s. 169.1) when they can stop
-2 m behind it braking at up to 3 m/s^2; nobody parks in a bus zone, and traffic eases left in its
-lane to get past a bus standing at its stop. See `static/js/sim/bus.js` and
+2 m behind it braking at up to 3 m/s². The audit uses a separate 3.5 m/s² limit at first sight.
+Between those limits a pass can incur `failed_to_yield` even without a yield prompt. Nobody parks in
+a bus zone, and traffic eases left in its lane to get past a bus standing at its stop. See `static/js/sim/bus.js` and
 [maps.md](../maps.md#bus-and-streetcar-routes) for where the routes come from. On the school run (7:00 to 17:00)
 two school buses drive the streets (`?schoolbuses=0` takes them off) and every 150 to 400 m stop in
 their lane, mid-block on a two-way street with one lane each way and a limit of 50 km/h or less, to

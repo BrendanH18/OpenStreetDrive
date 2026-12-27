@@ -36,6 +36,24 @@ export function steady(node) {
   return node;
 }
 
+export function voiceNodes(c) {
+  const gain = (value, to) => {
+    const node = c.createGain();
+    node.gain.value = value;
+    if (to) node.connect(to);
+    return node;
+  };
+  const filter = (type, frequency, q, to) => {
+    const node = steady(c.createBiquadFilter());
+    node.type = type;
+    node.frequency.value = frequency;
+    node.Q.value = q;
+    node.connect(to);
+    return node;
+  };
+  return { gain, filter };
+}
+
 // The end of a chain of nodes that is plugged in only while it sounds, and for `linger` seconds after: the
 // browser works nothing out for a chain that leads nowhere.
 export class Plug {

@@ -3,19 +3,50 @@
 // instances and triangles behind them, and the distinct geometries, materials and textures. Two
 // censuses taken before and after a change (or a few minutes apart on one drive) say what was
 // added: censusDiff. Read-only.
+import { materialTextures } from "./gpu-memory.js";
 
-const visibleInTree = (object) => {
+// Visibility is inherited. Layers apply only to the object itself.
+export function visibleInTree(object) {
+  if (object.layers.mask === 0) return false;
   for (let o = object; o; o = o.parent) if (!o.visible) return false;
   return true;
-};
+}
 
 // The triangles one draw of a mesh's geometry holds (its draw range, indexed or not).
 export function geometryTriangles(geometry) {
   if (!geometry) return 0;
   const total = geometry.index ? geometry.index.count : (geometry.attributes?.position?.count ?? 0);
-  const start = Math.max(0, geometry.drawRange?.start ?? 0);
-  const count = Math.min(geometry.drawRange?.count ?? Infinity, Math.max(0, total - start));
-  return Math.max(0, Math.floor(count / 3));
+  const { start = 0, count = Infinity } = geometry.drawRange ?? {};
+  const end = Math.min(total, start + count);
+  return Math.max(0, Math.floor((end - Math.max(0, start)) / 3));
+}
+
+// Three sets the geometry's capacity on its first draw. Before then, read the instanced attribute.
+export function meshInstances(object) {
+  if (object.isInstancedMesh) return object.count;
+  const geometry = object.geometry;
+  if (!geometry?.isInstancedBufferGeometry) return null;
+  let capacity = geometry._maxInstanceCount;
+  if (capacity === undefined) {
+    for (const attribute of Object.values(geometry.attributes)) {
+      const data = attribute.isInterleavedBufferAttribute ? attribute.data : attribute;
+      if (data.isInstancedBufferAttribute || data.isInstancedInterleavedBuffer) {
+        capacity = data.count * data.meshPerAttribute;
+        break;
+      }
+    }
+  }
+  const count = Math.min(geometry.instanceCount, capacity ?? Infinity);
+  return Number.isFinite(count) ? count : 0;
+}
+
+// Use the live slots before camera culling. Deleted slots can leave holes between active ids.
+function batchTriangles(batch) {
+  let triangles = 0;
+  const range = {};
+  for (const { active, visible, geometryIndex } of batch._instanceInfo)
+    if (active && visible) triangles += Math.floor(batch.getGeometryRangeAt(geometryIndex, range).count / 3);
+  return triangles;
 }
 
 export function sceneCensus(scene) {
@@ -53,36 +84,33 @@ export function sceneCensus(scene) {
     if (object.isSprite) census.sprites++;
     if (object.isLine) census.lines++;
     if (object.isPoints) census.points++;
-    if (!object.isMesh) return;
-    census.meshes++;
-    // (a mesh with no layer left is only an animation target for a batch that draws it)
-    const shown = visibleInTree(object) && object.layers.mask !== 0;
-    if (shown) census.visible_meshes++;
-    if (object.isSkinnedMesh) census.skinned++;
-    let copies = 1;
-    if (object.isInstancedMesh) {
-      census.instanced++;
-      copies = object.count;
-      census.instances += object.count;
-    } else if (object.isBatchedMesh) {
-      census.batched++;
-      copies = 0; // (a batch's triangles are its instances' own geometries: not known from here)
-      census.instances += object.instanceCount ?? 0;
-    }
     if (object.geometry) geometries.add(object.geometry);
     let transparent = false;
-    for (const material of [object.material].flat()) {
-      if (!material) continue;
-      materials.add(material);
-      if (material.transparent) transparent = true;
-      for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
-      for (const uniform of Object.values(material.uniforms ?? {}))
-        if (uniform?.value?.isTexture) textures.add(uniform.value);
+    if (object.material)
+      for (const material of [object.material].flat()) {
+        if (!material) continue;
+        if (material.transparent) transparent = true;
+        if (materials.has(material)) continue;
+        materials.add(material);
+        materialTextures(material, textures);
+      }
+    if (!object.isMesh) return;
+    census.meshes++;
+    if (object.isSkinnedMesh) census.skinned++;
+    const copies = meshInstances(object);
+    if (copies !== null) {
+      census.instanced++;
+      census.instances += copies;
+    } else if (object.isBatchedMesh) {
+      census.batched++;
+      census.instances += object.instanceCount;
     }
-    if (!shown) return;
+    if (!visibleInTree(object)) return;
+    census.visible_meshes++;
     if (transparent) census.transparent_meshes++;
     if (object.castShadow) census.shadow_casters++;
-    census.triangles += geometryTriangles(object.geometry) * copies;
+    if (object.isBatchedMesh) census.triangles += batchTriangles(object);
+    else census.triangles += geometryTriangles(object.geometry) * (copies ?? 1);
   });
   census.geometries = geometries.size;
   census.materials = materials.size;
@@ -105,7 +133,7 @@ export function censusDiff(before, after) {
 export function censusByRoot(scene, { top = 0 } = {}) {
   const rows = scene.children
     .map((root) => ({ root: root.name || root.type, ...sceneCensus(root) }))
-    .filter((row) => row.meshes > 0 || row.lights > 0);
+    .filter((row) => row.meshes || row.lights || row.sprites || row.lines || row.points);
   rows.sort((a, b) => b.triangles - a.triangles || b.meshes - a.meshes);
   return top > 0 ? rows.slice(0, top) : rows;
 }

@@ -1,7 +1,6 @@
-// node --experimental-default-type=module scripts/test_clip_export.mjs
 import { getEventListeners } from "node:events";
 import { exportClip } from "../static/js/ui/clip-export.js";
-import assert, { same } from "./safe_assert.mjs";
+import assert, { assertFields, same } from "./safe_assert.mjs";
 
 const video = { extension: "webm", width: 1280, height: 720, fps: 24 };
 const animation = { extension: "webp", width: 720, height: 406, fps: 12 };
@@ -136,6 +135,7 @@ for (const stage of ["webm", "webp", "render", "add", "finish"]) {
   const opening = stage in s.deps;
   const owner = opening ? s.deps : stage === "render" ? s.options : s.encoder;
   owner[stage] = (...args) => {
+    if (stage === "finish") s.calls.finishes++;
     started.resolve(args);
     return pending.promise;
   };
@@ -152,7 +152,7 @@ for (const stage of ["webm", "webp", "render", "add", "finish"]) {
   assert.equal(s.calls.closes, 1, stage);
   assert.equal(s.calls.draws, draws, stage);
   assert.equal(s.progress.length, updates, stage);
-  assert.equal(s.calls.finishes, 0, stage);
+  assert.equal(s.calls.finishes, stage === "finish" ? 1 : 0, stage);
   assert.equal(getEventListeners(s.controller.signal, "abort").length, 0, stage);
 }
 
@@ -169,8 +169,7 @@ for (const stop of [0, 1, 3]) {
   };
   await assert.rejects(s.run(), { name: "AbortError" });
   assert.equal(s.times.length, stop);
-  assert.equal(s.calls.finishes, 0);
-  assert.equal(s.calls.closes, 1);
+  assertFields(s.calls, { finishes: 0, closes: 1 });
 }
 
 // No encoder, a missing frame and an encoder failure must never yield a partial download.
@@ -238,5 +237,3 @@ for (const stage of ["add", "finish"]) {
     [0, 1, 2],
   );
 }
-
-console.log("Replay Studio export timing, format fallback, cancellation and cleanup passed");

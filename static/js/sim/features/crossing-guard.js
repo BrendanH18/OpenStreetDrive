@@ -1,8 +1,9 @@
 // School crossing guards (sim/crossing-guard.js) as a feature record (sim/features/index.js,
 // docs/feature-interface.md).
-import { guardNotice } from "../crossing-guard.js";
+import { drivingNotice, stopStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
+import { CrossingGuards, LOOK_M, STOP_M, frontToCentre, guardNotice, stopKey } from "../crossing-guard.js";
 import { r1 } from "../../common.js";
-import { CrossingGuards, LOOK_M, STOP_M, frontToCentre, stopKey } from "../crossing-guard.js";
 import { crosswalksAlong } from "../crosswalk.js";
 
 const AUDIT_GUARD_PAST_M = 2;
@@ -103,51 +104,36 @@ export default {
   cautious: { at: "afterPassing", run: (_snap, eligible) => eligible.find((c) => c.id === "stop_for_crossing_guard") },
   key: "guards",
   view: () => import("../../render/crossing-guard.js"),
-  coach: {
-    init: () => ({
-      guards: false,
-      guardViolations: 0,
-    }),
+  coach: incidentCoach({
     seen: "guards",
-    events: {
-      passed_crossing_guard(score, ev) {
-        score.guardViolations++;
-        score.incident("guard_violation", "Drove past a school crossing guard’s STOP sign", {
-          guard: ev.guard,
-          in_road: ev.in_road,
-        });
-      },
+    counter: "guardViolations",
+    event: "passed_crossing_guard",
+    incident: "guard_violation",
+    message: () => "Drove past a school crossing guard’s STOP sign",
+    details: (ev) => ({
+      guard: ev.guard,
+      in_road: ev.in_road,
+    }),
+    report: "guard_violations",
+    reportOrder: 6,
+    deductions: [{ at: "legality", order: 0, weight: 25 }],
+    tip: {
+      at: "afterMerge",
+      order: 15,
+      text: "When a school crossing guard holds up the STOP sign, stop before the crosswalk and stay stopped until the guard and every child are off the road, not just out of your lane. Slow down whenever children wait at the curb with a guard.",
     },
-    reports: [
-      { at: "end", order: 6, read: (score) => (score.guards ? { guard_violations: score.guardViolations } : {}) },
-    ],
-    deductions: [{ at: "legality", order: 0, counter: "guardViolations", weight: 25 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 15,
-        when: (score) => score.guardViolations,
-        text: "When a school crossing guard holds up the STOP sign, stop before the crosswalk and stay stopped until the guard and every child are off the road, not just out of your lane. Slow down whenever children wait at the curb with a guard.",
-      },
-    ],
     guidance: [
       {
         at: "afterDirection",
         order: 0,
         read: (score, { world, speed }) =>
-          score.guards && world.crossingGuards?.notice()?.stop && speed > 1
+          score.guards && guardNotice(world)?.stop && speed > 1
             ? "Stop for the crossing guard, and wait until everyone is across."
             : "",
       },
     ],
-  },
-  notice: {
-    at: "end",
-    order: 0,
-    duration: 2500,
-    read: (world) => guardNotice(world),
-    style: (line) => (line.stop ? "safety" : ""),
-  },
+  }),
+  notice: drivingNotice("end", 0, guardNotice, stopStyle),
   eventBadges: {
     passed_crossing_guard: "DROVE PAST THE CROSSING GUARD'S STOP SIGN",
   },
@@ -270,9 +256,9 @@ export default {
   },
   outcome: {
     at: "ids",
-    run(c, snap) {
+    run(c, snap, stopOutcome) {
       if (c.id === "stop_for_crossing_guard" && snap.crossing_guard)
-        return `clear, stops ${Math.max(0, r1(snap.crossing_guard.bumper_to_stop_m - c.sim.progress_m))} m short of where the car waits for the crossing guard, short of the crosswalk`;
+        return stopOutcome(c, snap.crossing_guard.bumper_to_stop_m, "the wait point for the crossing guard");
       return null;
     },
   },

@@ -1,12 +1,8 @@
-// Parallel parking at the destination (sim/parallel-park.js): where the car may park and which spaces
-// it fits, the reverse in, Rules closed loop, traffic and cyclists behind, a car stopped too close
-// behind backing up, no space at all, pulling out again, what models are told, the kerb-strike audit,
-// coaching and the report, the HUD, checkpoints, and the "Squeeze in" challenge.
-// node --experimental-default-type=module scripts/test_parking_ego.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, projectPoint } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names, v1Map } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { parkingStreet } = await import("../static/tests/straight-roads.js");
+const { projectPoint } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
 const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
@@ -30,85 +26,9 @@ const { evaluateChallenge, setupChallenge } = await import("../static/js/lab/eva
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { setupScenario } = await import("../static/js/bench/runner.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 const DT = 1 / 60;
 
-// A straight two-way street, one lane each way (centre 1.75 m right of the centre line), with a 2.4 m
-// parking lane each side: the kerb 5.9 m right of the centre line. Travel is +x along `in`.
-const L = 220,
-  LANE = 1.75,
-  KERB = 5.9;
-const street = {
-  lanes: 1,
-  lane_width: 3.5,
-  width: 11.8,
-  lane_offsets: [LANE],
-  asphalt: [-KERB, KERB],
-  parking: [2.4, 2.4],
-  cls: "residential",
-  limit: 11.2,
-  oneway: false,
-  name: "Test Street",
-};
-const MAP = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-20, -40, L + 20, 40],
-  edges: [
-    {
-      id: "in",
-      from: "a",
-      to: "b",
-      pts: [
-        [0, 0],
-        [L, 0],
-      ],
-      length: L,
-      ...street,
-    },
-    {
-      id: "out",
-      from: "b",
-      to: "a",
-      pts: [
-        [L, 0],
-        [0, 0],
-      ],
-      length: L,
-      ...street,
-    },
-  ],
-  lanes: [
-    {
-      edge: "in",
-      idx: 0,
-      pts: [
-        [0, -LANE],
-        [L, -LANE],
-      ],
-    },
-    {
-      edge: "out",
-      idx: 0,
-      pts: [
-        [L, LANE],
-        [0, LANE],
-      ],
-    },
-  ],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: L, y: 0 },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
-const PARKED_Y = -(KERB - 1.25);
+const { MAP, LANE, KERB, PARKED_Y } = parkingStreet();
 
 // A world on the test street with cars parked at the right kerb from x = 30 to 170, a space from `a`
 // `gap` metres long, the car at `x` in its lane and a route to `goal`.
@@ -221,17 +141,8 @@ function gapBetween(a, b) {
   return Math.min(...corners(a).map((p) => toBox(p, b)), ...corners(b).map((p) => toBox(p, a)));
 }
 
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -7;
-  return new MapData(pack);
-};
-const KITS = load("623b012bc8b5");
+const utc = -7;
+const KITS = v1Map(names.kitsilano, utc);
 
 await test("a space between parked cars is the car's if it can reverse into it in one go: longer for a longer car", () => {
   const found = (gap, spec = CAR) => {
@@ -300,29 +211,35 @@ await test("legal stretches keep out of junctions, crosswalks and the 6 m before
     return { lines, walks, zones };
   };
   const k = check(KITS),
-    t = check(load("4a96d42cb3f2"));
+    t = check(v1Map(names.toronto, utc));
   assert.ok(k.lines > 20 && k.walks > 0 && t.zones > 0, JSON.stringify({ k, t }));
   // never on a street a level crossing is on (Edmonton has some)
-  const EDM = load("3e794edbefcb");
+  const EDM = v1Map(names.edmonton, utc);
   const railed = railIndex(EDM).crossings.flatMap((c) => c.edges.map((on) => on.edge));
   assert.ok(railed.length > 0);
   for (const id of railed) assert.equal(P.legalStretches(EDM, EDM.edges.get(id)).length, 0, `${id}: level crossing`);
 });
 
 await test("the S into a space: two arcs on full lock, or with a straight between them, end parallel D out and X back", () => {
-  const R = P.turnRadius(CAR);
+  const R = P.turnRadius(CAR),
+    minAngle = (12 * Math.PI) / 180;
   for (const [X, D] of [
-    [0, 2.85],
+    [Infinity, 2.85],
     [6.68, 2.85],
     [8, 2.5],
     [6.2, 3.1],
+    [15, 2.5],
   ]) {
-    const s = P.solveS(R, X || Infinity, D);
+    // Two arcs alone give the shortest move. The shallowest allowed turn gives the longest.
+    const shortest = Math.sqrt(D * (4 * R - D)),
+      longest = 2 * R * Math.tan(minAngle / 2) + D / Math.tan(minAngle),
+      expected = X === Infinity ? shortest : Math.max(shortest, Math.min(X, longest));
+    const s = P.solveS(R, X, D);
     const along = 2 * R * Math.sin(s.phi1) + s.d * Math.cos(s.phi1),
       out = 2 * R * (1 - Math.cos(s.phi1)) + s.d * Math.sin(s.phi1);
     assert.ok(Math.abs(out - D) < 1e-6, `lateral ${out.toFixed(3)} vs ${D}`);
     assert.ok(Math.abs(along - s.X) < 1e-6 && s.d >= -1e-9, `along ${along.toFixed(3)}`);
-    if (X && X > s.X - 1e-6) assert.ok(Math.abs(s.X - X) < 1e-3, `back ${s.X.toFixed(3)} vs ${X}`);
+    assert.ok(Math.abs(s.X - expected) < 1e-3, `back ${s.X.toFixed(3)} vs ${expected} for ${X}`);
   }
 });
 
@@ -431,6 +348,39 @@ await test("a car stopped too close behind backs up to let it in; a cyclist comi
   assert.equal(P.blockerBehind(second.world, p2), "rider");
 });
 
+await test("reversing and pulling out wait for visible traffic within the time limit even beyond the distance limit", () => {
+  for (const [mode, behind, speed] of [
+    ["in", 29.5, 10], // 25 m clear, closing in 2.5 s
+    ["out", 77, 13], // 72.5 m clear, closing in under 6 s
+  ]) {
+    const { world, fleet } = street1();
+    const spot = P.spacesAlong(world, world.route, CAR).find((p) => p.sFrom > 110 && p.sTo < 135);
+    const out = mode === "out",
+      planner = new P.ParkPlanner();
+    world.placeOnLane(MAP.lane("in", 0), out ? spot.endU : spot.startU);
+    world.ego.y = out ? -spot.goalW : -spot.startW;
+    if (out) {
+      world.parkedIn = spot;
+      world.parking = { ...P.planPullOut(spot), phase: "out_wait" };
+    }
+    const coming = car(world, fleet, "coming", world.ego.x - behind, speed);
+    const check = (expected) => {
+      const plan = planner.update(world, world.ego.x, DT);
+      assert.equal(plan?.status, "waiting");
+      assertFields(plan, { mode, blocked: expected });
+      if (out) assert.equal(world.parking.go, expected === null);
+    };
+    assert.equal(world.sees(world.ego, coming), true);
+    check("coming");
+    coming.v = 4;
+    check(null);
+    coming.v = speed;
+    world.visibility.setNight(1);
+    assert.equal(world.sees(world.ego, coming), false);
+    check(null);
+  }
+});
+
 await test("a car in front of the space waiting to pull out is not behind the car: it does not hold the reverse, and the car parks beside it", async () => {
   const { world, fleet } = street1({ gap: 7.3 });
   // the car parked right in front of the space starts to pull out, as traffic does (sim/npc.js maybePullOut)
@@ -505,35 +455,50 @@ await test("pulling out: it backs up, waits for traffic coming up the lane, pull
     out = false,
     wentFirst = null,
     blocker = null,
-    heldFor = 0;
+    stoppedAt = null,
+    heldFor = 0,
+    resumed = false;
   const r = await run({ world, fleet, autopilot }, 120, (w) => {
     if (w.park?.mode === "out" && w.park.blocked) waitedFor = w.park.blocked;
     if (w.parking?.mode === "out" && w.parking.phase === "out1" && !out) {
       out = true;
       wentFirst = w.ego.toLocal(coming.x, coming.y).ahead > 0;
     }
-    // halfway out, a car stops in the way for 6 s, then drives off: the car waits, then carries on out
+    // Halfway out, a car stops in the way until the driven car has waited six seconds.
     if (w.parking?.mode === "out" && w.parking.phase === "out2" && !blocker) {
       const h = w.ego.psi,
         x = w.ego.x + Math.cos(h) * 7.5;
       blocker = car(w, fleet, "blocker", x, 0);
       blocker.frozen = 1e6;
     }
-    if (blocker && fleet.vehicles.includes(blocker) && (heldFor += DT) > 6)
-      fleet.vehicles.splice(fleet.vehicles.indexOf(blocker), 1);
-    if (blocker && w.parking?.mode === "out")
+    if (!blocker) return;
+    if (w.parking?.mode === "out")
       assert.notEqual(w.parking.phase, "stuck", "a car in the way out does not leave it stuck");
+    const index = fleet.vehicles.indexOf(blocker);
+    if (index >= 0) {
+      assert.equal(w.parking?.mode, "out", "keeps pulling out while blocked");
+      assert.ok(w.ego.toLocal(blocker.x, blocker.y).ahead > 0, "waits behind the blocker");
+      if (!stoppedAt && Math.abs(w.ego.v) < 0.01 && gapBetween(w.ego, blocker) < 1)
+        stoppedAt = { x: w.ego.x, y: w.ego.y, t: w.t };
+      if (stoppedAt) {
+        assert.ok(autopilot.executing?.law === w.parking, "still executing the pull-out law");
+        assert.ok(Math.abs(w.ego.v) < 0.01 && Math.hypot(w.ego.x - stoppedAt.x, w.ego.y - stoppedAt.y) < 0.01);
+        heldFor = w.t - stoppedAt.t;
+        if (heldFor >= 6) fleet.vehicles.splice(index, 1);
+      }
+    } else if (w.parking?.mode === "out" && w.ego.x > stoppedAt.x + 0.25 && w.ego.v > 0.1) {
+      assert.ok(autopilot.executing?.law === w.parking, "resumes under the pull-out law");
+      resumed = true;
+    }
   });
-  assert.ok(blocker && heldFor > 6, "a car stopped in the way out");
+  assert.ok(heldFor >= 6, "stood still behind the obstruction for six seconds");
+  assert.ok(resumed, "carried on pulling out after the obstruction cleared");
   assert.equal(waitedFor, "coming");
   assert.ok(out && r.signals.has("left"), "pulled out, signalling left");
   assert.equal(r.contacts + r.kerb, 0);
   assert.ok(first.events.filter((e) => e.type === "arrived").length === 2, "and drove on to the next destination");
   assert.ok(world.parkedIn?.id !== firstSpace, "parked somewhere else, or in its lane, at the next destination");
-  assert.ok(
-    reserved.every((s) => s.reserved?.owner !== world.ego),
-    "the first space is let go",
-  );
+  assert.ok(reserved.every((s) => s.reserved?.owner !== world.ego));
   assert.equal(wentFirst, true, "the car coming went first");
 });
 
@@ -573,18 +538,21 @@ await test("the audit counts a tyre on the kerb while parking as a kerb strike, 
   const plan = P.spacesAlong(world, world.route, world.ego.spec).find((p) => p.sFrom > 110 && p.sTo < 135);
   world.parking = { ...P.planParking(plan), phase: "in2", dir: -1 };
   const score = new DriveScore(world, {});
-  Object.assign(world.ego, { x: 118, y: -(KERB - 0.85), psi: 0 });
-  let strikes = 0;
-  for (let k = 0; k < 5; k++) {
+  Object.assign(world.ego, { x: plan.goalU, psi: 0 });
+  const sample = (y, expected) => {
+    world.ego.y = y;
     world.audit(DT, world.roadInfo());
-    strikes += world.events.filter((e) => e.type === "kerb_strike").length;
+    assert.equal(world.events.filter((e) => e.type === "kerb_strike").length, expected);
     score.record(world, world.roadInfo(), DT);
+  };
+  for (const count of [1, 2]) {
+    for (let k = 0; k < 5; k++) sample(-(KERB - 0.85), k === 0 ? 1 : 0);
+    assert.equal(score.kerbStrikes, count);
+    sample(-plan.goalW, 0);
   }
-  assert.equal(strikes, 1);
   score.noteArrival({ type: "arrived", parked: true, kerb_m: 0.45, angle_deg: 0.5, within_kerb: false, legs: 4 });
   const report = score.finish("arrived");
-  assert.equal(report.parking.result, "parked");
-  assert.equal(report.parking.kerb_strikes, 1);
+  assertFields(report.parking, { result: "parked", kerb_strikes: 2 });
   assert.ok(report.tips.some((t) => t.includes("kerb")) && report.tips.some((t) => t.includes("30 cm")));
   // a drive without parking reports nothing about it
   const plain = new DriveScore(street1({ park: false }).world, {}).finish("arrived");
@@ -629,28 +597,20 @@ await test("a checkpoint taken partway in restores the space, the manoeuvre and 
   recorder.restore(0, { world, fleet, autopilot, clock: {}, setDrive: () => {} });
   assert.equal(world.parking.phase, phase);
   assert.equal(world.ego.x, x);
-  assert.ok(
-    world.park.slots.length > 0 && world.park.slots.every((s) => s.reserved?.owner === world.ego),
-    "the slots are reserved for this world's car",
-  );
-  assert.ok(
-    world.park.slots.every((s) => world.parked.slots.includes(s)),
-    "and they are this world's slots",
-  );
+  assert.ok(world.park.slots.length > 0 && world.park.slots.every((s) => s.reserved?.owner === world.ego));
+  assert.ok(world.park.slots.every((s) => world.parked.slots.includes(s)));
   world.paused = false;
   const r = await run({ world, fleet, autopilot }, 60);
-  assert.ok(
-    events.some((e) => e.type === "arrived" && e.parked),
-    "and it carries on and parks",
-  );
+  assert.ok(events.some((e) => e.type === "arrived" && e.parked));
   assert.equal(r.contacts, 0);
 });
 
 await test("the challenge, closed loop: Rules and the cautious agent pull up, keep the car behind back, and park within 30 cm of the kerb", async () => {
   const challenge = CHALLENGES.find((c) => c.id === "parallel-park");
   assert.ok(challenge?.park && challenge.map === "kitsilano");
+  const map = fixtureMap(names.kitsilano, { utc });
   for (const brain of ["rules", "cautious"]) {
-    const r = await evaluateChallenge(KITS, challenge, { brain });
+    const r = await evaluateChallenge(map, challenge, { brain });
     assert.ok(
       r.pass && r.parked && r.report.parking.within_kerb,
       `${brain}: ${JSON.stringify({ failures: r.failures, parking: r.report.parking })}`,
@@ -661,7 +621,7 @@ await test("the challenge, closed loop: Rules and the cautious agent pull up, ke
     );
   }
   // the car behind comes up as the car pulls up, and waits until it is in
-  const ctx = setupChallenge(KITS, challenge, { brain: "rules" });
+  const ctx = setupChallenge(map, challenge, { brain: "rules" });
   let behind = Infinity;
   for (let k = 0; k < 90 / DT && ctx.autopilot.enabled; k++) {
     stepWorld(ctx, DT, ctx.world.t * 1000);
@@ -691,5 +651,4 @@ await test("the challenge, closed loop: Rules and the cautious agent pull up, ke
   assert.equal(bench.world.parkAtGoal, false);
 });
 
-console.log(`\n${checks} checks passed`);
 process.exit(0);

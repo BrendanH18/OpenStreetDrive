@@ -1,3 +1,4 @@
+import { drivingNotice, waitStyle } from "../feature-notice.js";
 import { r1 } from "../../common.js";
 import { onStreet, pointAt } from "../../map/mapdata.js";
 import { wrap } from "../world.js";
@@ -9,7 +10,6 @@ import {
   FOLLOW_M as CYCLIST_FOLLOW_M,
   LEAD_M as CYCLIST_LEAD_M,
   LOOK_M as CYCLIST_LOOK_M,
-  MIN_EASE_M,
   PASS_DECEL as CYCLIST_PASS_DECEL,
   RETURN_M as CYCLIST_RETURN_M,
   isCyclistPass,
@@ -25,6 +25,7 @@ import {
   queuedBehind,
   ridingIn,
   sightFor as cyclistSight,
+  tooCloseToPass,
   wayClear as cyclistWayClear,
 } from "../cyclist-pass.js";
 
@@ -125,9 +126,7 @@ function auditCyclistPasses(world, road) {
   }
 }
 
-// Whether `b` is a cyclist near enough to `n` for it to decide on passing it.
-const mayPass = (n, b) =>
-  b.kind === "bike" && !(Math.abs(b.x - n.x) > CP_DECIDE_M + 10 || Math.abs(b.y - n.y) > CP_DECIDE_M + 10);
+const mayPass = (n, b) => !(Math.abs(b.x - n.x) > CP_DECIDE_M + 10 || Math.abs(b.y - n.y) > CP_DECIDE_M + 10);
 
 // The cyclists among `all`, the list of everyone moving that each driver is handed in a step (sim/npc.js makes a new
 // one every step): picked out once for all of them.
@@ -152,7 +151,7 @@ function passInTraffic(world, n, pe, all, dt, held, driver) {
     riders = ridersAmong(all);
   if (n.cycWait > 0) n.cycWait -= dt;
   if (!n.cyc) {
-    if (n.cycWait > 0 || held) return null;
+    if (n.cycWait > 0) return null;
     let near = false;
     for (let i = 0; i < riders.length && !near; i++) near = mayPass(n, riders[i]);
     if (!near) return null;
@@ -173,7 +172,7 @@ function passInTraffic(world, n, pe, all, dt, held, driver) {
       n.cpShift = 0;
       return null;
     }
-    bon = bike && on?.same ? ridingIn(e, bike) : null;
+    bon = on?.same ? ridingIn(e, bike) : null;
   } else {
     if (!on?.same) return null;
     let best = Infinity;
@@ -301,7 +300,7 @@ function cyclistPass(world, p, lane, executing) {
   if (!going && !behind) return null;
   const way = plan.possible ? cyclistWayClear(world, plan, others, cyclistSight(world, plan)) : null;
   const queued = going ? null : queuedBehind(e, front, plan, ego, others);
-  const tooClose = !going && plan.possible && plan.full - front < MIN_EASE_M;
+  const tooClose = !going && tooCloseToPass(plan);
   const go = going ? !behind || (plan.possible && way.clear) : plan.possible && way.clear && !queued && !tooClose;
   let detour = null;
   // (past it, or abreast of a cyclist that has sped up so the pass no longer works out: keep the marks
@@ -620,13 +619,7 @@ export default {
     at: "afterParkingAdvice",
     text: `- Behind a cyclist riding in the car's lane on a street with one lane each way (\`cyclist_pass\`), never squeeze past it in the lane. Choose \`follow_cyclist\` to stay behind it while \`situation\` says it cannot be passed or the oncoming lane is not clear, and \`pass_cyclist\` only when \`situation\` says the oncoming lane is clear for the whole pass: it goes round through the oncoming lane at least \`cyclist_pass.min_passing_distance_m\` clear of the cyclist (1 m where the limit is 50 km/h or less, 1.5 m above) and back in ahead of it. Once passing, carry on, unless \`situation\` says to fall back in behind.`,
   },
-  notice: {
-    at: "afterTraffic",
-    order: 0,
-    duration: 2500,
-    read: cyclistNotice,
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+  notice: drivingNotice("afterTraffic", 0, cyclistNotice, waitStyle),
   coach: {
     init: (world) => ({ cyclists: !!world.passCyclists, closePasses: 0, cyclistCutoffs: 0 }),
     directionExempt: (world) => !!egoPassing(world),

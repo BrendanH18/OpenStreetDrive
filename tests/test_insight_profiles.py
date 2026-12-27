@@ -1,19 +1,11 @@
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
 import unittest
 
-import helpers  # noqa: F401 (puts the repository on sys.path)
+from test_inspect_run import CLI, OPEN_ARENA, PREVIOUS, SAMPLE
 from scripts.run_insights import decisions, motion, outcomes, profiles, safety
-
-
-ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / "scripts" / "inspect_run.py"
-SAMPLE = ROOT / "data/runs/20261120-120000-rules.json"
-PREVIOUS = ROOT / "data/runs/20261112-190015-rules.json"
-OPEN_ARENA = ROOT / "data/results/2026-11-20/claude-haiku-open.json"
 
 
 class ProfilesTests(unittest.TestCase):

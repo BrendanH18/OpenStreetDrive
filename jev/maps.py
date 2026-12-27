@@ -13,6 +13,7 @@ from typing import Optional
 
 from . import geometry as g
 from .config import PRESET_BBOXES
+from .geometry import is_finite_number as _finite
 from .osm.cache import _finite_float, _unique_object
 from .osm.coast import coast_path, load_coast
 from .osm.fetch import cache_key
@@ -207,15 +208,6 @@ def _pack_metadata(path: Path) -> Optional[dict]:
     return meta
 
 
-def _finite(value) -> bool:
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return False
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
-
-
 def _preview_metadata(pack: dict) -> dict:
     if not isinstance(pack, dict) or pack.get("pack_version") != PACK_VERSION:
         raise ValueError("unexpected pack version")
@@ -296,7 +288,7 @@ def _map_outline(maps_dir: Path, bbox: tuple, extent: list) -> dict:
     """The water and the larger parks of a prepared map as plain rings, for a picture of it a few hundred
     pixels wide: {"water": [ring], "parks": [ring]}. A map without those layers has empty lists."""
     key = f"outline:{coast_path(maps_dir, bbox)}"
-    stamp = (_stamp(parks_path(maps_dir, bbox)), _stamp(coast_path(maps_dir, bbox)))
+    stamp = (tuple(extent), _stamp(parks_path(maps_dir, bbox)), _stamp(coast_path(maps_dir, bbox)))
     with _META_LOCK:
         cached = _META_CACHE.pop(key, None)
         if cached is not None and cached[0] == stamp:

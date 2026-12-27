@@ -127,6 +127,13 @@ def read_publications(index: dict) -> dict:
         drive_ids = published_drive_ids(row, job["count"], tape)
         if drive_ids is not None and not failed_ids <= drive_ids:
             raise ValueError(f"{tape} lists a failure outside its published drives")
+        drives = row.get("drives")
+        if isinstance(drives, list):
+            for drive in drives:
+                if not isinstance(drive, dict) or "pass" not in drive:
+                    continue
+                if not isinstance(drive.get("id"), str) or drive["pass"] is not (drive["id"] not in failed_ids):
+                    raise ValueError(f"{tape} failure details disagree with its published drive verdicts")
         entry = {
             "tape": tape,
             "cohorts": cohorts,

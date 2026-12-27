@@ -1,14 +1,17 @@
 # West 8th Avenue · 12 December 2026
 
-[Drive the crossing](http://localhost:8322/?showcase=crossing&quality=high) · [Rain at night](http://localhost:8322/?showcase=crossing&quality=high&weather=rain&time=night) · [Turn onto West Broadway](http://localhost:8322/?showcase=turn&quality=high)
+[Drive the crossing](http://localhost:8322/?showcase=crossing&quality=high) · [Rain at night](http://localhost:8322/?showcase=crossing&quality=high&weather=rain&time=night) · [Snow](http://localhost:8322/?showcase=crossing&quality=high&weather=snow&time=afternoon) · [Turn onto West Broadway](http://localhost:8322/?showcase=turn&quality=high)
 
-Start the [local app](../../../README.md). On the Drive Lab welcome screen ([desktop](lab-desktop.jpg) or [phone](lab-phone.jpg)), choose
-**Afternoon** or **Rain at night** under **Watch the crossing on West 8th**. Press `L`
-to return there. Both links remain visible on [a 320 px phone](lab-dark-320.jpg)
-and [the light theme](lab-light-390.jpg). Use **View** or `C` twice to go from chase through orbit to the hood.
-The pedestrian in the yellow coat steps out beyond the dark vehicle on the left. The
-sign on the right marks the striped crossing. In hood view the parked car can hide
-the first steps.
+Start the [local app](../../../README.md). On the Drive Lab welcome screen, choose
+**Afternoon** or **Rain at night** under **The crossing on West 8th**. Press `L`
+to return there. Press `C` or tap the camera button twice to go from chase through
+the driver's seat to the hood. Watch for the pedestrian crossing from the left
+and the sign on the right.
+
+The [crossing notes](#the-crossing) include a 26 December update after parking bays
+on the stripes were removed. The original 12 December review below shows the earlier
+parking layout and welcome screen ([desktop](lab-desktop.jpg), [phone](lab-phone.jpg),
+[320 px](lab-dark-320.jpg) and [light theme](lab-light-390.jpg)).
 
 | West 8th at 10.5 seconds before the changes | Same drive and lens with the new artwork |
 | --- | --- |
@@ -33,8 +36,8 @@ remain open. The [condition changes](#changing-light-and-weather) hold the cross
 at a single pose. The [videos](#the-crossing) show the uninterrupted approach
 in each weather.
 
-The [source record](source.json) identifies the JavaScript, styles, page, tests,
-vendor code and capture tools by Git object ID. The profiles, driving videos,
+The [12 December source record](source.json) identifies the JavaScript, styles, page, tests,
+vendor code and capture tools by Git object ID. The original profiles, driving videos,
 browser matrices and replay checks use those application sources. The welcome
 photograph was refreshed from the new daylight drive. Earlier art studies and
 experiments below record the intermediate changes they tested. These captures precede
@@ -44,8 +47,9 @@ checks the lamp against the **Braking** cue's activation threshold at 60, 144, 1
 The [captured pose](still.json) matched exactly on the two revisions, including the lens,
 the pedestrian's position and stride phase and the driver's choice. These two stills use
 the same paused Watch drive, reset camera, fixed exposure settling time and hidden overlays.
-Compare the [earlier hood](before-hood.jpg) and [current hood](after-hood.jpg) as well. The videos below use the moving camera and show the windshield in
-hood view. These drives use the bundled Kitsilano map. The [street review](cities/README.md)
+Compare the [earlier hood](before-hood.jpg) and [updated hood](after-hood.jpg) as well.
+The videos below use the moving camera and show the windshield in hood view.
+These drives use the bundled Kitsilano map. The [street review](cities/README.md)
 covers all 12 neighbourhoods. The [original audit](../../graphics-audit.md)
 and the [implementation guide](../../../graphicsoverhaul.md) give the starting point and criteria.
 
@@ -62,12 +66,19 @@ sidewalk through the crossing. The person starts on tick 398 (6.63 s). The brake
 marks the first tick with longitudinal acceleration below −0.6 m/s². It is a repeatable
 point for examining the approach. Weather can also be limiting the car's speed.
 
+**26 December update.** Parking bays now leave the full 3 m width of the crossing
+clear. In daylight, compare the [approach at 9.5 s](crossing-2026-12-26/crossing-dry-9.5-chase-hud.jpg)
+with the [view through the windshield at 10.5 s](crossing-2026-12-26/crossing-dry-10.5-hood-hud.jpg).
+The pedestrian is visible from both cameras. The dry, rain and fog clips below
+show the 12 December parking layout. Their entry, brake and clearance ticks still
+match the current drive, though the car's path can differ between those ticks.
+
 | Weather and local time | Brake tick | First brake | First frame showing Braking | Person clear | Motion, chase on the left |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Dry, 15:30 | 512 | 8.53 s | 8.58 s | 17.93 s | [Daylight](crossing-dry.mp4) |
 | Rain, 22:30 | 407 | 6.78 s | 6.83 s | 17.45 s | [Wet night](crossing-rain.mp4) |
 | Fog, 15:30 | 621 | 10.35 s | 10.42 s | 17.93 s | [Fog](crossing-fog.mp4) |
-| Snow, 15:30 | 727 | 12.12 s | 12.17 s | 17.93 s | [Snow](crossing-snow.mp4) |
+| Snow, 15:30 | 773 | 12.88 s | 12.92 s | 19.08 s | [Snow, 26 December](crossing-2026-12-26/crossing-snow.mp4) |
 
 The recordings sample the instruments at 12 Hz. In every weather the first
 **Braking** cue fell within one recorded frame of the first brake tick.
@@ -84,17 +95,28 @@ briefly coasts while the pedestrian is still in view. Neither cue reads a script
 | Dry | [Chase](crossing-dry-10.5-chase.jpg) | [Hood](crossing-dry-10.5-hood.jpg) | [Chase](crossing-dry-10.5-chase-decisions.jpg) · [Hood](crossing-dry-10.5-hood-decisions.jpg) |
 | Wet night | [Chase](crossing-rain-10.5-chase.jpg) | [Hood](crossing-rain-10.5-hood.jpg) | [Chase](crossing-rain-10.5-chase-decisions.jpg) · [Hood](crossing-rain-10.5-hood-decisions.jpg) |
 | Fog | [Chase](crossing-fog-10.5-chase.jpg) | [Hood](crossing-fog-10.5-hood.jpg) | [Chase](crossing-fog-10.5-chase-decisions.jpg) · [Hood](crossing-fog-10.5-hood-decisions.jpg) |
-| Snow | [Chase](crossing-snow-10.5-chase.jpg) | [Hood](crossing-snow-10.5-hood.jpg) | [Chase](crossing-snow-10.5-chase-decisions.jpg) · [Hood](crossing-snow-10.5-hood-decisions.jpg) |
+| Snow, 12 December | [Chase](crossing-snow-10.5-chase.jpg) | [Hood](crossing-snow-10.5-hood.jpg) | [Chase](crossing-snow-10.5-chase-decisions.jpg) · [Hood](crossing-snow-10.5-hood-decisions.jpg) |
+| Snow, 26 December | [Chase](crossing-2026-12-26/crossing-snow-10.5-chase.jpg) | [Hood](crossing-2026-12-26/crossing-snow-10.5-hood.jpg) | [Chase](crossing-2026-12-26/crossing-snow-10.5-chase-decisions.jpg) · [Hood](crossing-2026-12-26/crossing-snow-10.5-hood-decisions.jpg) |
 
-Use [the 9.5-second view](crossing-dry-9.5-chase-hud.jpg) to compare the centre
-stop lamp with the warning beside the speed. The white stripes and crossing sign
-are ahead. The walker is just emerging from behind the parked car on the left. At 10.5 seconds Rules is already down
-to 2.69 m/s. The later [11.5-second view](crossing-dry-11.5-hood-hud.jpg) shows the
-driver's view of the same crossing. The different weather runs cover different distances
-at the same timestamp. At [10.5 seconds in rain](crossing-rain-10.5-chase-hud.jpg)
+In the 26 December snow clip **Pedestrian ahead** appears at 8.58 s. At 12.5 s
+it is still the only warning
+([chase](crossing-2026-12-26/crossing-snow-12.5-chase-hud.jpg) · [hood](crossing-2026-12-26/crossing-snow-12.5-hood-hud.jpg)).
+The centre lamp and **Braking** first appear together at 12.92 s
+([chase](crossing-2026-12-26/crossing-snow-12.9167-chase-hud.jpg) · [hood](crossing-2026-12-26/crossing-snow-12.9167-hood-hud.jpg)).
+All 90 [frame pairs](crossing-2026-12-26/motion.json) matched the separate 60 Hz
+drive on the car's pose, speed, acceleration, choice and pedestrian position.
+
+In the [12 December snow drive](crossing-snow.mp4), the door of `parked_956`
+opened on tick 716. Rules braked on tick 727 and slowed to
+[16 km/h at 12.5 seconds](crossing-snow-12.5-chase-hud.jpg). The pedestrian cleared
+on tick 1076. Replaying the old parking layout with only that door kept shut
+reproduced the new car and pedestrian trajectories through arrival on tick 1984.
+
+The [12 December daylight view at 9.5 seconds](crossing-dry-9.5-chase-hud.jpg)
+shows the pedestrian emerging from behind a dark parked vehicle on the left.
+By 10.5 seconds Rules is down to 2.69 m/s. The [11.5-second view](crossing-dry-11.5-hood-hud.jpg)
+shows the crossing through the windshield. At [10.5 seconds in rain](crossing-rain-10.5-chase-hud.jpg)
 and [11.5 seconds in fog](crossing-fog-11.5-chase-hud.jpg) the lamp and both cues are on.
-In [snow at 12.5 seconds](crossing-snow-12.5-chase-hud.jpg), the car is still doing
-16 km/h as the person nears the middle of the crossing.
 
 Watch the change through the windshield at night. At [7 seconds](crossing-rain-7-hood-hud.jpg)
 the driver has selected `stop_for_pedestrian` and is braking at 29 km/h. A wiper is
@@ -116,13 +138,13 @@ uses the restored speed and direction.
 
 The [wet crossing](fallback-rain.mp4) and [turn](fallback-turn.mp4) use the same
 routes with the browser's `WEBGL_multi_draw` extension hidden before startup.
-The [motion record](motion.json) includes a sample every half-second for the
+The [12 December motion record](motion.json) includes a sample every half-second for the
 crossings, the shortest camera arm, its largest change in one frame, frame counts and file hashes. The times in the
 record are measured from the start of the drive. The crossing clips begin at
 6.5 seconds on the standard path and 8 seconds on the fallback. The turn starts
 at 7 and 8 seconds respectively.
 
-The seven videos decoded into 540 pairs. Each side had a brightness range
+The seven original videos decoded into 540 pairs. Each side had a brightness range
 of at least 163 on a 0–255 scale in every 80 × 50 greyscale sample. No two
 consecutive samples on either side were identical. The fallback clips
 matched the driving state, lens and arm extension at all 108 shared times.
@@ -956,10 +978,11 @@ field.
   crossovers, scrambles, lane closures, work zones and slippery patches inherit the
   new ground offset. Work-zone people and contraflow riders also use the revised poses.
 
-No physics, sensing, routing, collision records or replay data changed. The additional
-outer houses are procedural scenery and participate in chase camera clearance. They
-are absent from the driver's visibility and collision models, so they should not be
-used to judge simulated occlusion. Walks and landings avoid existing solid objects
+The 12 December graphics work left physics, sensing, routing, collision records and
+replay data unchanged. The additional outer houses are procedural scenery and
+participate in chase camera clearance. They are absent from the driver's visibility
+and collision models, so they should not be used to judge simulated occlusion.
+Walks and landings avoid existing solid objects
 where possible. A mapped or generated post in the crossing area keeps its original
 position and collision radius.
 
@@ -967,7 +990,17 @@ position and collision radius.
 
 From the repository root with a local server on port 8322, use a Python environment
 with the project's Playwright Chromium setup. Start with a fresh output directory.
-Omit `--clip` for stills and traces alone.
+Omit `--clip` for stills and traces alone. For the 26 December update, use the
+current checkout. The last snow still is frame 155 at 12 Hz, the first with
+**Braking** visible. The recorder skips the controls' fade-in when taking a HUD
+image so the labels are legible on the same simulation tick.
+
+```sh
+python scripts/graphics_drive.py --drive crossing --weather snow --size 640x400 --at 10.5 --at 12.5 --at 12.9166666667 --clip 6.5 14 --hud --out refreshed
+python scripts/graphics_drive.py --drive crossing --weather dry --size 640x400 --at 9.5 --at 10.5 --hud --out refreshed
+```
+
+The original 12 December runs used the [recorded revisions](source.json) and these settings.
 
 ```sh
 python scripts/graphics_drive.py --drive crossing --weather dry --size 640x400 --at 9.5 --at 10.5 --at 11.5 --clip 6.5 14 --hud --out shots

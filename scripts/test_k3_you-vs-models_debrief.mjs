@@ -1,10 +1,5 @@
-// The challenge debrief's third-thousand additions (you-vs-models): each failure explained with its
-// first recorded moment and what to try, how far the drive got, what a clean arrival leaves to tidy
-// up, where the attempt stands, why a drive does not count, and the debrief as text. The verdict and
-// the lines the browser suite reads stay as they were. Pure functions and a minimal DOM; no browser.
-// node --experimental-default-type=module scripts/test_k3_you-vs-models_debrief.mjs
 import { test } from "node:test";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { copied } from "./k3_you-vs-models_dom.mjs";
 
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
@@ -107,12 +102,12 @@ test("A clean arrival lists what is left to tidy up", () => {
     "Clean, with room to tidy up: 2 harsh brakes, 3.3 s over the speed limit, a closest gap of 0.4 m.",
   );
   assert.equal(cleanCaveatText(report({ hard_brakes: 0 })), null);
-  // (only on a clean arrival)
-  assert.equal(
-    debriefModel(challenge, report({ hard_brakes: 2 })).caveats,
-    "Clean, with room to tidy up: 2 harsh brakes.",
-  );
   assert.equal(debriefModel(challenge, { ...ranRed, hard_brakes: 2 }).caveats, null);
+  for (const hard_brakes of [0, 1]) {
+    const reset = debriefModel(challenge, report({ resets: 1, hard_brakes }));
+    assertFields(reset, { clean: false, caveats: null });
+    assert.ok(debriefText(challenge, reset).startsWith(`${challenge.title}: Not clean yet\n`));
+  }
 });
 
 test("The attempt is placed in the saved record of its challenge", () => {
@@ -141,12 +136,17 @@ test("A drive that does not count as practice says why, naming the changed setti
   assert.equal(ineligibleText(challenge, report()), null);
   assert.equal(ineligibleText(challenge, report({ driver: "rules" })), "Not counted as your practice: rules drove it.");
   const other = challenge.weather === "rain" ? "dry" : "rain";
-  const changed = report({ modified: true, config: { ...challengeConfig(challenge), weather: other, traffic: 1 } });
-  assert.deepEqual(changedSettings(challenge, changed), ["weather", "traffic"]);
-  assert.equal(
-    ineligibleText(challenge, changed),
-    "Not counted as your practice: the setup differs from the authored one (weather, traffic).",
-  );
+  for (const [settings, names, modified] of [
+    [{ weather: other, traffic: 1 }, ["weather", "traffic"], true],
+    [{ clock: 60 }, ["time-of-day clock rate"], false],
+  ]) {
+    const changed = report({ modified, config: { ...challengeConfig(challenge), ...settings } });
+    assert.deepEqual(changedSettings(challenge, changed), names);
+    assert.equal(
+      ineligibleText(challenge, changed),
+      `Not counted as your practice: the setup differs from the authored one (${names.join(", ")}).`,
+    );
+  }
   assert.deepEqual(ineligibleReasons(challenge, report({ driver: "mixed", branched: true, resets: 1 })), [
     "you and an AI driver shared it",
     "it continues from a replay takeover",

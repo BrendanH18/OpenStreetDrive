@@ -1,13 +1,7 @@
 // Filters and selectors used by the Arena controls and its CSV export.
 import { describeArenaPlan } from "./arena-plan.js";
-
-const normalize = (value) =>
-  String(value ?? "")
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .replace(/[‘’ʼ]/g, "'")
-    .replace(/[–—‑]/g, "-")
-    .toLowerCase();
+import { foldPunctuation } from "./text.js";
+import { chosenCheck } from "./trace.js";
 
 // What a driver is, in a line.
 export const aboutDriver = ({ id, description }) =>
@@ -23,7 +17,7 @@ export function arenaDrives(challenges, roadTests, { subset, includeRoadTests, s
 }
 
 export function filterArenaResults(results, { query, agent, verdict, track }, labels) {
-  const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
+  const terms = foldPunctuation(query).trim().split(/\s+/).filter(Boolean);
   return results.filter((r) => {
     if (
       (agent && agent !== r.brain) ||
@@ -32,7 +26,7 @@ export function filterArenaResults(results, { query, agent, verdict, track }, la
     )
       return false;
     if (!terms.length) return true;
-    const search = normalize(
+    const search = foldPunctuation(
       [r.brain, labels.agent(r.brain), r.challenge, labels.challenge(r.challenge), r.map, labels.place?.(r.map)].join(
         " ",
       ),
@@ -184,8 +178,6 @@ export function writeArenaPrefs(prefs, storage) {
   }
 }
 
-// ---- Second-thousand batch (lab-arena): table facets, evaluation planning, summaries and exports ----
-
 // A drive's key across agents in one evaluation: the same authored drive on the same track.
 const driveKey = (r) => `${r.challenge}|${r.track ?? "guarded"}`;
 
@@ -221,8 +213,8 @@ export const failureBreakdownText = (results) =>
 // The maps of the attempts shown, in first-seen order.
 export const resultMaps = (results) => [...new Set(results.map((r) => r.map).filter(Boolean))];
 
-// The extra facets of the table (map, failure, changed against the baseline), applied after
-// filterArenaResults. `changed` is the set of attempts whose outcome differs from their baseline match.
+// The page applies these facets before filterArenaResults so split verdicts see every agent.
+// `changed` is the set of attempts whose outcome differs from their baseline match.
 export function filterArenaFacets(
   results,
   { map = "", failure = "", split = false, changed = null } = {},
@@ -472,8 +464,7 @@ export function flaggedByCheck(r) {
 // The decisions of an attempt's trace to list: all, only fallbacks or errors, or only flagged choices.
 export function filterDecisions(trace, kind) {
   if (kind === "fallback") return trace.filter((d) => d.error || d.source === "rules_fallback");
-  if (kind === "flagged")
-    return trace.filter((d) => (d.candidates ?? []).some((c) => c.id === d.chosen_id && c.eligible && c.reject));
+  if (kind === "flagged") return trace.filter(chosenCheck);
   return trace;
 }
 

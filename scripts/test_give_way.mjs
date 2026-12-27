@@ -1,26 +1,17 @@
-// Giving way where there is no signal: at a two-way stop once the stop is made, and at junctions
-// without a sign, where traffic gives way to the right or to the larger road. The rules
-// (sim/priority.js), what the car senses, creeping forward to look past a building, what models are
-// told, traffic giving way, closed-loop drives and the audit.
-// node --experimental-default-type=module scripts/test_give_way.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
-const { Route } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { StopMemory, phaseOf } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { outranks, levelOf, approachTo } = await import("../static/js/sim/priority.js");
-const { buildSnapshot, PEEK_MPS } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
-const { buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
-const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { rng } = await import("../static/js/common.js");
+import { resample, right, stopPack, westRoutes } from "./junction_fixtures.mjs";
+import { approachingCar, westApproach } from "./junction_drives.mjs";
+import { MapData, joinLanes } from "../static/js/map/mapdata.js";
+import { Route } from "../static/js/map/route.js";
+import { Vehicle, CAR } from "../static/js/sim/vehicle.js";
+import { StopMemory, phaseOf } from "../static/js/sim/signals.js";
+import { outranks, levelOf, approachTo } from "../static/js/sim/priority.js";
+import { PEEK_MPS } from "../static/js/brain/sensors.js";
+import { decide, drive, withFleet } from "./drive_checks.mjs";
+import { toJevState, buildQuestions, situationClauses } from "../static/js/brain/state.js";
+import { buildLlmPrompt } from "../static/js/brain/llm-prompt.js";
+import { RulesBrain } from "../static/js/brain/rules.js";
+import { Autopilot } from "../static/js/brain/brain.js";
 
 // Two-way streets crossing at the origin, one lane each way 3.2 m wide. `stops` lists the arms with
 // a stop sign (line 8 m before the centre); `cls` gives each arm's road class; `corner` puts a
@@ -30,50 +21,7 @@ const { rng } = await import("../static/js/common.js");
 const ARM = 150,
   LINE = ARM - 8,
   HALF = 1.6;
-const ARMS = { w: 180, e: 0, n: 90, s: -90 };
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
-function junction({ stops = [], cls = {}, corner = false, intersections = [], arms = ARMS, asphalt = {} } = {}) {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [],
-    stopList = [];
-  for (const [arm, deg] of Object.entries(arms))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const [arm] of Object.entries(arms))
-    for (const [id, from, to, inbound] of [
-      [`${arm}_in`, arm, "c", true],
-      [`${arm}_out`, "c", arm, false],
-    ]) {
-      const pts = [ends[from], ends[to]],
-        [rx, ry] = right(...pts);
-      const signed = inbound && stops.includes(arm);
-      if (signed) stopList.push({ id: `stop_${arm}`, edge: id, s_line: LINE, all_way: false, junction: "c" });
-      edges.push({
-        id,
-        from,
-        to,
-        pts,
-        length: ARM,
-        lanes: 1,
-        lane_width: 3.2,
-        lane_offsets: [HALF],
-        asphalt: asphalt[id] || [-3.2, 3.2],
-        parking: [0, 0],
-        cls: cls[arm] || "residential",
-        limit: 11.1,
-        oneway: false,
-        name: arm === "w" || arm === "e" ? "West Street" : "North Street",
-        ...(signed ? { control: { type: "stop", id: `stop_${arm}`, s_line: LINE, all_way: false } } : {}),
-      });
-      lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
-    }
+function junction({ corner = false, intersections = [], ...options } = {}) {
   const buildings = corner
     ? [
         {
@@ -87,76 +35,20 @@ function junction({ stops = [], cls = {}, corner = false, intersections = [], ar
         },
       ]
     : [];
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections,
-    stops: stopList,
-    buildings,
-  });
-  const routeData = (exit) => ({
-    id: `to_${exit}`,
-    polyline: resample(joinLanes(map.lane("w_in", 0).pts, map.lane(exit, 0).pts)),
-    edges: ["w_in", exit],
-    turns: exit === "e_out" ? [] : [{ at_m: ARM, dir: exit === "n_out" ? "left" : "right" }],
-    start_s: 0,
-    goal_s: 120,
-  });
-  return { map, routeData };
+  const map = new MapData({ ...stopPack(ARM, LINE, options), intersections, buildings });
+  return { map, routeData: westRoutes(map, ARM) };
 }
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
-}
-const FRONT = (() => {
-  const c = new Vehicle(0, 0, 0, 0);
-  return c.spec.length - c.spec.rearOverhang;
-})();
+const FRONT = CAR.length - CAR.rearOverhang;
 // where the car's front bumper is at x = `front`
 const egoX = (front) => front - FRONT;
 
 function setup(j, { front = -30, v = 6, exit = "e_out" } = {}) {
-  setWeather("dry");
-  const world = new World(j.map, { parked: 0, pedestrians: 0 });
-  Object.assign(world.ego, { x: egoX(front), y: -HALF, psi: 0, v });
-  world.resetContactHistory();
-  world.route = new Route(j.routeData(exit), j.map);
-  world.destination = world.route.endPoint();
-  world.npcs = [];
-  world._road = world.roadInfo();
-  return world;
+  return westApproach(j.map, j.routeData(exit), egoX(front), v, HALF);
 }
 // A traffic car on `arm`'s inbound lane with its front bumper `toCentre` metres from the junction's
 // centre, going straight on unless `exit` says otherwise. With a fleet, it drives itself.
-function npc(world, id, arm, toCentre, { v = 0, exit = null, fleet = null, react = 0.5 } = {}) {
-  const lane = world.map.lane(`${arm}_in`, 0),
-    s = ARM - toCentre - FRONT,
-    p = pointAt(lane.pts, lane.cum, s);
-  const n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
-  const out = exit || { w: "e_out", e: "w_out", n: "s_out", s: "n_out" }[arm];
-  Object.assign(n, {
-    id,
-    v0: 11,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react, lcRate: 0 },
-    stopMem: new StopMemory(),
-    frozen: 0,
-    waiting: 0,
-  });
-  n.path = new NpcPath(world.map, fleet?.random || rng(1));
-  n.path.start(`${arm}_in`, 0, s, [[out, 0]]);
-  (fleet ? fleet.vehicles : world.npcs).push(n);
-  return n;
-}
-function decide(world) {
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  return { snap, candidates, ...simulateAll(candidates, snap, world) };
+function npc(world, id, arm, toCentre, options) {
+  return approachingCar(world, id, arm, ARM - toCentre - FRONT, options);
 }
 // Stop the car with its front at x = `front` for a second, as the audit sees it.
 function stopAt(world, front) {
@@ -238,9 +130,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
     new Route(major.routeData("n_out"), major.map).controls.map((c) => [c.control.rule, c.turn]),
     [["major", "left"]],
   );
-  console.log(
-    "✓ junctions without a sign give way to the right or to the larger road; a two-way stop's through road goes first",
-  );
 }
 
 {
@@ -255,6 +144,8 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   assert.ok(Math.abs(g.hold_s_route - snap.intersection.s_line_route) < 1e-9, "it waits at the line");
   assert.ok(snap.target.reasons.includes("giving way"));
   assert.ok(rejected.fails_to_yield > 0, JSON.stringify(rejected));
+  const choice = rules.decideSync(snap, eligible);
+  assert.ok(eligible.some((c) => c.id === choice.candidateId && c.sim.end_speed < snap.ego.v));
   assert.ok(eligible.every((c) => c.sim.progress_m < snap.intersection.bumper_to_line_m + 0.5));
   const left = setup(EQUAL, { front: -20, v: 8 });
   npc(left, "from_left", "n", 30, { v: 9 });
@@ -268,7 +159,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   const far = setup(EQUAL, { front: -20, v: 8 });
   npc(far, "far", "s", 85, { v: 9 });
   assert.equal(decide(far).snap.intersection.give_way.wait_for, null);
-  console.log("✓ without a sign the car gives way to a car from the right, and to any car about to arrive");
 }
 
 {
@@ -280,14 +170,15 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   assert.ok(snap.intersection.stop_completed);
   assert.equal(snap.intersection.give_way.wait_for?.id, "through");
   assert.equal(snap.target.v, 0);
+  const choice = rules.decideSync(snap, eligible);
+  assert.equal(choice.motion, "stop");
+  assert.ok(eligible.some((c) => c.id === choice.candidateId && Math.abs(c.sim.end_speed) < 0.2));
   assert.ok(eligible.every((c) => !c.sim.crosses_stop_line && c.sim.progress_m < 1));
-  assert.equal(rules.decideSync(snap, eligible).motion, "stop");
   world.npcs = [];
   const clear = decide(world);
   assert.ok(clear.snap.intersection.give_way.go && clear.snap.intersection.give_way.view_clear);
   assert.ok(clear.eligible.some((c) => c.sim.progress_m > 2));
   assert.equal(rules.decideSync(clear.snap, clear.eligible).motion, "drive");
-  console.log("✓ at a two-way stop the car waits for through traffic from either side, then goes");
 }
 
 {
@@ -316,7 +207,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
     there.go && there.view_clear,
     JSON.stringify({ go: there.go, view: there.view_clear, sight: there.sight_m }),
   );
-  console.log("✓ at a two-way stop where a building hides the through road, the car creeps forward to look, then goes");
 }
 
 {
@@ -335,7 +225,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   assert.equal(world.egoPeek, world.route.controls[0].control.id);
   world.ego.v = 1;
   assert.ok(decide(world).snap.intersection.give_way.go, "it has looked, and goes");
-  console.log("✓ stopped as far forward as it can look from, the car goes even if a building still hides the street");
 }
 
 {
@@ -353,7 +242,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
     .filter((c) => c.sim.end_speed > 0.2 && c.sim.progress_m > g.bumper_to_hold_m + 0.2)
     .map((c) => c.id);
   assert.deepEqual(rolls, [], "no eligible manoeuvre passes it still moving");
-  console.log("✓ a manoeuvre may stop just past the point it looks from, but not drive on past it");
 }
 
 {
@@ -365,7 +253,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   const empty = setup(MINOR, { front: -20, v: 8 });
   const e = decide(empty);
   assert.ok(e.snap.intersection.give_way.go && e.snap.target.v > 7);
-  console.log("✓ on a smaller road meeting a bigger one, the car gives way to traffic from both sides");
 }
 
 {
@@ -404,7 +291,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   assert.equal(ls.snap.intersection.give_way, null);
   assert.equal(ls.snap.intersection.oncoming?.id, "oncoming");
   assert.equal(toJevState(ls.snap, ls.candidates, {}, "test").intersection.turn, "left");
-  console.log("✓ models get the right of way, whom the car gives way to, what it cannot see, and a situation line");
 }
 
 {
@@ -442,7 +328,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   assert.deepEqual(run(EQUAL, "s", 22), [["traffic from the right", "other"]]);
   assert.deepEqual(run(EQUAL, "n", 22), [], "from the left it is the other car that gives way");
   assert.deepEqual(run(MINOR, "n", 22), [["through traffic", "other"]]);
-  console.log("✓ pulling out in front of traffic with the right of way counts as a failure to yield, seen or not");
 }
 
 {
@@ -494,7 +379,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
     [["through traffic", "other"]],
     "on the asphalt of the street the through car goes out on",
   );
-  console.log("✓ waiting short of the crossing road is giving way, even as traffic keeps close to the kerb");
 }
 
 {
@@ -523,7 +407,6 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
   autopilot.step(1 / 30, 0);
   assert.equal(world.violations.safety_brakes, 1, "the emergency brake fires");
   assert.ok(world.ego.delta > 0.02, `and steers on round the turn (${world.ego.delta})`);
-  console.log("✓ the emergency brake keeps steering along the path instead of holding the wheel");
 }
 
 {
@@ -647,26 +530,8 @@ const MINOR = junction({ cls: { n: "secondary", s: "secondary" } });
     world.audit(1 / 30, world.roadInfo());
   }
   assert.equal(world.violations.red_lights_run, 1);
-  console.log("✓ a junction without a sign does not hide a red light just beyond it");
 }
 
-// closed loop with real traffic drivers
-function drive(world, fleet, { seconds = 40, watch = () => {} } = {}) {
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const dt = 1 / 30;
-  for (let i = 0; i < seconds / dt && world.route; i++) {
-    stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-    watch(world, autopilot);
-  }
-  return autopilot;
-}
-function withFleet(world) {
-  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 3 });
-  fleet.nextPull = fleet.nextPark = 1e9;
-  return fleet;
-}
 // the order vehicles enter the junction (front within 5 m of the centre)
 function entryOrder(_world) {
   const order = [];
@@ -686,9 +551,9 @@ const counts = (world) => [
 ];
 
 // without a sign: a traffic car from the right goes first; one from the left gives way to the car
-for (const [arm, first] of [
-  ["s", "other"],
-  ["n", "ego"],
+for (const [arm, order] of [
+  ["s", ["other", "ego"]],
+  ["n", ["ego", "other"]],
 ]) {
   const world = setup(EQUAL, { front: -45, v: 9 });
   const fleet = withFleet(world);
@@ -696,10 +561,9 @@ for (const [arm, first] of [
   const log = entryOrder(world);
   drive(world, fleet, { seconds: 30, watch: log.watch });
   assert.ok(world.route === null, `arrives (${arm})`);
-  assert.equal(log.order[0], first, `${arm}: ${log.order.join()}`);
+  assert.deepEqual(log.order, order, arm);
   assert.deepEqual(counts(world), [0, 0, 0, 0], `${arm}: ${counts(world).join()}`);
 }
-console.log("✓ closed loop without a sign: a car from the right goes first, a car from the left waits for the car");
 
 {
   // at a blind two-way stop, a through car hidden by the building: the car stops, creeps to look,
@@ -718,10 +582,9 @@ console.log("✓ closed loop without a sign: a car from the right goes first, a 
   });
   assert.ok(world.route === null, "arrives");
   assert.ok(crept, "crept forward to look");
-  assert.equal(log.order[0], "through", log.order.join());
+  assert.deepEqual(log.order, ["through", "ego"]);
   assert.deepEqual(counts(world), [0, 0, 0, 0], counts(world).join());
   assert.ok(through.v > 5, "the through car kept going");
-  console.log("✓ closed loop at a blind two-way stop: the car stops, creeps to look and lets the through car pass");
 }
 
 {
@@ -731,9 +594,9 @@ console.log("✓ closed loop without a sign: a car from the right goes first, a 
   const side = npc(world, "side", "s", 40, { v: 9, fleet });
   const log = entryOrder(world);
   drive(world, fleet, { seconds: 25, watch: log.watch });
-  assert.equal(log.order[0], "ego", log.order.join());
+  assert.deepEqual(log.order, ["ego", "side"]);
   assert.deepEqual(counts(world), [0, 0, 0, 0]);
-  assert.ok(side.x > -2 || side.y > -10, "and then goes");
+  assert.ok(side.front[1] > 5, "the side car continued north through the junction");
   // approaching on the street from the car's left without a sign, a traffic car gives way to it
   const w2 = setup(EQUAL, { front: -40, v: 9 });
   const f2 = withFleet(w2);
@@ -748,12 +611,11 @@ console.log("✓ closed loop without a sign: a car from the right goes first, a 
       slowest = Math.min(slowest, l2.v);
     },
   });
-  assert.equal(order2.order[0], "ego", order2.order.join());
+  assert.deepEqual(order2.order, ["ego", "left"]);
+  assert.ok(l2.front[1] < -5, "the car from the left continued south through the junction");
+  assert.deepEqual(counts(w2), [0, 0, 0, 0]);
   assert.ok(slowest < 3, `it slowed to ${slowest} m/s to let the car go`);
-  console.log("✓ traffic on a smaller road, or from the car's left, gives way to the car");
 }
-
-console.log("All give-way checks passed.");
 
 // The Autopilot is done with: end here, as every check that builds one does (AGENTS.md).
 process.exit(0);

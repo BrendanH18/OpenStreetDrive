@@ -27,13 +27,11 @@ were.
 from __future__ import annotations
 
 import math
-from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import read_layer, write_json
-from .graph import is_drivable
+from .cache import Bbox as Bbox, layer_builder, layer_reader
+from .graph import drivable_node_ids
 from .parse import OsmData
 from .project import Projection
 
@@ -45,41 +43,9 @@ SNAP_M = 3.0
 STOP_NEAR_M = 12.0
 MIN_ANGLE_DEG = 20.0  # (a track this nearly along a street runs in it: not a crossing of it)
 
-Bbox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 
-
-def rail_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.rail.v%s.json" % (fetch.cache_key(bbox), RAIL_VERSION))
-
-
-def load_rail(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(rail_path(maps_dir, bbox), "rail", RAIL_VERSION, ("tracks", "crossings"), log)
-
-
-def build_rail(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached tracks and level crossings for a bbox, built from its raw OSM download if that is
-    on disk (it is never downloaded here). None when there is neither."""
-    path = rail_path(maps_dir, bbox)
-    if not force:
-        cached = load_rail(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
-    if osm is None:
-        return None
-    rail = rail_from_osm(osm, pack)
-    log("map: built %s (%d tracks, %d level crossings)" % (path.name, len(rail["tracks"]), len(rail["crossings"])))
-    write_json(path, rail)
-    return rail
+rail_path, load_rail = layer_reader(__name__, "rail", RAIL_VERSION, ("tracks", "crossings"))
 
 
 def is_track(tags: dict) -> bool:
@@ -87,33 +53,28 @@ def is_track(tags: dict) -> bool:
 
 
 def rail_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     extent = pack.get("extent") or [-1e9, -1e9, 1e9, 1e9]
-    on_road = set()
-    for w in osm.ways:
-        if is_drivable(w["tags"], include_service=False):
-            on_road.update(w["nodes"])
+    on_road = drivable_node_ids(osm)
     edges = [e for e in pack["edges"] if not e.get("ring")]
     tracks, crossings = [], []
+    crossed = set()
     for chain, kind, tags in _chains([w for w in osm.ways if is_track(w["tags"])]):
         ids = [n for n in chain if n in osm.nodes]
         if len(ids) < 2:
             continue
         pts = [proj.to_xy(*osm.nodes[n][:2]) for n in ids]
-        level = [i for i, n in enumerate(ids) if n in on_road and osm.nodes[n][2].get("railway") in CROSSING_TAGS]
+        level = {n: p for n, p in zip(ids, pts) if n in on_road and osm.nodes[n][2].get("railway") in CROSSING_TAGS}
         if not level:
             continue
-        piece = _clip(pts, extent, [pts[i] for i in level])
+        piece = _clip(pts, extent, list(level.values()))
         if piece is None:
             continue
         kept, (a_in, b_in) = piece
         cum = g.cumulative_s(kept)
         tid = "t%d" % tags["_first"]
         found = []
-        for i in level:
-            nid = ids[i]
-            p = pts[i]
+        for nid, p in level.items():
             q = g.project_point(kept, p, cum)
             if q["distance"] > 0.5:
                 continue
@@ -130,9 +91,12 @@ def rail_from_osm(osm: OsmData, pack: dict) -> dict:
             if not on:
                 continue
             ntags = osm.nodes[nid][2]
+            # A branch can share a crossing node with another track. Each train needs its own record.
+            cid = f"lx{nid}-{tid}" if nid in crossed else f"lx{nid}"
+            crossed.add(nid)
             found.append(
                 {
-                    "id": "lx%d" % nid,
+                    "id": cid,
                     "track": tid,
                     "s": g.r1(q["s"]),
                     "x": g.r2(p[0]),
@@ -175,6 +139,14 @@ def rail_from_osm(osm: OsmData, pack: dict) -> dict:
         "tracks": sorted(tracks, key=lambda t: t["id"]),
         "crossings": sorted(crossings, key=lambda c: c["id"]),
     }
+
+
+build_rail = layer_builder(
+    rail_path,
+    load_rail,
+    rail_from_osm,
+    lambda layer: f"{len(layer['tracks'])} tracks, {len(layer['crossings'])} level crossings",
+)
 
 
 def _chains(ways: List[dict]):

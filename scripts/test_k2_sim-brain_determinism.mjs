@@ -1,19 +1,10 @@
-// Node 22: node --experimental-default-type=module scripts/test_k2_sim-brain_determinism.mjs
-// The replay and determinism guards (static/js/sim/determinism.js): World digests by part and their
-// differences, twin drives that never part (and one that does, found at its step), and the guards that
-// catch an unseeded random number or a wall-clock read.
+// Exercise the digests used to locate replay differences.
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
-const { drive, run, started } = await import("./k2_sim_brain_fixture.mjs");
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run } = await import("./k2_sim_brain_fixture.mjs");
 const D = await import("../static/js/sim/determinism.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 await test("two drives built alike digest alike, part by part", () => {
   const a = D.worldDigest(drive().world),
@@ -58,7 +49,10 @@ await test("the digest refuses what is not a World", () => {
 });
 
 await test("twin city drives never part over 8 s, digested every step", async () => {
-  assert.equal(await D.twinDivergence(() => drive(), { steps: 480 }), null);
+  const twins = [drive(), drive()];
+  let next = 0;
+  assert.equal(await D.twinDivergence(() => twins[next++], { steps: 480 }), null);
+  for (const { world } of twins) assert.equal(world.tick, 480);
 });
 
 await test("a twin built differently is caught at the first step it parts, by part", async () => {
@@ -145,10 +139,23 @@ await test("twin drives make the same decisions, fingerprint by fingerprint", as
   assert.throws(() => D.decisionFingerprint({}), /with its candidates/);
 });
 
+const clocks = [Date, performance].map((clock) => ({
+  clock,
+  now: clock.now,
+  own: Object.hasOwn(clock, "now"),
+}));
+function clocksRestored() {
+  for (const { clock, now, own } of clocks) {
+    assert.ok(clock.now === now);
+    assert.equal(Object.hasOwn(clock, "now"), own);
+  }
+}
+
 await test("a Rules drive reads no wall clock in its steps or decisions", async () => {
   const ctx = drive();
   const { calls } = await D.countWallClockReads(() => run(ctx, 4));
   assert.equal(calls, 0);
+  clocksRestored();
   // (stamped in sim ms: no later than now, and the same in a twin)
   const twin = await run(drive(), 4);
   assert.ok(ctx.autopilot.lastDecision.at <= ctx.world.t * 1000);
@@ -159,16 +166,15 @@ await test("a Rules drive reads no wall clock in its steps or decisions", async 
 await test("stepping a World by hand reads no wall clock; the guard counts reads and restores both clocks", () => {
   const { world, fleet, autopilot } = drive();
   autopilot.setEnabled(false);
-  const now = performance.now;
   const { calls } = D.countWallClockReads(() => {
     for (let k = 0; k < 120; k++)
       stepWorld({ world, fleet, autopilot, input: { throttle: 0.5 } }, 1 / 60, world.t * 1000);
   });
   assert.equal(calls, 0);
   assert.equal(D.countWallClockReads(() => Date.now() + performance.now()).calls, 2);
+  clocksRestored();
   assert.throws(() => D.countWallClockReads(() => Date.now(), { strict: true }), /the wall clock was read/);
-  assert.equal(performance.now, now);
+  clocksRestored();
 });
 
-console.log(`${checks} determinism checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

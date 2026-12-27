@@ -14,7 +14,7 @@ import { designFor } from "./car-designs.js";
 import { carMaterials, finished, FINISH } from "./car-finish.js";
 import { Tub } from "./car-loft.js";
 import {
-  addCoachwork,
+  createCoachwork,
   addContact,
   addWheels,
   block,
@@ -220,13 +220,9 @@ function towShapes(color) {
 }
 
 function towTruck(vehicle) {
-  const g = new THREE.Group(),
-    body = new THREE.Group();
-  g.name = "roadside-tow_truck";
-  g.add(body);
   const color = vehicle.color ?? 0xe2a514;
   const shapes = model(`tow:${color}`, () => towShapes(color));
-  const add = addCoachwork(body, shapes);
+  const { g, body, add } = createCoachwork("roadside-tow_truck", shapes);
   const head = shared.head.clone();
   add(shapes.head, head, "headlamps", false);
   const lenses = addLightBars(body, shapes.bars, [AMBER, AMBER, 0xffe0a0]);

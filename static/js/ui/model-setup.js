@@ -9,7 +9,7 @@
 // back: the dialog only learns whether a provider has one saved. On the Decision tab, TypeSafe with the
 // built-in Jev's model saves only TYPESAFE_API_KEY, which turns Jev on.
 
-import { api, h } from "../common.js";
+import { selectInput, actionButton, api, copyText, h } from "../common.js";
 import { agentDefinitions, agentOptionLabel } from "../brain/registry.js";
 import { decisionIds } from "../brain/decision.js";
 import {
@@ -29,6 +29,7 @@ import {
   searchModels,
   urlProblem,
 } from "./connect-helpers.js";
+import { tabAfter } from "./hud-layout.js";
 import { preference } from "./preferences.js";
 
 const money = (value) => (Number.isFinite(value) && value >= 0 ? String(value) : "");
@@ -136,24 +137,18 @@ export class ModelSetup {
     this.session++;
     this.kind = kind;
     this.tabPreference.write(kind);
-    if (kind === "keys") {
-      this.render();
-      if (!this.dialog.open) {
-        this.setPaused(true);
-        this.dialog.showModal();
-      }
-      return;
+    if (kind !== "keys") {
+      if (providerId) this.chosen[kind] = providerId;
+      const providers = this.providers[kind];
+      this.provider = providers.find((p) => p.id === this.chosen[kind]) || providers[0];
+      this.selectedProvider = null;
     }
-    if (providerId) this.chosen[kind] = providerId;
-    const providers = this.providers[kind];
-    this.provider = providers.find((p) => p.id === this.chosen[kind]) || providers[0];
-    this.selectedProvider = null;
     this.render();
     if (!this.dialog.open) {
       this.setPaused(true);
       this.dialog.showModal();
     }
-    this.selectProvider(this.provider);
+    if (kind !== "keys") this.selectProvider(this.provider);
   }
   close() {
     this.dialog.close();
@@ -206,20 +201,15 @@ export class ModelSetup {
 
   // A show/hide button for a key field.
   revealButton(input) {
-    const button = h(
-      "button",
-      {
-        type: "button",
-        class: "chip-button",
-        "aria-pressed": "false",
-        onclick: () => {
-          const show = input.type === "password";
-          input.type = show ? "text" : "password";
-          button.textContent = show ? "Hide key" : "Show key";
-          button.setAttribute("aria-pressed", String(show));
-        },
-      },
+    const button = actionButton(
       "Show key",
+      () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        button.textContent = show ? "Hide key" : "Show key";
+        button.setAttribute("aria-pressed", String(show));
+      },
+      { class: "chip-button", "aria-pressed": "false" },
     );
     return button;
   }
@@ -228,41 +218,31 @@ export class ModelSetup {
     this.disarm();
     const move = (ev) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || this.mutation) return;
-      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) return;
       const buttons = [...ev.currentTarget.querySelectorAll("button:not([disabled])")];
-      const index = buttons.indexOf(ev.target);
-      if (index < 0) return;
+      const next = tabAfter(buttons, ev.target, ev.key);
+      if (!next) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const direction = ["ArrowLeft", "ArrowUp"].includes(ev.key) ? -1 : 1;
-      const next =
-        ev.key === "Home"
-          ? 0
-          : ev.key === "End"
-            ? buttons.length - 1
-            : (index + direction + buttons.length) % buttons.length;
-      buttons[next].click();
+      next.click();
       const selected =
         ev.currentTarget.getAttribute("role") === "tablist"
           ? this.dialog.querySelector('[role="tab"][aria-selected="true"]')
-          : buttons[next];
+          : next;
       selected?.focus();
     };
     const tab = (k) =>
-      h(
-        "button",
+      actionButton(
+        this.tabText(k),
+        () => {
+          if (k !== this.kind) this.open(k);
+        },
         {
-          type: "button",
           role: "tab",
           "data-kind": k,
           "aria-selected": String(k === this.kind),
           disabled: k === "keys" ? !this.keys.length : !this.providers[k].length,
           tabindex: k === this.kind ? 0 : -1,
-          onclick: () => {
-            if (k !== this.kind) this.open(k);
-          },
         },
-        this.tabText(k),
       );
     const top = [
       h(
@@ -283,20 +263,14 @@ export class ModelSetup {
     }
     const kind = KINDS[this.kind];
     const radio = (p) =>
-      h(
-        "button",
-        {
-          type: "button",
-          role: "radio",
-          class: "llm-provider",
-          "data-provider": p.id,
-          "aria-checked": String(p.id === this.provider.id),
-          "aria-label": p.key_set ? `${p.label}, key saved` : p.label,
-          tabindex: p.id === this.provider.id ? 0 : -1,
-          onclick: () => this.selectProvider(p),
-        },
-        p.key_set ? `${p.label} ✓` : p.label,
-      );
+      actionButton(p.key_set ? `${p.label} ✓` : p.label, () => this.selectProvider(p), {
+        role: "radio",
+        class: "llm-provider",
+        "data-provider": p.id,
+        "aria-checked": String(p.id === this.provider.id),
+        "aria-label": p.key_set ? `${p.label}, key saved` : p.label,
+        tabindex: p.id === this.provider.id ? 0 : -1,
+      });
     // Enter in any field but the model saves; in the model field it picks a suggestion.
     const enter = (ev) => {
       if (ev.key === "Enter" && !ev.isComposing) {
@@ -360,7 +334,7 @@ export class ModelSetup {
         "p",
         { class: "llm-key-saved", hidden: true },
         (this.keySavedText = h("span", {})),
-        h("button", { type: "button", class: "chip-button", onclick: () => this.open("keys") }, "Manage keys"),
+        actionButton("Manage keys", () => this.open("keys")),
       )),
       h(
         "label",
@@ -381,11 +355,7 @@ export class ModelSetup {
             },
             onchange: () => this.describeModel(true),
           })),
-          (this.testButton = h(
-            "button",
-            { type: "button", class: "chip-button", onclick: () => this.loadModels(true) },
-            "Test connection",
-          )),
+          (this.testButton = actionButton("Test connection", () => this.loadModels(true))),
         ),
         (this.list = h("datalist", { id: "llm-model-list" })),
       ),
@@ -453,21 +423,14 @@ export class ModelSetup {
               onkeydown: enter,
             })),
           )),
-          (this.priceReset = h(
-            "button",
-            {
-              type: "button",
-              class: "chip-button",
-              hidden: true,
-              onclick: () => {
-                this.priceEdited = [false, false];
-                if (this.editing) this.editing.prices = null;
-                this.priceIn.value = "";
-                this.priceOut.value = "";
-                this.fillPrices();
-              },
-            },
+          (this.priceReset = actionButton(
             "Use the list price",
+            () => {
+              this.priceEdited = [false, false];
+              if (this.editingOriginal) this.editing.prices = null;
+              this.fillPrices({ useList: true });
+            },
+            { class: "chip-button", hidden: true },
           )),
           h("p", { class: "muted" }, kind.priceNote),
         ),
@@ -476,14 +439,9 @@ export class ModelSetup {
         "div",
         { class: "dialog-footer" },
         (this.status = h("p", { class: "muted llm-status", role: "status" })),
-        (this.saveButton = h(
-          "button",
-          { type: "button", class: "toggle primary", onclick: () => this.save() },
-          "Save and drive",
-        )),
+        (this.saveButton = actionButton("Save and drive", () => this.save(), "toggle primary")),
       ),
     );
-    this.priceEdited = [false, false];
     [this.priceIn, this.priceOut].forEach((field, i) => {
       field.addEventListener("input", () => {
         this.priceEdited[i] = true;
@@ -527,12 +485,10 @@ export class ModelSetup {
             list.querySelector("button")?.focus();
           },
         })),
-        (this.browseSort = h(
-          "select",
-          { "aria-label": "Sort models", onchange: update },
-          h("option", { value: "name" }, "By name"),
-          h("option", { value: "price" }, "Cheapest first"),
-        )),
+        (this.browseSort = selectInput({ "aria-label": "Sort models", onchange: update }, [
+          ["name", "By name"],
+          ["price", "Cheapest first"],
+        ])),
         (this.browseMax = h("input", {
           type: "number",
           min: "0",
@@ -584,28 +540,37 @@ export class ModelSetup {
     this.model.focus();
   }
 
+  get serverUrl() {
+    return this.provider.base_url || cleanUrl(this.url.value);
+  }
+
+  get editingOriginal() {
+    return this.editing?.model === this.model.value.trim() && this.editing.server === this.serverUrl;
+  }
+
   // Under the model field: whether saving updates a saved model, or (once typed) a likely typing mistake.
   describeModel(typed = false) {
     const id = this.model.value.trim();
-    this.driver.placeholder = driverIdFor(id);
+    const slug = driverIdFor(id);
+    this.driver.placeholder = slug;
     this.modelNote.replaceChildren();
     if (!id) return;
     const endpoints = KINDS[this.kind].agents().map(endpointOf).filter(Boolean);
-    const driver = this.driver.value.trim() || driverIdFor(id);
-    const saved = savedEndpoint(endpoints, id, this.provider.base_url || this.url.value, driver);
+    const explicit = this.driver.value.trim();
+    const driver = explicit || slug;
+    const saved = savedEndpoint(endpoints, id, this.serverUrl, driver);
     if (saved) {
-      this.modelNote.textContent = `Already saved as ${saved.label}. Saving ${
-        saved.name === driver ? "updates it" : "adds it again under another driver ID"
-      }.`;
+      this.modelNote.textContent = `Already saved as ${saved.label}.`;
+      if (saved.name === driver) this.modelNote.append(" Saving updates it.");
+      else if (explicit) this.modelNote.append(" Saving adds it again under another driver ID.");
+      else this.driver.placeholder = "Automatic";
       return;
     }
     if (!typed || !this.models.length || this.models.some((m) => m.id === id)) return;
     const close = closestModel(this.models, id);
     this.modelNote.replaceChildren(
       `${this.provider.label} does not list this model. `,
-      ...(close
-        ? [h("button", { type: "button", class: "chip-button", onclick: () => this.pickModel(close) }, `Use ${close}`)]
-        : []),
+      ...(close ? [actionButton(`Use ${close}`, () => this.pickModel(close))] : []),
     );
   }
 
@@ -630,25 +595,19 @@ export class ModelSetup {
     this.model.value = endpoint.model;
     this.labelInput.value = d.label;
     this.driver.value = endpoint.name;
+    this.editing = {
+      server: this.serverUrl,
+      model: endpoint.model,
+      label: d.label,
+      prices: [endpoint.price_per_mtok_input, endpoint.price_per_mtok_output],
+    };
     this.fillPrices();
-    const prices = [endpoint.price_per_mtok_input, endpoint.price_per_mtok_output];
-    // (as list prices, so that choosing another model replaces them)
-    this.autoPrices = prices.map(money);
-    [this.priceIn.value, this.priceOut.value] = this.autoPrices;
-    this.priceEdited = [true, true];
-    this.editing = { model: endpoint.model, label: d.label, prices };
-    this.updatePriceSummary();
     this.status.textContent = `Change ${d.label}, then save it.`;
     this.model.focus();
   }
 
   async copyId(d) {
-    try {
-      await navigator.clipboard.writeText(d.id);
-      this.status.textContent = `Copied ${d.id}.`;
-    } catch {
-      this.status.textContent = `The driver ID is ${d.id}.`;
-    }
+    this.status.textContent = (await copyText(d.id)) ? `Copied ${d.id}.` : `The driver ID is ${d.id}.`;
   }
 
   // Ask each server whether it answers (free), and read what each model has done this run.
@@ -656,10 +615,14 @@ export class ModelSetup {
     if (this.mutation) return;
     const kind = this.kind;
     const session = this.session;
+    const check = (this.modelCheck = Symbol());
+    const current = () => this.modelCheck === check && this.session === session;
     this.status.textContent = "Checking your models…";
     try {
       const checked = await this.request(`${KINDS[kind].api}/check`, { force: true });
+      if (!current()) return;
       const { endpoints } = await this.request("/api/diagnostics");
+      if (!current()) return;
       const replies = new Map(checked.endpoints.map((reply) => [reply.name, reply]));
       for (const endpoint of endpoints[kind].endpoints)
         this.live.set(endpoint.id, {
@@ -667,12 +630,11 @@ export class ModelSetup {
           status: replies.get(endpoint.name)?.status,
           detail: replies.get(endpoint.name)?.detail,
         });
-      if (session !== this.session) return;
       const bad = checked.endpoints.filter((reply) => reply.status !== "ready").length;
       this.status.textContent = bad ? `${bad} of ${checked.endpoints.length} did not answer.` : "Every model answered.";
       this.renderSaved();
     } catch (error) {
-      if (session === this.session) this.status.textContent = `Could not check your models. ${error.message}`;
+      if (current()) this.status.textContent = `Could not check your models. ${error.message}`;
     }
   }
 
@@ -686,19 +648,8 @@ export class ModelSetup {
       d.id === "jev"
         ? `TypeSafe · ${d.available === false ? "no key yet: choose TypeSafe below" : "key set"}`
         : `${endpointOf(d).model} · ${d.note || "configured"}`;
-    const button = (text, label, onclick, options = {}) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          "aria-label": label,
-          disabled: !!this.mutation,
-          onclick,
-          ...options,
-        },
-        text,
-      );
+    const button = (text, label, onclick) =>
+      actionButton(text, onclick, { class: "chip-button", "aria-label": label, disabled: !!this.mutation });
     const activity = (d) => {
       const live = this.live.get(d.id);
       if (!live) return [];
@@ -733,18 +684,13 @@ export class ModelSetup {
                 h(
                   "span",
                   { class: "llm-inline" },
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      class: "chip-button",
-                      disabled: d.available === false || !!this.mutation,
-                      onclick: () => {
-                        this.close();
-                        this.onUse(d.id);
-                      },
-                    },
+                  actionButton(
                     "Drive",
+                    () => {
+                      this.close();
+                      this.onUse(d.id);
+                    },
+                    { class: "chip-button", disabled: d.available === false || !!this.mutation },
                   ),
                   d.available === false && this.keys.some((k) => modelsUsing(k).includes(d))
                     ? button("Add key", `Add the key for ${d.label}`, () => this.openKey(d))
@@ -781,8 +727,9 @@ export class ModelSetup {
     this.labelInput.value = "";
     this.driver.value = "";
     this.keyWarning.textContent = "";
-    this.modelNote.replaceChildren();
-    this.invalidateModelList();
+    this.model.value = "";
+    this.describeModel();
+    this.priceModel = null;
     for (const b of this.dialog.querySelectorAll("[data-provider]")) {
       b.setAttribute("aria-checked", String(b.dataset.provider === p.id));
       b.tabIndex = b.dataset.provider === p.id ? 0 : -1;
@@ -807,17 +754,13 @@ export class ModelSetup {
     this.keyLink.hidden = !p.key_url;
     if (p.key_url) this.keyLink.href = p.key_url;
     else this.keyLink.removeAttribute("href");
-    this.models = [];
-    this.list.replaceChildren();
-    this.model.value = "";
-    this.priceIn.value = "";
-    this.priceOut.value = "";
-    this.autoPrices = null;
-    this.modelStatus.textContent = "";
     this.status.textContent = "";
     // Some lists load without a key (OpenRouter's catalogs, TypeSafe's documented models); others need a saved key or a local server.
     if (KINDS[this.kind].listsWithoutKey.includes(p.id) || p.key_set || p.local) this.loadModels();
-    else this.modelStatus.textContent = p.needs_key ? "Paste a key to load the model list, or type a model id." : "";
+    else {
+      this.invalidateModelList();
+      if (p.needs_key) this.modelStatus.textContent = "Paste a key to load the model list, or type a model id.";
+    }
   }
 
   invalidateModelList() {
@@ -858,7 +801,7 @@ export class ModelSetup {
         `${KINDS[this.kind].api}/models`,
         {
           provider: p.id,
-          base_url: p.id === "custom" ? this.url.value.trim() : undefined,
+          base_url: p.id === "custom" ? this.serverUrl : undefined,
           api_key: this.key.value.trim() || undefined,
         },
         { signal: request.signal },
@@ -886,7 +829,7 @@ export class ModelSetup {
       if (this.kind === "decision" && p.id === "typesafe" && !this.model.value)
         this.model.value = this.jevModel || this.models[0]?.id || "";
       this.updateBrowser();
-      this.fillPrices();
+      this.fillPrices({ useList: true });
     } catch (error) {
       if (this.modelRequest === request) this.modelStatus.textContent = `Could not list models. ${error.message}`;
     } finally {
@@ -898,27 +841,27 @@ export class ModelSetup {
     }
   }
 
-  // Prices edited by hand take precedence while the selected model stays the same.
-  fillPrices() {
+  // Keep the current prices while the list reloads, including for a save before the reply.
+  fillPrices({ useList = false } = {}) {
     const id = this.model.value.trim();
-    const model = this.models.find((entry) => entry.id === id);
-    if (this.priceModel !== id) {
+    const server = this.serverUrl;
+    const changed = this.priceModel !== id || this.priceServer !== server;
+    const original = this.editingOriginal;
+    if (changed) {
       this.priceModel = id;
-      // A saved model's name goes with it, not with another model chosen while editing.
-      if (this.editing && this.labelInput.value === (id === this.editing.model ? "" : this.editing.label))
-        this.labelInput.value = id === this.editing.model ? this.editing.label : "";
+      this.priceServer = server;
+      if (this.editing && this.labelInput.value === (original ? "" : this.editing.label))
+        this.labelInput.value = original ? this.editing.label : "";
       this.priceEdited = [false, false];
     }
-    const saved = this.editing?.model === id && this.editing.prices;
-    const prices = saved || [model?.price_per_mtok_input, model?.price_per_mtok_output];
-    const fields = [this.priceIn, this.priceOut];
-    this.autoPrices ??= ["", ""];
-    fields.forEach((field, i) => {
-      if (this.priceEdited[i]) return;
-      const value = money(prices[i]);
-      if (!field.value || field.value === this.autoPrices[i]) field.value = value;
-      this.autoPrices[i] = value;
-    });
+    if (changed || useList) {
+      const model = this.models.find((entry) => entry.id === id);
+      const saved = original && this.editing.prices;
+      const prices = saved || [model?.price_per_mtok_input, model?.price_per_mtok_output];
+      [this.priceIn, this.priceOut].forEach((field, i) => {
+        if (!this.priceEdited[i]) field.value = money(prices[i]);
+      });
+    }
     this.updatePriceSummary();
   }
 
@@ -950,6 +893,7 @@ export class ModelSetup {
   }
 
   lock(action) {
+    this.modelCheck = null;
     this.mutation = action;
     this.status.textContent = action;
     this.dialog.setAttribute("aria-busy", "true");
@@ -991,7 +935,7 @@ export class ModelSetup {
       model,
       name: driver || undefined,
       label: this.labelInput.value.trim() || this.label(model, listed),
-      base_url: p.id === "custom" ? cleanUrl(this.url.value) : undefined,
+      base_url: p.id === "custom" ? this.serverUrl : undefined,
       api_key: key || undefined,
       // (an emptied price clears the saved one only when that model was opened to be edited)
       price_per_mtok_input: this.priceIn.value === "" ? (this.editing ? "" : undefined) : Number(this.priceIn.value),
@@ -1047,6 +991,8 @@ export class ModelSetup {
 
   // Both pillars come back after any save: a provider key (OpenRouter's) can serve both.
   async applied(res) {
+    this.modelCheck = null;
+    this.live.clear();
     for (const kind of Object.keys(KINDS)) this.setStatus(kind, res[kind]);
     this.setStatus("keys", res.keys);
     await this.onSaved(res);
@@ -1086,26 +1032,16 @@ export class ModelSetup {
           { class: "llm-inline" },
           input,
           this.revealButton(input),
-          h(
-            "button",
-            { type: "button", class: "chip-button", disabled: !!this.mutation, onclick: () => this.saveKey(k, input) },
-            "Save",
-          ),
+          actionButton("Save", () => this.saveKey(k, input), { class: "chip-button", disabled: !!this.mutation }),
           k.in_file
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  class: "chip-button",
-                  "aria-label": `Remove the ${k.label} key`,
-                  disabled: !!this.mutation,
-                  onclick: (ev) => {
-                    const stops = used.length ? ` ${used.join(", ")} will stop working.` : "";
-                    const question = `Press Confirm to remove the ${k.label} key.${stops}`;
-                    if (this.confirm(ev.currentTarget, question)) this.removeKey(k);
-                  },
-                },
+            ? actionButton(
                 "Remove",
+                (ev) => {
+                  const stops = used.length ? ` ${used.join(", ")} will stop working.` : "";
+                  const question = `Press Confirm to remove the ${k.label} key.${stops}`;
+                  if (this.confirm(ev.currentTarget, question)) this.removeKey(k);
+                },
+                { class: "chip-button", "aria-label": `Remove the ${k.label} key`, disabled: !!this.mutation },
               )
             : null,
           k.key_url ? h("a", { href: k.key_url, target: "_blank", rel: "noopener noreferrer" }, "Get a key ↗") : null,
@@ -1283,38 +1219,26 @@ export class ModelMenu {
           agentOptionLabel(d),
         ),
       ),
-      h(
-        "button",
-        {
-          type: "button",
-          role: "menuitem",
-          tabindex: "-1",
-          class: "llm-menu-setup",
-          onclick: () => {
-            this.setOpen(false);
-            this.toggle.focus();
-            this.onSetup();
-          },
-        },
+      actionButton(
         connected
           ? `Connect or manage ${this.label}…`
           : `Connect ${this.label === "models" ? "a model" : `a ${this.label.replace(/s$/, "")}`}…`,
+        () => {
+          this.setOpen(false);
+          this.toggle.focus();
+          this.onSetup();
+        },
+        { role: "menuitem", tabindex: "-1", class: "llm-menu-setup" },
       ),
       this.onKeys
-        ? h(
-            "button",
-            {
-              type: "button",
-              role: "menuitem",
-              tabindex: "-1",
-              class: "llm-menu-setup llm-menu-keys",
-              onclick: () => {
-                this.setOpen(false);
-                this.toggle.focus();
-                this.onKeys();
-              },
-            },
+        ? actionButton(
             "API keys…",
+            () => {
+              this.setOpen(false);
+              this.toggle.focus();
+              this.onKeys();
+            },
+            { role: "menuitem", tabindex: "-1", class: "llm-menu-setup llm-menu-keys" },
           )
         : null,
     );

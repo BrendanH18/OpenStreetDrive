@@ -1,7 +1,7 @@
-// node --experimental-default-type=module scripts/test_scenery_collision.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
+import assert, { assertFields } from "./safe_assert.mjs";
+import { bareMap, names, readFixturePack } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
+import { trackEntry } from "./red_turn_fixtures.mjs";
 const { MapData, projectPoint } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
@@ -12,12 +12,6 @@ const { World } = await import("../static/js/sim/world.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { simulateAll } = await import("../static/js/brain/candidates.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`✓ ${name}`);
-};
 const rect = (x, y, w, h) => [
   [x - w, y - h],
   [x + w, y - h],
@@ -221,8 +215,7 @@ test("driving into a rendered tree blocks motion, counts once and caps scoring",
   world.audit(0.5, world.roadInfo());
   assert.equal(world.events.find((e) => e.type === "collision")?.kind, "tree");
   assert.equal(world.ego.v, 0);
-  assert.equal(world.violations.collisions, 1);
-  assert.equal(world.violations.collisions_at_fault, 1);
+  assertFields(world.violations, { collisions: 1, collisions_at_fault: 1 });
   assert.equal(world.staticObstacles.overlaps(world.ego.obb()).length, 0);
   for (let i = 0; i < 120; i++) {
     world.ego.step(1 / 60, { accel: 2.5 });
@@ -274,8 +267,7 @@ test("every rendered porch/hedge boundary is indexed with identical geometry", (
   assert(!manifest.polygons.some((o) => o.kind === "porch_roof"));
 });
 test("real map scenery remains spatially bounded for physics queries", () => {
-  const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url), "utf8"));
-  const map = new MapData(pack),
+  const map = bareMap(names.kitsilano),
     manifest = sceneryFor(map),
     index = new StaticObstacles(map);
   assert(manifest.trees.length > 500 && manifest.circles.length > 1000);
@@ -418,24 +410,9 @@ const besideWall = (pts, p, margin) => {
   return inside;
 };
 test("no post or trunk stands in a lane, on the asphalt or (a trunk) by a wall of any bundled map", () => {
-  const dir = new URL("../data/maps/", import.meta.url);
-  // The twelve bundled packs (docs/maps.md); packs built for custom areas share the directory.
-  const packs = [
-    "623b012bc8b5",
-    "7165f1c807a8",
-    "d7454a9751b7",
-    "4a96d42cb3f2",
-    "bb9df59633e0",
-    "a53c5bcf6438",
-    "d25b07def0d2",
-    "8e99888cb743",
-    "49db0d437c8c",
-    "19bb885c9cae",
-    "3e794edbefcb",
-    "ca5573a8d934",
-  ].map((h) => `${h}.v6.pack.json`);
-  for (const file of packs) {
-    const map = new MapData(JSON.parse(fs.readFileSync(new URL(file, dir), "utf8")));
+  // Only bundled packs (docs/maps.md); packs built for custom areas share the directory.
+  for (const key of Object.values(names)) {
+    const map = bareMap(key);
     const bad = [];
     for (const c of sceneryFor(map).circles) {
       const lanes = map.lanesNear(c.x, c.y, 15),
@@ -482,65 +459,9 @@ test("no post or trunk stands in a lane, on the asphalt or (a trunk) by a wall o
   }
 });
 test("a car stuck behind solid scenery does not creep into it", () => {
-  const edge = {
-    id: "road",
-    from: "a",
-    to: "b",
-    pts: [
-      [0, 0],
-      [140, 0],
-    ],
-    length: 140,
-    cls: "residential",
-    name: "Blocked Street",
-    limit: 11.2,
-    lanes: 1,
-    lane_width: 3.5,
-    lane_offsets: [0],
-    asphalt: [-4, 4],
-    parking: [0, 0],
-    oneway: true,
-  };
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-10, -60, 150, 60],
-    edges: [edge],
-    lanes: [{ edge: "road", idx: 0, pts: edge.pts }],
-    nodes: [
-      { id: "a", x: 0, y: 0 },
-      { id: "b", x: 140, y: 0 },
-    ],
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
-  sceneryFor(map).circles.length = 0;
-  sceneryFor(map).circles.push({ id: "tree:block", kind: "tree", x: 30, y: 0, radius: 2.5 });
-  const world = new World(map, { parked: 0, pedestrians: 0 });
-  Object.assign(world.ego, { x: 22, y: 0, psi: 0, v: 0 });
-  world.resetContactHistory();
-  world.route = new Route(
-    {
-      id: "r",
-      polyline: Array.from({ length: 141 }, (_, i) => [i, 0]),
-      edges: ["road"],
-      turns: [],
-      start_s: 0,
-      goal_s: 140,
-    },
-    map,
-  );
-  world.destination = [140, 0];
-  const autopilot = new Autopilot(world);
-  autopilot.setBrain("rules");
-  autopilot.setEnabled(true);
-  for (let i = 0; i < 60 * 20; i++) {
-    autopilot.step(1 / 60, world.t * 1000);
-    world.t += 1 / 60;
-    world.audit(1 / 60, world.roadInfo());
-  }
-  assert.equal(world.violations.collisions, 0);
-  assert.equal(world.violations.deadlock_overrides, 0);
+  const tree = { id: "tree:block", kind: "tree", x: 30, y: 0, radius: 2.5 };
+  const world = blockedStreet([tree], { seconds: 20 });
+  assertFields(world.violations, { collisions: 0, deadlock_overrides: 0 });
   assert(world.stuckFor > 12, "the car is stuck long enough for the deadlock creep");
   assert(world.ego.x < 23, "the car stays behind the tree");
 });
@@ -638,11 +559,11 @@ test("a creep stopped for a post further on keeps steering around a nearer one",
   assert.equal(world.violations.collisions, 0);
 });
 {
-  // Belleville Street in Victoria's Old Town, westbound in the curb lane toward Government Street,
+  // Belleville Street in Victoria's Old Town, westbound in the curb lane toward Douglas Street,
   // where it turns right: a mapped building's corner stands 0.4 m from the lane's centre, closer than
   // half the car's width. With no traffic about, the car used to stop short of it for good. (The pack as
   // served: the load-time clearance rule now cuts that corner back, and this keeps the nudge covered.)
-  const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/d7454a9751b7.v6.pack.json", import.meta.url)));
+  const pack = readFixturePack(names.victoria, { layers: [] });
   const map = new MapData(pack, { clearBuildings: false });
   const { routeFromLanes } = await import("../static/js/demo/routing.js");
   const { NpcFleet } = await import("../static/js/sim/npc.js");
@@ -665,26 +586,35 @@ test("a creep stopped for a post further on keeps steering around a nearer one",
   world.placeOnLane(lane, 10);
   world.ego.v = 4;
   const offered = sampleCandidates(buildSnapshot(world), world).map((c) => c.id);
-  world.placeOnLane(lane, 5);
-  world.ego.v = 0;
-  const line = ctx.world.route.controls.find((c) => c.control.id === "sig36").sRoute;
-  let past = null;
-  while (ctx.world.t < 60 && past === null) {
-    stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-    const p = ctx.world.route.project(ctx.world.ego.x, ctx.world.ego.y);
-    if (p.s > line + 2) past = ctx.world.t;
-  }
   test("with a building corner in the lane ahead, full-metre nudges either way are offered, within the cap on candidates", () => {
+    assert.equal(offered.length, 16);
+    assert.equal(offered.indexOf("hard_brake"), 15);
     for (const id of ["left_1_hold", "left_1_target", "right_1_hold", "right_1_target"])
       assert(offered.includes(id), `${id}: ${offered.join(" ")}`);
   });
-  test("a building corner standing in the curb lane: the car moves over a metre to pass it, stops at the line beside it, and turns", () => {
-    assert.equal(ctx.world.violations.collisions, 0);
-    assert.notEqual(past, null, "past the line within 60 s");
-    assert.equal(ctx.world.violations.red_lights_run, 0);
+  test("the car nudges left past the building, stops at the signal and turns onto the right-hand exit", () => {
+    world.placeOnLane(lane, 5);
+    const { control, sRoute } = world.route.controls.find((c) => c.control.id === "sig36");
+    const entry = trackEntry(map.intersections.get(control.id), control.group, 60);
+    const front = world.ego.spec.length - world.ego.spec.rearOverhang;
+    let left = 0,
+      exit = 0;
+    while (world.t < 60 && exit < 30) {
+      const road = stepWorld(ctx, 1 / 60, world.t * 1000);
+      if (entry.light === null) {
+        const p = world.route.project(world.ego.x, world.ego.y);
+        left = Math.max(left, -p.lateral);
+        entry.sample(world.t, world.ego.v, sRoute - p.s - front);
+      }
+      if (road.lane === turn && road.on_road) exit = road.s;
+    }
+    assert.ok(left >= 1, `nudged ${left} m left before the signal`);
+    assert.equal(entry.light, "red");
+    assert.ok(entry.stoppedFor >= 0.7, `stopped for ${entry.stoppedFor} s before the line`);
+    assert.ok(exit >= 30, `reached ${exit} m along ${right} within 60 s`);
+    assertFields(world.violations, { collisions: 0, red_lights_run: 0 });
   });
 }
-console.log(`${passed} scenery collision tests passed`);
 
 // The Autopilot is done with: end here, as every check that builds one does (AGENTS.md).
 process.exit(0);

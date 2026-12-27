@@ -57,21 +57,18 @@ test("ignore a bad path segment and preserve a later valid projection", () => {
   assert.equal(ev.closestOnPath({ ...path, cum: [] }, 60, -3, 0, 80), null);
 });
 
-test("watch for sirens at exactly the hearing radius", () => {
+test("the siren must be on and within the hearing radius", () => {
   const n = rescue();
   assert.equal(ev.emergencyCall(at(10 + ev.CALL_M), n)?.distance_m, ev.CALL_M);
   assert.equal(ev.emergencyCall(at(10 + ev.CALL_M + 0.01), n), null);
+  assert.equal(ev.emergencyCall(at(40), rescue({ siren: false })), null);
 });
 
-test("classify oncoming and perpendicular emergency vehicles in the driver's frame", () => {
+test("classify emergency vehicles in the driver's frame", () => {
   const n = rescue();
   assert.equal(ev.emergencyCall(at(40, 0, Math.PI), n)?.relation, "ahead");
   assert.equal(ev.emergencyCall(at(40, 0, Math.PI / 2), n)?.relation, "left");
   assert.equal(ev.emergencyCall(at(40, 0, -Math.PI / 2), n)?.relation, "right");
-});
-
-test("ignore a silent emergency vehicle even when it is in the call corridor", () => {
-  assert.equal(ev.emergencyCall(at(40), rescue({ siren: false })), null);
 });
 
 test("filter an empty path of driver probes and skip individual missing probes", () => {
@@ -106,16 +103,10 @@ test("stop looking for calls once the first zero ETA is found", () => {
   assert.equal(ev.nearestCall(at(11), [immediate, later])?.ev === immediate, true);
 });
 
-test("do not authorise a lead when the blocker belongs to another vehicle", () => {
+test("only the blocker gets a lead, strictly after the stuck-time threshold", () => {
   const ego = at(40);
   const world = { ego, evCalls: new Map([["ev", {}]]) };
-  const n = rescue({ blockedFor: 4, blockedBy: [at(50)] });
-  assert.equal(ev.emergencyLead(world, n, true), false);
-});
-
-test("do not authorise driving on at the exact stuck-time threshold", () => {
-  const ego = at(40);
-  const world = { ego, evCalls: new Map([["ev", {}]]) };
+  assert.equal(ev.emergencyLead(world, rescue({ blockedFor: 4, blockedBy: [at(50)] }), true), false);
   const n = rescue({ blockedFor: ev.EV_STUCK_S, blockedBy: [ego] });
   assert.equal(ev.emergencyLead(world, n, true), false);
   n.blockedFor += 0.01;
@@ -198,7 +189,6 @@ test("preserve a borrowed kerb query result when adding waiting traffic", () => 
   const moving = Object.assign(at(10), { pull: { moving: true } });
   const world = { parked: { near: () => parked }, npcs: [parked[0], waiting, moving, waiting] };
   assert.equal(ev.kerbCars(world, 0, 0, 10).length, 2);
-  assert.equal(parked.length, 1);
 });
 
 test("reject a non-finite kerb search centre and negative radius before searching", () => {

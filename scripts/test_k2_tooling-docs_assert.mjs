@@ -1,15 +1,8 @@
-// scripts/safe_assert.mjs: node:assert/strict whose comparisons refuse a sim object or a large
-// object graph before Node can print it, with same() for identity; everything else unchanged.
-// node --experimental-default-type=module scripts/test_k2_tooling-docs_assert.mjs
 import strict from "node:assert/strict";
+import { DriveRecorder } from "../static/js/lab/recorder.js";
+import { Crowd, Pedestrian } from "../static/js/sim/pedestrians.js";
+import { test } from "./named_checks.mjs";
 import assert, { GRAPH_LIMIT, graphSize, same, unsafe } from "./safe_assert.mjs";
-
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 class World {
   constructor() {
@@ -32,9 +25,17 @@ test("comparisons of primitives and small objects behave as node:assert/strict",
   assert.match("abc", /b/);
   strict.equal(assert.AssertionError, strict.AssertionError);
   strict.equal(assert.strict, assert, "assert.strict is the same guarded assert");
+  for (const api of [strict, assert, assert.strict]) {
+    strict.throws(() => api.equal(), { code: "ERR_MISSING_ARGS" });
+    strict.throws(() => api.deepEqual(undefined), { code: "ERR_MISSING_ARGS" });
+    api.equal(undefined, undefined);
+  }
 });
 
 test("a World, a Route or a graph over the limit is refused before the comparison, on either side", () => {
+  for (const ctor of [Crowd, Pedestrian, DriveRecorder]) {
+    strict.equal(unsafe(Object.create(ctor.prototype)), `a ${ctor.name}`);
+  }
   const world = new World();
   for (const call of [
     () => assert.equal(world, world),
@@ -60,11 +61,16 @@ test("a World, a Route or a graph over the limit is refused before the compariso
 test("graphSize counts objects once, through cycles, maps and sets, and stops past the limit", () => {
   const a = { b: { c: {} } };
   a.b.c.back = a;
+  a.shared = a.b.c;
   strict.equal(graphSize(a), 3);
   strict.equal(graphSize(new Map([[{}, new Set([{}, {}])]])), 5);
   strict.equal(graphSize(42), 0);
-  const huge = Array.from({ length: 10 * GRAPH_LIMIT }, () => ({}));
-  strict.ok(graphSize(huge, 10) <= 12, "the walk stops soon after the limit");
+  const wide = {};
+  let reads = 0;
+  for (let i = 0; i < 20_000; i++)
+    Object.defineProperty(wide, i, { enumerable: true, get: () => ({ index: ++reads }) });
+  strict.equal(graphSize(wide, 10), 11);
+  strict.equal(reads, 10, "stop reading children on the first excess discovery");
   strict.equal(unsafe({ id: 1 }), null);
 });
 
@@ -82,5 +88,3 @@ test("same() passes the very same value and fails with class names and ids, not 
   );
   strict.throws(() => same(1, 2, "custom"), { message: "custom" });
 });
-
-console.log(`${checks} safe assert checks passed`);

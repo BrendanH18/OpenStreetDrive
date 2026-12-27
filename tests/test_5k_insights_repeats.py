@@ -84,7 +84,7 @@ class RepeatReportsTests(unittest.TestCase):
             "decisions": 20,
             "flagged_choices": 3,
             "fallback_decisions": 4,
-            "safety_brakes": 5,
+            "safety_brakes": 8,
             "model_decisions": 10,
             "local_decisions": 6,
             "calls": 2,
@@ -104,20 +104,23 @@ class RepeatReportsTests(unittest.TestCase):
             "cost_usd": 3,
             "tokens": 30,
         }
+        panel = {"a": [a, b], "b": [b, b]}
         cases = (
-            ("flagged-decision-rate", 0.07),
-            ("fallback-decision-rate", 0.05),
-            ("safety-brake-rate", 0.05),
-            ("model-decision-rate", 0.30),
-            ("local-decision-rate", 0.65),
-            ("partial-answer-rate", 0.10),
-            ("cost-per-call", 0.40),
-            ("tokens-per-call", 7),
+            ("flagged-decision-rate", 0.07, 3 / 20, 4 / 80),
+            ("fallback-decision-rate", 0.05, 4 / 20, 1 / 80),
+            ("safety-brake-rate", 0.08, 8 / 20, 0),
+            ("model-decision-rate", 0.30, 10 / 20, 20 / 80),
+            ("local-decision-rate", 0.65, 6 / 20, 59 / 80),
+            ("partial-answer-rate", 0.10, 2 / 10, 1 / 20),
+            ("cost-per-call", 0.40, 1 / 2, 3 / 8),
+            ("tokens-per-call", 7, 40 / 2, 30 / 8),
         )
-        for key, expected in cases:
+        for key, pooled, rate_a, rate_b in cases:
             with self.subTest(key=key):
-                result = report(key, {"a": [a, b], "b": [b, a]})
-                self.assertEqual([row["value"] for row in result["attempts"]], [expected, expected])
+                result = report(key, panel)
+                self.assertEqual([row["value"] for row in result["attempts"]], [pooled, rate_b])
+                routes = {row["id"]: row["values"] for row in result["rows"]}
+                self.assertEqual(routes, {"a": [rate_a, rate_b], "b": [rate_b, rate_b]})
 
     def test_scores_follow_existing_formula_but_require_saved_inputs(self):
         panel = {"legacy": [{"pass": True}, {"pass": True}], "scored": [SCORED, {**SCORED, "time_s": 70}]}

@@ -1,6 +1,5 @@
-// Wait for the far curb: the Metcalfe Street pedestrian crossover (map.pxos, from the crossings v2
-// layer). The car starts 55 m before it and drives on past it onto the street straight ahead; a person
-// is already crossing from the far (left) sidewalk.
+// On Metcalfe Street the car starts 55 m before the pedestrian crossover (map.pxos, crossings v2)
+// and drives straight ahead. A person sets out from the left sidewalk beside the car's lane.
 import { routeFromLanes } from "../../demo/routing.js";
 import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
@@ -49,8 +48,8 @@ export function scenario(map, challenge) {
   };
 }
 
-// The person already crossing crossover `id` from the sidewalk farther from the car's start, at a slow
-// walk (also the compound drive "First snow in Centretown"). Returns the walker and where they set out.
+// Place a slow walker at the nearer end of crossover `id` and return the walker and starting point.
+// "First snow in Centretown" uses the same setup.
 export function placeCrossoverWalker(world, id) {
   const cw = world.crowd.marked.find((c) => c.id === id);
   const start = world.ego,
@@ -59,8 +58,7 @@ export function placeCrossoverWalker(world, id) {
       Math.hypot(start.x - cw.ends[-1][0], start.y - cw.ends[-1][1])
         ? 1
         : -1;
-  // The walker starts at the far (left) sidewalk of this one-way street;
-  // lane 0 is beside that sidewalk and clears before the rest of the roadway.
+  // On Metcalfe Street the walker clears lane 0 first and still has the other lanes to cross.
   const from = cw.ends[near],
     to = cw.ends[-near];
   const cross = { node: null, marked: cw.id, from, to };

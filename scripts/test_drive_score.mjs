@@ -1,14 +1,7 @@
-import assert from "node:assert/strict";
-// (drive-score.js reaches common.js, which reads the page's CSRF meta tag, as every Node test stubs)
-globalThis.document = { querySelector: () => null };
-const { DriveScore, readHistory, saveDrive } = await import("../static/js/sim/drive-score.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
+import { DriveScore, readHistory, saveDrive } from "../static/js/sim/drive-score.js";
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`✓ ${name}`);
-};
 const road = { on_road: true, limit: 13.9, heading_error: 0 };
 function world(speed = 10) {
   return {
@@ -38,29 +31,26 @@ test("clean 200 m drive earns A and full category scores", () => {
   const w = world(),
     s = new DriveScore(w);
   const r = drive(w, s);
-  assert.equal(r.score, 100);
-  assert.equal(r.grade, "A");
-  assert.equal(r.distance_m, 200);
+  assertFields(r, { score: 100, grade: "A", distance_m: 200 });
 });
-test("short drive never earns an inflated grade", () => {
-  const w = world(),
-    r = drive(w, new DriveScore(w), 5);
-  assert.equal(r.grade, "—");
-  assert.equal(r.qualified, false);
+test("even past 100 m a drive only qualifies at ten seconds", () => {
+  const w = world(13),
+    s = new DriveScore(w),
+    r = drive(w, s, 8, 1 / 8);
+  assertFields(r, { distance_m: 104, grade: "—", qualified: false });
+  assert.equal(drive(w, s, 2, 1 / 8).qualified, true);
 });
 test("waiting at a traffic light does not damage the score or qualify a drive", () => {
   const w = world(0),
     r = drive(w, new DriveScore(w), 120);
-  assert.equal(r.score, 100);
-  assert.equal(r.qualified, false);
+  assertFields(r, { score: 100, qualified: false });
 });
 test("collisions cannot be averaged into an excellent drive, fault remains separate", () => {
   const w = world(),
     s = new DriveScore(w);
   w.violations.collisions = 1;
   const r = drive(w, s);
-  assert.equal(r.score, 59);
-  assert.equal(r.at_fault, 0);
+  assertFields(r, { score: 59, at_fault: 0 });
   assert.equal(r.incidents.filter((i) => i.type === "collisions").length, 1);
 });
 test("at-fault collisions incur an additional safety deduction", () => {
@@ -82,8 +72,7 @@ test("a new drive does not inherit previous violations", () => {
   const w = world();
   w.violations.collisions = 2;
   const r = drive(w, new DriveScore(w));
-  assert.equal(r.collisions, 0);
-  assert.equal(r.score, 100);
+  assertFields(r, { collisions: 0, score: 100 });
 });
 test("speeding deductions grow with duration and retain a 5 km/h grace", () => {
   const w = world(road.limit + 1),
@@ -147,9 +136,16 @@ test("finished reports are immutable and finish is idempotent", () => {
   drive(w, s);
   const r = s.finish("arrived");
   drive(w, s);
+  s.reset();
+  s.incident("kerb", "Late kerb strike");
+  s.incident("simulation_error", "Late failure");
+  assert.deepEqual(s.snapshot(), r);
   assert.deepEqual(s.finish("finished"), r);
   r.incidents.push({});
   assert.equal(s.snapshot().incidents.length, 0);
+  s.finished = null; // Manual takeover.
+  s.reset();
+  assert.equal(s.snapshot().incidents[0]?.type, "reset");
 });
 test("a simulation error remains a failed report when a parked drive is finished", () => {
   const w = world(),
@@ -157,16 +153,22 @@ test("a simulation error remains a failed report when a parked drive is finished
   s.incident("simulation_error", "Injected step failure");
   s.noteArrival({ parked: true, within_kerb: true, kerb_m: 0.1 });
   const report = s.finish("arrived");
-  assert.equal(report.status, "error");
-  assert.equal(report.simulation_error, "Injected step failure");
+  assertFields(report, { status: "error", simulation_error: "Injected step failure" });
   assert.equal(JSON.parse(JSON.stringify(report)).simulation_error, "Injected step failure");
 });
 test("wrong-way scoring uses the physical lane rather than a heading-biased navigation lane", () => {
   const w = world(),
     s = new DriveScore(w);
   w.ego.psi = Math.PI;
-  w.map = { nearestLane: () => ({ distance: 0.1, s: 40, heading: 0, lane: { length: 100 } }) };
-  const r = drive(w, s, 5, 1 / 60, { ...road, heading_error: 0 });
+  w.map = {
+    nearestLane: (_x, _y, heading) => ({
+      distance: 0.1,
+      s: 40,
+      heading: heading === null ? 0 : Math.PI,
+      lane: { length: 100 },
+    }),
+  };
+  const r = drive(w, s, 5);
   assert(r.wrong_way_s > 4.8);
   assert(r.categories.control < 87);
 });
@@ -182,7 +184,7 @@ test("route progress is bounded and stored independently of world route removal"
   assert.equal(drive(w, s).progress, 1);
   assert.equal(s.finish("arrived").status, "arrived");
 });
-test("history survives reload, stays bounded, handles corruption and blocked storage", () => {
+test("history survives reload and keeps the newest 20 drives", () => {
   const memory = new Map(),
     storage = { getItem: (k) => memory.get(k) || null, setItem: (k, v) => memory.set(k, v) };
   const w = world(),
@@ -190,33 +192,32 @@ test("history survives reload, stays bounded, handles corruption and blocked sto
   for (let i = 0; i < 25; i++) saveDrive({ ...r, title: `Drive ${i}` }, storage);
   assert.equal(readHistory(storage).length, 20);
   assert.equal(readHistory(storage)[0].title, "Drive 24");
-  assert.deepEqual(
-    readHistory({
-      getItem() {
-        return "{";
-      },
-    }),
-    [],
-  );
-  assert.deepEqual(
-    readHistory({
-      getItem() {
-        return '[{"model_version":1,"score":100}]';
-      },
-    }),
-    [],
-  );
-  assert.equal(
-    saveDrive(r, {
-      getItem() {
-        throw Error();
-      },
-      setItem() {
-        throw Error();
-      },
-    }),
-    false,
-  );
+});
+test("a failed or partial history read never overwrites existing drives", () => {
+  const report = new DriveScore(world()).finish(),
+    invalid = { model_version: 1, score: 100 };
+  const blocked = () => {
+    throw new Error("Storage blocked");
+  };
+  for (const [getItem, count] of [
+    [blocked, 0],
+    [() => "{", 0],
+    [() => "{}", 0],
+    [() => JSON.stringify([invalid]), 0],
+    [() => JSON.stringify([report, invalid]), 1],
+  ]) {
+    let writes = 0;
+    const storage = { getItem, setItem: () => writes++ };
+    assert.equal(readHistory(storage).length, count);
+    assert.equal(saveDrive(report, storage), false);
+    assert.equal(writes, 0);
+  }
+  for (const empty of [null, "[]"]) {
+    let saved;
+    assert.equal(saveDrive(report, { getItem: () => empty, setItem: (_key, v) => (saved = v) }), true);
+    assert.deepEqual(JSON.parse(saved), [report]);
+  }
+  assert.equal(saveDrive(report, { getItem: () => "[]", setItem: blocked }), false);
 });
 test("invalid step times cannot corrupt a score", () => {
   const w = world(),
@@ -244,4 +245,3 @@ test("blocked access to localStorage still allows reports and exports", () => {
     else delete globalThis.localStorage;
   }
 });
-console.log(`${passed} drive scoring tests passed`);

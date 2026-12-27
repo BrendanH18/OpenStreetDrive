@@ -8,11 +8,12 @@
 // RV_TRIGGER_M short of it, already across the sidewalk (RV_START_BACK_M short of where it stops to
 // look), so it comes out into the lane while the car is still coming: a car that keeps its speed meets
 // it there. The route ends RV_GOAL_M past the driveway.
+import { routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
+import { headingAt, pointAt, twinOf } from "../../map/mapdata.js";
 import { Vehicle, CAR } from "../../sim/vehicle.js";
 import { obbOverlap } from "../../sim/collision.js";
-import { drivewayGeometry } from "../../sim/driveway-reversers.js";
+import { drivewayGeometry, poseBox } from "../../sim/driveway-reversers.js";
 import { curbOffset } from "../../sim/roadside.js";
 import { rng } from "../../common.js";
 
@@ -79,16 +80,7 @@ export function drivewayScenario(map, challenge) {
   const front = CAR.length - CAR.rearOverhang;
   const s = (d.s - RV_START_M) * k - front;
   const route = routeFromLanes(map, [lane], s, (d.s + RV_GOAL_M) * k);
-  const p = pointAt(lane.pts, lane.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: e.id, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    reverser: { driveway: d.id, edge: e.id, s: d.s },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, lane, s, route, { reverser: { driveway: d.id, edge: e.id, s: d.s } });
 }
 
 // The cars parked along the kerb either side of the driveway, clear of its way out, and the car in the
@@ -101,23 +93,11 @@ export function placeReverser(world, spec, seed) {
   reversers.target = 0;
   const geo = drivewayGeometry(map, d, CAR);
   const sweep = [];
-  for (let s = 0; s <= geo.sEnd + 0.01; s += 0.5) {
-    const p = geo.path.pointAt(s),
-      psi = geo.path.headingAt(s) + Math.PI,
-      f = CAR.length / 2 - CAR.rearOverhang;
-    sweep.push({
-      center: [p[0] + Math.cos(psi) * f, p[1] + Math.sin(psi) * f],
-      heading: psi,
-      halfLength: CAR.length / 2,
-      halfWidth: CAR.width / 2,
-    });
-  }
+  for (let s = 0; s <= geo.sEnd + 0.01; s += 0.5) sweep.push(poseBox(geo.path, s, CAR));
   const random = rng(seed),
     colors = [0x8d9299, 0x2b3a55, 0xeeeeea, 0x1a1c20, 0x6b7f5e, 0x9b1e1e, 0xc4c8cc];
   // (along this side, and the other side of the street: its twin edge's right)
-  const twin = [...map.edges.values()].find(
-    (o) => o.from === e.to && o.to === e.from && Math.abs(o.length - e.length) < 1,
-  );
+  const twin = twinOf(map, e);
   let n = 0;
   for (const [side, from, to] of [
     [e, d.s - PARKED_FROM_M, d.s + PARKED_TO_M],
@@ -166,7 +146,7 @@ export function placeReverser(world, spec, seed) {
   return { reverserId: car.id, at: geo.q, triggered: true };
 }
 
-export const scenario = drivewayScenario;
+export { drivewayScenario as scenario };
 
 export function install(world, _fleet, challenge, scenario) {
   Object.assign(world.challenge, placeReverser(world, scenario.reverser, challenge.seed));

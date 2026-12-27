@@ -7,14 +7,16 @@ import {
   syncCabinLights,
   syncHeadMaterial,
 } from "./actor-motion.js";
+import { destination, headlampTemplate } from "./vehicle-common.js";
 import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
+  addSlidingDoors,
   addContact,
   bare,
   bars,
   block,
-  brakeLamp,
   Coach,
   detail,
   Fittings,
@@ -72,48 +74,12 @@ const shared = {
   // (the windows glow warm from the cabin lights after dark: syncCabinLights)
   glass: coachGlass(CABIN),
   inside: coachGlass(CABIN, true),
-  head: new THREE.MeshStandardMaterial({
-    color: 0xdfe6ee,
-    emissive: 0xfff1dc,
-    emissiveIntensity: 0.6,
-    roughness: 0.1,
-    metalness: 0.4,
-  }),
+  head: headlampTemplate,
   rail: new THREE.MeshStandardMaterial({ color: 0x8c8f93, metalness: 0.85, roughness: 0.35 }),
   wire: new THREE.MeshBasicMaterial({ color: 0x1c1c1c }),
 };
 shareActorResources(Object.values(shared));
 const signs = new Map();
-
-// The route and destination sign: amber LED lettering on black.
-function destination(text) {
-  if (signs.has(text)) return signs.get(text);
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 64;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#050505";
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = "#ffb21e";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "center";
-  let size = 44;
-  ctx.font = `bold ${size}px sans-serif`;
-  while (ctx.measureText(text).width > c.width - 24 && size > 18) ctx.font = `bold ${--size}px sans-serif`;
-  ctx.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 24);
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshStandardMaterial({
-    map: texture,
-    emissive: 0xffffff,
-    emissiveMap: texture,
-    emissiveIntensity: 1.4,
-    roughness: 0.4,
-  });
-  shareActorResources([material]);
-  signs.set(text, material);
-  return material;
-}
 
 // Where its doors are, ahead of its rear bumper (as sim/streetcar.js doorPoints), and the joints
 // between its five sections.
@@ -447,12 +413,8 @@ function streetcarShapes() {
 
 // `text`: its route number and where it goes, for its destination sign.
 export function createStreetcarMesh(id = "streetcar", text = "") {
-  const g = new THREE.Group();
-  g.name = `streetcar-${id}`;
-  const body = new THREE.Group();
-  g.add(body);
   const shapes = model("streetcar", streetcarShapes);
-  const add = addCoachwork(body, shapes, shared.glass);
+  const { g, body, add } = createCoachwork(`streetcar-${id}`, shapes, shared.glass);
   add(shapes.pantograph, carMaterials.part, "pantograph", true);
   // the pantograph head arcs on the wire now and then after dark (render/rail.js trolleyArcing)
   const arc = glowSprite({ color: 0xbfd8ff });
@@ -460,28 +422,15 @@ export function createStreetcarMesh(id = "streetcar", text = "") {
   arc.position.set(XR + 15.1, WIRE_Y + 0.02, 0);
   arc.visible = false;
   body.add(arc);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "brake-lamps", false);
-  const sign = add(shapes.sign, destination(text || " "), "destination", false);
+  const lights = addDrivingLights(add, shapes, shared.head);
+  const sign = add(shapes.sign, destination(signs, text || " "), "destination", false);
   // doors on the curb side (+Z): double leaves that slide apart, the lit cabin behind them
-  add(shapes.doorways, shared.inside, "doorway", false);
-  const doors = shapes.leaves.map(({ side, pane, frame }) => {
-    const leaf = add(pane, shared.glass, "door", false);
-    const edge = new THREE.Mesh(frame, carMaterials.part);
-    edge.name = "door-frame";
-    leaf.add(edge);
-    return { leaf, side };
-  });
+  const doors = addSlidingDoors(add, shapes, shared);
   addContact(g, STREETCAR);
   g.userData = {
-    head,
+    ...lights,
     streetcar: true,
     doors,
-    brake,
-    prevV: null,
-    brakeLevel: 0,
     open: 0,
     body,
     swayPivot: [(XR + XF) / 2, 1.2],

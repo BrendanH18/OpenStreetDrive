@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hard braking now slows a reversing car. Traffic stops again on a second visit to the same stop sign.
+- Benchmark results hide **Watch** when watching a model drive would make new paid calls.
 - **[Replay Studio](docs/reference/graphics.md#replay-studio).** Choose **Rewind → Make clip** to cut up to
   20 seconds of a drive into camera shots. Adjust the cuts, frame the picture for a phone or a wide screen,
   add a caption and save a silent WebM video or animated WebP. Closing the editor puts you back where you were.

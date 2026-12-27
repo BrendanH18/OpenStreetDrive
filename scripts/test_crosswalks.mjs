@@ -1,19 +1,17 @@
-// Marked crosswalks between junctions: the bundled crossings, people crossing at them (stepping off
-// only when what is coming can stop), vehicles hiding the people behind them, and not passing a
-// vehicle stopped at one (BC MVA s. 179(3)): sensing, candidates, what models are told, stopping to
-// look, the audit and closed-loop Rules drives.
-// node --experimental-default-type=module scripts/test_crosswalks.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+// Exercise pedestrian and driver behavior at marked mid-block crossings.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { cityKeys, fixtureMap, names, strictMap } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet } = await import("../static/js/sim/npc.js");
 const { Vehicle, BIKE } = await import("../static/js/sim/vehicle.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
+const { decide } = await import("./drive_checks.mjs");
+const { stepWithInput: step } = await import("./drive_steps.mjs");
 const { Pedestrian } = await import("../static/js/sim/pedestrians.js");
-const { HOLD_M, LOOK_S, frontTo, hiddenByTraffic, stoppedAt } = await import("../static/js/sim/crosswalk.js");
+const { obbOverlap } = await import("../static/js/sim/collision.js");
+const { HOLD_M, crosswalksAlong, frontTo, hiddenByTraffic, stoppedAt } = await import("../static/js/sim/crosswalk.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
@@ -22,42 +20,26 @@ const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const KEYS = [
-  "623b012bc8b5",
-  "7165f1c807a8",
-  "d7454a9751b7",
-  "4a96d42cb3f2",
-  "bb9df59633e0",
-  "a53c5bcf6438",
-  "d25b07def0d2",
-  "19bb885c9cae",
-  "8e99888cb743",
-  "ca5573a8d934",
-  "3e794edbefcb",
-  "49db0d437c8c",
-];
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  const crossings = new URL(`${key}.crossings.v1.json`, root);
-  if (fs.existsSync(crossings)) pack.crossings = JSON.parse(fs.readFileSync(crossings));
-  return new MapData(pack);
-};
-const KITS = load("623b012bc8b5");
-const step = (ctx, input = null) => stepWorld({ ...ctx, input }, 1 / 60, ctx.world.t * 1000);
+const crossingsMap = (key) => fixtureMap(key, { layers: ["crossings"], versions: [1] });
+const KITS = crossingsMap(names.kitsilano);
 const idle = { enabled: false, step() {} };
 
+test("a shared route vertex counts once for each distinct mark", () => {
+  const cum = [0, 5, 10];
+  const route = { pts: cum.map((x) => [x, 0]), cum };
+  const marked = ["a", "b"].map((id) => ({ id, ends: { 1: [5, -2], "-1": [5, 2] } }));
+  const visits = crosswalksAlong(route, { marked }).map(({ cw, s }) => `${cw.id}@${s}`);
+  assert.deepEqual(visits, ["a@5", "b@5"]);
+});
+
 test("every bundled map has its crosswalk file, and the crowd finds each crosswalk's street", () => {
+  assert.equal(cityKeys[0], names.kitsilano);
+  assert.deepEqual([...cityKeys].sort(), Object.values(names).sort(), "each bundled map once");
   let total = 0;
-  for (const key of KEYS) {
-    const map = load(key);
+  for (const key of cityKeys) {
+    const map = key === names.kitsilano ? KITS : crossingsMap(key);
     assert.ok(Array.isArray(map.pack.crossings?.crossings), `${key} has crossings`);
+    assert.equal(map.pack.crossings.crossings_version, "1");
     const world = new World(map, { parked: 0, pedestrians: 0 });
     assert.equal(world.crowd.marked.length, map.crosswalks.length, `${key}: every crosswalk on a street`);
     for (const cw of world.crowd.marked) {
@@ -148,19 +130,47 @@ test("walking past a marked crosswalk, people may cross there, sidewalk to sidew
 
 test("in a soak the crowd crosses at marked crosswalks, and drivers let them", () => {
   setWeather("dry");
-  const map = load("d7454a9751b7");
+  const map = crossingsMap(names.victoria);
   const world = new World(map, { seed: 5 });
   const fleet = new NpcFleet(world, { count: 40, seed: 5 });
-  const seen = new Set();
-  let longest = 0;
+  const crossing = new Map(),
+    completed = new Set(),
+    approaching = new Map();
+  let longest = 0,
+    yielded = false;
   for (let k = 0; k < 60 * 300; k++) {
     stepWorld({ world, fleet, autopilot: idle }, 1 / 60, world.t * 1000);
     for (const p of world.crowd.list) {
-      if (p.crossing?.marked) seen.add(`${p.id}:${p.crossing.marked}`);
       longest = Math.max(longest, p.waiting);
+      if (!p.crossing?.marked) {
+        const last = crossing.get(p);
+        if (last && p.x === last.to[0] && p.y === last.to[1]) completed.add(`${p.id}:${last.marked}`);
+        crossing.delete(p);
+        continue;
+      }
+      crossing.set(p, p.crossing);
+      const cw = world.crowd.marked.find((c) => c.id === p.crossing.marked);
+      const box = p.obb();
+      for (const n of world.npcs) {
+        if (Math.abs(n.x - p.x) > 40 || Math.abs(n.y - p.y) > 40) continue;
+        assert.ok(!obbOverlap(n.obb(), box), `${n.id} struck ${p.id} at ${world.t}`);
+        const d = frontTo(cw, n);
+        if (d === null || d > 30 || d < -0.5) continue;
+        const side = Math.sign(n.toLocal(...p.crossing.to).right);
+        const across = side * n.toLocal(p.x, p.y).right;
+        if (across > n.spec.width / 2 + 0.3) continue; // already clear of the driver's lane
+        const key = `${n.id}:${p.id}:${cw.id}`;
+        if (!approaching.has(key)) {
+          if (n.v > 2 && d > 5) approaching.set(key, n.v);
+          continue;
+        }
+        assert.ok(d > 0, `${n.id} drove through ${p.id}'s crossing at ${world.t}`);
+        if (Math.abs(across) < n.spec.width / 2 && n.v < approaching.get(key) - 1) yielded = true;
+      }
     }
   }
-  assert.ok(seen.size >= 3, `${seen.size} crossings at marked crosswalks in 5 minutes`);
+  assert.ok(completed.size >= 3, `${completed.size} completed marked crossings in 5 minutes`);
+  assert.ok(yielded, `${approaching.size} encounters, no driver slowed for a pedestrian in their lane`);
   assert.ok(longest < 60, `nobody waits a minute at a curb (${longest.toFixed(0)} s)`);
 });
 
@@ -168,8 +178,9 @@ test("in a soak the crowd crosses at marked crosswalks, and drivers let them", (
 // crosswalk, someone on it in front of it, the car in the lane beside. With `still`, neither moves
 // (the challenge does not trigger).
 const challenge = CHALLENGES.find((c) => c.id === "multiple-threat");
+const challengeMap = strictMap(challenge.map);
 function threat({ back = 60, v = 12, still = false } = {}) {
-  const ctx = setupChallenge(KITS, challenge);
+  const ctx = setupChallenge(challengeMap, challenge);
   const { world, fleet, scenario } = ctx;
   if (still) world.challenge = null;
   const lane = world.map.lane(scenario.start.edge, scenario.start.lane);
@@ -186,6 +197,8 @@ function threat({ back = 60, v = 12, still = false } = {}) {
 
 test("challenge: the car stands at the crosswalk in the curb lane, hiding the person in front of it", () => {
   const { world, car, ped, cw } = threat();
+  assert.equal(world.map.zoneOnLane(world.map.lane("e79", 0), 20, world.clock)?.zone.kind, "playground");
+  assert.ok(world.map.bridges.some((span) => span.name === "West Broadway"));
   assert.ok(car && ped && cw, "set up");
   assert.ok(Math.abs(frontTo(cw, car) - HOLD_M) < 0.2, "its front 3.5 m short of the crosswalk's centre");
   assert.equal(stoppedAt(world, cw, world.ego).length, 1, "stopped there, in the next lane, ahead of the car");
@@ -208,10 +221,7 @@ test("the car is told not to pass, offered a stop short of the crosswalk, and pa
   const stop = candidates.find((c) => c.id === "stop_at_crosswalk");
   assert.ok(stop?.eligible, "stop_at_crosswalk on offer");
   // close up, driving on at speed would pass it
-  const near = threat({ back: 9, v: 6 }),
-    s2 = buildSnapshot(near.world);
-  const c2 = sampleCandidates(s2, near.world);
-  simulateAll(c2, s2, near.world);
+  const { snap: s2, candidates: c2 } = decide(threat({ back: 9, v: 6 }).world);
   const keep = c2.find((c) => c.id === "keep_lane_target");
   assert.ok(s2.crosswalk_stop, "still told");
   assert.ok(keep && keep.reject === "passes_car_stopped_at_crosswalk", `driving on is rejected (${keep?.reject})`);
@@ -220,9 +230,7 @@ test("the car is told not to pass, offered a stop short of the crosswalk, and pa
 
 test("decision models and LLMs are told about the stopped car", () => {
   const { world } = threat({ back: 30, v: 10 });
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  const { eligible } = simulateAll(candidates, snap, world);
+  const { snap, candidates, eligible } = decide(world);
   const state = toJevState(snap, candidates, {});
   assert.ok(state.stopped_at_crosswalk?.do_not_pass === true && state.stopped_at_crosswalk.id === "challenge_stopped");
   assert.ok(situationClauses(snap).some((c) => c.includes("must not be passed") && c.includes("stop_at_crosswalk")));
@@ -243,10 +251,10 @@ test("once it has stood still at the crosswalk for 2 s it may go on, looking", (
   const { world, fleet } = threat({ back: HOLD_M, v: 0, still: true });
   const ctx = { world, fleet, autopilot: idle };
   assert.ok(buildSnapshot(world).crosswalk_stop, "held at first");
-  for (let k = 0; k < 60 * (LOOK_S - 0.5); k++) step(ctx, {});
-  assert.ok(buildSnapshot(world).crosswalk_stop, "still held after 1.5 s");
-  for (let k = 0; k < 60; k++) step(ctx, {});
-  assert.equal(buildSnapshot(world).crosswalk_stop, null, "released after 2.5 s");
+  for (let k = 0; k < 120; k++) step(ctx, {});
+  assert.ok(buildSnapshot(world).crosswalk_stop, "still held 119 ticks after the first stopped tick");
+  for (let k = 0; k < 2; k++) step(ctx, {});
+  assert.equal(buildSnapshot(world).crosswalk_stop, null, "released just after two seconds");
   assert.ok(
     world.sees(
       world.ego,
@@ -283,27 +291,48 @@ test("Rules stops beside the stopped car, looks, then goes on, without failing t
   autopilot.setBrain("rules");
   autopilot.setEnabled(true);
   const ctx = { world, fleet, autopilot };
-  let stoppedNear = false,
+  let stoppedTicks = 0,
+    longest = 0,
     passed = false;
   for (let k = 0; k < 60 * 40 && !passed; k++) {
     step(ctx);
     const d = frontTo(cw, world.ego);
-    if (d !== null && d > HOLD_M - 1.5 && d < HOLD_M + 1.5 && Math.abs(world.ego.v) < 0.2) stoppedNear = true;
+    const stopped = d !== null && Math.abs(d - HOLD_M) < 1.5 && Math.abs(world.ego.v) < 0.2;
+    stoppedTicks = stopped ? stoppedTicks + 1 : 0;
+    longest = Math.max(longest, stoppedTicks);
     if (d !== null && d < -3) passed = true;
   }
-  assert.ok(stoppedNear, "stopped short of the crosswalk, beside the car");
+  assert.ok(longest >= 120, `stopped beside the car for ${longest} consecutive ticks`);
   assert.ok(passed, "then went on past it");
-  assert.equal(world.violations.failed_to_yield, 0);
-  assert.equal(world.violations.collisions, 0);
+  assertFields(world.violations, { failed_to_yield: 0, collisions: 0 });
 });
 
-test("a checkpoint keeps the crosswalks shared with the live world", () => {
-  const ctx = threat({ back: 40, v: 8 });
+test("crossing the line can fail both pedestrian and stopped-vehicle yields", () => {
+  const ctx = threat({ back: 20, v: 6, still: true });
+  const { world, cw, ped } = ctx;
+  const { psi, x, y } = world.ego;
+  const distance = frontTo(cw, world.ego);
+  const move = (d) => ({ x: x + d * Math.cos(psi), y: y + d * Math.sin(psi) });
+  const [fx, fy] = world.ego.front;
+  Object.assign(ped, {
+    crossing: ped.path[0].cross,
+    x: fx + distance * Math.cos(psi) - 2 * Math.sin(psi),
+    y: fy + distance * Math.sin(psi) + 2 * Math.cos(psi),
+  });
+  const audit = () => world.audit(1 / 60, world.roadInfo());
+  audit(); // the car can stop when it first sees the stopped vehicle
+  Object.assign(world.ego, move(distance - 0.05));
+  audit();
+  Object.assign(world.ego, move(distance + 0.05));
+  audit();
+  assert.deepEqual(
+    world.events.filter((e) => e.type === "failed_to_yield").map((e) => e.to),
+    ["pedestrian", "vehicle stopped at a crosswalk"],
+  );
+  assert.equal(world.violations.failed_to_yield, 2);
   const recorder = new DriveRecorder();
-  recorder.record({ world: ctx.world, fleet: ctx.fleet, autopilot: ctx.autopilot, drive: {}, clock: {} }, true);
-  const frame = recorder.frames[0];
-  assert.ok(frame.state.world.crowd.marked === ctx.world.crowd.marked, "not copied");
+  recorder.record(ctx, true);
+  assert.ok(recorder.frames[0].state.world.crowd.marked === world.crowd.marked);
 });
 
-console.log(`${checks} crosswalk checks passed`);
 process.exit(0);

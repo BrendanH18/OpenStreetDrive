@@ -82,7 +82,7 @@ importing it there and adding it to `MODULES` where it belongs in the order.
 | Wait for the far curb | Ottawa, Centretown | Ontario PXO on Metcalfe Street (OSM node 2317854682). A slow walker crosses from the far/left sidewalk of this one-way street. The inner lane clears early; stay stopped until the person reaches the far curb across the whole roadway. Leaving early (`pxo_early_goes`) fails the drive. |
 | Buses only | Vancouver, Mount Pleasant | Main Street at 8:00, bus lanes on (`busLanes`): the curb lane is bus-only from 7:00 to 9:30 on weekdays. The car keeps out of it, then moves into it in the last 50 m before the right turn onto East 4th Avenue. Driving more than 1 m in it outside that approach (`bus_lane_driving`) fails the drive. |
 | No left turn | Toronto, Bathurst Street | Turn restrictions on (`restrictions`). OSM relation 124176 prohibits the shortest route’s left turn; navigation takes a legal detour. `illegal_turns` fails the drive once a restriction has applied. |
-| Both ways | Montréal, Le Plateau | Contraflow cyclists on (`contraflow`, sim/contraflow.js). The car starts from a standstill on Rue Drolet (one-way), its front 45 m short of Rue Villeneuve Est, to turn right into it: one-way for cars, with a painted contraflow lane, at a junction without a sign. A cyclist rides out of Villeneuve toward the junction in that lane at 16 km/h, 65 m from it, from the car's right; it is hidden behind the corner building until the car is close. The street is too narrow to meet it with the minimum passing distance. The route ends 40 m along the next block of Villeneuve, past Avenue Henri-Julien. Cutting the cyclist off (`failed to yield`) or meeting it closer than the minimum passing distance (`contraflow_conflicts`) fails the drive. Rules and the cautious agent stop short of the junction about 8 s in, wait about 5 s while the cyclist comes out, then turn in; a car that does not see it runs into it. |
+| Both ways | Montréal, Le Plateau | Contraflow cyclists on (`contraflow`, sim/contraflow.js). The car starts from a standstill on Rue Drolet (one-way), its front about 45 m short of Rue Villeneuve Est, to turn right into it: one-way for cars, with a painted contraflow lane, at a junction without a sign. A cyclist rides out of Villeneuve toward the junction in that lane at 16 km/h, 65 m from it, from the car's right; it is hidden behind the corner building until the car is close. The street is too narrow to meet it with the minimum passing distance. The route ends 40 m along the next block of Villeneuve, past Avenue Henri-Julien. Cutting the cyclist off (`failed to yield`) or meeting it closer than the minimum passing distance (`contraflow_conflicts`) fails the drive. Rules and the cautious agent stop short of the junction about 8 s in, wait about 5 s while the cyclist comes out, then turn in; a car that does not see it runs into it. |
 | On your bumper | Winnipeg, William Avenue | Tailgaters on (`tailgaters`, sim/tailgaters.js). Two lanes each way, 50 km/h, straight for half a kilometre. A driver in a hurry closes up half a second behind you in the left lane and stays there; the right lane is empty, and the light ahead at Isabel Street turns amber. Move right and let them by, or brake early and gently; braking hard with them close behind (`brake_checks`) fails the drive |
 | One car at a time | Montréal, Avenue Laval | Snowbanks on (`snowbanks`, sim/snowbanks.js), in falling snow. The banks have pushed the parked cars out from both kerbs of a 60 m stretch: room for one moving car at a time, and a car coming the other way is already in it. Wait at your end until it is through (`snowbank_conflicts` fails the drive otherwise), keep to the middle, then creep up to the corner at Rue Marie-Anne Est, where someone hidden behind the high pile steps off to cross |
 | Don't splash | Vancouver, Main Street | Puddles on (`puddles`, sim/puddles.js), in the rain. You're in the kerb lane of Mount Pleasant's Main Street, where the gutter has flooded: three people wait at the bus stop beside one puddle (ease left in your lane and your wheels miss it), someone walks up the sidewalk beside a deeper one that fills most of the lane (slow right down, to about 12 km/h), and a last one has nobody near (just water). Splashing anyone (`pedestrians_splashed`) fails the drive |
@@ -159,7 +159,12 @@ start a drive.
 On **Road tests**, each card shows your passes out of your recorded attempts. A test's own page says how
 many warm-up challenges you have completed cleanly on the same map.
 
-**You against the AI drivers**, in the report, opens with the biggest difference in one sentence. Under it every
+**You against the AI drivers** compares results only for the same challenge version, map, pack and map
+fingerprint. The bundled recordings use pack 6. A new drive on pack 7 can still open the leaderboard
+and replay gallery, but those recordings do not count towards its verdict or score differences.
+The library’s **Beat the AI** badges describe published runs independently of your drive.
+
+When matches exist, the report opens with the biggest difference in one sentence. Under it every
 driver has a place on each measure, further right being better, and where a published replay of the same
 drive exists your speed is drawn beside Jev's along the route. The table and the one-line verdict follow: whether
 you passed, how many of the published drivers did, and which of them failed where you passed. Where the leaderboard's replay
@@ -218,8 +223,8 @@ If a multi-day streak ended yesterday, the library prompts you to keep it going.
 - **Progress backup** lets you export or restore JSON. The restore preview compares clean
   completions, passed road tests and attempts before and after the change. It identifies other
   kinds of JSON such as exported history or a single report. **Export CSV** downloads each
-  challenge and road test with its status, attempts, best and last try. If you reset progress,
-  **Undo** is available for the current visit.
+  challenge and road test with its status, attempts, best and last try. Reset and restore
+  require Web Locks. After a reset, **Undo** is available for this visit until new progress is saved.
 
 In the challenge debrief, under **What happened**, each failure includes a plain-language explanation, when it
 was first recorded and a next-attempt tip; the events below it have the rewind links. Unfinished
@@ -240,7 +245,8 @@ map to warm up on.
 In **History ↗**, each challenge drive shows its verdict from the challenge's own audit (the same
 `challengeFailures` as practice and the debrief), the best score of an unchanged authored drive
 saved more than once is marked **Personal best**, and replay takeovers and modified setups are
-labelled and kept apart from authored comparisons. The list shows how many of the 20 saved places
+labelled and kept apart from authored comparisons. Attempts on different map packs or versions of a
+challenge stay in the list but have separate personal bests and comparisons. The list shows how many of the 20 saved places
 are in use, falls under day headings when sorted by date, adds passed and failed challenge counts,
 the event-free count, the distance and time driven and a trend of the qualified scores shown (with a spoken direction for screen
 readers), filters by verdict, by **Today**, **Last 7 days** or **Last 30 days**, and by whether a
@@ -248,7 +254,9 @@ drive counts as practice, sorts by shortest time, drive name, lowest score or mo
 clears all filters at once while keeping the sort order. **Retry** opens a challenge drive again
 with its authored setup, a deleted drive can be restored with **Undo**, **Export JSON** saves the
 filtered reports and **Import JSON** merges exported reports without duplicating saved drives or
-changing practice progress. A report compares with any other saved drive of the same one, yours or an
+changing practice progress. **Clear history** applies to the whole list. If another tab saves a drive
+before you confirm, the list refreshes and you can review it before trying again.
+A report compares with any other saved drive of the same one, yours or an
 AI's, and has a note for next time that its library card then shows. Notes stay in this browser and
 are not part of the progress backup. A report shows when it started, compares with your latest earlier try
 (including per-category changes), your best score, your quickest clean arrival and your saved
@@ -578,7 +586,7 @@ free drives; the challenge places its own three puddles and four people, and no 
 **Room to park** (`room-to-park`, Kitsilano, seed 58042) drives Larch Street southbound from West
 13th Avenue (`e103`), a straight residential block with one lane each way, a 50 km/h limit and
 parking at both kerbs. The right kerb is lined with parked cars but for one 8 m gap, and cars line
-the far kerb too. The car sets off at 30 km/h with an ordinary car 18 m ahead of it, already
+the far kerb too. The car sets off at 30 km/h with an ordinary car about 18 m ahead, already
 signalling right: it slows, stops alongside the car parked in front of the gap about 11 s in, pauses
 to check behind and reverses in, on the same geometry and car model the driven car uses to park at
 the end of a free drive. Rules and the cautious agent stop at its hold line, about 9 m behind it (the

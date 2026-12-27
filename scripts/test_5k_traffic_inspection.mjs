@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
 import { Vehicle } from "../static/js/sim/vehicle.js";
 import { StopMemory } from "../static/js/sim/signals.js";
@@ -52,7 +52,7 @@ function fixture() {
     map,
     npcs: fleet.vehicles,
     ego: new Vehicle(),
-    t: 10,
+    t: 10.25,
     tick: 10,
     allWay: { entries: new Map([[actor, queue]]) },
     parked: { slots: [slot] },
@@ -83,404 +83,133 @@ function fixture() {
   });
   return { fleet, actor, queue, slot };
 }
+
+function laneChange({ actor }, overrides) {
+  actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5, ...overrides };
+}
+function pull({ actor }, overrides) {
+  actor.pull = { lat: 3, T: 3.5, t: 0, wait: 1, ...overrides };
+}
+function backoff({ actor }, overrides) {
+  actor.backoff = { left: 5, t: 1, ...overrides };
+}
+function parking({ actor, slot }, overrides) {
+  actor.parking = { slot, start: 20, end: 34, lat: 3, t: 1, ...overrides };
+}
+
+// Each case corrupts a fresh fixture and names the diagnostic the inspector must return.
+function fieldCases(select, cases, field, expected) {
+  return Object.entries(cases).map(([code, patch]) => [
+    code,
+    (state) => Object.assign(select(state), patch),
+    field,
+    expected,
+  ]);
+}
+
 const fixtures = [
   // Fleet
-  [
-    "fleet_world_link",
-    ({ fleet }) => {
-      fleet.world.npcs = [];
-    },
-  ],
-  [
-    "fleet_map_link",
-    ({ fleet }) => {
-      fleet.world.map = { ...fleet.map };
-    },
-  ],
-  [
-    "fleet_ego_member",
-    ({ fleet }) => {
-      fleet.vehicles.push(fleet.world.ego);
-    },
-  ],
-  [
-    "fleet_duplicate_object",
-    ({ fleet, actor }) => {
-      fleet.vehicles.push(actor);
-    },
-  ],
-  [
-    "fleet_duplicate_id",
-    ({ fleet, actor }) => {
-      fleet.vehicles.push({ ...actor });
-    },
-  ],
-  [
-    "fleet_clock",
-    ({ fleet }) => {
-      fleet.world.t = NaN;
-    },
-  ],
-  [
-    "fleet_tick",
-    ({ fleet }) => {
-      fleet.world.tick = 1.3;
-    },
-  ],
-  [
-    "fleet_car_target",
-    ({ fleet }) => {
-      fleet.target = -1;
-    },
-  ],
-  [
-    "fleet_pull_sequence",
-    ({ fleet }) => {
-      fleet.pulled = 0.5;
-    },
-  ],
-  [
-    "fleet_pull_timer",
-    ({ fleet }) => {
-      fleet.nextPull = Infinity;
-    },
-  ],
-  [
-    "fleet_park_timer",
-    ({ fleet }) => {
-      fleet.nextPark = NaN;
-    },
-  ],
-  [
-    "fleet_emergency_timer",
-    ({ fleet }) => {
-      fleet.emergency.next = NaN;
-    },
-  ],
-  [
-    "fleet_bus_timer",
-    ({ fleet }) => {
-      fleet.buses.next = NaN;
-    },
-  ],
-  [
-    "fleet_tram_timer",
-    ({ fleet }) => {
-      fleet.streetcars.next = Infinity;
-    },
-  ],
-  [
-    "fleet_school_timer",
-    ({ fleet }) => {
-      fleet.schoolBuses.next = -1;
-    },
-  ],
-  [
-    "fleet_train_timer",
-    ({ fleet }) => {
-      fleet.trains.next = Infinity;
-    },
-  ],
-  [
-    "fleet_plow_timer",
-    ({ fleet }) => {
-      fleet.plows.nextPlow = NaN;
-    },
-  ],
-  [
-    "fleet_bus_target",
-    ({ fleet }) => {
-      fleet.buses.target = -1;
-    },
-  ],
-  [
-    "fleet_tram_target",
-    ({ fleet }) => {
-      fleet.streetcars.target = 0.5;
-    },
-  ],
-  [
-    "fleet_school_target",
-    ({ fleet }) => {
-      fleet.schoolBuses.target = NaN;
-    },
-  ],
-  [
-    "fleet_train_target",
-    ({ fleet }) => {
-      fleet.trains.target = Infinity;
-    },
-  ],
-  [
-    "fleet_plow_target",
-    ({ fleet }) => {
-      fleet.plows.plowTarget = -1;
-    },
-  ],
+  ...fieldCases(({ fleet }) => fleet.world, {
+    fleet_world_link: { npcs: [] },
+    fleet_clock: { t: NaN },
+    fleet_tick: { tick: 1.3 },
+  }),
+  ["fleet_map_link", ({ fleet }) => Object.assign(fleet.world, { map: { ...fleet.map } })],
+  ["fleet_ego_member", ({ fleet }) => fleet.vehicles.push(fleet.world.ego)],
+  ["fleet_duplicate_object", ({ fleet, actor }) => fleet.vehicles.push(actor)],
+  ["fleet_duplicate_id", ({ fleet, actor }) => fleet.vehicles.push({ ...actor })],
+
+  ...fieldCases(({ fleet }) => fleet, {
+    fleet_car_target: { target: -1 },
+    fleet_pull_sequence: { pulled: 0.5 },
+    fleet_pull_timer: { nextPull: Infinity },
+    fleet_park_timer: { nextPark: NaN },
+  }),
+
+  ["fleet_emergency_timer", ({ fleet }) => Object.assign(fleet.emergency, { next: NaN })],
+  ...fieldCases(({ fleet }) => fleet.buses, {
+    fleet_bus_timer: { next: NaN },
+    fleet_bus_target: { target: -1 },
+  }),
+  ...fieldCases(({ fleet }) => fleet.streetcars, {
+    fleet_tram_timer: { next: Infinity },
+    fleet_tram_target: { target: 0.5 },
+  }),
+  ...fieldCases(({ fleet }) => fleet.schoolBuses, {
+    fleet_school_timer: { next: -1 },
+    fleet_school_target: { target: NaN },
+  }),
+  ...fieldCases(({ fleet }) => fleet.trains, {
+    fleet_train_timer: { next: Infinity },
+    fleet_train_target: { target: Infinity },
+  }),
+  ...fieldCases(({ fleet }) => fleet.plows, {
+    fleet_plow_timer: { nextPlow: NaN },
+    fleet_plow_target: { plowTarget: -1 },
+  }),
 
   // Actor
-  [
-    "actor_identity",
-    ({ actor }) => {
-      delete actor.id;
-    },
-  ],
-  [
-    "actor_position",
-    ({ actor }) => {
-      actor.y = NaN;
-    },
-  ],
-  [
-    "actor_heading",
-    ({ actor }) => {
-      actor.psi = Infinity;
-    },
-  ],
-  [
-    "actor_speed",
-    ({ actor }) => {
-      actor.v = NaN;
-    },
-  ],
-  [
-    "actor_lateral_speed",
-    ({ actor }) => {
-      actor.vy = NaN;
-    },
-  ],
-  [
-    "actor_yaw_rate",
-    ({ actor }) => {
-      actor.r = Infinity;
-    },
-  ],
-  [
-    "actor_steering",
-    ({ actor }) => {
-      actor.delta = Infinity;
-    },
-  ],
-  [
-    "actor_pedal",
-    ({ actor }) => {
-      actor.a = NaN;
-    },
-  ],
-  [
-    "actor_signal",
-    ({ actor }) => {
-      actor.signal = "forward";
-    },
-  ],
-  [
-    "actor_spec",
-    ({ actor }) => {
-      delete actor.spec;
-    },
-  ],
-  [
-    "actor_length",
-    ({ actor }) => {
-      actor.spec.length = 0;
-    },
-  ],
-  [
-    "actor_width",
-    ({ actor }) => {
-      actor.spec.width = -1;
-    },
-  ],
-  [
-    "actor_overhang",
-    ({ actor }) => {
-      actor.spec.rearOverhang = 6;
-    },
-  ],
-  [
-    "actor_wheelbase",
-    ({ actor }) => {
-      actor.spec.wheelbase = 0;
-    },
-  ],
-  [
-    "actor_brake",
-    ({ actor }) => {
-      actor.spec.maxBrake = 0;
-    },
-  ],
-  [
-    "actor_cap",
-    ({ actor }) => {
-      actor.v0 = NaN;
-    },
-  ],
-  [
-    "actor_frozen",
-    ({ actor }) => {
-      actor.frozen = Infinity;
-    },
-  ],
-  [
-    "actor_waiting",
-    ({ actor }) => {
-      actor.waiting = -1;
-    },
-  ],
-  [
-    "actor_ready",
-    ({ actor }) => {
-      actor.ready = NaN;
-    },
-  ],
-  [
-    "actor_standoff",
-    ({ actor }) => {
-      actor.standoff = NaN;
-    },
-  ],
-  [
-    "actor_hold",
-    ({ actor }) => {
-      actor.holdFor = Infinity;
-    },
-  ],
-  [
-    "actor_park_wait",
-    ({ actor }) => {
-      actor.parkWait = NaN;
-    },
-  ],
-  [
-    "actor_path",
-    ({ actor }) => {
-      delete actor.path;
-    },
-  ],
-  [
-    "actor_parked",
-    ({ actor }) => {
-      actor.parked = true;
-    },
-  ],
-  [
-    "actor_parking_conflict",
-    ({ actor }) => {
-      actor.parking = {};
-      actor.pull = {};
-    },
-  ],
-  [
-    "actor_lane_change_conflict",
-    ({ actor }) => {
-      actor.parking = {};
-      actor.lc = {};
-    },
-  ],
+  ["actor_identity", ({ actor }) => delete actor.id],
+  ...fieldCases(({ actor }) => actor, {
+    actor_position: { y: NaN },
+    actor_heading: { psi: Infinity },
+    actor_speed: { v: NaN },
+    actor_lateral_speed: { vy: NaN },
+    actor_yaw_rate: { r: Infinity },
+    actor_steering: { delta: Infinity },
+    actor_pedal: { a: NaN },
+    actor_signal: { signal: "forward" },
+    actor_cap: { v0: NaN },
+    actor_frozen: { frozen: Infinity },
+    actor_waiting: { waiting: -1 },
+    actor_ready: { ready: NaN },
+    actor_standoff: { standoff: NaN },
+    actor_hold: { holdFor: Infinity },
+    actor_park_wait: { parkWait: NaN },
+    actor_parked: { parked: true },
+    actor_parking_conflict: { parking: {}, pull: {} },
+    actor_lane_change_conflict: { parking: {}, lc: {} },
+    lane_change_cooldown: { lcCooldown: NaN },
+  }),
+
+  ["actor_spec", ({ actor }) => delete actor.spec],
+  ...fieldCases(({ actor }) => actor.spec, {
+    actor_length: { length: 0 },
+    actor_width: { width: -1 },
+    actor_overhang: { rearOverhang: 6 },
+    actor_wheelbase: { wheelbase: 0 },
+    actor_brake: { maxBrake: 0 },
+  }),
+
+  ["actor_path", ({ actor }) => delete actor.path],
 
   // Driver
-  [
-    "driver_positive_accel",
-    ({ actor }) => {
-      actor.driver.aMax = 0;
-    },
-  ],
-  [
-    "driver_comfort_brake",
-    ({ actor }) => {
-      actor.driver.b = 0;
-    },
-  ],
-  [
-    "driver_headway",
-    ({ actor }) => {
-      actor.driver.T = -1;
-    },
-  ],
-  [
-    "driver_standstill_gap",
-    ({ actor }) => {
-      actor.driver.s0 = -1;
-    },
-  ],
-  [
-    "driver_reaction",
-    ({ actor }) => {
-      actor.driver.react = Infinity;
-    },
-  ],
-  [
-    "driver_lane_change_rate",
-    ({ actor }) => {
-      actor.driver.lcRate = NaN;
-    },
-  ],
+  ...fieldCases(({ actor }) => actor.driver, {
+    driver_positive_accel: { aMax: 0 },
+    driver_comfort_brake: { b: 0 },
+    driver_headway: { T: -1 },
+    driver_standstill_gap: { s0: -1 },
+    driver_reaction: { react: Infinity },
+    driver_lane_change_rate: { lcRate: NaN },
+  }),
 
   // Path
-  [
-    "path_map",
-    ({ fleet, actor }) => {
-      actor.path.map = { ...fleet.map };
-    },
-  ],
-  [
-    "path_points",
-    ({ actor }) => {
-      actor.path.pts = [[0, 0]];
-    },
-  ],
-  [
-    "path_cumulative_size",
-    ({ actor }) => {
-      actor.path.cum.pop();
-    },
-  ],
+  ["path_map", ({ fleet, actor }) => Object.assign(actor.path, { map: { ...fleet.map } })],
+  ...fieldCases(({ actor }) => actor.path, {
+    path_points: { pts: [[0, 0]] },
+    path_length: { length: -1 },
+    path_length_table: { length: 130 },
+    path_progress: { s: NaN },
+    path_progress_range: { s: 130 },
+    path_edges: { edges: [] },
+    path_constraints_world: { constraintsWorld: {} },
+    path_random: { random: null },
+  }),
+  ["path_cumulative_size", ({ actor }) => actor.path.cum.pop()],
   [
     "path_cumulative_origin",
     ({ actor }) => {
       actor.path.cum[0] = 1;
-    },
-  ],
-  [
-    "path_length",
-    ({ actor }) => {
-      actor.path.length = -1;
-    },
-  ],
-  [
-    "path_length_table",
-    ({ actor }) => {
-      actor.path.length = 130;
-    },
-  ],
-  [
-    "path_progress",
-    ({ actor }) => {
-      actor.path.s = NaN;
-    },
-  ],
-  [
-    "path_progress_range",
-    ({ actor }) => {
-      actor.path.s = 130;
-    },
-  ],
-  [
-    "path_edges",
-    ({ actor }) => {
-      actor.path.edges = [];
-    },
-  ],
-  [
-    "path_constraints_world",
-    ({ actor }) => {
-      actor.path.constraintsWorld = {};
-    },
-  ],
-  [
-    "path_random",
-    ({ actor }) => {
-      actor.path.random = null;
     },
   ],
 
@@ -535,38 +264,28 @@ const fixtures = [
     "edge_index",
     1,
   ],
-  [
-    "path_edge_unmapped",
-    ({ actor }) => {
-      actor.path.edges[1].id = "missing";
+  ...fieldCases(
+    ({ actor }) => actor.path.edges[1],
+    {
+      path_edge_unmapped: { id: "missing" },
+      path_edge_lane: { lane: 3 },
+      path_edge_interval: { sEnd: -1 },
+      path_edge_destination: { to: "wrong" },
+      path_edge_limit: { limit: 0 },
+      path_edge_limit_mapped: { limit: 99 },
+      path_edge_control_presence: { control: { type: "stop", id: "stop", s_line: 20 } },
     },
     "edge_index",
     1,
-  ],
-  [
-    "path_edge_lane",
-    ({ actor }) => {
-      actor.path.edges[1].lane = 3;
-    },
-    "edge_index",
-    1,
-  ],
+  ),
+
   [
     "path_edge_lane_geometry",
-    ({ fleet }) => {
-      fleet.map.lane = (id) => (id === "a" ? {} : null);
-    },
+    ({ fleet }) => Object.assign(fleet.map, { lane: (id) => (id === "a" ? {} : null) }),
     "edge_index",
     1,
   ],
-  [
-    "path_edge_interval",
-    ({ actor }) => {
-      actor.path.edges[1].sEnd = -1;
-    },
-    "edge_index",
-    1,
-  ],
+
   [
     "path_edge_order",
     ({ actor }) => {
@@ -575,14 +294,7 @@ const fixtures = [
     "edge_index",
     1,
   ],
-  [
-    "path_edge_connection",
-    ({ fleet }) => {
-      fleet.map.edges.get("b").from = "other";
-    },
-    "edge_index",
-    1,
-  ],
+  ["path_edge_connection", ({ fleet }) => Object.assign(fleet.map.edges.get("b"), { from: "other" }), "edge_index", 1],
   [
     "path_edge_end",
     ({ actor }) => {
@@ -591,62 +303,18 @@ const fixtures = [
     "edge_index",
     1,
   ],
-  [
-    "path_edge_destination",
-    ({ actor }) => {
-      actor.path.edges[1].to = "wrong";
-    },
-    "edge_index",
-    1,
-  ],
-  [
-    "path_edge_limit",
-    ({ actor }) => {
-      actor.path.edges[1].limit = 0;
-    },
-    "edge_index",
-    1,
-  ],
-  [
-    "path_edge_limit_mapped",
-    ({ actor }) => {
-      actor.path.edges[1].limit = 99;
-    },
-    "edge_index",
-    1,
-  ],
-  [
-    "path_edge_control_presence",
-    ({ actor }) => {
-      actor.path.edges[1].control = { type: "stop", id: "stop", s_line: 20 };
-    },
-    "edge_index",
-    1,
-  ],
-  [
-    "path_edge_control_identity",
-    ({ actor }) => {
-      actor.path.edges[0].control.id = "wrong";
+
+  ...fieldCases(
+    ({ actor }) => actor.path.edges[0].control,
+    {
+      path_edge_control_identity: { id: "wrong" },
+      path_edge_control_type: { type: "go" },
+      path_edge_control_point: { s_line: NaN },
     },
     "edge_index",
     0,
-  ],
-  [
-    "path_edge_control_type",
-    ({ actor }) => {
-      actor.path.edges[0].control.type = "go";
-    },
-    "edge_index",
-    0,
-  ],
-  [
-    "path_edge_control_point",
-    ({ actor }) => {
-      actor.path.edges[0].control.s_line = NaN;
-    },
-    "edge_index",
-    0,
-  ],
+  ),
+
   [
     "path_edge_control_stale",
     ({ actor }) => {
@@ -657,286 +325,110 @@ const fixtures = [
   ],
 
   // Maneuver
-  [
-    "lane_change_direction",
-    ({ actor }) => {
-      actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5 };
-      actor.lc.dir = 0;
-    },
-  ],
-  [
-    "lane_change_lane",
-    ({ actor }) => {
-      actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5 };
-      actor.lc.to = 8;
-    },
-  ],
-  [
-    "lane_change_edge",
-    ({ actor }) => {
-      actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5 };
-      actor.lc.edge = "missing";
-    },
-  ],
-  [
-    "lane_change_adjacency",
-    ({ actor }) => {
-      actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5 };
-      actor.lc.to = 0;
-    },
-  ],
-  [
-    "lane_change_width",
-    ({ actor }) => {
-      actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5 };
-      actor.lc.width = 0;
-    },
-  ],
-  [
-    "lane_change_duration",
-    ({ actor }) => {
-      actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5 };
-      actor.lc.T = 0;
-    },
-  ],
-  [
-    "lane_change_elapsed",
-    ({ actor }) => {
-      actor.lc = { dir: 1, to: 1, edge: "a", width: 3.5, t: 0, T: 3.5 };
-      actor.lc.t = -1;
-    },
-  ],
-  [
-    "lane_change_cooldown",
-    ({ actor }) => {
-      actor.lcCooldown = NaN;
-    },
-  ],
-  [
-    "pull_offset",
-    ({ actor }) => {
-      actor.pull = { lat: 3, T: 3.5, t: 0, wait: 1 };
-      actor.pull.lat = NaN;
-    },
-  ],
-  [
-    "pull_duration",
-    ({ actor }) => {
-      actor.pull = { lat: 3, T: 3.5, t: 0, wait: 1 };
-      actor.pull.T = 0;
-    },
-  ],
-  [
-    "pull_elapsed",
-    ({ actor }) => {
-      actor.pull = { lat: 3, T: 3.5, t: 0, wait: 1 };
-      actor.pull.t = -1;
-    },
-  ],
-  [
-    "pull_wait",
-    ({ actor }) => {
-      actor.pull = { lat: 3, T: 3.5, t: 0, wait: 1 };
-      actor.pull.wait = Infinity;
-    },
-  ],
-  [
-    "backoff_distance",
-    ({ actor }) => {
-      actor.backoff = { left: 5, t: 1 };
-      actor.backoff.left = Infinity;
-    },
-  ],
-  [
-    "backoff_timer",
-    ({ actor }) => {
-      actor.backoff = { left: 5, t: 1 };
-      actor.backoff.t = NaN;
-    },
-  ],
-  [
-    "parking_distance",
-    ({ actor, slot }) => {
-      actor.parking = { slot, start: 20, end: 34, lat: 3, t: 1 };
-      actor.parking.end = 1;
-    },
-  ],
-  [
-    "parking_side",
-    ({ actor, slot }) => {
-      actor.parking = { slot, start: 20, end: 34, lat: 3, t: 1 };
-      actor.parking.lat = NaN;
-    },
-  ],
-  [
-    "parking_timer",
-    ({ actor, slot }) => {
-      actor.parking = { slot, start: 20, end: 34, lat: 3, t: 1 };
-      actor.parking.t = -1;
-    },
-  ],
-  [
-    "parking_slot",
-    ({ actor, slot }) => {
-      actor.parking = { slot, start: 20, end: 34, lat: 3, t: 1 };
-      actor.parking.slot = {};
-    },
-  ],
+  ["lane_change_direction", (s) => laneChange(s, { dir: 0 })],
+  ["lane_change_lane", (s) => laneChange(s, { to: 8 })],
+  ["lane_change_edge", (s) => laneChange(s, { edge: "missing" })],
+  ["lane_change_adjacency", (s) => laneChange(s, { to: 0 })],
+  ["lane_change_width", (s) => laneChange(s, { width: 0 })],
+  ["lane_change_duration", (s) => laneChange(s, { T: 0 })],
+  ["lane_change_elapsed", (s) => laneChange(s, { t: -1 })],
+
+  ["pull_offset", (s) => pull(s, { lat: NaN })],
+  ["pull_duration", (s) => pull(s, { T: 0 })],
+  ["pull_elapsed", (s) => pull(s, { t: -1 })],
+  ["pull_wait", (s) => pull(s, { wait: Infinity })],
+  ["backoff_distance", (s) => backoff(s, { left: Infinity })],
+  ["backoff_timer", (s) => backoff(s, { t: NaN })],
+  ["parking_distance", (s) => parking(s, { end: 1 })],
+  ["parking_side", (s) => parking(s, { lat: NaN })],
+  ["parking_timer", (s) => parking(s, { t: -1 })],
+  ["parking_slot", (s) => parking(s, { slot: {} })],
   [
     "parking_owner",
-    ({ actor, slot }) => {
-      actor.parking = { slot, start: 20, end: 34, lat: 3, t: 1 };
-      actor.parking.slot.reserved.owner = {};
+    (s) => {
+      parking(s);
+      s.slot.reserved.owner = {};
     },
   ],
   [
     "parking_occupant",
-    ({ actor, slot }) => {
-      actor.parking = { slot, start: 20, end: 34, lat: 3, t: 1 };
-      actor.parking.slot.occupant = {};
+    (s) => {
+      parking(s);
+      s.slot.occupant = {};
     },
   ],
 
   // Queue
-  [
-    "stop_queue_key",
-    ({ queue }) => {
-      queue.vehicle = {};
+  ...fieldCases(
+    ({ queue }) => queue,
+    {
+      stop_queue_key: { vehicle: {} },
+      stop_queue_junction: { junction: "missing" },
+      stop_queue_edge: { edge: "missing" },
+      stop_queue_heading: { heading: Infinity },
+      stop_queue_arrival: { arrived: 20 },
+      stop_queue_progress: { lastB: NaN },
+      stop_queue_turn: { turn: "unknown" },
+      stop_queue_tick: { tick: 20 },
+      stop_queue_departure: { since: -1 },
     },
     "queue",
     true,
-  ],
-  [
-    "stop_queue_junction",
-    ({ queue }) => {
-      queue.junction = "missing";
-    },
-    "queue",
-    true,
-  ],
-  [
-    "stop_queue_edge",
-    ({ queue }) => {
-      queue.edge = "missing";
-    },
-    "queue",
-    true,
-  ],
-  [
-    "stop_queue_heading",
-    ({ queue }) => {
-      queue.heading = Infinity;
-    },
-    "queue",
-    true,
-  ],
-  [
-    "stop_queue_arrival",
-    ({ queue }) => {
-      queue.arrived = 20;
-    },
-    "queue",
-    true,
-  ],
-  [
-    "stop_queue_progress",
-    ({ queue }) => {
-      queue.lastB = NaN;
-    },
-    "queue",
-    true,
-  ],
-  [
-    "stop_queue_turn",
-    ({ queue }) => {
-      queue.turn = "unknown";
-    },
-    "queue",
-    true,
-  ],
-  [
-    "stop_queue_tick",
-    ({ queue }) => {
-      queue.tick = 20;
-    },
-    "queue",
-    true,
-  ],
-  [
-    "stop_queue_departure",
-    ({ queue }) => {
-      queue.since = -1;
-    },
-    "queue",
-    true,
-  ],
+  ),
 
   // Leader
-  [
-    "leader_gap",
-    ({ actor }) => {
-      actor.lead.gap = Infinity;
-    },
-  ],
-  [
-    "leader_speed",
-    ({ actor }) => {
-      actor.lead.v = NaN;
-    },
-  ],
+  ...fieldCases(({ actor }) => actor.lead, {
+    leader_gap: { gap: Infinity },
+    leader_speed: { v: NaN },
+  }),
 
   // Memory
-  [
-    "stop_memory_state",
-    ({ actor }) => {
-      actor.stopMem.state = "ready";
-    },
-  ],
-  [
-    "stop_memory_time",
-    ({ actor }) => {
-      actor.stopMem.stoppedFor = NaN;
-    },
-  ],
-  [
-    "stop_memory_count",
-    ({ actor }) => {
-      actor.stopMem.stops = -1;
-    },
-  ],
-  [
-    "stop_memory_control",
-    ({ actor }) => {
-      actor.stopMem.controlId = null;
-    },
-  ],
-  [
-    "actor_record",
-    ({ fleet }) => {
-      fleet.vehicles.push(null);
-    },
-    "vehicle_index",
-    1,
-  ],
-  [
-    "stop_queue_record",
-    ({ fleet, actor }) => {
-      fleet.world.allWay.entries.set(actor, null);
-    },
-    "queue",
-    true,
-  ],
+  ...fieldCases(({ actor }) => actor.stopMem, {
+    stop_memory_state: { state: "ready" },
+    stop_memory_time: { stoppedFor: NaN },
+    stop_memory_count: { stops: -1 },
+    stop_memory_control: { controlId: null },
+  }),
 ];
 
 {
   const { fleet, actor, queue } = fixture();
   const snapshot = fleet.inspectTraffic();
   assert.equal(snapshot.issues.length, 0, JSON.stringify(snapshot.issues));
-  assert.equal(snapshot.tick, 10);
-  assert.equal(snapshot.time_s, 10);
-  assert.equal(snapshot.vehicle_count, 1);
+  assertFields(snapshot, { tick: 10, time_s: 10.25, vehicle_count: 1 });
   assert.equal(fleet.world.allWay.entries.get(actor) === queue, true);
   assert.equal(actor.stopMem.completed, true);
+
+  Object.assign(actor, { path: undefined, stopMem: undefined, rail: { dir: 1, s: 20 } });
+  assert.equal(fleet.inspectTraffic().issues.length, 0, "track-only vehicles need no road path or stop memory");
+}
+
+for (const missing of ["stopMem", "update", "reset"]) {
+  const { fleet, actor } = fixture();
+  if (missing === "stopMem") actor.stopMem = undefined;
+  else actor.stopMem[missing] = undefined;
+  const issue = fleet.inspectTraffic().issues.find((item) => item.code === "actor_stop_memory");
+  assert.equal(issue?.vehicle_id, "car_1", `missing ${missing}`);
+}
+
+{
+  const { fleet, actor, queue } = fixture();
+  const second = { ...actor, id: "car_2", x: NaN };
+  fleet.vehicles.push(null, second);
+  fleet.world.allWay.entries.set(actor, null).set(second, { ...queue, vehicle: second, heading: Infinity });
+  const issues = JSON.parse(JSON.stringify(fleet.inspectTraffic().issues));
+  const issue = (code, id) => issues.find((item) => item.code === code && item.vehicle_id === id);
+  assert.equal(issue("actor_record")?.vehicle_index, 1);
+  assert.equal(issue("actor_position", "car_2")?.vehicle_index, 2);
+  assert.equal(issue("stop_queue_record", "car_1")?.queue, true);
+  assert.equal(issue("stop_queue_heading", "car_2")?.queue, true);
+}
+
+for (const maneuver of [laneChange, pull, backoff, parking]) {
+  const state = fixture();
+  maneuver(state);
+  const { issues } = state.fleet.inspectTraffic();
+  assert.equal(issues.length, 0, `${maneuver.name}: ${JSON.stringify(issues)}`);
 }
 
 for (const [code, damage, field, expected] of fixtures) {
@@ -946,8 +438,7 @@ for (const [code, damage, field, expected] of fixtures) {
   const issue = issues.find((each) => each.code === code);
   assert.ok(Boolean(issue), `${code}: got ${issues.map((each) => each.code).join(", ")}`);
   if (field) assert.equal(issue[field], expected, code);
-  if (!code.startsWith("fleet_") && code !== "actor_identity" && code !== "actor_record")
-    assert.equal(issue.vehicle_id, "car_1", code);
+  if (!code.startsWith("fleet_") && code !== "actor_identity") assert.equal(issue.vehicle_id, "car_1", code);
   assert.equal(typeof JSON.stringify(issues), "string", code);
 }
 console.log(`${fixtures.length} traffic invariant fixtures passed`);

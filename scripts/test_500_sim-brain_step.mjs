@@ -1,46 +1,11 @@
-// Node 22: node --experimental-default-type=module scripts/test_500_sim-brain_step.mjs
-// stepWorld's argument checks, the stage and feature it tags a thrown error with, and the feature keys
-// the hook lists carry.
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { stepWorld, stepErrorContext } = await import("../static/js/sim/step.js");
-const { FEATURES, SLOTS, hooks, hookOwners } = await import("../static/js/sim/features/index.js");
-const { hookEntries, slotOf } = await import("../static/js/sim/feature-schema.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { simulationRoad } from "./straight_roads.mjs";
+import { World } from "../static/js/sim/world.js";
+import { stepWorld, stepErrorContext } from "../static/js/sim/step.js";
+import { FEATURES, SLOTS, hooks, hookOwners } from "../static/js/sim/features/index.js";
+import { hookEntries, slotOf } from "../static/js/sim/feature-schema.js";
 
-const pts = [
-  [0, 0],
-  [120, 0],
-];
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-10, -10, 130, 10],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 120, y: 0 },
-  ],
-  edges: [
-    {
-      id: "road",
-      from: "a",
-      to: "b",
-      pts,
-      length: 120,
-      lanes: 1,
-      lane_offsets: [0],
-      asphalt: [-4, 4],
-      parking: [0, 0],
-      cls: "residential",
-      limit: 11.2,
-      oneway: true,
-    },
-  ],
-  lanes: [{ edge: "road", idx: 0, pts }],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
+const map = simulationRoad(120, [-4, 4], [0, 0]);
 const make = () => {
   const world = new World(map, { parked: 0, pedestrians: 0 });
   world.placeOnLane(map.lane("road", 0), 20);
@@ -51,17 +16,29 @@ const DT = 1 / 60;
 // 1. Missing parts fail with a TypeError that names the part, before anything moves.
 {
   const ctx = make();
-  assert.throws(() => stepWorld(undefined, DT, 0), /requires a world with an ego car/);
-  assert.throws(() => stepWorld({ ...ctx, world: null }, DT, 0), /requires a world with an ego car/);
-  assert.throws(() => stepWorld({ ...ctx, fleet: {} }, DT, 0), /requires a traffic fleet/);
-  assert.throws(() => stepWorld({ ...ctx, autopilot: null }, DT, 0), /requires an autopilot/);
-  assert.throws(() => stepWorld({ ...ctx, autopilot: { enabled: true } }, DT, 0), /enabled autopilot that can step/);
-  assert.throws(() => stepWorld({ ...ctx, world: { ego: {} } }, DT, 0), /parked cars and a crowd/);
-  assert.equal(ctx.world.tick, 0);
+  const missing = (parts, message) =>
+    assert.throws(
+      () => stepWorld(parts, DT, 0),
+      (e) => e instanceof TypeError && message.test(e.message),
+    );
+  missing(undefined, /requires a world with an ego car/);
+  missing({ ...ctx, world: null }, /requires a world with an ego car/);
+  missing({ ...ctx, fleet: {} }, /requires a traffic fleet/);
+  missing({ ...ctx, autopilot: null }, /requires an autopilot/);
+  missing({ ...ctx, autopilot: { enabled: true } }, /enabled autopilot that can step/);
+  for (const part of ["parked", "crowd"]) {
+    const incomplete = make();
+    const { world } = incomplete;
+    world[part] = undefined;
+    world.ego.v = 4;
+    const state = () => [world.tick, world.t, world.ego.x, world.ego.y, world.ego.psi, world.ego.v];
+    const before = state();
+    missing({ ...incomplete, input: {} }, /parked cars and a crowd/);
+    assert.deepEqual(state(), before, `missing ${part}`);
+  }
   // (a disabled autopilot needs no step function, as the authored tests use it)
   stepWorld(ctx, DT, 0);
   assert.equal(ctx.world.tick, 1);
-  console.log("✓ stepWorld names the missing part");
 }
 
 // 2. A thrown error keeps its identity and message and carries where it came from.
@@ -79,8 +56,7 @@ const stageOf = (mutate, input = {}) => {
   }
   assert.ok(caught, "the step should have thrown");
   const context = stepErrorContext(caught);
-  assert.equal(context.tick, tick);
-  assert.equal(context.t, t);
+  assertFields(context, { tick, t });
   assert.equal(Object.keys(caught).includes("stepContext"), false, "the tag stays out of enumerable fields");
   return { error: caught, context };
 };
@@ -93,8 +69,7 @@ const stageOf = (mutate, input = {}) => {
   });
   assert.equal(parked.error, injected);
   assert.equal(parked.error.message, "Injected parked failure");
-  assert.equal(parked.context.stage, "parked");
-  assert.equal(parked.context.feature, null);
+  assertFields(parked.context, { stage: "parked", feature: null });
   assert.equal(
     stageOf(({ fleet }) => {
       fleet.step = () => {
@@ -132,8 +107,7 @@ const stageOf = (mutate, input = {}) => {
       },
     });
   });
-  assert.equal(feature.context.stage, "first");
-  assert.equal(feature.context.feature, "ice");
+  assertFields(feature.context, { stage: "first", feature: "ice" });
   // a decision that failed while waiting fails the next step as "decision", and keeps its first tag
   const decided = make();
   const failure = new Error("decision failed");
@@ -169,7 +143,6 @@ const stageOf = (mutate, input = {}) => {
   );
   assert.equal(stepErrorContext(frozen), null);
   assert.equal(stepErrorContext("plain string"), null);
-  console.log("✓ a thrown step error says which stage and feature threw it");
 }
 
 // 3. Every hook carries its record's key, and hookOwners lists them in registration order.
@@ -179,9 +152,6 @@ const stageOf = (mutate, input = {}) => {
   for (const [name, slots] of Object.entries(SLOTS))
     for (const slot of slots) {
       if (name === "metric" || name === "prompt" || name === "notice") continue;
-      // (only hook pipelines: a record field that is data or a table of its own is not one)
-      const runnable = (hook) => typeof hook === "function" || typeof hook?.run === "function";
-      if (FEATURES.some((f) => hookEntries(f[name]).some((hook) => !runnable(hook)))) continue;
       const expected = FEATURES.flatMap((f) =>
         hookEntries(f[name])
           .filter((hook) => slotOf(hook) === slot)

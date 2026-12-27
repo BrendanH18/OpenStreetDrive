@@ -1,17 +1,14 @@
-// Streetcars (Ontario HTA s. 166): their routes on their tracks in The Annex, who must stop behind a
-// streetcar with its doors open and where, the riders getting off and on across the lane beside it,
-// traffic holding back for them, sensing, candidates, what models are told, the audit, the challenge
-// with Rules, and the same drive with the doors shut.
-// node --experimental-default-type=module scripts/test_streetcars.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, cumulative } = await import("../static/js/map/mapdata.js");
+// Stopping for passengers boarding a streetcar in The Annex (Ontario HTA s. 166).
+import assert, { assertFields } from "./safe_assert.mjs";
+import { names, strictMap, v1Map } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
+const { cumulative } = await import("../static/js/map/mapdata.js");
+const { decide } = await import("./drive_checks.mjs");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet } = await import("../static/js/sim/npc.js");
 const { Vehicle, STREETCAR } = await import("../static/js/sim/vehicle.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { runUntil, stepWithInput: step } = await import("./drive_steps.mjs");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const {
   DOOR_M,
@@ -19,6 +16,7 @@ const {
   STOP_M,
   SIDE_M,
   IN_LANE_M,
+  canStopFor,
   doorPoints,
   doorsOpen,
   isStreetcar,
@@ -30,31 +28,17 @@ const { featureObstacle } = await import("../static/js/sim/features/index.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
+const { queueCar } = await import("../static/js/lab/challenges/shared/kit.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const ANNEX = load("4a96d42cb3f2");
-const step = (ctx, input = null) => stepWorld({ ...ctx, input }, 1 / 60, ctx.world.t * 1000);
+const ANNEX = v1Map(names.toronto);
 const idle = { enabled: false, step() {} };
 const front = (v) => {
   const spec = v.spec || v;
   return spec.length - spec.rearOverhang;
 };
+const doorGap = (car, tram) => DOOR_M - tram.spec.rearOverhang - tram.toLocal(car.x, car.y).ahead - front(car);
 
 test("The Annex's 511 Bathurst runs both ways along Bathurst Street, in the inner lane, stopping at Lennox and Harbord", () => {
   const trams = ANNEX.transit.routes.filter((r) => r.mode === "tram");
@@ -62,7 +46,7 @@ test("The Annex's 511 Bathurst runs both ways along Bathurst Street, in the inne
     trams.map((r) => r.ref),
     ["511", "511"],
   );
-  for (const route of trams) {
+  const directions = trams.map((route) => {
     assert.equal(route.runs.length, 1);
     const run = route.runs[0];
     assert.equal(run.lane, 0);
@@ -70,9 +54,9 @@ test("The Annex's 511 Bathurst runs both ways along Bathurst Street, in the inne
     for (const id of run.edges) assert.equal(ANNEX.edges.get(id).name, "Bathurst Street");
     for (let i = 1; i < run.edges.length; i++)
       assert.equal(ANNEX.edges.get(run.edges[i - 1]).to, ANNEX.edges.get(run.edges[i]).from, "joined end to end");
-    const names = run.stops.map((st) => ANNEX.transit.stops.find((x) => x.id === st.id).name).sort();
-    assert.deepEqual(names, ["Harbord Street", "Lennox Street"]);
-  }
+    return run.stops.map((st) => ANNEX.transit.stops.find((x) => x.id === st.id).name).join(" → ");
+  });
+  assert.deepEqual(directions.sort(), ["Harbord Street → Lennox Street", "Lennox Street → Harbord Street"]);
   // (the bus routes are as they were)
   assert.equal(ANNEX.transit.routes.filter((r) => r.mode !== "tram").length, 15);
 });
@@ -144,26 +128,22 @@ function soak(seconds, { seed = 3, count = 25, streetcars = true, buses = true }
       const t = car.transit,
         pe = car.path.currentEdge();
       if (pe.lane !== 0 || Math.abs(t.shift) > 1e-9) log.outOfLane++;
-      if (doorsOpen(car)) log.stops.add(`${car.id}:${t.departures}`);
       for (const o of [...fleet.vehicles, ...world.crowd.list])
         if (o !== car && obbOverlap(car.obb(), o.obb(), 0)) log.hits.add(`${car.id}/${o.id}`);
       // nobody owing it gets past its rear doors while they are open
+      if (!doorsOpen(car)) continue;
       const key = `${car.id}:${t.departures}`;
+      log.stops.add(key);
       for (const n of fleet.vehicles) {
         if (n === car || n.kind === "ambulance" || n.kind === "fire_truck") continue;
         const r = streetcarRelation(n, car);
-        if (!r || r.right_m < -IN_LANE_M || r.right_m > SIDE_M) continue;
-        const was = seen.get(`${key}:${n.id}`);
-        if (
-          doorsOpen(car) &&
-          n.streetcarOwed?.[key] &&
-          was !== undefined &&
-          was > HOLD_M - STOP_M &&
-          r.ahead_m <= HOLD_M - STOP_M &&
-          n.v > 1
-        )
+        if (!r || r.right_m < -IN_LANE_M || r.right_m > SIDE_M || r.behind_m > 90) continue;
+        const id = `${key}:${n.id}`;
+        if (!seen.has(id)) seen.set(id, canStopFor(n.v, r.ahead_m));
+        if (seen.get(id) && r.ahead_m <= HOLD_M - STOP_M && n.v > 1) {
           log.passes.push(`${n.id} past ${key}`);
-        seen.set(`${key}:${n.id}`, r.ahead_m);
+          seen.set(id, false);
+        }
       }
     }
     for (const p of world.crowd.list) {
@@ -184,10 +164,7 @@ test("in a free drive streetcars keep to their track, stop with their doors open
   assert.ok(log.stops.size >= 3, `${log.stops.size} stops in 5 minutes`);
   assert.ok(log.spawned.size >= 4, `${log.spawned.size} streetcars came and went`);
   assert.ok(fleet.streetcars.list.length <= 2 && fleet.streetcars.list.every((c) => c.transit.tram), "two at a time");
-  assert.ok(
-    fleet.buses.list.every((b) => !b.transit.tram),
-    "buses run bus routes only",
-  );
+  assert.ok(fleet.buses.list.every((b) => !b.transit.tram));
   assert.deepEqual([...log.hits], [], "they hit nothing");
 });
 
@@ -195,10 +172,6 @@ test("riders get off and on across the lane beside it, only while its doors are 
   const { log } = free;
   assert.ok(log.off.size >= 2 && log.on.size >= 2, `${log.off.size} off, ${log.on.size} on`);
   assert.deepEqual(log.early, []);
-});
-
-test("traffic owing the stop never gets past its rear doors while they are open", () => {
-  assert.deepEqual(free.log.passes, []);
 });
 
 test("without streetcars, traffic runs exactly as before", () => {
@@ -216,8 +189,9 @@ test("without streetcars, traffic runs exactly as before", () => {
 // the rider at the curb abreast of its rear doors. `back`: the car's front that far short of where it
 // stops; with `still`, nothing starts.
 const challenge = CHALLENGES.find((c) => c.id === "streetcar");
+const challengeMap = strictMap(challenge.map);
 function doors({ back = 40, v = 11, still = false } = {}) {
-  const ctx = setupChallenge(ANNEX, challenge);
+  const ctx = setupChallenge(challengeMap, challenge);
   const { world, fleet, scenario } = ctx;
   if (still) world.challenge = null;
   const tram = fleet.vehicles.find(isStreetcar);
@@ -230,8 +204,31 @@ function doors({ back = 40, v = 11, still = false } = {}) {
   return { ...ctx, tram, rider: world.crowd.list.find((p) => p.id === "challenge_rider") };
 }
 
+test("stoppable traffic waits behind the open doors and passes once they shut", () => {
+  assert.deepEqual(free.log.passes, []);
+  const { world, fleet, tram, scenario } = doors({ back: 70, v: 0, still: true });
+  const ctx = { world, fleet, autopilot: idle };
+  const { edge, lane, s } = scenario.start;
+  const id = queueCar(world.map, fleet, fleet.random, world.map.lane(edge, lane), s + 35, 1, []);
+  const car = fleet.vehicles.find((n) => n.id === id);
+  Object.assign(car, { v: 8, frozen: 0 });
+  assert.ok(doorGap(car, tram) > 35, "ample room to stop from 8 m/s");
+  let waiting = 0;
+  for (let k = 0; k < 60 * 12; k++) {
+    step(ctx);
+    const gap = doorGap(car, tram);
+    assert.ok(doorsOpen(tram) && gap > 2, `front ${gap.toFixed(1)} m from the open doors`);
+    if (gap < 8 && car.v < 0.1) waiting++;
+  }
+  assert.ok(waiting >= 60, "the follower reached the stop and waited at least a second");
+  tram.transit.doors = tram.doors = false;
+  tram.frozen = 1e6;
+  assert.ok(runUntil(ctx, () => doorGap(car, tram) < 0, 8));
+});
+
 test("challenge: a 511 at its stop on Bathurst Street in the lane beside the car, doors open, a rider at the curb", () => {
   const { world, tram, rider, scenario } = doors();
+  assert.equal(world.map.pack.crossings.crossings_version, "2");
   assert.equal(world.map.edges.get(scenario.start.edge).name, "Bathurst Street");
   assert.ok(tram && doorsOpen(tram) && tram.ref === "511" && tram.v === 0, "standing with its doors open");
   assert.ok(scenario.start.lane === world.map.edges.get(scenario.start.edge).lanes - 1, "the car in the curb lane");
@@ -253,24 +250,23 @@ test("the car is told to stop, offered a stop behind the doors, and driving on i
   );
   const candidates = sampleCandidates(snap, world);
   simulateAll(candidates, snap, world);
-  assert.ok(candidates.find((c) => c.id === "stop_for_streetcar")?.eligible, "stop_for_streetcar on offer");
-  const near = doors({ back: 6, v: 5 }),
-    s2 = buildSnapshot(near.world),
-    c2 = sampleCandidates(s2, near.world);
-  simulateAll(c2, s2, near.world);
+  const stop = candidates.find((c) => c.id === "stop_for_streetcar");
+  assert.ok(stop?.eligible, "stop_for_streetcar on offer");
+  const atMark = { ...stop, sim: { ...stop.sim, progress_m: sc.bumper_to_stop_m, end_speed: 0 } };
+  for (const beside of [true, false]) {
+    const state = toJevState({ ...snap, streetcar: { ...sc, beside } }, [atMark], {});
+    const landmark = beside ? "rear doors" : "rear";
+    assert.ok(state.candidates[0].outcome.endsWith(`ends 4 m short of the streetcar's ${landmark} at 0 m/s`));
+  }
+  const { snap: s2, candidates: c2 } = decide(doors({ back: 6, v: 5 }).world);
   const keep = c2.find((c) => c.id === "keep_lane_target");
   assert.ok(keep && keep.reject === "passes_streetcar_doors", `driving on is rejected (${keep?.reject})`);
-  assert.ok(
-    s2.target.v < 6 && s2.target.reasons.includes("streetcar stopped, doors open"),
-    "and the target speed slows the car for it",
-  );
+  assert.ok(s2.target.v < 6 && s2.target.reasons.includes("streetcar stopped, doors open"));
 });
 
 test("decision models and LLMs are told about the streetcar", () => {
   const { world } = doors({ back: 25, v: 9 });
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  const { eligible } = simulateAll(candidates, snap, world);
+  const { snap, candidates, eligible } = decide(world);
   const state = toJevState(snap, candidates, {});
   assert.ok(
     state.streetcar?.doors_open === true &&
@@ -349,59 +345,62 @@ test("the audit: passing its open doors at speed fails to yield, once", () => {
 // The challenge, driven by Rules, with the streetcar's doors open (as authored) or shut.
 function drive({ shut = false } = {}) {
   setWeather("dry");
-  const ctx = setupChallenge(ANNEX, challenge),
+  const ctx = setupChallenge(challengeMap, challenge),
     { world, fleet } = ctx;
   const tram = fleet.vehicles.find(isStreetcar);
+  const { x, y, psi } = tram;
+  const along = (v) => (v.x - x) * Math.cos(psi) + (v.y - y) * Math.sin(psi);
   if (shut) {
     Object.assign(tram.transit, { doors: false, phase: "drive" });
     tram.doors = false;
     tram.frozen = 1e6;
   }
   let stoppedAt = null,
-    minAhead = Infinity,
+    minGap = Infinity,
     crossed = false,
-    boarded = false,
-    passed = false,
+    boardedAt,
+    closedAt,
+    departed = false,
     moving = false,
     speedAtTrigger = null;
-  for (let k = 0; k < 60 * 60 && !passed && ctx.autopilot.enabled; k++) {
+  for (let k = 0; k < 60 * 60 && ctx.autopilot.enabled; k++) {
     step(ctx);
-    const r = streetcarRelation(world.ego, tram);
     if (world.ego.v > 1) moving = true;
     if (world.challenge.triggered && speedAtTrigger === null) speedAtTrigger = world.ego.v;
-    if (r && doorsOpen(tram)) {
-      minAhead = Math.min(minAhead, r.ahead_m);
-      if (moving && Math.abs(world.ego.v) < 0.1 && stoppedAt === null) stoppedAt = r.ahead_m;
+    if (doorsOpen(tram)) {
+      const gap = doorGap(world.ego, tram);
+      minGap = Math.min(minGap, gap);
+      if (moving && Math.abs(world.ego.v) < 0.1 && stoppedAt === null) stoppedAt = gap;
+    } else {
+      closedAt ??= world.t;
+      if (tram.v > 0.5 && along(tram) > 1) departed = true;
     }
     const rider = world.crowd.list.find((p) => p.id === "challenge_rider");
     if (rider?.crossing) crossed = true;
-    if (world.challenge.triggered && !rider) boarded = true;
-    if (!r || r.ahead_m < -STREETCAR.length || world.violations.collisions) passed = true;
+    if (world.challenge.triggered && !rider) boardedAt ??= world.t;
+    if (world.violations.collisions || (departed && along(world.ego) > front(tram))) break;
   }
-  return { world, tram, stoppedAt, minAhead, crossed, boarded, passed, speedAtTrigger };
+  const pastStop = along(world.ego) > front(tram);
+  const hit = world.events.find((e) => e.type === "collision")?.with;
+  return { world, stoppedAt, minGap, crossed, boardedAt, closedAt, departed, pastStop, hit, speedAtTrigger };
 }
 
 test("Rules stops behind the open doors, never within 2 m of them, lets the rider cross, and goes on once they shut", () => {
-  const { world, tram, stoppedAt, minAhead, crossed, boarded, passed } = drive();
-  assert.ok(
-    stoppedAt !== null && stoppedAt > HOLD_M - STOP_M && stoppedAt < 2.5,
-    `stopped ${(stoppedAt + STOP_M)?.toFixed(1)} m behind the doors`,
-  );
-  assert.ok(
-    minAhead > HOLD_M - STOP_M,
-    `and never within 2 m of them while they were open (${(minAhead + STOP_M).toFixed(1)} m)`,
-  );
-  assert.ok(crossed && boarded, "the rider crossed in front of the car and got on");
-  assert.ok((!doorsOpen(tram) && tram.v > 0.5) || passed, "the streetcar moved off");
-  assert.ok(passed, "then the car went on past it");
-  assert.equal(world.violations.failed_to_yield, 0);
-  assert.equal(world.violations.collisions, 0);
+  const { world, stoppedAt, minGap, crossed, boardedAt, closedAt, departed, pastStop } = drive();
+  assert.ok(stoppedAt > 2 && stoppedAt < STOP_M + 2.5, `stopped ${stoppedAt?.toFixed(1)} m behind the doors`);
+  assert.ok(minGap > 2, `never within 2 m of them while they were open (${minGap.toFixed(1)} m)`);
+  assert.ok(crossed && boardedAt > 0, "the rider crossed in front of the car and got on");
+  assert.ok(Math.abs(closedAt - boardedAt - 4) < 2 / 60, "the doors stayed open four more seconds");
+  assert.ok(departed, "the streetcar moved off with its doors shut");
+  assert.ok(pastStop, "the car drove beyond the front of the original stop");
+  assertFields(world.violations, { failed_to_yield: 0, collisions: 0 });
 });
 
 test("with the doors shut, Rules comes by at the limit and the rider who steps out is hit", () => {
-  const { world, speedAtTrigger } = drive({ shut: true });
+  const { world, speedAtTrigger, hit } = drive({ shut: true });
   assert.ok(speedAtTrigger > 10, `at ${(speedAtTrigger * 3.6).toFixed(0)} km/h when they step out`);
-  assert.ok(world.violations.collisions >= 1, "the rule is what keeps them safe");
+  assert.equal(world.violations.collisions, 1);
+  assert.equal(hit, "challenge_rider");
 });
 
 test("a collision with a streetcar's front section is found, 25 m from its reference point", () => {
@@ -420,7 +419,7 @@ test("a collision with a streetcar's front section is found, 25 m from its refer
 });
 
 test("a checkpoint and restore brings back the streetcar's riders", () => {
-  const ctx = setupChallenge(ANNEX, challenge);
+  const ctx = setupChallenge(challengeMap, challenge);
   const recorder = new DriveRecorder();
   recorder.record({ world: ctx.world, fleet: ctx.fleet, autopilot: ctx.autopilot, drive: {}, clock: {} }, true);
   const before = ctx.world.crowd.list.map((p) => p.id),
@@ -440,10 +439,7 @@ test("a checkpoint and restore brings back the streetcar's riders", () => {
     before,
   );
   assert.ok(doorsOpen(target.fleet.vehicles.find((v) => v.id === tram)), "the streetcar, doors open");
-  assert.ok(
-    target.fleet.streetcars.list.some((v) => v.id === tram),
-    "and the fleet's list of them",
-  );
+  assert.ok(target.fleet.streetcars.list.some((v) => v.id === tram));
 });
 
 test("a streetcar keeps to its track: no easing round what stands at the kerb, no pulling over", () => {
@@ -453,5 +449,4 @@ test("a streetcar keeps to its track: no easing round what stands at the kerb, n
   assert.equal(descriptor?.onTrack, true, "never pulls over for an emergency vehicle");
 });
 
-console.log(`${checks} streetcar checks passed`);
 process.exit(0);

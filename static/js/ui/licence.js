@@ -1,15 +1,7 @@
 // Your licence on screen (lab/licence.js): the plate you have earned, what earns the next one, and a ring for
 // each skill that fills as clean drives show it. The drive report draws it small, the Practice tab large.
-import { h } from "../common.js";
+import { h, svgNode as svg } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
-
-const NS = "http://www.w3.org/2000/svg";
-const svg = (tag, attrs, ...children) => {
-  const node = document.createElementNS(NS, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  node.append(...children);
-  return node;
-};
 
 // The plate a new driver carries: a red L, a green N, and a tick on blue for a full licence. Drawn artwork, as
 // the road signs are, so it keeps its own colours in every theme.
@@ -84,8 +76,7 @@ function skillRing(skill, moved) {
   );
 }
 
-// `moved` are the ids of the skills the drive just finished added to; `heading` the heading's level;
-// `children` what the page puts beside the words (the Practice tab's button for the next drive).
+// `moved` lists the ids of skills improved on this drive. `heading` sets the heading level.
 export function licencePanel(model, { moved = [], heading = "h2", large = false } = {}, ...children) {
   return h(
     "section",

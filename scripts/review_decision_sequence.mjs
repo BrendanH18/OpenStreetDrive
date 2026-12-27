@@ -30,6 +30,17 @@ const latest = (items, t) => items[replayIndex(items, t)] ?? null;
 function elapsedReplay(replay) {
   const start = replay?.frames?.[0]?.t;
   if (!Number.isFinite(start) || start <= 0) return replay;
+  // Rounding and clamping can hide reversals in the original times used by replayIndex.
+  for (const [items, kind] of [
+    [replay.choices, "decision"],
+    [replay.events, "event"],
+  ]) {
+    if (
+      !Array.isArray(items) ||
+      items.some((item, i) => !Number.isFinite(item?.t) || item.t < 0 || (i > 0 && item.t < items[i - 1].t))
+    )
+      throw new Error(`Replay data is incomplete or invalid (${kind} times)`);
+  }
   const shift = (items, earliest = -Infinity) =>
     Array.isArray(items)
       ? items.map((item) =>

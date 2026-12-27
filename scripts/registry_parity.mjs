@@ -12,6 +12,7 @@ import {
   loopbackPort,
   parseOptions,
   readJson,
+  showHelp,
   wholeNumber,
   writeArtifact,
 } from "./cli_tools.mjs";
@@ -27,11 +28,35 @@ const USAGE = `Usage: registry_parity.mjs bench DIR PRESET [MAP [WEATHER]] [--ho
 --strict includes timings and provenance in the comparison.
 Captures use the current source tree. Benchmarks call the loopback server (PORT or 8331).`;
 
+// Extra captures have no prescribed shape. The five baselines need actual evidence on both sides.
+function checkRequired(file, value) {
+  const name = basename(file);
+  if (!REQUIRED.includes(name)) return;
+  const text = (s) => typeof s === "string" && s.trim().length > 0;
+  const rows = (list, valid) => Array.isArray(list) && list.length > 0 && list.every(valid);
+  if (name === "system-prompt.json") {
+    if (!text(value.guarded) || !text(value.open)) throw new Error(`${file}: expected both guarded and open prompts`);
+  } else if (name.startsWith("arena-")) {
+    const validDrive = (drive) =>
+      text(drive?.challenge) &&
+      typeof drive.pass === "boolean" &&
+      Array.isArray(drive.events) &&
+      rows(drive.decisions_trace, (decision) => Number.isFinite(decision?.at_s));
+    if (!rows(value, validDrive)) throw new Error(`${file}: expected Arena results with decision traces and events`);
+  } else if (
+    !text(value.config?.map) ||
+    !rows(value.results, (result) => text(result?.id) && typeof result.pass === "boolean") ||
+    value.summary?.scenarios !== value.results.length
+  )
+    throw new Error(`${file}: expected a benchmark config, summary and scenario results`);
+}
+
 function read(file, strict) {
   const result = readJson(file, {
     reviver: strict ? undefined : (key, value) => (TIMINGS.has(key) ? undefined : value),
   });
   if (!result || typeof result !== "object") throw new Error(`${file}: expected a capture object or array`);
+  checkRequired(file, result);
   if (!strict && result.manifest?.suite?.kind === "bench") {
     delete result.name;
     delete result.saved_at;
@@ -187,10 +212,7 @@ function compare(before, after, args) {
 
 async function main(argv) {
   const [mode, ...rest] = argv;
-  if (mode === "--help" || mode === "-h") {
-    console.log(USAGE);
-    return 0;
-  }
+  if (mode === "--help" || mode === "-h") return showHelp(USAGE);
   if (!["compare", "bench", "arena", "prompt"].includes(mode)) throw new Error(USAGE);
   const positionals = [];
   while (rest[0] && !rest[0].startsWith("-")) positionals.push(rest.shift());
@@ -202,10 +224,7 @@ async function main(argv) {
     prompt: [],
   };
   const { help, args } = parseOptions(rest, names[mode], mode === "compare" ? ["strict"] : []);
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   const min = mode === "prompt" ? 0 : 1;
   const max = mode === "bench" ? 3 : min;
   if (!dir || targets.length < min || targets.length > max) throw new Error(USAGE);

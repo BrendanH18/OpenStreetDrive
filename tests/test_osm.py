@@ -4,10 +4,11 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlparse
 
-from helpers import grid_pack, synthetic_osm
+from helpers import grid_pack, osm_from_ways, synthetic_osm, synthetic_pack, temp_dir
 
 from jev import geometry as g
 from jev.osm import fetch
+from jev.osm.audit import audited_map_data
 from jev.osm.buildings import extract_buildings
 from jev.osm.graph import (
     PARKING_LANE_M,
@@ -19,9 +20,17 @@ from jev.osm.graph import (
     parse_maxspeed,
     way_direction,
 )
-from jev.osm.pack import pack_from_osm
+from jev.osm.pack import build_pack, pack_from_osm
 from jev.osm.parse import OsmData, parse_xml
 from jev.osm.project import Projection
+
+
+def audited_pack(test, osm, bbox):
+    maps = temp_dir(test)
+    build_pack(bbox, maps, load_osm=lambda: osm)
+    audit, data = audited_map_data("fixture", bbox, maps, include_layers=set())
+    test.assertTrue(audit.ok, audit.artifacts[0].issues)
+    return data["pack"]
 
 
 class ProjectionTests(unittest.TestCase):
@@ -49,6 +58,20 @@ class TagTests(unittest.TestCase):
         self.assertEqual(lanes_per_direction({"lanes": "3"}, True), (3, 0))
         self.assertEqual(lanes_per_direction({"lanes": "3", "lanes:forward": "2"}, False), (2, 1))
         self.assertEqual(lanes_per_direction({"lanes": "9"}, True), (3, 0))
+
+    def test_reverse_oneway_uses_backward_lanes_then_total(self):
+        tags = {"highway": "residential", "oneway": "-1", "lanes": "2", "lanes:forward": "1"}
+        self.assertEqual(lanes_per_direction(tags, True), (0, 2))
+        self.assertEqual(lanes_per_direction({**tags, "lanes:backward": "9"}, True), (0, 3))
+        osm = OsmData()
+        osm.add_node(1, 0, 0)
+        osm.add_node(2, 0, 0.001)
+        osm.add_way(10, [1, 2], {**tags, "lanes": "3", "lanes:backward": "2"})
+        osm.add_way(11, [1, 2], {"highway": "residential", "oneway": "yes"})
+        graph = build_graph(osm, Projection(0, 0))
+        (edge,) = [e for e in graph.edges.values() if e["osm_way"] == 10]
+        self.assertEqual((edge["from"], edge["to"], edge["lanes"]), ("n2", "n1", 2))
+        self.assertEqual((edge["width"], edge["lane_offsets"]), (6.4, [-1.6, 1.6]))
 
     def test_direction(self):
         self.assertEqual(way_direction({"oneway": "yes"}), "forward")
@@ -136,80 +159,63 @@ class TagTests(unittest.TestCase):
         self.assertTrue(ring_edges)
         self.assertTrue(all(e["lanes"] == 1 and len(e["lane_offsets"]) == 1 for e in ring_edges))
 
-    def test_closed_roundabouts_sharing_a_node_stay_separate(self):
+    def touching_roundabouts(self, *, split):
         osm = OsmData()
-        lat0, lon0, radius = 44.6450, -63.5800, 20.0
-        m_lat, m_lon = 1 / 110574, 1 / (111320 * math.cos(math.radians(lat0)))
-        centres = [(-radius, 0.0), (radius, 0.0)]  # east point of the first is the west point of the second
-        ids = [[], []]
-        for r, (ox, oy) in enumerate(centres):
-            for k in range(16):
-                a = 2 * math.pi * k / 16 + (math.pi if r else 0.0)
-                node = 1 if k == 0 else 100 * (r + 1) + k
-                if node not in osm.nodes:
-                    osm.add_node(
-                        node, lat0 + (oy + radius * math.sin(a)) * m_lat, lon0 + (ox + radius * math.cos(a)) * m_lon
-                    )
-                ids[r].append(node)
+        bbox = (-63.5810, 44.6440, -63.5790, 44.6460)
+        proj = Projection.for_bbox(bbox)
+        radius, count = 20.0, 12 if split else 16
+        centres = (-radius, radius)  # east point of the first is the west point of the second
         ring = {"highway": "tertiary", "junction": "roundabout"}
-        osm.add_way(20, ids[0] + ids[0][:1], ring)
-        osm.add_way(21, ids[1] + ids[1][:1], ring)
-        proj = Projection.for_bbox((-63.5810, 44.6440, -63.5790, 44.6460))
-        graph = build_graph(osm, proj)
-        self.assertEqual(len(graph.roundabouts), 2)
-        for (ox, oy), rb in zip(sorted(centres), sorted(graph.roundabouts, key=lambda rb: rb["x"])):
-            cx, cy = proj.to_xy(lat0 + oy * m_lat, lon0 + ox * m_lon)
-            self.assertLess(math.hypot(rb["x"] - cx, rb["y"] - cy), 0.5)
+        osm.add_node(1, *proj.to_latlon(0, 0))
+        for r, cx in enumerate(centres):
+            ids = [1]
+            for k in range(1, count):
+                a = math.tau * k / count + r * math.pi
+                node = 100 * (r + 1) + k
+                osm.add_node(node, *proj.to_latlon(cx + radius * math.cos(a), radius * math.sin(a)))
+                ids.append(node)
+            ids.append(1)
+            if split:
+                for piece, start in enumerate((0, 4, 8)):
+                    osm.add_way(30 + 10 * r + piece, ids[start : start + 5], ring)
+            else:
+                osm.add_way(20 + r, ids, ring)
+        if not split:
+            osm.add_node(2, *proj.to_latlon(0, 40))
+            osm.add_way(22, [1, 2], {"highway": "residential"})
+        pack = audited_pack(self, osm, bbox)
+        self.assertEqual(len(pack["roundabouts"]), 2)
+        for cx, rb in zip(centres, sorted(pack["roundabouts"], key=lambda rb: rb["x"])):
+            self.assertLess(math.hypot(rb["x"] - cx, rb["y"]), 0.5)
             self.assertAlmostEqual(rb["lane_r"], radius, delta=0.5)
+        return pack
+
+    def test_closed_roundabouts_sharing_a_node_stay_separate(self):
+        pack = self.touching_roundabouts(split=False)
+        self.assertEqual([len(rb["edges"]) for rb in pack["roundabouts"]], [2, 2])
+        self.assertCountEqual([rb["vertices"] for rb in pack["roundabouts"]], [["n1", "n108"], ["n1", "n208"]])
+        self.assertTrue(all(e["from"] != e["to"] for e in pack["edges"]))
+        self.assertEqual([e["id"] for e in pack["edges"] if "ring" not in e], ["e2", "e3"])
 
     def test_split_roundabouts_sharing_a_node_stay_separate(self):
-        # Each ring is drawn in three pieces and the two share one node: the pieces of each ring
-        # must still be fitted together, not as one circle through both or six separate arcs.
-        osm = OsmData()
-        lat0, lon0, radius = 44.6450, -63.5800, 20.0
-        m_lat, m_lon = 1 / 110574, 1 / (111320 * math.cos(math.radians(lat0)))
-        centres = [(-radius, 0.0), (radius, 0.0)]
-        ring = {"highway": "tertiary", "junction": "roundabout"}
-        for r, (ox, oy) in enumerate(centres):
-            ids = []
-            for k in range(12):
-                a = 2 * math.pi * k / 12 + (math.pi if r else 0.0)
-                node = 1 if k == 0 else 100 * (r + 1) + k
-                if node not in osm.nodes:
-                    osm.add_node(
-                        node, lat0 + (oy + radius * math.sin(a)) * m_lat, lon0 + (ox + radius * math.cos(a)) * m_lon
-                    )
-                ids.append(node)
-            ids.append(ids[0])
-            for piece, (i, j) in enumerate(((0, 4), (4, 8), (8, 12))):
-                osm.add_way(30 + 10 * r + piece, ids[i : j + 1], ring)
-        proj = Projection.for_bbox((-63.5810, 44.6440, -63.5790, 44.6460))
-        graph = build_graph(osm, proj)
-        self.assertEqual(len(graph.roundabouts), 2)
-        for (ox, oy), rb in zip(sorted(centres), sorted(graph.roundabouts, key=lambda rb: rb["x"])):
-            cx, cy = proj.to_xy(lat0 + oy * m_lat, lon0 + ox * m_lon)
-            self.assertLess(math.hypot(rb["x"] - cx, rb["y"] - cy), 0.5)
-            self.assertAlmostEqual(rb["lane_r"], radius, delta=0.5)
-            self.assertEqual(len({graph.edges[eid]["ring_center"] for eid in rb["edges"]}), 1)
+        pack = self.touching_roundabouts(split=True)
+        edges = {e["id"]: e for e in pack["edges"]}
+        for rb in pack["roundabouts"]:
+            self.assertEqual(len(rb["edges"]), 3)
+            self.assertEqual({edges[eid]["ring"] for eid in rb["edges"]}, {rb["id"]})
 
     def test_raised_skywalks_are_not_ground_footprints(self):
-        osm = OsmData()
-        square = [(44.6450, -63.5800), (44.6450, -63.5795), (44.6455, -63.5795), (44.6455, -63.5800)]
-        for way_id, tags in enumerate(
-            (
-                {"building": "yes"},
-                {"building": "yes", "building:min_level": "2", "layer": "2"},
-                {"building": "bridge", "min_height": "6.5"},
-                {"building": "yes", "min_height": "0"},
-            )
+        proj = Projection(44.6450, -63.5800)
+        square = [(0, 0), (20, 0), (20, 20), (0, 20), (0, 0)]
+        for tags, expected in (
+            ({"building": "yes"}, 1),
+            ({"building": "yes", "building:min_level": "2", "layer": "2"}, 0),
+            ({"building": "bridge", "min_height": "6.5"}, 0),
+            ({"building": "yes", "min_height": "0"}, 1),
         ):
-            ids = []
-            for k, (lat, lon) in enumerate(square):
-                osm.add_node(way_id * 10 + k, lat, lon)
-                ids.append(way_id * 10 + k)
-            osm.add_way(way_id, ids + ids[:1], tags)
-        proj = Projection.for_bbox((-63.5810, 44.6440, -63.5790, 44.6460))
-        self.assertEqual(len(extract_buildings(osm, proj)), 2)
+            with self.subTest(tags=tags):
+                osm = osm_from_ways(proj, [(square, tags)], share_closing_node=True)
+                self.assertEqual(len(extract_buildings(osm, proj)), expected)
 
 
 class GraphTests(unittest.TestCase):
@@ -252,8 +258,6 @@ class GraphTests(unittest.TestCase):
             mid_c = g.point_at(e["pts"], e["length"] / 2)
             mid_l = g.point_at(e["lane_pts"][0], e["length"] / 2)
             # cross product of heading and (lane - center) must be negative (to the right)
-            import math
-
             cross = math.cos(h) * (mid_l[1] - mid_c[1]) - math.sin(h) * (mid_l[0] - mid_c[0])
             self.assertLess(cross, 0, e["name"])
             self.assertAlmostEqual(g.dist(mid_c, mid_l), e["lane_width"] / 2, places=3)
@@ -267,6 +271,29 @@ class GraphTests(unittest.TestCase):
 
 
 class ControlsTests(unittest.TestCase):
+    def test_control_lines_stay_on_sub_metre_approaches(self):
+        # Three short streets lead to one signal. Outbound they have a junction stop,
+        # an interior stop and a yield at the entrance to a roundabout.
+        bbox = (-0.01, -0.01, 0.01, 0.01)
+        proj = Projection.for_bbox(bbox)
+        osm = OsmData()
+        osm.add_node(1, *proj.to_latlon(0, 0), {"highway": "traffic_signals"})
+        osm.add_node(2, *proj.to_latlon(-0.75, 0), {"highway": "stop"})
+        osm.add_node(3, *proj.to_latlon(0, 0.4), {"highway": "stop", "direction": "forward"})
+        osm.add_node(4, *proj.to_latlon(0, 0.75))
+        for nid, xy in enumerate(((0.75, 0), (10.75, -10), (20.75, 0), (10.75, 10)), start=5):
+            osm.add_node(nid, *proj.to_latlon(*xy))
+        for wid, ids in enumerate(([1, 2], [1, 3, 4], [1, 5]), start=10):
+            osm.add_way(wid, ids, {"highway": "residential"})
+        osm.add_way(13, [5, 6, 7, 8, 5], {"highway": "tertiary", "junction": "roundabout"})
+        pack = audited_pack(self, osm, bbox)
+        approaches = pack["intersections"][0]["approaches"]
+        self.assertEqual((len(approaches), len(pack["stops"]), len(pack["yields"])), (3, 2, 1))
+        edges = {e["id"]: e for e in pack["edges"]}
+        for record in approaches + pack["stops"] + pack["yields"]:
+            edge = edges[record["edge"]]
+            self.assertEqual((edge["length"], edge["control"]["s_line"], record["s_line"]), (0.75, 0.75, 0.75))
+
     def test_signals_and_stops_attached(self):
         pack = grid_pack()
         self.assertEqual(len(pack["intersections"]), 4)  # the 2x2 central vertices
@@ -285,8 +312,8 @@ class ControlsTests(unittest.TestCase):
             self.assertGreater(e["control"]["s_line"], 0)
 
     def test_directional_stop_from_xml(self):
-        # a T: horizontal way through nodes 1-2-3, vertical 2-4; stop node 5 sits 8 m west of 2 on the
-        # horizontal way with direction=forward, so only the eastbound edge gets it
+        # At this four-way junction, stop node 5 sits 8 m west of node 2.
+        # Only the eastbound edge gets the stop because way 10 runs east and direction=forward.
         xml = """<?xml version="1.0"?><osm>
         <node id="1" lat="49.0" lon="-123.001"/>
         <node id="5" lat="49.0" lon="-123.00011"><tag k="highway" v="stop"/><tag k="direction" v="forward"/></node>
@@ -335,16 +362,15 @@ class ControlsTests(unittest.TestCase):
 
 class PackTests(unittest.TestCase):
     def test_pack_serializes_and_is_small(self):
-        pack = grid_pack()
+        pack = synthetic_pack(spacing=120.246)
         text = json.dumps(pack)
         self.assertLess(len(text), 1_000_000)
-        self.assertEqual(pack["pack_version"], "6")
+        self.assertEqual(pack["pack_version"], "7")
         self.assertTrue(pack["synthetic"])
         self.assertGreater(len(pack["buildings"]), 10)
         self.assertEqual(len(pack["lanes"]), sum(e["lanes"] for e in pack["edges"]))
-        for e in pack["edges"]:
-            for x, y in e["pts"]:
-                self.assertEqual(round(x, 2), x)
+        axis = (-180.37, -60.12, 60.12, 180.37)
+        self.assertEqual({(x, y) for e in pack["edges"] for x, y in e["pts"]}, {(x, y) for x in axis for y in axis})
 
     def test_fetch_uses_cache_and_falls_back(self):
         import tempfile

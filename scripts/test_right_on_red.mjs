@@ -1,27 +1,18 @@
-// Right turns on red: legal across Canada after a full stop, except on the island of Montréal. On
-// a four-way signalled junction of two-way streets, the car turning right at a red light stops at
-// the line, then turns once nothing it must yield to is in the way: traffic from the left on its
-// green, anything crossing the junction, a pedestrian crossing or about to, or a view to the left too
-// short to know. Also what models are told, the audit, traffic cars doing the same, and the
-// challenge.
-// node --experimental-default-type=module scripts/test_right_on_red.mjs
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const fs = await import("node:fs");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { bareMap, fixtureMap, names } from "./drive_lab_maps.mjs";
+import { resample, right, signalPack, signalRoutes } from "./junction_fixtures.mjs";
+import { approachingCar, driveThrough, redTurn } from "./junction_drives.mjs";
+import { pedestrian, trackEntry } from "./red_turn_fixtures.mjs";
 const { MapData, joinLanes, cumulative, pointAt, rightOnRedAllowed } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
+const { BUS, CAR, Vehicle } = await import("../static/js/sim/vehicle.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
-const { phaseOf, pedPhase, StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { Pedestrian } = await import("../static/js/sim/pedestrians.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { phaseOf } = await import("../static/js/sim/signals.js");
+const { decide, driveConstantTraffic } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { evaluateChallenge } = await import("../static/js/lab/evaluation.js");
@@ -34,147 +25,20 @@ const ARM = 150,
   LINE = ARM - 8,
   HALF = 1.6;
 const FRONT = CAR.length - CAR.rearOverhang;
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
-const names = { w: "West Street", e: "West Street", n: "North Street", s: "North Street" };
-const groups = { w: "A", e: "A", n: "B", s: "B" };
-// (`arms` sets the angle of each arm, degrees counter-clockwise from east; `buildings` are footprints)
-function junction({ arms = { w: 180, e: 0, n: 90, s: -90 }, buildings = [] } = {}) {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [];
-  for (const [arm, deg] of Object.entries(arms))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const [id, from, to, control, arm] of Object.keys(arms).flatMap((arm) => [
-    [`${arm}_in`, arm, "c", true, arm],
-    [`${arm}_out`, "c", arm, false, arm],
-  ])) {
-    const pts = [ends[from], ends[to]],
-      [rx, ry] = right(...pts);
-    edges.push({
-      id,
-      from,
-      to,
-      pts,
-      length: ARM,
-      lanes: 1,
-      lane_width: 3.2,
-      lane_offsets: [HALF],
-      asphalt: [-3.2, 3.2],
-      parking: [0, 0],
-      cls: "secondary",
-      limit: 13.9,
-      oneway: false,
-      name: names[arm],
-      ...(control ? { control: { type: "signal", id: "sig", s_line: LINE, group: groups[arm] } } : {}),
-    });
-    lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
-  }
-  const map = new MapData(
-    {
-      bbox: [0, 0, 1, 1],
-      extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-      edges,
-      lanes,
-      nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-      intersections: [
-        {
-          id: "sig",
-          x: 0,
-          y: 0,
-          offset_s: 0,
-          vertices: ["c"],
-          approaches: Object.entries(arms).map(([a, deg]) => ({
-            edge: `${a}_in`,
-            group: groups[a],
-            s_line: LINE,
-            heading_deg: deg > 0 ? deg - 180 : deg + 180,
-          })),
-        },
-      ],
-      stops: [],
-      buildings,
-    },
-    { clearBuildings: false }, // (a building at the curb hides a street on purpose)
-  );
-  const routeData = (exit, dir) => {
-    const polyline = resample(joinLanes(map.lane("w_in", 0).pts, map.lane(exit, 0).pts));
-    return {
-      id: `to_${exit}`,
-      polyline,
-      edges: ["w_in", exit],
-      turns: dir ? [{ at_m: ARM, dir, street: names[exit[0]] }] : [],
-      start_s: 0,
-      goal_s: 120,
-    };
-  };
-  return { map, routeData };
-}
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
+function junction({ arms, buildings = [] } = {}) {
+  const pack = signalPack(ARM, LINE, { arms, headings: true });
+  // A building at the curb hides a street on purpose.
+  const map = new MapData({ ...pack, buildings }, { clearBuildings: false });
+  return { map, routeData: signalRoutes(map, ARM) };
 }
 const { map, routeData } = junction();
 const RIGHT = routeData("s_out", "right"),
   STRAIGHT = routeData("e_out", null),
   LEFT = routeData("n_out", "left");
-const plan = map.intersections.get("sig").plan;
-// red for the car (group A), green for the street from the left (group B), walk for people crossing
-// the car's street beside it; and a red with that walk already over
-const RED = plan.B.start + 1,
-  LATE_RED = plan.B.start + 12;
-assert.equal(phaseOf(map.intersections.get("sig"), RED).A, "red");
-assert.equal(phaseOf(map.intersections.get("sig"), RED).B, "green");
-assert.equal(phaseOf(map.intersections.get("sig"), LATE_RED).A, "red");
-assert.notEqual(pedPhase(map.intersections.get("sig"), "B", LATE_RED + 4), "walk");
-
-function car(id, x, y, psi, v = 0, extra = {}) {
-  const n = new Vehicle(x, y, psi, v);
-  return Object.assign(n, { id }, extra);
-}
+const AT_LINE = -8 - 0.8 - FRONT; // rear axle with the front bumper 0.8 m short of the line
+const { car, setup, passesLine, LATE_RED } = redTurn(map, RIGHT, AT_LINE, HALF);
 // from the left: southbound on North Street, `y` m north of the centre
 const fromLeft = (y, v = 11, extra = {}) => car("cross", -HALF, y, -Math.PI / 2, v, extra);
-const AT_LINE = -8 - 0.8 - FRONT; // rear axle with the front bumper 0.8 m short of the line
-function setup({
-  x = AT_LINE,
-  v = 0,
-  npcs = [],
-  route = RIGHT,
-  weather = "dry",
-  t = RED,
-  on = map,
-  stopped = false,
-} = {}) {
-  setWeather(weather);
-  const world = new World(on, { parked: 0, pedestrians: 0, weather });
-  world.t = t;
-  Object.assign(world.ego, { x, y: -HALF, psi: 0, v });
-  world.route = route ? new Route(route, on) : null;
-  world.destination = world.route ? world.route.endPoint() : null;
-  world.npcs = npcs;
-  world._road = world.roadInfo();
-  if (stopped) for (let i = 0; i < 30; i++) world.audit(1 / 30, world.roadInfo());
-  world._road = world.roadInfo();
-  return world;
-}
-function decide(world) {
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  return { snap, candidates, ...simulateAll(candidates, snap, world) };
-}
-const passesLine = (r) =>
-  r.eligible.some(
-    (c) => c.sim.progress_m + r.snap.ego.front_m + r.snap.routeProj.s > r.snap.intersection.s_line_route + 1,
-  );
 
 {
   assert.equal(rightOnRedAllowed([-73.59, 45.516, -73.574, 45.528]), false, "Le Plateau, on the island of Montréal");
@@ -185,15 +49,8 @@ const passesLine = (r) =>
     [-123.17, 49.26, -123.15, 49.27],
   ])
     assert.equal(rightOnRedAllowed(bbox), true, String(bbox));
-  const packs = fs.readdirSync(new URL("../data/maps/", import.meta.url)).filter((f) => f.endsWith(".pack.json"));
-  const banned = packs
-    .map((f) => new MapData(JSON.parse(fs.readFileSync(new URL(`../data/maps/${f}`, import.meta.url)))))
-    .filter((m) => !m.rightOnRed)
-    .map((m) => m.pack.name);
-  assert.deepEqual(banned, ["bb9df59633e0"], "of the bundled maps, only Montréal bans it");
-  console.log(
-    "✓ right turns on red are allowed everywhere but the island of Montréal (Québec City, Longueuil and Laval allow them)",
-  );
+  const banned = Object.values(names).filter((key) => !bareMap(key).rightOnRed);
+  assert.deepEqual(banned, [names.montreal], "of the bundled maps, only Montréal bans it");
 }
 
 {
@@ -203,8 +60,7 @@ const passesLine = (r) =>
   const coming = decide(setup({ x: -40, v: 8 }));
   const r = coming.snap.intersection.right_on_red;
   assert.ok(r, "a right turn at a red light");
-  assert.equal(r.stop_completed, false);
-  assert.equal(r.go, false);
+  assertFields(r, { stop_completed: false, go: false });
   assert.ok(coming.snap.target.reasons.includes("red light"));
   assert.ok(!passesLine(coming), "no manoeuvre crosses the line before the stop");
   // stopped at the line, nothing coming: it may turn
@@ -220,7 +76,6 @@ const passesLine = (r) =>
   const choice = new RulesBrain().decideSync(ready.snap, ready.eligible);
   assert.equal(choice.motion, "drive");
   assert.notEqual(choice.candidateId, "stop_at_line");
-  console.log("✓ at a red light the car stops at the line first; then, with nothing coming, Rules turns right on red");
 }
 
 {
@@ -238,7 +93,6 @@ const passesLine = (r) =>
   assert.equal(held.snap.intersection.right_on_red, null, "where it is not allowed");
   assert.ok(!passesLine(held));
   assert.equal(new RulesBrain().decideSync(held.snap, held.eligible).motion, "stop");
-  console.log("✓ no right on red going straight, turning left, on a green, or where the map does not allow it");
 }
 
 {
@@ -312,36 +166,6 @@ const passesLine = (r) =>
   const night = setup({ stopped: true });
   night.visibility.setNight(1);
   assert.equal(decide(night).snap.intersection.right_on_red.wait_for?.kind, "view", "nor in the dark");
-  console.log(
-    "✓ it waits for a car from the left, a car in the junction and a short view; not for a braking car, one going away or one already through",
-  );
-}
-
-// A pedestrian at the curb on the car's side of the junction, about to cross West Street in front of
-// it (with the green for North Street), or one already on that crosswalk.
-function pedestrian(world, { crossing = false } = {}) {
-  const info = world.crowd.legsAt.get("c"),
-    leg = info.list.find((l) => l.st.edge.id.startsWith("w"));
-  const side = leg.ends[1][1] < 0 ? 1 : -1,
-    from = leg.ends[side],
-    to = leg.ends[-side];
-  const cross = { node: "c", leg, from, to };
-  const at = crossing ? [from[0] + (to[0] - from[0]) * 0.3, from[1] + (to[1] - from[1]) * 0.3] : from;
-  const ped = new Pedestrian({
-    id: "ped",
-    x: at[0],
-    y: at[1],
-    psi: Math.PI / 2,
-    v: crossing ? 1.3 : 0,
-    speed: 1.3,
-    path: [{ p: to, cross }],
-    crossing: crossing ? cross : null,
-    waiting: 0,
-    phase: 0,
-    look: 1,
-  });
-  world.crowd.list.push(ped);
-  return ped;
 }
 
 {
@@ -361,9 +185,6 @@ function pedestrian(world, { crossing = false } = {}) {
   const o = decide(on).snap;
   assert.equal(o.intersection.right_on_red.wait_for?.kind, "pedestrian", "someone already on the crosswalk");
   assert.ok(o.pedestrian, "and the car stops for them as for any crossing");
-  console.log(
-    "✓ it waits for a pedestrian on the crosswalk ahead, or at the curb with the walk signal on or coming on",
-  );
 }
 
 {
@@ -401,65 +222,39 @@ function pedestrian(world, { crossing = false } = {}) {
     ),
     situationClauses(plain.snap).join(" | "),
   );
-  console.log(
-    "✓ models get the turn, whether the stop is made and the way clear, what to wait for, and a situation line",
-  );
 }
 
-// Move the car along `path` from where it is at a steady speed, with traffic moving along its
-// planned lanes (or straight on), and audit every tick.
-function driveThrough(world, path, { speed = 5, seconds = 5 } = {}) {
-  const dt = 1 / 30;
-  let s = path.project(world.ego.x, world.ego.y).s;
-  const events = [];
-  for (let i = 0; i < seconds / dt; i++) {
-    s += speed * dt;
-    const [x, y] = path.pointAt(s);
-    Object.assign(world.ego, { x, y, psi: path.headingAt(s), v: speed });
-    for (const n of world.npcs) {
-      if (n.path) {
-        n.path.s += n.v * dt;
-        n.path.extend();
-        const [px, py] = n.path.pointAt(n.path.s);
-        Object.assign(n, { x: px, y: py, psi: n.path.headingAt(n.path.s) });
-      } else {
-        n.x += Math.cos(n.psi) * n.v * dt;
-        n.y += Math.sin(n.psi) * n.v * dt;
-      }
-    }
-    world.t += dt;
-    world.audit(dt, world.roadInfo());
-    events.push(...world.events.filter((e) => e.type === "red_light" || e.type === "failed_to_yield"));
-  }
-  return events;
-}
 const types = (events) => events.map((e) => e.type + (e.to ? `:${e.to}` : ""));
 
 {
-  const run = ({ route = RIGHT, stopped = true, free = false, on = map, npcs = [], seconds = 5 } = {}) => {
-    const world = setup({ route, stopped, on, npcs }),
+  const run = ({ free = false, legal = false, seconds = 5, ...options } = {}) => {
+    const world = setup({ stopped: true, ...options }),
       path = world.route;
     if (free) world.route = world.destination = null;
-    return { world, events: driveThrough(world, path, { seconds }) };
+    const events = driveThrough(world, path, { seconds: legal ? 1.5 : seconds });
+    if (legal) {
+      const pending = world.lastSignal?.rightOnRed;
+      assert.equal(pending?.turned, false, "crossed the line on red after the stop");
+      assert.ok(world.ego.front[0] > LINE - ARM);
+      assert.equal(world.light("sig", "w_in"), "red");
+      events.push(...driveThrough(world, path, { seconds: 10.5 }));
+      assert.ok(world.lastSignal === null, "out of the junction");
+      assert.equal(pending.turned, true, "judged a right turn on the exit street");
+      assert.equal(world.violations.red_lights_run, 0);
+    }
+    return types(events);
   };
-  assert.deepEqual(types(run().events), [], "stopped, then turned right");
-  // judged a right turn on leaving the junction on the street it turns into
-  const judged = setup({ stopped: true }),
-    judgedPath = judged.route;
-  driveThrough(judged, judgedPath, { seconds: 1.5 });
-  const pending = judged.lastSignal?.rightOnRed;
-  assert.equal(pending?.turned, false, "crossed the line on red after the stop");
-  driveThrough(judged, judgedPath, { seconds: 8 });
-  assert.equal(judged.lastSignal, null, "out of the junction");
-  assert.equal(pending.turned, true, "a 90 deg right turn");
-  assert.deepEqual(types(run({ free: true }).events), [], "the same on a free drive");
-  assert.deepEqual(types(run({ stopped: false }).events), ["red_light"], "a rolling right on red");
-  assert.deepEqual(types(run({ route: STRAIGHT }).events), ["red_light"], "stopped, then straight on");
-  assert.deepEqual(types(run({ route: LEFT }).events), ["red_light"], "stopped, then left");
-  assert.deepEqual(types(run({ route: STRAIGHT, free: true }).events), ["red_light"], "straight on, free drive");
+  assert.deepEqual(run({ legal: true }), [], "stopped, then turned right");
+  assert.deepEqual(run({ legal: true, free: true }), [], "the same on a free drive");
+  assert.deepEqual(run({ stopped: false }), ["red_light"], "a rolling right on red");
+  assert.deepEqual(run({ route: STRAIGHT }), ["red_light"], "stopped, then straight on");
+  assert.deepEqual(run({ route: LEFT }), ["red_light"], "stopped, then left");
+  assert.deepEqual(run({ route: STRAIGHT, free: true }), ["red_light"], "straight on, free drive");
   // a shallow right turn (35 deg) at a skewed junction is still a right turn
   const skew = junction({ arms: { w: 180, e: 0, n: 90, s: -35 } });
   const skewRoute = skew.routeData("s_out", "right");
+  const south = skew.map.intersections.get("sig").approaches.find((a) => a.edge === "s_in");
+  assert.equal(south?.heading_deg, 145, "inbound traffic heads opposite the 35 degree exit");
   assert.equal(new Route(skewRoute, skew.map).controls[0].turn, "right");
   assert.equal(
     decide(setup({ stopped: true, on: skew.map, route: skewRoute })).snap.intersection.right_on_red?.go,
@@ -472,24 +267,20 @@ const types = (events) => events.map((e) => e.type + (e.to ? `:${e.to}` : ""));
   assert.equal(skewWait.go, false);
   assert.equal(skewWait.wait_for?.kind, "vehicle", JSON.stringify(skewWait.wait_for));
   assert.deepEqual(
-    types(run({ on: skew.map, route: skewRoute }).events),
+    run({ on: skew.map, route: skewRoute, legal: true }),
     [],
     "a 35 deg right turn on red after a full stop",
   );
   const shallow = junction({ arms: { w: 180, e: 0, n: 90, s: -25.5 } }),
     shallowRoute = shallow.routeData("s_out", "right");
   assert.equal(new Route(shallowRoute, shallow.map).controls[0].turn, "right");
-  assert.deepEqual(types(run({ on: shallow.map, route: shallowRoute }).events), [], "a 25.5 deg right turn on red");
+  assert.deepEqual(run({ on: shallow.map, route: shallowRoute, legal: true }), [], "a 25.5 deg right turn on red");
   // a sharp right (123 deg, as from Kingsway onto East Broadway, which carries on 57 deg to the
   // left) faces no lane part way round, and the nearest is the far side of East Broadway
   const kink = junction({ arms: { w: 180, e: 0, n: 57, s: -123 } }),
     kinkRoute = kink.routeData("s_out", "right");
   assert.equal(new Route(kinkRoute, kink.map).controls[0].turn, "right");
-  assert.deepEqual(
-    types(run({ on: kink.map, route: kinkRoute, seconds: 12 }).events),
-    [],
-    "a 123 deg right turn on red",
-  );
+  assert.deepEqual(run({ on: kink.map, route: kinkRoute, legal: true }), [], "a 123 deg right turn on red");
   // on a junction wide enough to be 16 m out part way round, beside the far side's lane: not yet judged
   const midTurn = setup({ stopped: true, on: kink.map, route: kinkRoute });
   driveThrough(midTurn, midTurn.route, { seconds: 1.5 });
@@ -507,18 +298,18 @@ const types = (events) => events.map((e) => e.type + (e.to ? `:${e.to}` : ""));
   midTurn.events = [];
   midTurn.auditOncoming();
   assert.deepEqual(types(midTurn.events), [], "part way round a sharp right on red");
-  assert.equal(midTurn.lastSignal?.rightOnRed, kinkPending, "still to be judged");
+  assert.ok(midTurn.lastSignal?.rightOnRed === kinkPending, "still to be judged");
   // a sharp left (135 deg) leaves the junction behind its centre, and still runs the red
   const sharp = junction({ arms: { w: 180, e: 0, n: 135, s: -90 } }),
     sharpRoute = sharp.routeData("n_out", "left");
   assert.equal(new Route(sharpRoute, sharp.map).controls[0].turn, "left");
   assert.deepEqual(
-    types(run({ on: sharp.map, route: sharpRoute, seconds: 12 }).events),
+    run({ on: sharp.map, route: sharpRoute, seconds: 12 }),
     ["red_light"],
     "stopped, then a 135 deg left",
   );
   assert.deepEqual(
-    types(run({ on: sharp.map, route: sharpRoute, seconds: 12, free: true }).events),
+    run({ on: sharp.map, route: sharpRoute, seconds: 12, free: true }),
     ["red_light"],
     "a 135 deg left, free drive",
   );
@@ -537,9 +328,7 @@ const types = (events) => events.map((e) => e.type + (e.to ? `:${e.to}` : ""));
   assert.deepEqual(types(veer.events), ["red_light"], "a swerve toward a shallow right-hand exit, then straight on");
   // Saskatoon: 20th Street West bears right (29 deg) onto 15.8 m of 20th Street East, which then
   // carries on nearly straight; the right turn holds on the street after it
-  const sask = new MapData(
-    JSON.parse(fs.readFileSync(new URL("../data/maps/ca5573a8d934.v6.pack.json", import.meta.url))),
-  );
+  const sask = bareMap("ca5573a8d934.v7.pack.json");
   const bear = new World(sask, { parked: 0, pedestrians: 0 }),
     inter25 = sask.intersections.get("sig25");
   const bearPts = resample(
@@ -708,7 +497,7 @@ const types = (events) => events.map((e) => e.type + (e.to ? `:${e.to}` : ""));
   const montreal = junction();
   montreal.map.rightOnRed = false;
   assert.deepEqual(
-    types(run({ on: montreal.map, route: montreal.routeData("s_out", "right") }).events),
+    run({ on: montreal.map, route: montreal.routeData("s_out", "right") }),
     ["red_light"],
     "where it is not allowed",
   );
@@ -719,8 +508,8 @@ const types = (events) => events.map((e) => e.type + (e.to ? `:${e.to}` : ""));
     n.path.start("n_in", 0, ARM - 26, [["s_out", 0]]);
     return n;
   };
-  assert.deepEqual(types(run({ npcs: [cutOff()] }).events), ["failed_to_yield:cross traffic"]);
-  assert.deepEqual(types(run({ npcs: [cutOff()], free: true }).events), ["failed_to_yield:cross traffic"]);
+  assert.deepEqual(run({ npcs: [cutOff()] }), ["failed_to_yield:cross traffic"]);
+  assert.deepEqual(run({ npcs: [cutOff()], free: true }), ["failed_to_yield:cross traffic"]);
   // in front of one already through the junction, 3 m down North Street: cut off at 8 m/s (6 m
   // behind the car's front, under 1 s), not at 2 m/s (3 s)
   const through = (v) => {
@@ -761,30 +550,6 @@ const types = (events) => events.map((e) => e.type + (e.to ? `:${e.to}` : ""));
   Object.assign(followed.ego, { x: -HALF, y: -12 + FRONT, psi: -Math.PI / 2, v: 5 });
   followed.auditOncoming();
   assert.deepEqual(types(followed.events), [], "a car following it round the corner, in the junction");
-  console.log(
-    "✓ the audit: a right on red after a full stop is legal; rolling it, or going straight or left after the stop, runs the red; cutting off traffic from the left fails to yield",
-  );
-}
-
-// closed loop: traffic moves at constant speed in its lane
-function drive(world, { seconds = 30, watch = () => {} } = {}) {
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const fleet = {
-    step(dt) {
-      for (const n of world.npcs) {
-        n.x += Math.cos(n.psi) * n.v * dt;
-        n.y += Math.sin(n.psi) * n.v * dt;
-      }
-    },
-  };
-  const dt = 1 / 30;
-  for (let i = 0; i < seconds / dt && world.route; i++) {
-    stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-    watch(world, autopilot);
-  }
-  return autopilot;
 }
 
 {
@@ -795,12 +560,12 @@ function drive(world, { seconds = 30, watch = () => {} } = {}) {
     t: LATE_RED - 6,
     npcs: [fromLeft(110), Object.assign(fromLeft(140), { id: "second" })],
   });
-  let stoppedFor = 0,
-    turnedAt = null;
-  drive(world, {
+  const entry = trackEntry(map.intersections.get("sig"), "A", 30);
+  let turnedAt = null;
+  driveConstantTraffic(world, {
     seconds: 45,
     watch: (w, _ap) => {
-      if (w.ego.v < 0.2 && w.ego.x < -8) stoppedFor += 1 / 30;
+      entry.sample(w.t, w.ego.v, LINE - ARM - w.ego.front[0]);
       if (turnedAt === null && w.ego.y < -HALF - 2)
         turnedAt = {
           t: w.t,
@@ -809,11 +574,9 @@ function drive(world, { seconds = 30, watch = () => {} } = {}) {
         };
     },
   });
-  assert.equal(world.violations.collisions, 0);
-  assert.equal(world.violations.red_lights_run, 0);
-  assert.equal(world.violations.failed_to_yield, 0);
-  assert.equal(world.violations.safety_brakes, 0);
-  assert.ok(stoppedFor > 0.7, `stopped at the line for ${stoppedFor.toFixed(1)} s`);
+  assertFields(world.violations, { collisions: 0, red_lights_run: 0, failed_to_yield: 0, safety_brakes: 0 });
+  assert.equal(entry.light, "red", "crossed the line on red");
+  assert.ok(entry.stoppedFor >= 0.7, `stopped at the line for ${entry.stoppedFor.toFixed(1)} s`);
   assert.equal(turnedAt?.light, "red", "turned on the red");
   assert.ok(
     turnedAt.last < -10,
@@ -828,70 +591,84 @@ function drive(world, { seconds = 30, watch = () => {} } = {}) {
 {
   // traffic cars: a car at the red turns right once stopped and clear, and waits for the driven car
   // (it sets off 30 m before the line at 6 m/s, turning right onto North Street)
-  const queue = (world, on = map) => {
+  const start = LINE - 30 - FRONT;
+  const queue = (world) => {
     const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
-    const n = car("npc", -8 - 30 - FRONT, -HALF, 0, 6, {
-      v0: 12,
-      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-      stopMem: new StopMemory(),
-      frozen: 0,
-      waiting: 0,
-    });
-    n.path = new NpcPath(on, rng(2));
-    n.path.start("w_in", 0, LINE - 30 - FRONT, [["s_out", 0]]);
-    fleet.vehicles.push(n);
+    const n = approachingCar(world, "npc", "w", start, { v: 6, exit: "s_out", fleet });
+    n.v0 = 12;
     return { fleet, n };
   };
   const world = setup({ route: null });
   Object.assign(world.ego, { x: -HALF, y: 120, psi: -Math.PI / 2, v: 0 });
   const { fleet, n: npc } = queue(world);
-  let stopped = 0;
-  for (let i = 0; i < 20 * 60 && npc.y > -20; i++) {
-    fleet.step(1 / 60);
-    world.t += 1 / 60;
-    if (npc.v < 0.2 && npc.x < -8) stopped += 1 / 60;
+  const signal = map.intersections.get("sig"),
+    pose = npc.clone(),
+    firstRed = world.t;
+  let checkedBus = false;
+  for (const visit of [1, 2]) {
+    if (visit === 2) {
+      // Skip the trip around the block, keeping the same driver and stop memory.
+      Object.assign(npc, pose);
+      npc.path.start("w_in", 0, start, [["s_out", 0]]);
+      world.t = firstRed + signal.plan.cycle;
+    }
+    const entry = trackEntry(signal, "A", 60);
+    for (let i = 0; i < 20 * 60 && npc.y > -20; i++) {
+      fleet.step(1 / 60);
+      world.t += 1 / 60;
+      entry.sample(world.t, npc.v, LINE - ARM - npc.front[0]);
+      if (!checkedBus && npc.stopMem.completed) {
+        const front = npc.path.s + FRONT;
+        const canTurn = () => fleet.rightOnRed(npc, npc.path.currentEdge(), LINE - front, front, 1 / 60);
+        assert.equal(canTurn(), true, "a clear junction after the stop");
+        fleet.vehicles.push(new Vehicle(-HALF, 10, -Math.PI / 2, 0, BUS));
+        assert.equal(canTurn(), false, "a stopped bus reaches across the junction");
+        fleet.vehicles.pop();
+        checkedBus = true;
+      }
+    }
+    assert.ok(npc.y < -20, `visit ${visit}: turned right`);
+    assert.ok(entry.stoppedFor >= 0.7, `visit ${visit}: stopped for ${entry.stoppedFor.toFixed(2)} s`);
+    assert.equal(entry.light, "red", `visit ${visit}: NPC crossed the line on red`);
   }
-  assert.ok(npc.y < -20, `turned right (at ${npc.x.toFixed(1)}, ${npc.y.toFixed(1)})`);
-  assert.ok(stopped > 0.7, `after a full stop (${stopped.toFixed(1)} s)`);
-  assert.equal(phaseOf(map.intersections.get("sig"), world.t).A, "red", "on the red");
+  assert.ok(checkedBus, "tested the turn after a completed stop");
   // with the driven car coming down North Street at 11 m/s, it waits for it
   const busy = setup({ route: null });
   Object.assign(busy.ego, { x: -HALF, y: 110, psi: -Math.PI / 2, v: 11 });
   const held = queue(busy);
+  const waiting = trackEntry(signal, "A", 60);
   let ahead = -Infinity,
     waited = 0;
   for (let i = 0; i < 22 * 60 && held.n.y > -20; i++) {
     held.fleet.step(1 / 60);
     busy.t += 1 / 60;
     busy.ego.y -= 11 / 60;
+    const bumper = held.n.front[0];
+    waiting.sample(busy.t, held.n.v, LINE - ARM - bumper);
     if (busy.ego.y > -6) {
-      ahead = Math.max(ahead, held.n.x + FRONT);
-      if (held.n.v < 0.2) waited += 1 / 60;
+      ahead = Math.max(ahead, bumper);
+      waited = waiting.stoppedFor;
     }
   }
   assert.ok(ahead < -8 + 0.5, `held behind the line (front at x=${ahead.toFixed(1)}) until the car had gone by`);
-  assert.ok(waited > 0.7, `waiting ${waited.toFixed(1)} s`);
+  assert.ok(waited >= 0.7, `waiting ${waited.toFixed(1)} s`);
+  assert.equal(waiting.light, "red", "NPC crossed on red after yielding");
   assert.ok(held.n.y < -20, "then turned");
   const banned = junction();
   banned.map.rightOnRed = false;
   const strict = setup({ route: null, on: banned.map });
   Object.assign(strict.ego, { x: -HALF, y: 120, psi: -Math.PI / 2, v: 0 });
-  const none = queue(strict, banned.map);
+  const none = queue(strict);
   for (let i = 0; i < 15 * 60; i++) {
     none.fleet.step(1 / 60);
     strict.t += 1 / 60;
   }
   assert.ok(none.n.x < -8 - FRONT + 0.5, "and never where the map does not allow it");
-  console.log(
-    "✓ traffic cars turn right on red after a full stop, wait for the driven car coming from the left, and never on a map that bans it",
-  );
 }
 
 {
   const challenge = CHALLENGES.find((c) => c.id === "right-on-red");
-  const calgary = new MapData(
-    JSON.parse(fs.readFileSync(new URL("../data/maps/a53c5bcf6438.v6.pack.json", import.meta.url))),
-  );
+  const calgary = fixtureMap("a53c5bcf6438.v7.pack.json");
   const result = await evaluateChallenge(calgary, challenge);
   assert.equal(result.pass, true, JSON.stringify(result.report?.status));
   const ids = result.events.filter(
@@ -903,5 +680,4 @@ function drive(world, { seconds = 30, watch = () => {} } = {}) {
   );
 }
 
-console.log("All right-on-red checks passed.");
 process.exit(0);

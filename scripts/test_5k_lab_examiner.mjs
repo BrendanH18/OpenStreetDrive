@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 
 class Element {
@@ -118,12 +118,16 @@ test("the examiner describes the failure and uses the matching recorded incident
     assert.match(result.fails[0].remark, wording);
     assert.equal(result.fails[0].incident?.at_s ?? null, type ? 2 : null);
   }
+  const spedUp = { ...event("amber_light", 7), reason: "sped_up", message: "Sped up to beat an amber light" };
+  const amber = examine(kits, { ...arrived, amber_lights_run: 1, incidents: [event("kerb", 1), spedUp] });
+  assert.equal(amber.fails[0].reason, "failed to stop safely for amber");
+  assert.match(amber.fails[0].remark, /sped up to beat the light/);
+  assert.equal(amber.fails[0].incident?.at_s, 7);
 });
 test("old or malformed incident streams cannot make the examiner sheet unreadable", () => {
   for (const incidents of [null, { type: "hard_brake" }, "hard_brake", [null, undefined, true]]) {
     const result = examine(kits, { ...arrived, incidents });
-    assert.equal(result.available, true);
-    assert.equal(result.pass, true);
+    assertFields(result, { available: true, pass: true });
   }
   const result = examine(kits, {
     ...arrived,
@@ -135,18 +139,13 @@ test("old or malformed incident streams cannot make the examiner sheet unreadabl
   assert.equal(result.minors[0].remark, "Late stop");
 });
 test("sheet tells automatic failures apart from demerit-only failures", () => {
-  const node = examinerSheet(
-    kits,
-    {
-      ...arrived,
-      speeding_s: 9,
-      close_following_s: 12,
-      incidents: Array.from({ length: 3 }, () => event("lane_position")).concat(
-        Array.from({ length: 3 }, () => event("turn_no_signal")),
-      ),
-    },
-    () => new Element("Replay"),
-  );
+  const twelve = {
+    ...arrived,
+    speeding_s: 9,
+    close_following_s: 12,
+    incidents: ["lane_position", "turn_no_signal"].flatMap((type) => Array.from({ length: 3 }, () => event(type))),
+  };
+  const node = examinerSheet(kits, twelve, () => new Element("Replay"));
   assert.match(node.textContent, /0 automatic failures · 12 of 10 demerits allowed/);
   assert.match(node.textContent, /speeding or following too closely can add up to three demerits each/);
 });
@@ -180,6 +179,5 @@ test("an examiner prompt expires after the five-metre grace distance", () => {
 });
 test("an older unrelated incident cannot become an unknown failure's replay link", () => {
   const result = examine(kits, { ...arrived, status: "finished", incidents: [{ message: "Legacy note", at_s: 1 }] });
-  assert.equal(result.fails[0].reason, "timeout");
-  assert.equal(result.fails[0].incident, null);
+  assertFields(result.fails[0], { reason: "timeout", incident: null });
 });

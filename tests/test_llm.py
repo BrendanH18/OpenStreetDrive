@@ -1,18 +1,17 @@
 """LLM endpoint drivers (jev/llm.py) against a mock OpenAI-compatible server. No network, no real key."""
 
-import http.client
 import json
 import socket
-import tempfile
 import threading
 import time
 import unittest
 import urllib.request
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401  (puts the project root on sys.path)
+import helpers
 
 import server
 from jev import endpoints, llm, security
@@ -37,6 +36,30 @@ def completion(content, model="mock-model", prompt_tokens=1200, completion_token
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
     }
+
+
+def picky(_h, body):
+    if "response_format" in body:
+        return 400, {"error": {"message": "response_format is not supported"}}, {}
+    return 200, completion('{"motion": "drive", "candidate": "keep_lane_target"}'), {}
+
+
+def trickle_json(payload, chunk_size=8):
+    data = json.dumps(payload).encode()
+
+    def trickle(h, _body):
+        try:
+            h.send_response(200)
+            h.send_header("Content-Length", str(len(data)))
+            h.end_headers()
+            for i in range(0, len(data), chunk_size):  # each read arrives well inside the socket timeout
+                h.wfile.write(data[i : i + chunk_size])
+                h.wfile.flush()
+                time.sleep(0.1)
+        except OSError:
+            pass  # the client gave up
+
+    return trickle
 
 
 class MockLLM:
@@ -93,6 +116,19 @@ class MockLLM:
         self.httpd.server_close()
 
 
+def enter_context(test_case, context):
+    stack = ExitStack()
+    test_case.addCleanup(stack.close)
+    return stack.enter_context(context)
+
+
+def assert_decide_error(test, error_type, registry, endpoint, status):
+    with test.assertRaises(error_type) as ctx:
+        test.decide(registry, endpoint)
+    test.assertEqual(ctx.exception.status, status)
+    return ctx.exception
+
+
 class LlmTestCase(unittest.TestCase):
     def mock(self, reply=None):
         m = MockLLM(reply)
@@ -100,7 +136,7 @@ class LlmTestCase(unittest.TestCase):
         return m
 
     def registry(self, endpoints, environ=None, budget=10.0, rpm=100):
-        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        tmp = helpers.temp_dir(self)
         (tmp / "llm.json").write_text(json.dumps({"endpoints": endpoints}))
         env = {"JEV_FSD_LLM_ENDPOINTS": str(tmp / "llm.json"), **(environ or {})}
         settings = Settings(environ=env, env_file=tmp / ".env")
@@ -314,7 +350,7 @@ class ConfigTests(LlmTestCase):
         )
         reg = llm.LlmRegistry(settings, SpendGuard())
         self.assertEqual((reg.public()["endpoints"], reg.problems), ([], []))
-        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        tmp = helpers.temp_dir(self)
         (tmp / "llm.json").write_text("{not json")
         settings = Settings(environ={"JEV_FSD_LLM_ENDPOINTS": str(tmp / "llm.json")}, env_file=tmp / ".env")
         self.assertIn("could not be read", llm.LlmRegistry(settings, SpendGuard()).problems[0])
@@ -340,12 +376,16 @@ class EndpointTests(LlmTestCase):
         self.assertEqual(out["answer"], {"motion": "drive", "candidate": "keep_lane_target"})
         self.assertIsNone(out["invalid"])
         meta = out["meta"]
+        for info in (meta, out["trace"]["meta"]):
+            self.assertEqual(info["api"], "openai")
+            self.assertNotIn("anthropic_version", info)
         self.assertEqual((meta["source"], meta["input_tokens"], meta["output_tokens"]), ("llm:a", 1200, 12))
         self.assertAlmostEqual(meta["cost_usd"], (1200 * 2.0 + 12 * 8.0) / 1e6)
         self.assertTrue(meta["cost_known"] and meta["live_call"])
         sent = mock.requests[0]
         self.assertEqual(sent["path"], "/v1/chat/completions")
         self.assertEqual(sent["headers"]["Authorization"], "Bearer " + SECRET)
+        self.assertEqual(out["trace"]["request"]["api_key_env"], "A_KEY")
         self.assertEqual(sent["body"]["model"], "mock-model")
         self.assertEqual(sent["body"]["messages"], MESSAGES)
         self.assertEqual(
@@ -402,22 +442,23 @@ class EndpointTests(LlmTestCase):
         ):
             with self.subTest(content=content):
                 mock = self.mock(lambda h, body, c=content: (200, completion(c), {}))
-                reg = self.registry([{"name": "m", "base_url": mock.url, "model": "x"}])
+                reg = self.registry([{"name": "m", "base_url": mock.url, "model": "x", "price_per_mtok_input": 10}])
                 out = self.decide(reg, "m")
                 self.assertIsNone(out["answer"])
                 self.assertIn(reason, out["invalid"])
                 self.assertEqual(out["meta"]["invalid"], out["invalid"])
                 self.assertEqual(out["meta"]["input_tokens"], 1200)
+                spend = reg.guard.snapshot()
+                self.assertEqual(spend["live_calls"], 1)
+                self.assertAlmostEqual(spend["spent_usd"], 0.012)
                 self.assertEqual(out["content"], content)
                 self.assertEqual(out["trace"]["response"]["choices"][0]["message"]["content"], content)
 
     def test_non_json_reply_is_an_error(self):
         reply = lambda h, body: (200, b"<html>gateway</html>", {"Content-Type": "text/html"})  # noqa: E731
         reg = self.registry([{"name": "m", "base_url": self.mock(reply).url, "model": "x"}])
-        with self.assertRaises(llm.LlmError) as ctx:
-            self.decide(reg, "m")
-        self.assertEqual(ctx.exception.status, 502)
-        self.assertIn("not JSON", str(ctx.exception))
+        error = assert_decide_error(self, llm.LlmError, reg, "m", 502)
+        self.assertIn("not JSON", str(error))
 
     def test_completion_without_a_message_is_invalid_and_its_usage_still_counts(self):
         envelopes = {
@@ -546,12 +587,10 @@ class EndpointTests(LlmTestCase):
                     [{"name": "m", "base_url": mock.url, "model": "x", "api_key_env": "K", "response_format": "none"}],
                     environ={"K": SECRET},
                 )
-                with self.assertRaises(llm.LlmError) as ctx:
-                    self.decide(reg, "m")
-                self.assertEqual(ctx.exception.status, 502)
-                self.assertIn("HTTP 500", str(ctx.exception))
-                self.assertIsInstance(ctx.exception.body, str)
-                self.assertNotIn(SECRET, str(ctx.exception) + ctx.exception.body + json.dumps(reg.public()))
+                error = assert_decide_error(self, llm.LlmError, reg, "m", 502)
+                self.assertIn("HTTP 500", str(error))
+                self.assertIsInstance(error.body, str)
+                self.assertNotIn(SECRET, str(error) + error.body + json.dumps(reg.public()))
 
     def test_the_trace_leaves_out_thinking_signatures(self):
         reply = {
@@ -587,15 +626,13 @@ class EndpointTests(LlmTestCase):
                     [{"name": "m", "base_url": mock.url, "model": "x", "api_key_env": "K", "response_format": "none"}],
                     environ={"K": SECRET},
                 )
-                with self.assertRaises(llm.LlmError) as ctx:
-                    self.decide(reg, "m")
-                self.assertEqual(ctx.exception.status, expected)
-                self.assertIn(text, str(ctx.exception))
-                self.assertNotIn(SECRET, str(ctx.exception))
-                self.assertNotIn(SECRET, json.dumps(ctx.exception.body))
+                error = assert_decide_error(self, llm.LlmError, reg, "m", expected)
+                self.assertIn(text, str(error))
+                self.assertNotIn(SECRET, str(error))
+                self.assertNotIn(SECRET, json.dumps(error.body))
                 self.assertEqual(len(mock.requests), 1)  # no retries inside a decision deadline
                 self.assertNotIn(SECRET, json.dumps(reg.public()))
-                self.assertTrue(ctx.exception.__context__.fp.closed)  # the error response is not left open
+                self.assertTrue(error.__context__.fp.closed)  # the error response is not left open
 
     def test_timeout(self):
         def slow(h, body):
@@ -604,44 +641,36 @@ class EndpointTests(LlmTestCase):
 
         reg = self.registry([{"name": "slow", "base_url": self.mock(slow).url, "model": "x", "timeout_s": 1}])
         started = time.monotonic()
-        with self.assertRaises(llm.LlmError) as ctx:
-            self.decide(reg, "slow")
-        self.assertEqual(ctx.exception.status, 504)
-        self.assertIn("timeout", str(ctx.exception))
+        error = assert_decide_error(self, llm.LlmError, reg, "slow", 504)
+        self.assertIn("timeout", str(error))
         self.assertLess(time.monotonic() - started, 1.5)
 
     def test_missing_key_makes_no_call(self):
         mock = self.mock()
         reg = self.registry([{"name": "k", "base_url": mock.url, "model": "x", "api_key_env": "NOT_SET_KEY"}])
-        with self.assertRaises(llm.LlmError) as ctx:
-            self.decide(reg, "k")
-        self.assertEqual(ctx.exception.status, 401)
-        self.assertIn("NOT_SET_KEY", str(ctx.exception))
+        error = assert_decide_error(self, llm.LlmError, reg, "k", 401)
+        self.assertIn("NOT_SET_KEY", str(error))
         self.assertEqual(mock.requests, [])
         self.assertEqual(reg.endpoints["k"].check()["status"], "no key")
 
     def test_budget_cap_and_rate_limit_are_shared(self):
         mock = self.mock()
         # 1200 input tokens at $1000 per million: $1.20 per call against a $1 budget.
-        reg = self.registry(
-            [
-                {"name": "a", "base_url": mock.url, "model": "x", "price_per_mtok_input": 1000},
-                {"name": "b", "base_url": mock.url, "model": "y"},
-            ],
-            budget=1.0,
-        )
+        entries = [
+            {"name": "a", "base_url": mock.url, "model": "x", "price_per_mtok_input": 1000},
+            {"name": "b", "base_url": mock.url, "model": "y"},
+        ]
+        reg = self.registry(entries, budget=1.0)
         self.decide(reg, "a")
         for name in ("a", "b"):
-            with self.assertRaises(JevError) as ctx:
-                self.decide(reg, name)
-            self.assertEqual(ctx.exception.status, 402)
+            assert_decide_error(self, JevError, reg, name, 402)
         self.assertEqual(len(mock.requests), 1)
-        reg = self.registry([{"name": "a", "base_url": mock.url, "model": "x"}], rpm=2)
+        mock.requests.clear()
+        reg = self.registry(entries, rpm=2)
         self.decide(reg, "a")
-        self.decide(reg, "a")
-        with self.assertRaises(JevError) as ctx:
-            self.decide(reg, "a")
-        self.assertEqual(ctx.exception.status, 429)
+        self.decide(reg, "b")
+        assert_decide_error(self, JevError, reg, "a", 429)
+        self.assertEqual([request["body"]["model"] for request in mock.requests], ["x", "y"])
 
     def test_endpoint_rpm_replaces_the_shared_rate_limit_but_not_the_budget(self):
         mock = self.mock()
@@ -656,15 +685,11 @@ class EndpointTests(LlmTestCase):
         for _ in range(5):  # 5 x 1200 tokens x $100/M = $0.60, under the $1 budget, over the shared rpm of 1
             self.decide(reg, "fast")
         self.decide(reg, "own")
-        with self.assertRaises(JevError) as ctx:
-            self.decide(reg, "own")
-        self.assertEqual(ctx.exception.status, 429)
+        assert_decide_error(self, JevError, reg, "own", 429)
         self.assertEqual(reg.public()["endpoints"][0]["rpm"], 0)
         for _ in range(4):  # $0.72, $0.84, $0.96, then $1.08: the next call is refused by the shared budget
             self.decide(reg, "fast")
-        with self.assertRaises(JevError) as ctx:
-            self.decide(reg, "fast")
-        self.assertEqual(ctx.exception.status, 402)
+        assert_decide_error(self, JevError, reg, "fast", 402)
 
     def test_multiple_endpoints_reach_their_own_servers(self):
         one = self.mock(
@@ -694,11 +719,6 @@ class EndpointTests(LlmTestCase):
             self.decide(reg, "three")
 
     def test_structured_output_downgrades_once_when_unsupported(self):
-        def picky(h, body):
-            if "response_format" in body:
-                return 400, {"error": {"message": "response_format is not supported"}}, {}
-            return 200, completion('{"motion": "drive", "candidate": "keep_lane_target"}'), {}
-
         mock = self.mock(picky)
         reg = self.registry([{"name": "p", "base_url": mock.url, "model": "x"}])
         out = self.decide(reg, "p")
@@ -712,10 +732,8 @@ class EndpointTests(LlmTestCase):
             with self.subTest(code=code):
                 mock = self.mock(lambda h, body, c=code: (c, {"error": {"message": "model 'nope' does not exist"}}, {}))
                 reg = self.registry([{"name": "p", "base_url": mock.url, "model": "nope"}])
-                with self.assertRaises(llm.LlmError) as ctx:
-                    self.decide(reg, "p")
-                self.assertEqual(ctx.exception.status, 502)
-                self.assertIn("does not exist", str(ctx.exception))
+                error = assert_decide_error(self, llm.LlmError, reg, "p", 502)
+                self.assertIn("does not exist", str(error))
                 self.assertEqual(["response_format" in r["body"] for r in mock.requests], [True, False])
                 self.assertEqual(reg.public()["endpoints"][0]["response_format"], "json_schema")
 
@@ -746,48 +764,25 @@ class EndpointTests(LlmTestCase):
 
         mock = self.mock(slow_picky)
         reg = self.registry([{"name": "p", "base_url": mock.url, "model": "x", "timeout_s": 1}])
-        with self.assertRaises(llm.LlmError) as ctx:  # 0.4 s left is less than 1.5 x 0.6 s
-            self.decide(reg, "p")
-        self.assertEqual(ctx.exception.status, 502)
-        self.assertIn("rejected response_format json_schema", str(ctx.exception))
+        error = assert_decide_error(self, llm.LlmError, reg, "p", 502)  # 0.4 s left is less than 1.5 x 0.6 s
+        self.assertIn("rejected response_format json_schema", str(error))
         self.assertEqual(len(mock.requests), 1)
         self.assertEqual(reg.public()["endpoints"][0]["response_format"], "none")
         self.assertEqual(self.decide(reg, "p")["answer"]["candidate"], "keep_lane_target")
         self.assertEqual(["response_format" in r["body"] for r in mock.requests], [True, False])
 
     def test_every_attempt_passes_the_rate_limit(self):
-        def picky(h, body):
-            if "response_format" in body:
-                return 400, {"error": {"message": "response_format is not supported"}}, {}
-            return 200, completion('{"motion": "drive", "candidate": "keep_lane_target"}'), {}
-
         mock = self.mock(picky)
         reg = self.registry([{"name": "p", "base_url": mock.url, "model": "x", "rpm": 1}])
-        with self.assertRaises(JevError) as ctx:
-            self.decide(reg, "p")
-        self.assertEqual(ctx.exception.status, 429)
+        assert_decide_error(self, JevError, reg, "p", 429)
         self.assertEqual(len(mock.requests), 1)
         self.assertEqual(reg.public()["endpoints"][0]["response_format"], "none")
 
     def test_a_trickled_reply_cannot_outlast_the_deadline(self):
-        def trickle(h, body):
-            data = json.dumps(completion('{"motion": "drive", "candidate": "keep_lane_target"}')).encode()
-            try:
-                h.send_response(200)
-                h.send_header("Content-Length", str(len(data)))
-                h.end_headers()
-                for i in range(0, len(data), 8):  # each read arrives well inside the socket timeout
-                    h.wfile.write(data[i : i + 8])
-                    h.wfile.flush()
-                    time.sleep(0.1)
-            except OSError:
-                pass  # the client gave up
-
+        trickle = trickle_json(completion('{"motion": "drive", "candidate": "keep_lane_target"}'))
         reg = self.registry([{"name": "t", "base_url": self.mock(trickle).url, "model": "x", "timeout_s": 1}])
         started = time.monotonic()
-        with self.assertRaises(llm.LlmError) as ctx:
-            self.decide(reg, "t")
-        self.assertEqual(ctx.exception.status, 504)
+        assert_decide_error(self, llm.LlmError, reg, "t", 504)
         self.assertLess(time.monotonic() - started, 1 + SLACK)
         self.assertEqual(reg.guard.snapshot()["live_calls"], 0)
 
@@ -827,28 +822,26 @@ class EndpointTests(LlmTestCase):
         for name, tunnel_after in (("trickled CONNECT reply", None), ("stalled TLS handshake", 0.5)):
             with self.subTest(name=name):
                 proxy = urllib.request.ProxyHandler({"https": self.stalling_proxy(tunnel_after)})
-                self.enterContext(
+                enter_context(
+                    self,
                     patch.object(
                         endpoints,
                         "_OPENER",
                         urllib.request.build_opener(
                             proxy, endpoints._NoRedirect, endpoints._HTTPHandler, endpoints._HTTPSHandler
                         ),
-                    )
+                    ),
                 )
                 reg = self.registry(
                     [{"name": "t", "base_url": "https://llm.example.com/v1", "model": "x", "timeout_s": 1}]
                 )
                 started = time.monotonic()
-                with self.assertRaises(llm.LlmError) as ctx:
-                    self.decide(reg, "t")
-                self.assertEqual(ctx.exception.status, 504)
+                assert_decide_error(self, llm.LlmError, reg, "t", 504)
                 self.assertLess(time.monotonic() - started, 1 + SLACK)
 
     def test_each_address_gets_only_the_rest_of_the_deadline(self):
-        # socket.create_connection gives every resolved address the full timeout, so two unreachable
-        # addresses took twice timeout_s. Each attempt now gets only what is left.
-        attempts = []
+        first, second = ("192.0.2.1", 443), ("192.0.2.2", 443)
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", addr) for addr in (first, second)]
 
         class Unreachable:
             def __init__(self, *args):
@@ -858,24 +851,28 @@ class EndpointTests(LlmTestCase):
                 self.timeout = value
 
             def connect(self, address):
-                attempts.append(self.timeout)
-                time.sleep(self.timeout)
+                attempts.append((address, self.timeout))
+                if address == first and refused:
+                    clock.return_value += 0.25
+                    raise ConnectionRefusedError
+                clock.return_value += self.timeout
                 raise socket.timeout("timed out")
 
             def close(self):
                 pass
 
-        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.%d" % i, 443)) for i in (1, 2)]
-        self.enterContext(patch.object(endpoints, "_resolve", lambda host, port: addresses))
-        self.enterContext(patch.object(endpoints, "_open_socket", Unreachable))
         reg = self.registry([{"name": "t", "base_url": "https://llm.example.com/v1", "model": "x", "timeout_s": 1}])
-        started = time.monotonic()
-        with self.assertRaises(llm.LlmError) as ctx:
-            self.decide(reg, "t")
-        self.assertEqual(ctx.exception.status, 504)
-        self.assertLess(time.monotonic() - started, 1 + SLACK)
-        self.assertLessEqual(len(attempts), 2)
-        self.assertLess(sum(attempts), 1.05)
+        for refused, expected in ((True, [(first, 1), (second, 0.75)]), (False, [(first, 1)])):
+            with (
+                self.subTest(first_refused=refused),
+                patch.object(time, "monotonic", return_value=100.0) as clock,
+                patch.object(endpoints, "_resolve", return_value=addresses),
+                patch.object(endpoints, "_open_socket", Unreachable),
+            ):
+                attempts = []
+                assert_decide_error(self, llm.LlmError, reg, "t", 504)
+                self.assertEqual(attempts, expected)
+                self.assertEqual(clock.return_value, 101.0)
 
     def test_an_unsupported_address_family_falls_through_to_the_next(self):
         # As socket.create_connection does: an IPv6 address this machine cannot open is skipped.
@@ -891,8 +888,8 @@ class EndpointTests(LlmTestCase):
                 raise OSError(97, "Address family not supported by protocol")
             return socket.socket(family, kind, proto)
 
-        self.enterContext(patch.object(endpoints, "_resolve", lambda host, port: addresses))
-        self.enterContext(patch.object(endpoints, "_open_socket", open_socket))
+        enter_context(self, patch.object(endpoints, "_resolve", return_value=addresses))
+        enter_context(self, patch.object(endpoints, "_open_socket", open_socket))
         reg = self.registry([{"name": "m", "base_url": mock.url, "model": "x", "response_format": "none"}])
         self.assertEqual(self.decide(reg, "m")["answer"]["candidate"], "keep_lane_target")
 
@@ -1042,6 +1039,10 @@ class AnthropicTests(LlmTestCase):
         self.assertEqual(body["output_config"]["effort"], "low")
         self.assertEqual(body["output_config"]["format"], {"type": "json_schema", "schema": llm.ANTHROPIC_SCHEMA})
         meta = out["meta"]
+        for info in (meta, out["trace"]["meta"]):
+            self.assertEqual(info["api"], "anthropic")
+            self.assertEqual(info["anthropic_version"], headers["anthropic-version"])
+        self.assertEqual(out["trace"]["request"]["api_key_env"], "ANTHROPIC_API_KEY")
         self.assertEqual((meta["input_tokens"], meta["output_tokens"]), (5300, 40))
         self.assertEqual((meta["cache_read_tokens"], meta["cache_write_tokens"]), (5000, 0))
         self.assertEqual(meta["backend"], "anthropic messages (stdlib)")
@@ -1142,7 +1143,19 @@ class AnthropicTests(LlmTestCase):
         self.assertEqual(config.call_path, "/messages")
 
 
-class ServerRouteTests(LlmTestCase):
+class TokenClient(helpers.LoopbackClient):
+    request_timeout = 5
+
+    def request(self, method, path, body=None, token=True, extra=None):
+        headers = {"Host": "127.0.0.1:%d" % self.httpd.server_port, "Content-Type": "application/json"}
+        if token:
+            headers[security.TOKEN_HEADER] = server.SESSION_TOKEN
+        headers.update(extra or {})
+        status, _, raw = super().request(method, path, json.dumps(body) if body is not None else None, headers)
+        return status, raw
+
+
+class ServerRouteTests(TokenClient, LlmTestCase):
     """The browser-facing routes: same security checks as Jev, and the key never leaves the server."""
 
     def setUp(self):
@@ -1170,32 +1183,8 @@ class ServerRouteTests(LlmTestCase):
             ],
             environ={"MOCK_KEY": SECRET},
         )
-        self.enterContext(patch.object(server, "llm_registry", registry))
-
-        class QuietHandler(server.Handler):
-            def log_message(self, _fmt, *_args):
-                pass
-
-        self.httpd = server.LocalServer(("127.0.0.1", 0), QuietHandler)
-        QuietHandler.port = self.httpd.server_port
-        thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01})
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
-
-    def request(self, method, path, body=None, token=True, extra=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=5)
-        headers = {"Host": "127.0.0.1:%d" % self.httpd.server_port, "Content-Type": "application/json"}
-        if token:
-            headers[security.TOKEN_HEADER] = server.SESSION_TOKEN
-        headers.update(extra or {})
-        try:
-            conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
-            resp = conn.getresponse()
-            return resp.status, resp.read()
-        finally:
-            conn.close()
+        enter_context(self, patch.object(server, "llm_registry", registry))
+        self.httpd = helpers.start_test_server(self)
 
     def decide_body(self, name="mock", **extra):
         return {"endpoint": name, "tick": 1, "epoch": 0, "messages": MESSAGES, "expect": EXPECT, **extra}

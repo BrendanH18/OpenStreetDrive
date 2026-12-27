@@ -1,91 +1,40 @@
-// A vehicle following the car in its lane (a tailgater just outside the one test, sim/tailgaters.js, say)
-// is predicted to go on at its speed, so it runs into any stop the car makes in the forward sims. Where
-// the car must stop at a line ahead, that is the follower's to avoid: it never makes stopping, or slowing
-// short of the line, unsafe. In Kitsilano city rain s1-12, a car closing from behind at 0.95 s rejected
-// every way of stopping for a stop sign on Vine Street as a rear-end collision, and the car fell back
-// to a hard brake with it close behind (`brake_checks`). Without a line to stop at, braking in front of
-// a follower is still a collision, as before; and so is any manoeuvre that runs the sign.
-// node --experimental-default-type=module scripts/test_follower_stop.mjs
+// A constant-speed forecast can make stopping legally look like a rear-end collision. A lane change
+// across the follower must still fail.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Route } = await import("../static/js/map/route.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+import { decide } from "./drive_checks.mjs";
+import { throughStreet } from "./straight_roads.mjs";
+import { World } from "../static/js/sim/world.js";
+import { Route } from "../static/js/map/route.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { sampleCandidates } from "../static/js/brain/candidates.js";
+import { RulesBrain } from "../static/js/brain/rules.js";
 
 const LINE = 130;
-function rig({ sign }) {
+function rig({ sign, gap = 20, speed = 6.5 }) {
   // a two-way street, one lane each way, the car's lane centre 1.75 m right of the centreline; with
   // `sign`, a stop sign at LINE (no junction beyond it)
-  const street = {
-    id: "street",
-    from: "a",
-    to: "b",
-    pts: [
-      [0, 0],
-      [300, 0],
-    ],
-    length: 300,
-    cls: "residential",
-    lanes: 1,
-    lane_offsets: [1.75],
-    lane_width: 3.5,
-    asphalt: [-5.6, 5.6],
-    parking: [0, 0],
-    limit: 11.1,
-    ...(sign ? { control: { type: "stop", id: "stop_1", s_line: LINE, all_way: false } } : {}),
-  };
-  const map = new MapData({
-    extent: [-10, -20, 310, 20],
-    nodes: [
-      { id: "a", x: 0, y: 0 },
-      { id: "b", x: 300, y: 0 },
-    ],
-    edges: [street],
-    lanes: [
-      {
-        edge: "street",
-        idx: 0,
-        pts: [
-          [0, -1.75],
-          [300, -1.75],
-        ],
-      },
-    ],
-    intersections: [],
-    stops: sign ? [{ id: "stop_1", edge: "street", s_line: LINE, all_way: false }] : [],
-    buildings: [],
+  const stop = { id: "stop_1", s_line: LINE, all_way: false };
+  const map = throughStreet({
+    both: { lane_offsets: [1.75], lane_width: 3.5, asphalt: [-5.6, 5.6], parking: [0, 0] },
+    east: sign ? { control: { type: "stop", ...stop } } : {},
   });
+  if (sign) map.stops.set(stop.id, { ...stop, edge: "in" });
+  const lane = map.lane("in", 0);
   const world = new World(map, { parked: 0, pedestrians: 0 });
-  // the car at 6.5 m/s, its front bumper 20 m short of the line
+  // By default the car is at 6.5 m/s, its front bumper 20 m short of the line.
   const front = world.ego.spec.length - world.ego.spec.rearOverhang;
-  Object.assign(world.ego, { x: LINE - 20 - front, y: -1.75, psi: 0, v: 6.5 });
-  world.route = new Route(
-    {
-      id: "straight",
-      polyline: [
-        [0, -1.75],
-        [300, -1.75],
-      ],
-      edges: ["street"],
-      turns: [],
-    },
-    map,
-  );
+  world.placeOnLane(lane, LINE - gap - front);
+  world.ego.v = speed;
+  world.route = new Route({ id: "straight", polyline: lane.pts, edges: [lane.edge] }, map);
   // a car closing from behind in its lane, 5 m back at 8.5 m/s (tailgaters off: nothing leaves it out of
   // the forward sims as a tailgater)
-  const f = new Vehicle(0, -1.75, 0, 8.5);
-  f.x = world.ego.x - world.ego.spec.rearOverhang - 5 - (f.spec.length - f.spec.rearOverhang);
+  const f = new Vehicle(world.ego.x - world.ego.spec.length - 5, world.ego.y, 0, 8.5);
   f.id = "car_behind";
   f.kind = "car";
   world.npcs.push(f);
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  simulateAll(candidates, snap, world);
+  const { snap, candidates, eligible } = decide(world);
   const by = (id) => candidates.find((c) => c.id === id);
-  return { snap, by, ids: candidates.map((c) => c.id) };
+  return { world, snap, by, eligible };
 }
 
 {
@@ -93,20 +42,52 @@ function rig({ sign }) {
   assert.equal(snap.tailgater ?? null, null, "no tailgater is sensed");
   assert.equal(snap.intersection?.control, "stop", "a stop sign ahead");
   const stop = by("stop_at_line");
-  assert.ok(stop, "stopping at the line is on offer");
+  assert.ok(!!stop, "stopping at the line is on offer");
   assert.equal(stop.sim.collision, null, "the follower running into the stop is not the car's collision");
   assert.equal(stop.reject ?? null, null, "stopping at the line is eligible");
   // (the stop in the lane, short of the line, likewise)
   const inLane = by("keep_lane_stop");
-  assert.ok(inLane, "stopping in the lane is on offer");
+  assert.ok(!!inLane, "stopping in the lane is on offer");
   assert.equal(inLane.sim.collision, null, "stopping in the lane short of the line: no collision either");
   assert.equal(inLane.sim.crosses_stop_line, false, "and it stops short of the line");
+}
+{
+  const { world, snap, by } = rig({ sign: true, gap: 8 });
+  const run = by("keep_lane_hold");
+  assert.equal(snap.intersection?.control, "stop");
+  assert.equal(run.law.stopAtRoute, undefined);
+  assert.equal(run.sim.crosses_stop_line, true);
+  const follower = world.npcs[0];
+  const rear = run.sim.end[0] - world.ego.spec.rearOverhang;
+  assert.ok(follower.front[0] + 3 * follower.v > rear, "the follower reaches the rear bumper within three seconds");
+  assert.equal(run.sim.collision?.id, "car_behind", "running the sign loses the rear-hit exemption");
+}
+{
+  // Already slowing to a stop, accelerating back to the usual approach speed would carry
+  // the car over the line. The follower still has to leave room for this stop.
+  const { world, snap, by, eligible } = rig({ sign: true, gap: 3.5, speed: 1 });
+  const stop = by("stop_at_line");
+  assert.equal(snap.target.v, 0);
+  assert.equal(stop.sim.crosses_stop_line, false);
+  assert.equal(stop.law.vTarget, snap.ego.v, "the stop never calls for more than the present speed");
+  assert.ok(stop.sim.progress_m <= 3 * snap.ego.v, "the three-second approach stays at or below a crawl");
+  assert.equal(stop.reject ?? null, null);
+  assert.equal(new RulesBrain().decideSync(snap, eligible).candidateId, stop.id);
+  // A completed sign and a green light at the same distance permit through traffic.
+  for (const intersection of [
+    { ...snap.intersection, stop_completed: true },
+    { ...snap.intersection, control: "signal", signal: "green" },
+  ]) {
+    const through = { ...snap, intersection, target: { ...snap.target, v: 6 } };
+    const line = sampleCandidates(through, world).find((c) => c.id === "stop_at_line");
+    assert.equal(line.law.vTarget, 6, "the stop zone only limits a required stop at a sign");
+  }
 }
 {
   // no sign: braking to a stop in front of the follower is still a rear-end collision
   const { by } = rig({ sign: false });
   const inLane = by("keep_lane_stop");
-  assert.ok(inLane, "stopping in the lane is on offer");
+  assert.ok(!!inLane, "stopping in the lane is on offer");
   assert.equal(inLane.sim.collision?.id, "car_behind", "with nothing to stop for, the follower still counts");
   assert.equal(inLane.reject, "collision", "and the stop is rejected");
 }

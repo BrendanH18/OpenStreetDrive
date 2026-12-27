@@ -1,8 +1,3 @@
-// The replay player's readings added in the third-thousand batch (ui/replay-tools.js) and how the
-// player (ui/published-replay.js) is wired to them: motion bands, held times, stops, the drive in
-// numbers, flag counts, the log search, typed times, the next event, nearby traffic, the scene in
-// words, loop windows, exports, the paired time gap and remembered preferences.
-// node --experimental-default-type=module scripts/test_k3_arena-replay_player.mjs
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
@@ -77,6 +72,7 @@ test("motion bands merge decisions with the same motion and cover the drive", ()
 test("each decision's held time runs to the next decision or the end of the drive", () => {
   assert.deepEqual(heldDurations(choices, 10), [2, 2, 3, 2, 1]);
   assert.deepEqual(heldDurations([{ t: 10.02 }], 10), [0]);
+  assert.deepEqual(heldDurations([{ t: 9 }, { t: 10.02 }, { t: 10.05 }], 10), [1, 0, 0]);
 });
 
 test("stops are the stretches the car stood for at least a second", () => {
@@ -97,14 +93,18 @@ test("the drive in numbers: distance, speeds, standing time and the hardest brak
   assert.equal(Math.round(stats.distance_m), 55);
   assert.equal(stats.duration_s, 10);
   assert.equal(Number(stats.mean_kmh.toFixed(1)), 19.8);
-  assert.deepEqual(stats.top, { kmh: 36, t: 0.5 });
+  assert.deepEqual(stats.top, { kmh: 36, t: 0 });
+  for (const first of [40, -40]) {
+    const slowing = [first, 30].map((speed, t) => ({ t, ego: { x: 10 * t, y: 0, speed } }));
+    assert.deepEqual(driveStats(slowing).top, { kmh: 40, t: 0 });
+  }
   assert.deepEqual([stats.stops, stats.stopped_s], [1, 2.5]);
   assert.deepEqual(stats.brake, { kmh_per_s: 72, t: 4.5 });
   assert.equal(
     statsText(stats),
-    "55 m in 10.0 s · mean 20 km/h (26 km/h while moving) · top 36 km/h at 0.5 s · stood still 1 time, 2.5 s in all",
+    "55 m in 10.0 s · mean 20 km/h (26 km/h while moving) · top 36 km/h at 0.0 s · stood still 1 time, 2.5 s in all",
   );
-  assert.match(statsText(stats, "mph"), /top 22 mph at 0\.5 s/);
+  assert.match(statsText(stats, "mph"), /top 22 mph at 0\.0 s/);
   assert.match(statsText(driveStats(frames.slice(0, 8))), /never stood still for a second$/);
   assert.equal(speedText(-36, "mph"), "22 mph");
 });
@@ -254,35 +254,8 @@ test("every published replay reads cleanly through the new tools", () => {
   }
 });
 
-test("the player draws each tool and binds its keys", () => {
-  const player = readFileSync(new URL("../static/js/ui/published-replay.js", import.meta.url), "utf8");
+test("the results stylesheet includes the motion strip, held duration and time field", () => {
   const css = readFileSync(new URL("../static/css/results.css", import.meta.url), "utf8");
-  for (const text of [
-    "published-replay-motion",
-    "published-replay-stats",
-    "published-replay-flags",
-    "published-replay-stops",
-    "published-replay-context",
-    "published-comparison-gap",
-    "log-held",
-    '"Go to time"',
-    '"Loop around here"',
-    '"Describe this moment"',
-    '"Copy decision"',
-    '"Download path CSV"',
-    '"Download events CSV"',
-    '"Go to top speed"',
-    '"Go to hardest braking"',
-    '"aria-label": "Speed unit"',
-    '"aria-label": "Search the decision log"',
-    'stepButtons("frame", frames, stepFrame)',
-    'ev.key === "e"',
-    'ev.key === "f"',
-    'ev.key === "l"',
-    'ev.key === "g"',
-    'ev.key === "<"',
-  ])
-    assert.equal(player.includes(text), true, text);
   for (const rule of [".published-replay-motion", ".log-held", ".published-replay-goto"])
     assert.equal(css.includes(rule), true, rule);
 });

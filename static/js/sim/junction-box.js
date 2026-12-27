@@ -47,6 +47,17 @@ export const boxStart = (map, edgeId, centreS) => centreS - map.crossingHalfWidt
 // (how far past the box the vehicle's rear is), or null. `centre`: the junction, for skipping those far from it;
 // `sees(o)`, when given, is whether the driver sees `o` (checked last, as it costs most).
 export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, centre = null, sees = null) {
+  return findBlocker(pts, cum, line, far, spec, vehicles, self, centre, sees, false);
+}
+
+// A vehicle braking into a queue can still be above QUEUE_MPS at the last decision before entry.
+// The driven car also checks where its rear would stop at its observed deceleration. The audit and
+// traffic only count the queue already there. Both checks report the rear's current position.
+export function boxBlockerAhead(path, box, self, vehicles, centre = null, sees = null) {
+  return findBlocker(path.pts, path.cum, box.line, box.far, self.spec, vehicles, self, centre, sees, true);
+}
+
+function findBlocker(pts, cum, line, far, spec, vehicles, self, centre, sees, predict) {
   const need = far + spec.length + ROOM_M;
   let best = null,
     index = null;
@@ -60,10 +71,13 @@ export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, cen
       o.kind === "train" ||
       o.kind === "door" ||
       o.parked ||
-      o.parking ||
-      Math.abs(o.v) >= QUEUE_MPS
+      o.parking
     )
       continue;
+    const moving = Math.abs(o.v) >= QUEUE_MPS;
+    // In a turn the body axes rotate. As in vehicle.js, forward speed changes by ax + vy * r.
+    const dvx = moving && predict ? o.ax + (o.vy ?? 0) * (o.r ?? 0) : 0;
+    if (moving && !(o.v > 0 && dvx < -0.5)) continue;
     const os = o.spec || o;
     const rearX = o.x - Math.cos(o.psi) * (os.rearOverhang || 0),
       rearY = o.y - Math.sin(o.psi) * (os.rearOverhang || 0);
@@ -71,6 +85,7 @@ export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, cen
     index.find(rearX, rearY);
     const { at, s } = index;
     if (at < 0 || !(s >= line + PAST_LINE_M) || s > need) continue;
+    if (moving && s + (o.v * o.v) / (-2 * dvx) > need) continue;
     if (lengthOver(index.ex, index.ey, STAY_M + (os.width || 1.9) / 2) > 0) continue;
     if (Math.abs(wrap(o.psi - index.headings[at])) > SAME_WAY) continue;
     if ((!best || s < best.s) && (!sees || sees(o))) best = { vehicle: o, s };
@@ -79,8 +94,10 @@ export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, cen
 }
 
 // Whether a driver at `v`, its front `toLine` short of the line (negative: past it) and `toNear` short
-// of the street across, still waits there.
-export const waitsAt = (toLine, toNear, v) => toLine > -ENTERED_M || (Math.abs(v) < CREEP_MPS && toNear > 0.5);
+// of the street across, still waits there. Traffic allows half a metre at the edge. On the driven
+// route, use the same near edge as World.auditBox so braking can continue right up to entry.
+export const waitsAt = (toLine, toNear, v, margin = 0.5) =>
+  toLine > -ENTERED_M || (Math.abs(v) < CREEP_MPS && toNear > margin);
 
 // The signals ahead on the path of a traffic driver (sim/npc.js NpcPath), its front at `front` along
 // it and going at `v`, at whose lines it could still wait: [{ edge, control, line, far, centre }],
@@ -121,9 +138,11 @@ export function routeBoxAhead(map, route, frontS, v) {
     if (frontS > far) continue;
     const toLine = c.sRoute - frontS;
     if (toLine > LOOK_M) return null;
-    const near = boxStart(map, c.edge, c.sJunction),
+    // A rounded turn can project the junction centre closer than a street half-width
+    // to the line. A driver still short of the line has not entered the box.
+    const near = Math.max(c.sRoute, boxStart(map, c.edge, c.sJunction)),
       toNear = near - frontS;
-    return { c, line: c.sRoute, near, far, toLine, toNear, waits: waitsAt(toLine, toNear, v) };
+    return { c, line: c.sRoute, near, far, toLine, toNear, waits: waitsAt(toLine, toNear, v, 0) };
   }
   return null;
 }
@@ -139,7 +158,7 @@ export function boxNotice(world) {
   if (!p || p.distance > 4) return null;
   const box = routeBoxAhead(world.map, route, p.s + ego.spec.length - ego.spec.rearOverhang, ego.v);
   if (!box?.waits || world.light(box.c.control.id, box.c.edge, box.c.turn) === "red") return null;
-  return boxBlocker(route.pts, route.cum, box.line, box.far, ego.spec, world.npcs, ego, null, (n) => world.sees(ego, n))
+  return boxBlockerAhead(route, box, ego, world.npcs, null, (n) => world.sees(ego, n))
     ? { key: `${box.c.control.id}:${Math.round(box.line)}`, text: "JUNCTION · NO ROOM PAST IT · WAIT AT THE LINE" }
     : null;
 }

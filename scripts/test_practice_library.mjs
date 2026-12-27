@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import {
   PRACTICE_KEY,
   ROAD_TEST_KEY,
@@ -17,13 +17,8 @@ import {
   savePractice,
   challengeFailures,
 } from "../static/js/lab/practice.js";
+import { test } from "./named_checks.mjs";
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`✓ ${name}`);
-};
 const challenge = {
   id: "rain-check",
   map: "montreal",
@@ -246,9 +241,7 @@ test("compact progress survives report history eviction, retains best clean scor
   savePractice(challenge, report(challenge, { started_at: "2026-11-07T12:00:00Z", collisions: 1, score: 100 }), s);
   s.setItem("jev-fsd-drives-v1", "[]");
   const r = readPractice(s).records[challenge.id];
-  assert.equal(r.attempts, 3);
-  assert.equal(r.completed, true);
-  assert.equal(r.best_score, 80);
+  assertFields(r, { attempts: 3, completed: true, best_score: 80 });
   assert.equal(practiceStatus(challenge, readPractice(s).records), "completed");
   assert.equal(Object.keys(r).sort().join(), "attempts,best_score,completed,last_at,version");
 });
@@ -278,19 +271,30 @@ test("malformed storage is ignored and blocked storage returns usable in-memory 
   }
   const mixed = storage(JSON.stringify({ good: record(), bad: record({ attempts: -1 }), array: [] }));
   assert.equal(Object.keys(readPractice(mixed).records).join(), "good");
+  const denied = () => {
+    throw new Error("denied");
+  };
+  assert.equal(readPractice({ getItem: denied }).available, false);
+  const s = storage();
+  assert.equal(savePractice(vancouver, report(vancouver), s).available, true);
+  let writes = 0;
   const blocked = {
     getItem() {
-      throw new Error("denied");
+      this.getItem = s.getItem;
+      return denied();
     },
-    setItem() {
-      throw new Error("denied");
+    setItem(key, value) {
+      writes++;
+      s.setItem(key, value);
     },
   };
-  assert.equal(readPractice(blocked).available, false);
-  const result = savePractice(challenge, report(), blocked);
-  assert.equal(result.available, false);
-  assert.equal(result.outcome, "completed");
-  assert.equal(practiceStatus(challenge, result.records), "completed");
+  for (const store of [blocked, { ...s, setItem: denied }]) {
+    const result = savePractice(challenge, report(), store);
+    assertFields(result, { available: false, outcome: "completed" });
+    assert.equal(practiceStatus(challenge, result.records), "completed");
+  }
+  assert.equal(writes, 0);
+  assert.equal(practiceStatus(vancouver, readPractice(blocked).records), "completed");
 });
 
 test("backups require both record objects and consent before replacing saved progress", () => {
@@ -409,7 +413,6 @@ test("a fresh preview is needed after another writer changes either store, even 
   assert.deepEqual(readPractice(s).records, {});
 });
 
-// Lab validation additions
 test("Search the library by published drive ID and authored conditions as well as descriptive text", () => {
   const day = { ...pleasant, time: "afternoon" };
   const snow = { ...vancouver, weather: "snow" };
@@ -497,6 +500,3 @@ test("Keep unrelated app settings when clearing both progress stores", () => {
   assert.equal(s.getItem(ROAD_TEST_KEY), null);
   assert.equal(s.getItem("preferred-weather"), "rain");
 });
-// End lab validation additions
-
-console.log(`${passed} practice library checks passed`);

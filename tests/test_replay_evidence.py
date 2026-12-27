@@ -2,28 +2,27 @@
 
 import hashlib
 import json
-import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-from pathlib import Path
 
-import helpers  # noqa: F401
+import helpers
 
 from scripts import replay_evidence as evidence
 
-PUBLISHED = "b" * 40
+ARENA_COMMIT = "b" * 40
+BENCH_COMMIT = "d" * 40
 MAIN = "a" * 40
 TAPE = "data/recordings/arena.json.gz"
 BENCH = "data/recordings/bench.json.gz"
-TAPE_BYTES = b"stored recording bytes"
-DIGEST = hashlib.sha256(TAPE_BYTES).hexdigest()
+ARENA_BYTES = b"arena recording"
+BENCH_BYTES = b"benchmark recording"
 
 
 def index():
     return {
         "format": "jev-results/1",
-        "drivers": {"jev": {"kind": "jev"}},
+        "drivers": {"jev": {"kind": "jev"}, "llm:haiku": {"kind": "llm"}},
         "rows": [
             {
                 "driver": "jev",
@@ -37,18 +36,19 @@ def index():
                 "track": "open",
                 "date": "2026-11-27",
                 "weather": "authored per challenge",
-                "replay_source_commit": PUBLISHED,
+                "replay_source_commit": ARENA_COMMIT,
             },
             {
-                "driver": "jev",
+                "driver": "llm:haiku",
                 "recording": BENCH,
                 "manifest": {
-                    "source_commit": PUBLISHED,
-                    "engine": "node v22.23.5",
+                    "source_commit": BENCH_COMMIT,
+                    "engine": "node v22.23.4",
                     "engine_version": "12.4.254.21-node.34",
                     "suite_version": "v2",
                 },
                 "map": "kitsilano",
+                "date": "2026-11-29",
                 "weather": "dry",
                 "suite": "city",
                 "suite_version": "v2",
@@ -62,31 +62,31 @@ def index():
 
 
 def verdict(tape=TAPE, target="published", **values):
+    arena = tape == TAPE
+    published = ARENA_COMMIT if arena else BENCH_COMMIT
     return {
         "tape": tape,
         "target": target,
         "status": "Exact",
         "detail": "all drives matched",
-        "runner": "arena_node.mjs" if tape == TAPE else "bench_node.mjs",
-        "count": 3 if tape == TAPE else 2,
+        "runner": "arena_node.mjs" if arena else "bench_node.mjs",
+        "count": 3 if arena else 2,
         "seconds": 2.5,
-        "source_commit": PUBLISHED if target == "published" else MAIN,
+        "source_commit": published if target == "published" else MAIN,
         "source_dirty": False,
-        "node": "v22.23.5",
+        "node": "v22.23.5" if arena else "v22.23.4",
         "v8": "12.4.254.21-node.34",
-        "tape_sha256": DIGEST,
+        "tape_sha256": hashlib.sha256(ARENA_BYTES if arena else BENCH_BYTES).hexdigest(),
         **values,
     }
 
 
 class ReplayEvidenceTest(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = helpers.temp_dir(self)
         (self.root / TAPE).parent.mkdir(parents=True)
-        for tape in (TAPE, BENCH):
-            (self.root / tape).write_bytes(TAPE_BYTES)
+        (self.root / TAPE).write_bytes(ARENA_BYTES)
+        (self.root / BENCH).write_bytes(BENCH_BYTES)
         self.reports = self.root / "artifacts"
         self.reports.mkdir()
         self.index_path = self.root / "results.json"
@@ -139,6 +139,7 @@ class ReplayEvidenceTest(unittest.TestCase):
         self.assertNotIn("drifted_ids", json.dumps(result))
 
     def test_clean_matching_provenance_and_tape_bytes_are_required(self):
+        self.save(verdict(), folder="arena")
         for changes, stale in (
             ({"source_commit": MAIN}, "source_commit"),
             ({"source_commit": None}, "source_commit"),
@@ -146,13 +147,14 @@ class ReplayEvidenceTest(unittest.TestCase):
             ({"source_dirty": None}, "source_dirty"),
             ({"node": "v22.23.6"}, "node"),
             ({"v8": "12.4.1"}, "v8"),
-            ({"tape_sha256": "c" * 64}, "tape_sha256"),
+            ({"tape_sha256": hashlib.sha256(ARENA_BYTES).hexdigest()}, "tape_sha256"),
             ({"count": 1}, "count"),
             ({"runner": "arena_node.mjs"}, "runner"),
         ):
             with self.subTest(changes):
                 self.save(verdict(BENCH, **changes))
-                ben = self.audit([("map", "kitsilano")])["tapes"][0]
+                arena, ben = self.audit()["tapes"]
+                self.assertEqual(arena["published"]["status"], "exact")
                 self.assertEqual(ben["published"]["status"], "stale")
                 self.assertEqual(ben["published"]["issues"], [stale])
                 self.assertEqual(ben["published"]["unverified_drives"], 2)
@@ -200,16 +202,28 @@ class ReplayEvidenceTest(unittest.TestCase):
         self.save(verdict(BENCH, status="Drift", detail="drive-1", seconds=3), folder="benchmark")
         report = self.audit()
         self.assertEqual(report["totals"]["exact_on_both_tapes"], 1)
+        expected_drives = {
+            "driver": {"jev": 3, "llm:haiku": 2},
+            "driver_kind": {"jev": 3, "llm": 2},
+            "suite": {"open": 3, "city": 2},
+            "suite_version": {"legacy": 3, "v2": 2},
+            "track": {"open": 3, "guarded": 2},
+            "map": {"authored": 3, "kitsilano": 2},
+            "weather": {"authored per challenge": 3, "dry": 2},
+            "published_on": {"2026-11-27": 3, "2026-11-29": 2},
+            "node": {"22.23.5": 3, "22.23.4": 2},
+            "source_commit": {ARENA_COMMIT: 3, BENCH_COMMIT: 2},
+        }
         names = set()
         for dimension in evidence.COHORTS:
             groups = evidence.by_cohort(report["tapes"], dimension)
+            members = [(key, totals["expected_drives"]) for key, totals in groups.items()]
+            self.assertEqual(members, sorted(expected_drives[dimension].items()), dimension)
             for metric in evidence.METRICS:
                 names.add((dimension, metric))
                 values = [totals[metric] for totals in groups.values() if totals[metric] is not None]
                 self.assertEqual(round(sum(values), 1) if values else None, report["totals"][metric])
         self.assertEqual(len(names), 250)
-        self.assertEqual(list(evidence.by_cohort(report["tapes"], "suite_version")), ["legacy", "v2"])
-        self.assertEqual(list(evidence.by_cohort(report["tapes"], "map")), ["authored", "kitsilano"])
 
     def test_cli_groups_filters_and_checks(self):
         self.save(verdict())
@@ -252,6 +266,15 @@ class ReplayEvidenceTest(unittest.TestCase):
             evidence.read_publications(publication)
         publication["rows"][0]["failed"] = []
         with self.assertRaisesRegex(ValueError, "disagree with its pass count"):
+            evidence.read_publications(publication)
+
+    def test_failure_ids_must_agree_with_the_individual_drive_verdicts(self):
+        publication = index()
+        row = publication["rows"][0]
+        row["drives"] = [{"id": "a", "pass": False}, {"id": "b", "pass": False}, {"id": "c", "pass": True}]
+        self.assertEqual(evidence.read_publications(publication)[TAPE]["failed_ids"], {"a", "b"})
+        row["failed"] = [{"id": "a"}, {"id": "c"}]
+        with self.assertRaisesRegex(ValueError, "disagree with its published drive verdicts"):
             evidence.read_publications(publication)
 
     def test_benchmark_manifest_supplies_complete_drive_ids(self):

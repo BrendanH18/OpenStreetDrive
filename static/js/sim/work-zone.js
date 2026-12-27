@@ -35,7 +35,7 @@ import { reserveSlot } from "./parking.js";
 
 import { ParkedVehicle } from "./traffic-vehicle.js";
 import { CAR } from "./vehicle.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { offsetPoint as at, headingAt, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
 import { railIndex } from "./rail.js";
 
@@ -87,17 +87,36 @@ export const detourOf = (z) => ({ from: z.d0, full: z.d0 + TAPER_M, back: z.d1 -
 // Whether a driver at `v`, `d` metres short of a stop line, could stop there braking at OWED_DECEL.
 export const canStopFor = (v, d) => v < 0.5 || d >= (v * v) / (2 * OWED_DECEL);
 
+// On the zone's street, going its way, with a metre of room at either kerb.
+export function zoneProjection(e, ego, wrapHeading = wrap) {
+  const p = projectPoint(e.pts, e.cum, [ego.x, ego.y], null);
+  if (
+    !p ||
+    p.lateral < e.asphalt[0] - 1 ||
+    p.lateral > e.asphalt[1] + 1 ||
+    Math.abs(wrapHeading(ego.psi - p.heading)) > Math.PI / 3
+  )
+    return null;
+  return p;
+}
+
+// Each site builder decides which directions of a street need to be clear.
+export function siteExclusions(map) {
+  const routed = new Set();
+  for (const route of map.transit?.routes || [])
+    for (const run of route.runs || []) for (const id of run.edges || []) routed.add(id);
+  for (const c of railIndex(map).crossings) for (const on of c.edges) routed.add(on.edge);
+  const crossed = new Set((map.crosswalks || []).map((c) => c.edge));
+  return { routed, crossed };
+}
+
 // The blocks a zone can go on: a two-way street with one lane each way (each direction's edge), long
 // and straight enough, where `closed` is the edge whose lane is closed and `open` the other, and
 // [lo, hi] the range its closed-side stop line can take.
 const siteCache = new WeakMap();
 export function workZoneSites(map) {
   if (siteCache.has(map)) return siteCache.get(map);
-  const routed = new Set();
-  for (const route of map.transit?.routes || [])
-    for (const run of route.runs || []) for (const id of run.edges || []) routed.add(id);
-  for (const c of railIndex(map).crossings) for (const on of c.edges) routed.add(on.edge);
-  const crossed = new Set((map.crosswalks || []).map((c) => c.edge));
+  const { routed, crossed } = siteExclusions(map);
   const sites = [];
   for (const e of map.edges.values()) {
     if (e.oneway || e.lanes !== 1 || e.ring || routed.has(e.id) || crossed.has(e.id)) continue;
@@ -118,13 +137,6 @@ export function workZoneSites(map) {
   sites.sort((a, b) => String(a.closed).localeCompare(String(b.closed)));
   siteCache.set(map, sites);
   return sites;
-}
-
-// A point `lat` metres right of edge `e`'s centre line, `s` along it.
-function at(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
 }
 
 // The extent of vehicle `v`'s body along edge `e` ([lo, hi] in its `s`) and how far right of its
@@ -223,9 +235,8 @@ export class WorkZones {
   occupied(z) {
     return this.movers(z).some(({ v, body, side }) => {
       if (body.hi > z.d0 && body.lo < z.d1) return true;
-      const toLine = side === "closed" ? z.a - body.front : body.front - z.b,
-        toSection = toLine + LINE_M;
-      return toSection > 0 && toLine > -LINE_M && v.v > 0.5 && (toLine < 0 || !canStopFor(v.v, toLine));
+      const toLine = side === "closed" ? z.a - body.front : body.front - z.b;
+      return toLine > -LINE_M && v.v > 0.5 && (toLine < 0 || !canStopFor(v.v, toLine));
     });
   }
 
@@ -270,12 +281,12 @@ export class WorkZones {
         )
       )
         continue;
-      return this.place({
-        closed: site.closed,
-        open: site.open,
-        a,
-        stay: STAY_S[0] + this.random() * (STAY_S[1] - STAY_S[0]),
-      });
+      const stay = STAY_S[0] + this.random() * (STAY_S[1] - STAY_S[0]);
+      // The banks steer a wide vehicle toward the barricade, stranding it inside the
+      // one-lane section. Check both directions through the narrowing's edge index
+      // after drawing this site's position and duration, before clearing any bays.
+      if (world.snowbanks?.narrowings.length && world.snowbanks.on(site.closed)) continue;
+      return this.place({ closed: site.closed, open: site.open, a, stay });
     }
     return null;
   }
@@ -380,16 +391,9 @@ export class WorkZones {
     for (const z of this.zones) {
       if (Math.abs(ego.x - z.x) > SPAN_M || Math.abs(ego.y - z.y) > SPAN_M) continue;
       for (const side of ["closed", "open"]) {
-        const e = map.edges.get(z[side]),
-          p = projectPoint(e.pts, e.cum, [ego.x, ego.y], null),
-          m = marksOn(z, side);
-        if (
-          !p ||
-          p.lateral < e.asphalt[0] - 1 ||
-          p.lateral > e.asphalt[1] + 1 ||
-          Math.abs(wrap(ego.psi - p.heading)) > Math.PI / 3
-        )
-          continue;
+        const p = zoneProjection(map.edges.get(z[side]), ego);
+        if (!p) continue;
+        const m = marksOn(z, side);
         if (p.s + front >= m.line && p.s + front <= m.to)
           return { zone: z, side, limit: Math.min(limit, WZ_LIMIT_MPS) };
       }
@@ -431,16 +435,10 @@ export function workZoneNotice(world) {
     if (Math.abs(ego.x - z.x) > SPAN_M + NOTICE_M || Math.abs(ego.y - z.y) > SPAN_M + NOTICE_M) continue;
     for (const side of ["closed", "open"]) {
       const e = map.edges.get(z[side]),
-        p = projectPoint(e.pts, e.cum, [ego.x, ego.y], null),
-        m = marksOn(z, side);
-      if (
-        !p ||
-        p.lateral < e.asphalt[0] - 1 ||
-        p.lateral > e.asphalt[1] + 1 ||
-        Math.abs(wrap(ego.psi - p.heading)) > Math.PI / 3
-      )
-        continue;
-      const at = p.s + front;
+        p = zoneProjection(e, ego);
+      if (!p) continue;
+      const m = marksOn(z, side),
+        at = p.s + front;
       if (at < m.line - NOTICE_M || at > m.to || (at < m.line && !world.visibility.canSee(ego, ...z.flaggers[side])))
         continue;
       const shows = paddle(z, side),

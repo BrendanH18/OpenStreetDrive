@@ -1,13 +1,10 @@
-// The inventory check, the doc questions tool, the script index and its page, and the docs,
-// issue template and workflow steps that put the changelog and the weekly triage to use.
-// node --experimental-default-type=module scripts/test_k3_tooling-docs_docs.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { RULES, repo } from "./check_repo.mjs";
-import { cli, finish, REPO, tempTree, test } from "./check_support.mjs";
+import { fails, cli, finish, REPO, tempTree, test } from "./check_support.mjs";
 import { links, linksTo, orphans, outline, slug, stats } from "./doc_tools.mjs";
 import { areaOf, checkInventory, namedChecks, parseInventory } from "./inventory_check.mjs";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { firstSentence, indexTable, opening, refreshIndex, scriptIndex } from "./script_index.mjs";
 import { jobsOf, loadWorkflows } from "./workflow_tools.mjs";
 
@@ -25,9 +22,16 @@ const inventory = (
 ) => `# Demo area\n\nWhat the area gained, in one paragraph.\n\n${entries.join("\n")}\n\n${tail}`;
 
 await test("inventory_check: numbering, the Validated by ending, em dashes, repeats and the count", () => {
-  const good = checkInventory(inventory([entry(1), entry(2), entry(3)]), { count: 3 });
-  assert.equal(good.entries, 3);
-  assert.equal(good.findings.length, 0, JSON.stringify(good.findings));
+  const lf = inventory([entry(1), entry(2), entry(3)]);
+  const crlf = lf.replaceAll("\n", "\r\n");
+  const parsed = parseInventory(lf);
+  assert.deepEqual(
+    parsed.entries.map((e) => e.line),
+    [5, 6, 7],
+  );
+  assert.deepEqual(parseInventory(crlf), parsed);
+  for (const text of [lf, crlf])
+    assert.deepEqual(checkInventory(text, { count: 3, area: "demo" }), { entries: 3, findings: [] });
 
   const gap = checkInventory(inventory([entry(1), entry(3)]));
   assert.deepEqual(codes(gap), ["numbering"]);
@@ -73,7 +77,7 @@ await test("inventory_check: numbering, the Validated by ending, em dashes, repe
 });
 
 await test("inventory_check: an entry validated by a check that does not exist", () => {
-  assert.deepEqual(namedChecks("`scripts/test_a.mjs` and `tests/test_b.py -k name`, with `test_c.mjs`."), [
+  assert.deepEqual(namedChecks("`scripts/test_a.mjs` and `tests/test_b.py -k name`, with `test_c.mjs` and `x`."), [
     "scripts/test_a.mjs",
     "tests/test_b.py",
     "scripts/test_c.mjs",
@@ -83,6 +87,7 @@ await test("inventory_check: an entry validated by a check that does not exist",
     "inv/01-demo.md": inventory([
       entry(1),
       "2. The second tool gained a mode that lists what it would do. Validated by: `scripts/test_k3_demo_gone.mjs`.",
+      "3. The third tool lists the affected files. Validated by: `node --experimental-default-type=module scripts/test_gone.mjs`.",
     ]),
   });
   const run = cli("inventory_check.mjs", [path.join(root, "inv/01-demo.md"), "--root", root]);
@@ -91,12 +96,15 @@ await test("inventory_check: an entry validated by a check that does not exist",
     run.stdout,
     /01-demo\.md:6: missing-check: entry 2 is validated by scripts\/test_k3_demo_gone\.mjs, which does not exist/,
   );
+  assert.match(run.stdout, /01-demo\.md:7: missing-check: entry 3 is validated by scripts\/test_gone\.mjs,/);
   const annotated = cli("inventory_check.mjs", [path.join(root, "inv/01-demo.md"), "--root", root, "--github"]);
   assert.match(annotated.stdout, /^::error file=.*01-demo\.md,line=6,title=inventory missing-check::/m);
+  writeFileSync(path.join(root, "scripts/test_gone.mjs"), "");
   writeFileSync(path.join(root, "scripts/test_k3_demo_gone.mjs"), "");
   // The new file is the area's own check, so it must also be in Check times.
   const listed = cli("inventory_check.mjs", [path.join(root, "inv/01-demo.md"), "--root", root]);
   assert.equal(listed.status, 1);
+  assert.doesNotMatch(listed.stdout, /missing-check/);
   assert.match(listed.stdout, /check-times: scripts\/test_k3_demo_gone\.mjs is not listed with its measured seconds/);
 });
 
@@ -187,8 +195,7 @@ await test("inventory_check --batch totals the areas and holds each to the count
   assert.equal(areas.status, 1);
   assert.match(areas.stdout, /2 area inventories, where the batch has 10/);
   const count = cli("inventory_check.mjs", ["--batch", batch, "--count", "3", "--root", root]);
-  assert.equal(count.status, 1);
-  assert.match(count.stderr, /2 findings/);
+  fails(count, /2 findings/);
 
   assert.equal(cli("inventory_check.mjs", []).status, 2);
   assert.equal(cli("inventory_check.mjs", ["--batch", batch, path.join(batch, "01-first.md")]).status, 2);
@@ -247,6 +254,10 @@ await test("script_index reads each tool's opening comment or docstring and leav
     /^\| Script \| What it does \|\n\|---\|---\|\n\| `scripts\/alpha\.mjs` \| Prints the alpha table\. \|/,
   );
   assert.match(table, /\| `scripts\/delta\.mjs` \| No description at the top of the file\. \|/);
+  const { status, stdout, stderr } = cli("script_index.mjs", ["--root", root, "--json", "-"]);
+  assert.equal(status, 0, stderr);
+  assert.ok(stdout.startsWith(`${table}\n`));
+  assert.deepEqual(JSON.parse(stdout.slice(table.length)), index);
   assert.equal(refreshIndex("no markers", index), null);
   const fresh = refreshIndex(PAGE, index);
   assert.ok(fresh.startsWith("# Scripts\n\nIntro.\n\n<!-- scripts:start -->\n| Script |"));
@@ -257,8 +268,7 @@ await test("script_index reads each tool's opening comment or docstring and leav
 await test("script_index --write refreshes the page, --check fails a stale one, --missing lists tools with no description", () => {
   const root = tempTree({ ...TOOLS, "docs/reference/scripts.md": PAGE });
   const stale = cli("script_index.mjs", ["--check", "--root", root]);
-  assert.equal(stale.status, 1);
-  assert.match(stale.stderr, /out of date; run node scripts\/script_index\.mjs --write/);
+  fails(stale, /out of date; run node scripts\/script_index\.mjs --write/);
   const write = cli("script_index.mjs", ["--write", "--root", root]);
   assert.equal(write.status, 0, write.stderr);
   assert.match(
@@ -269,10 +279,6 @@ await test("script_index --write refreshes the page, --check fails a stale one, 
   const missing = cli("script_index.mjs", ["--missing", "--root", root]);
   assert.equal(missing.stdout, "scripts/delta.mjs\n");
   assert.match(missing.stderr, /1 of 4 scripts open with no description/);
-  const json = JSON.parse(
-    cli("script_index.mjs", ["--root", root, "--json", "-"]).stdout.split("\n").slice(6).join("\n"),
-  );
-  assert.equal(json.length, 4);
   assert.equal(cli("script_index.mjs", ["--write", "--check"]).status, 2);
   assert.equal(cli("script_index.mjs", ["--write", "--root", tempTree(TOOLS)]).status, 2);
 });
@@ -281,15 +287,26 @@ await test("script_index --find lists the tools that hold every word, with the o
   const root = tempTree({
     "scripts/flaky.mjs":
       "// Runs checks many times.\nconst USAGE = `Usage: x\n  --repeat N  name the flaky checks\n  --quiet  say less`;\n",
-    "scripts/other.mjs": "// Draws a map.\n",
+    "scripts/other.mjs":
+      '// Draws a map.\nconst HELP = ["Usage: x", "  --zoom N  choose scale", "  --quiet  say less"].join("\\n");\n',
   });
   const found = cli("script_index.mjs", ["--root", root, "--find", "Flaky checks"]);
   assert.equal(found.status, 0, found.stderr);
   assert.equal(found.stdout, "scripts/flaky.mjs: Runs checks many times.\n    --repeat N  name the flaky checks\n");
+  const array = cli("script_index.mjs", ["--root", root, "--find", "map scale"]);
+  assert.equal(array.status, 0, array.stderr);
+  assert.equal(array.stdout, "scripts/other.mjs: Draws a map.\n    --zoom N  choose scale\n");
   const none = cli("script_index.mjs", ["--root", root, "--find", "flaky map"]);
-  assert.equal(none.status, 1);
-  assert.match(none.stderr, /no tool mentions "flaky map"/);
+  fails(none, /no tool mentions "flaky map"/);
   assert.match(cli("script_index.mjs", ["--find", "flaky"]).stdout, /scripts\/node_checks\.mjs: /);
+  assert.match(
+    cli("script_index.mjs", ["--find", "cost-from"]).stdout,
+    /^scripts\/score_report\.mjs: .*\n +--cost-from /m,
+  );
+  assert.match(
+    cli("script_index.mjs", ["--find", "score-breakdown"]).stdout,
+    /^scripts\/bench_node\.mjs: .*\n +--score-breakdown /m,
+  );
 });
 
 await test("docs/reference/scripts.md lists every tool with a description", () => {
@@ -339,6 +356,12 @@ const DOCS = {
   "docs/deep/README.md": '# Deep\n\n[up](../guide.md "title")\n',
 };
 
+function docJson(root, ...args) {
+  const run = cli("doc_tools.mjs", ["--root", root, ...args, "--json", "-"]);
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
 await test("doc_tools --links-to lists every link to a page or to one heading, and refuses an anchor the page lacks", () => {
   const root = tempTree(DOCS);
   assert.deepEqual(
@@ -364,8 +387,10 @@ await test("doc_tools --links-to lists every link to a page or to one heading, a
   assert.equal(page.stdout, "docs/guide.md:5: other.md#notes\ndocs/guide.md:5: other.md\ndocs/guide.md:16: other.md\n");
   assert.match(page.stderr, /3 links to docs\/other\.md/);
   const heading = cli("doc_tools.mjs", ["--links-to", "docs/other.md#notes", "--root", root, "--json", "-"]);
+  assert.equal(heading.status, 0, heading.stderr);
+  assert.match(heading.stderr, /^docs\/guide\.md:5: other\.md#notes$/m);
   assert.match(heading.stderr, /1 link to docs\/other\.md#notes/);
-  assert.equal(JSON.parse(heading.stdout.slice(heading.stdout.indexOf("["))).length, 1);
+  assert.deepEqual(JSON.parse(heading.stdout), [{ from: "docs/guide.md", line: 5, target: "other.md#notes" }]);
   const wrong = cli("doc_tools.mjs", ["--links-to", "docs/guide.md#set-up", "--root", root]);
   assert.equal(wrong.status, 2);
   assert.match(wrong.stderr, /docs\/guide\.md has no heading with the anchor #set-up; it has #set-up-the-app/);
@@ -373,9 +398,13 @@ await test("doc_tools --links-to lists every link to a page or to one heading, a
 });
 
 await test("doc_tools --retarget lists and rewrites the links to a renamed heading or a moved page", () => {
+  const subpage = (anchor, target) =>
+    `# A\n\n[x](../new.md#${anchor}) and [y](../new.md#fresh-name) and [z](${target}#part)\n` +
+    '`[example](../old-page.md)` "../old-page.md" ' +
+    `[a](${target}) [b](${target}) [t](${target} "title") [c](<${target}>) <a href="${target}">link</a>\n`;
   const root = tempTree({
     "docs/new.md": "# New\n\n## Fresh name\n\n[here](#old-name)\n",
-    "docs/sub/a.md": "# A\n\n[x](../new.md#old-name) and [y](../new.md#fresh-name) and [z](../old.md#part)\n",
+    "docs/sub/a.md": subpage("old-name", "../old-page.md"),
     "README.md": "# R\n\n[x](docs/new.md#old-name)\n",
   });
   const run = (...args) => cli("doc_tools.mjs", ["--root", root, ...args]);
@@ -386,12 +415,19 @@ await test("doc_tools --retarget lists and rewrites the links to a renamed headi
   assert.match(planned.stdout, /^docs\/new\.md:5: #old-name -> #fresh-name$/m);
   assert.match(planned.stderr, /would rewrite 3 links/);
   const text = (file) => readFileSync(path.join(root, file), "utf8");
-  assert.match(text("README.md"), /#old-name/);
+  assert.equal(text("README.md"), "# R\n\n[x](docs/new.md#old-name)\n");
   assert.match(run(...rename, "--write").stderr, /rewrote 3 links/);
-  assert.match(text("README.md"), /\(docs\/new\.md#fresh-name\)/);
-  // a moved page: each link keeps its own anchor
-  run("--retarget", "docs/old.md", "--to", "docs/new.md", "--write");
-  assert.match(text("docs/sub/a.md"), /\[z\]\(\.\.\/new\.md#part\)/);
+  assert.equal(text("README.md"), "# R\n\n[x](docs/new.md#fresh-name)\n");
+  assert.equal(text("docs/new.md"), "# New\n\n## Fresh name\n\n[here](#fresh-name)\n");
+  assert.equal(text("docs/sub/a.md"), subpage("fresh-name", "../old-page.md"));
+  for (const count of [6, 0]) {
+    const moved = run("--retarget", "docs/old-page.md", "--to", "docs/new.md", "--write", "--json", "-");
+    assert.equal(moved.status, 0, moved.stderr);
+    assert.equal(JSON.parse(moved.stdout).length, count);
+    assert.ok(moved.stderr.endsWith(`rewrote ${count} links\n`), moved.stderr);
+    assert.equal(text("docs/sub/a.md"), subpage("fresh-name", "../new.md"));
+  }
+  assert.deepEqual(docJson(root, "--retarget", "docs/new.md", "--to", "docs/new.md"), []);
   assert.match(run("--retarget", "docs/old.md", "--to", "docs/none.md").stderr, /There is no page docs\/none\.md/);
   assert.match(
     run("--retarget", "docs/old.md", "--to", "docs/new.md#gone").stderr,
@@ -402,9 +438,9 @@ await test("doc_tools --retarget lists and rewrites the links to a renamed headi
 await test("doc_tools --orphans lists the pages under docs/ that no other page links to", () => {
   const root = tempTree(DOCS);
   assert.deepEqual(orphans(root), ["docs/alone.md", "docs/deep/README.md"]);
+  assert.deepEqual(docJson(root, "--orphans"), ["docs/alone.md", "docs/deep/README.md"]);
   const list = cli("doc_tools.mjs", ["--orphans", "--root", root]);
-  assert.equal(list.status, 0);
-  assert.equal(list.stdout, "docs/alone.md\ndocs/deep/README.md\n");
+  assertFields(list, { status: 0, stdout: "docs/alone.md\ndocs/deep/README.md\n" });
   assert.equal(cli("doc_tools.mjs", ["--orphans", "--check", "--root", root]).status, 1);
   const linked = tempTree({
     ...DOCS,
@@ -427,6 +463,7 @@ await test("doc_tools --outline prints a page's headings with the anchors GitHub
     ["1 guide 1", "2 set-up-the-app 3", "2 notes 12", "2 notes-1 14", "2 code-and-a-link-really 16"],
   );
   const root = tempTree(DOCS);
+  assert.deepEqual(docJson(root, "--outline", "docs/guide.md"), outline(DOCS["docs/guide.md"]));
   const out = cli("doc_tools.mjs", ["--outline", "docs/guide.md", "--root", root]);
   assert.equal(out.status, 0);
   assert.match(
@@ -451,8 +488,8 @@ await test("doc_tools --outline prints a page's headings with the anchors GitHub
 await test("doc_tools --stats counts pages, words and links, longest pages first", () => {
   const root = tempTree(DOCS);
   const s = stats(root);
-  assert.equal(s.pages, 5);
-  assert.equal(s.links, 9);
+  assert.deepEqual(docJson(root, "--stats"), s);
+  assertFields(s, { pages: 5, links: 9 });
   assert.equal(s.longest[0].file, "docs/guide.md");
   assert.equal(
     s.words,
@@ -478,26 +515,32 @@ await test("the development guide documents the changelog tool, the triage tool 
     const to = page.indexOf("\n## ", from + 4);
     return page.slice(from, to < 0 ? undefined : to);
   };
-  const options = (script) =>
-    [
-      ...new Set([...cli(script, ["--help"]).stdout.matchAll(/^ +(?:-h, )?(--[a-z][a-z-]*)/gm)].map((m) => m[1])),
-    ].filter((o) => o !== "--help");
-  const changelog = section("Changelog and releases");
-  for (const option of options("changelog.mjs")) assert.ok(changelog.includes(option), `changelog.mjs ${option}`);
+  const flags = (text) => new Set(text.match(/--[a-z][\w-]*/g));
+  const checkOptions = (script, guide, known, ignored = []) => {
+    const help = cli(script, ["--help"]);
+    assert.equal(help.status, 0, `${script} --help: ${help.stderr}`);
+    // The option column can hold more than one flag. Descriptions can mention other tools' flags.
+    const column = help.stdout.match(/^ +--\S+(?: \S+)*/gm) ?? [];
+    const options = flags(column.join("\n"));
+    for (const option of known) assert.ok(options.has(option), `${script} help omits ${option}`);
+    const documented = flags(guide);
+    for (const option of options)
+      if (!ignored.includes(option)) assert.ok(documented.has(option), `${script} ${option}`);
+  };
+  checkOptions("changelog.mjs", section("Changelog and releases"), ["--cut", "--date"]);
   const triage = section("Weekly triage");
-  for (const option of options("triage.mjs")) assert.ok(triage.includes(option), `triage.mjs ${option}`);
+  checkOptions("triage.mjs", triage, ["--soak", "--previous"]);
   assert.ok(triage.includes("ISSUE_TEMPLATE/weekly-triage.md"));
   const rules = section("Repository rules");
   for (const name of Object.keys(RULES)) assert.ok(rules.includes(`\`${name}\``), `the rules table leaves out ${name}`);
-  for (const option of options("check_repo.mjs")) assert.ok(rules.includes(option), `check_repo.mjs ${option}`);
+  checkOptions("check_repo.mjs", rules, ["--rule", "--save-baseline"]);
   assert.ok(rules.includes("### Writing a repository rule") && rules.includes("### Shared parts of tooling checks"));
   for (const name of ["tempTree", "finish()", "cli(", "near("]) assert.ok(rules.includes(name), name);
   const questions = section("Questions about the docs and the scripts");
-  for (const script of ["doc_tools.mjs", "script_index.mjs", "inventory_check.mjs"])
-    for (const option of options(script).filter(
-      (o) => !["--root", "--json", "--github", "--prefix", "--max-checks", "--max-seconds"].includes(o),
-    ))
-      assert.ok(questions.includes(option), `${script} ${option}`);
+  const omitted = ["--root", "--json", "--github", "--prefix", "--max-checks", "--max-seconds"];
+  checkOptions("doc_tools.mjs", questions, ["--retarget", "--to"], omitted);
+  checkOptions("script_index.mjs", questions, ["--find", "--missing"], omitted);
+  checkOptions("inventory_check.mjs", questions, ["--batch", "--areas"], omitted);
   const plan = section("Plan Node checks");
   for (const option of ["--shard I --shards N", "--max-seconds S", "--from-run a.json,b.json", "--suggest S"])
     assert.ok(plan.includes(option), option);
@@ -624,9 +667,17 @@ await test("the soak summary job says each week whether a release is due", () =>
   const step = named(steps("soak.yml", "summary"), "Release due");
   assert.equal(step.run.trim(), "node scripts/changelog.mjs --due --github");
   assert.equal(step["continue-on-error"], true);
-  const due = cli("changelog.mjs", ["--due", "--github", "--today", "2027-03-01"]);
-  assert.equal(due.status, 0);
-  assert.match(due.stdout, /^::warning /m);
+  const due = (pending) => {
+    const root = tempTree({
+      "CHANGELOG.md": `# Changelog\n\n## Unreleased\n\n${pending}## 0.4.0 (1 January 2027)\n\n- First release.\n`,
+    });
+    const file = path.join(root, "CHANGELOG.md");
+    const result = cli("changelog.mjs", ["--due", "--github", "--today", "2027-03-01", "--file", file]);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  assert.match(due("- A new feature.\n\n"), /^::warning title=Release::A release is due/);
+  assert.match(due(""), /^::notice title=Release::No release is due: nothing is unreleased/);
 });
 
 await test("a failed benchmark leg writes its failed routes and their Boat commands to the run summary", () => {

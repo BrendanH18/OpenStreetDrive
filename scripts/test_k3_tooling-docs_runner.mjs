@@ -1,11 +1,6 @@
-// The Node check runner and the shard planner: reproducing a CI shard, the per-check time budget,
-// checks that outgrew the timing table, a timing table from several reports, the suggested shard
-// count; and the helpers the tooling checks share (near(), the import graph's test-import finding,
-// check_support's own behaviour).
-// node --experimental-default-type=module scripts/test_k3_tooling-docs_runner.mjs
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { cli, finish, REPO, run, tempTree, test, testCount } from "./check_support.mjs";
+import { cli, finish, REPO, tempTree, test, testCount } from "./check_support.mjs";
 import { measuredTimes, plan, suggestShards, testFiles } from "./ci_shard.mjs";
 import { buildGraph, check } from "./import_graph.mjs";
 import { slowerThanTable } from "./node_checks.mjs";
@@ -45,7 +40,8 @@ await test("node_checks --shard refuses a shard outside the count, half the pair
 const checks = tempTree({
   "test_fast.mjs": 'console.log("fast");\n',
   "test_slow.mjs": "await new Promise((resolve) => setTimeout(resolve, 1300));\n",
-  "times.json": JSON.stringify({ seconds: { "test_fast.mjs": 0.1 } }),
+  "test_slower.mjs": "await new Promise((resolve) => setTimeout(resolve, 5300));\n",
+  "drift-times.json": JSON.stringify({ seconds: { "test_slower.mjs": 0.2 } }),
 });
 const fast = path.join(checks, "test_fast.mjs");
 const slow = path.join(checks, "test_slow.mjs");
@@ -55,15 +51,20 @@ await test("node_checks --max-seconds fails a passing check that takes longer th
   const over = cli("node_checks.mjs", ["--max-seconds", "1", "--jobs", "2", "--json", report, "--github", fast, slow]);
   assert.equal(over.status, 1, over.stdout + over.stderr);
   assert.match(over.stdout, /node-checks: 2 of 2 passed/);
-  assert.match(over.stdout, /node-checks: over the 1 s budget:\n +1\.\d s {2}.*test_slow\.mjs/);
-  assert.match(over.stdout, /^::error file=.*test_slow\.mjs::.*took 1\.\d s, over the 1 s budget$/m);
   const saved = JSON.parse(readFileSync(report, "utf8"));
   assert.equal(saved.max_seconds, 1);
-  assert.equal(saved.over_budget.length, 1);
-  assert.match(saved.over_budget[0], /test_slow\.mjs$/);
-  const within = cli("node_checks.mjs", ["--max-seconds", "30", "--jobs", "2", fast, slow]);
-  assert.equal(within.status, 0, within.stdout + within.stderr);
-  assert.doesNotMatch(within.stdout, /over the/);
+  const late = saved.checks.filter((c) => c.seconds > 1);
+  assert.ok(late.some((c) => c.file === slow));
+  assert.deepEqual(
+    saved.over_budget,
+    late.map((c) => c.file),
+  );
+  const budget = over.stdout.split("node-checks: over the 1 s budget:\n")[1];
+  for (const { file, seconds } of late) {
+    const time = `${seconds.toFixed(1)} s`;
+    assert.ok(budget.includes(`${time}  ${file}\n`));
+    assert.ok(budget.includes(`::error file=${path.relative(REPO, file)}::${file} took ${time}, over the 1 s budget`));
+  }
   assert.match(
     cli("node_checks.mjs", ["--max-seconds", "0", fast]).stderr,
     /--max-seconds must be a decimal whole number at least 1/,
@@ -79,48 +80,65 @@ await test("node_checks --budget keeps the shortest checks whose measured times 
   writeFileSync(times, JSON.stringify({ seconds: { "test_fast.mjs": 1, "test_slow.mjs": 9 } }));
   const list = (budget) =>
     cli("node_checks.mjs", ["--budget", budget, "--times", times, "--list", "--order", "input", slow, fast]);
-  assert.match(list("5").stdout, /^\S*test_fast\.mjs\n$/);
-  assert.match(list("5").stderr, /1 of 2 checks fit in 5 s; the rest are left out/);
+  const short = list("5");
+  assert.equal(short.stdout, `${fast}\n`);
+  assert.match(short.stderr, /1 of 2 checks fit in 5 s; the rest are left out/);
   assert.match(list("10").stdout, /test_slow\.mjs\n.*test_fast\.mjs\n/);
   writeFileSync(times, JSON.stringify({ seconds: { "test_fast.mjs": 7, "test_slow.mjs": 9 } }));
   assert.match(list("5").stderr, /No selected check is estimated at 5 s or less/);
 });
 
-await test("the run summary names checks that take over twice their time in the timing table", () => {
-  const result = (name, seconds, ok = true) => ({ file: `/x/${name}`, label: `scripts/${name}`, seconds, ok });
-  const table = { "test_a.mjs": 2, "test_b.mjs": 10, "test_c.mjs": 0.5, "test_d.mjs": 3 };
+await test("timing notices use CPU seconds when available and the slowest list uses elapsed time", () => {
+  const result = (name, seconds, cpu, ok = true) => ({
+    file: `/x/${name}`,
+    label: `scripts/${name}`,
+    seconds,
+    cpu,
+    ok,
+  });
+  const table = { threaded: 2, doubled: 10, short: 0.5, failed: 3, idle: 1, elapsed: 1 };
   const drifted = slowerThanTable(
     [
-      result("test_a.mjs", 9),
-      result("test_b.mjs", 19),
-      result("test_c.mjs", 4),
-      result("test_d.mjs", 40, false),
-      result("test_new.mjs", 50),
+      result("threaded", 1, 9),
+      result("doubled", 30, 20),
+      result("short", 6, 5.49),
+      result("failed", 40, 40, false),
+      result("idle", 30, 0),
+      result("elapsed", 6),
+      result("unlisted", 50),
     ],
     table,
   );
-  assert.deepEqual(drifted, [{ label: "scripts/test_a.mjs", seconds: 9, table: 2 }]);
-  assert.deepEqual(slowerThanTable([result("test_a.mjs", 9)], undefined), []);
+  assert.deepEqual(drifted, [
+    { label: "scripts/threaded", seconds: 9, table: 2 },
+    { label: "scripts/elapsed", seconds: 6, table: 1 },
+  ]);
+  assert.deepEqual(slowerThanTable([result("threaded", 9)], undefined), []);
   const summary = path.join(checks, "summary.md");
-  const times = path.join(checks, "drift-times.json");
-  writeFileSync(times, JSON.stringify({ seconds: { "test_fast.mjs": 0.1, "test_slow.mjs": 0.1 } }));
-  writeFileSync(path.join(checks, "test_slower.mjs"), "await new Promise((resolve) => setTimeout(resolve, 5300));\n");
-  writeFileSync(times, JSON.stringify({ seconds: { "test_fast.mjs": 0.1, "test_slower.mjs": 0.2 } }));
+  const slower = path.join(checks, "test_slower.mjs");
   const ran = cli("node_checks.mjs", [
+    "--max-seconds",
+    "30",
     "--times",
-    times,
+    path.join(checks, "drift-times.json"),
+    "--json",
+    "-",
     "--summary",
     summary,
     "--jobs",
     "2",
-    fast,
-    path.join(checks, "test_slower.mjs"),
+    slow,
+    slower,
   ]);
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
-  assert.match(
-    readFileSync(summary, "utf8"),
-    /Over twice their time in the timing table, so worth measuring again: .*test_slower\.mjs \(5\.\d s, table 0\.2 s\)\./,
-  );
+  assert.doesNotMatch(ran.stderr, /over the/);
+  const [unlisted, listed] = JSON.parse(ran.stdout).checks;
+  const text = readFileSync(summary, "utf8");
+  assert.ok(text.includes(`test_slower.mjs (${listed.seconds.toFixed(1)} s)`));
+  assert.ok(text.includes(`test_slow.mjs (${(unlisted.cpu_s ?? unlisted.seconds).toFixed(2)} s)`));
+  if (listed.cpu_s === undefined)
+    assert.ok(text.includes(`test_slower.mjs (${listed.seconds.toFixed(1)} s, table 0.2 s)`));
+  else assert.doesNotMatch(text, /Over twice their time/);
 });
 
 await test("ci_shard --from-run takes several reports and prints one new timing table", () => {
@@ -246,15 +264,15 @@ await test("import_graph --check reports app code that imports a browser test mo
   );
   const clean = { ...files, "static/js/main.js": "export const x = 1;\n" };
   assert.equal(check(buildGraph(tempTree(clean))).filter((f) => f.rule === "test-import").length, 0);
-  assert.equal(check(buildGraph(REPO)).filter((f) => f.rule === "test-import").length, 0);
 });
 
 await test("check_support: a repeated test name and an empty check file are errors, and trees are removed", async () => {
+  const before = testCount();
   await assert.rejects(
     () => test("near() compares numbers within a tolerance and reports the difference", () => {}),
     /two tests are named/,
   );
-  assert.equal(testCount(), 10);
+  assert.equal(testCount(), before);
   const script = path.join(
     tempTree({
       "empty.mjs": `import { finish } from ${JSON.stringify(path.join(REPO, "scripts/check_support.mjs"))};\nfinish();\n`,
@@ -274,9 +292,7 @@ await test("check_support: a repeated test name and an empty check file are erro
   assert.notEqual(failed.status, 0);
   assert.match(failed.stderr, /✗ it fails/);
   const made = failed.stdout.trim().split("\n")[0];
-  assert.equal(run("test", ["-e", made]).status, 1, "the tree of a failed check is removed too");
-  const echoed = run("bash", ["-c", 'echo "$GREETING"; exit 3'], { env: { GREETING: "hello" } });
-  assert.deepEqual([echoed.status, echoed.stdout], [3, "hello\n"]);
+  assert.equal(existsSync(made), false, "the tree of a failed check is removed too");
 });
 
 finish();

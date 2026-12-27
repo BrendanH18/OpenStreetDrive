@@ -1,9 +1,12 @@
+import { drivingNotice, slowStyle } from "../feature-notice.js";
 import { sunGlareNotice } from "../sun-glare.js";
 import { r1 } from "../../common.js";
 import {
+  GLARE_SPEEDING_DECIMALS,
   GLARE_SPEEDING_THRESHOLD_S,
   auditSunGlare,
   glareRange,
+  glareSpeedingFails,
   npcGlareCeiling,
   sunGlareSensing,
 } from "../sun-glare.js";
@@ -24,7 +27,7 @@ export default {
           (world.violations.glare_speeding_seconds || 0) - (score.baseline.glare_speeding_seconds || 0),
         );
       }
-      if (score.glareSpeeding > 1 && !score.sunGlareRecorded) {
+      if (glareSpeedingFails(score.glareSpeeding) && !score.sunGlareRecorded) {
         score.sunGlareRecorded = true;
         score.incident("sun_glare", "Drove too fast to stop within sight in sun glare");
       }
@@ -33,7 +36,8 @@ export default {
       {
         at: "end",
         order: 1,
-        read: (score, round) => (score.sunGlareSeen ? { glare_speeding_seconds: round(score.glareSpeeding, 2) } : {}),
+        read: (score, round) =>
+          score.sunGlareSeen ? { glare_speeding_seconds: round(score.glareSpeeding, GLARE_SPEEDING_DECIMALS) } : {},
       },
     ],
     deductions: [{ at: "safety", order: 4, counter: "glareSpeeding", weight: 3 }],
@@ -41,18 +45,12 @@ export default {
       {
         at: "afterFollowing",
         order: 1,
-        when: (score) => score.glareSpeeding > 1,
+        when: (score) => glareSpeedingFails(score.glareSpeeding),
         text: "When the sun is in your eyes, slow down to what you can see, leave more room, and look for signals and people early.",
       },
     ],
   },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 14,
-    duration: 2500,
-    read: (world) => sunGlareNotice(world),
-    style: (line) => (line.slow ? "safety" : ""),
-  },
+  notice: drivingNotice("beforeLeftOnRed", 14, sunGlareNotice, slowStyle),
   seen: "sunGlareSeen",
   day: true,
   utcOffset: true,
@@ -125,7 +123,7 @@ export default {
     failure: "too fast for sun glare",
     label: "Drove too fast to stop within sight in sun glare",
     category: "speed",
-    decimals: 2,
+    decimals: GLARE_SPEEDING_DECIMALS,
     threshold: GLARE_SPEEDING_THRESHOLD_S,
     traceType: "sun_glare",
   },

@@ -8,7 +8,7 @@
 // where the car stops to look, nothing hides the first 60 m.
 import { pointAt, wrapAngle } from "../../map/mapdata.js";
 import { Visibility } from "../../sim/visibility.js";
-import { laneScenario, pick, releaseThrough, stepAuthored, straightOn } from "./shared/kit.js";
+import { byLaneEdge, releaseThrough, stepAuthored, straightOn, streetScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "blind-corner",
@@ -26,9 +26,7 @@ export const challenge = {
     "Make your full stop at the line first. Then inch forward only as far as you need to see left and right, and wait where you can see until there is time to cross both directions.",
 };
 
-const twoWaySiteCache = new WeakMap();
 function twoWaySites(map) {
-  if (twoWaySiteCache.has(map)) return twoWaySiteCache.get(map);
   const sites = [],
     visibility = new Visibility(map);
   const exit = (id) =>
@@ -65,9 +63,7 @@ function twoWaySites(map) {
     )
       sites.push({ lane, straight, fromRight, fromLeft, across: [exit(fromRight), exit(fromLeft)], hidden });
   }
-  sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
-  twoWaySiteCache.set(map, sites);
-  return sites;
+  return sites.sort(byLaneEdge);
 }
 
 // Once the car has made its stop at the line (or crossed it without): a car on the through road from
@@ -81,20 +77,17 @@ function twoWayCars(map, site) {
   ].map((c) => ({ ...c, start: [c.edge, map.edges.get(c.edge).length - c.back, []] }));
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, _challenge, random) => {
-    const blind = pick(
-      twoWaySites(map),
-      random,
-      "This map has no two-way stop with a building hiding the through road.",
-    );
-    return {
-      lane: blind.lane,
-      startS: blind.lane.edgeRef.control.s_line - 70,
-      through: [straightOn(map, blind.lane, blind.straight)],
-      fields: { twoWay: twoWayCars(map, blind) },
-    };
-  });
+export const scenario = streetScenario(
+  twoWaySites,
+  "This map has no two-way stop with a building hiding the through road.",
+  (blind, map) => ({
+    lane: blind.lane,
+    startS: blind.lane.edgeRef.control.s_line - 70,
+    through: [straightOn(map, blind.lane, blind.straight)],
+    fields: { twoWay: twoWayCars(map, blind) },
+  }),
+  null,
+);
 
 export const step = (world, fleet) =>
   stepAuthored(world, fleet, {

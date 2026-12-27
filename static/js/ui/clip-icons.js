@@ -1,4 +1,4 @@
-import { driveIcon } from "./drive-icons.js";
+import { driveIcon, pathIcon } from "./drive-icons.js";
 
 const shared = {
   play: "play",
@@ -7,6 +7,7 @@ const shared = {
   download: "save",
   close: "close",
   profile: "garage",
+  down: "down",
 };
 
 // Sweep and Crane share the same car. The arrows trace the camera's arc or descent.
@@ -23,7 +24,6 @@ const paths = {
   loop: "M3 11V9a3 3 0 0 1 3-3h12m-3-3 3 3-3 3M21 13v2a3 3 0 0 1-3 3H6m3 3-3-3 3-3",
   expand: "M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5",
   shrink: "M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5",
-  down: "M6 9l6 6 6-6",
   zoomIn: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 5.5 5 5M7 10.5h7M10.5 7v7",
   zoomOut: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 5.5 5 5M7 10.5h7",
   share: "M12 15V3m-4 4 4-4 4 4M6 10H4v10h16V10h-2",
@@ -37,21 +37,9 @@ const paths = {
   hero: "M3 14l3-5h12l3 5v5H3ZM3 14l5 1m13-1-5 1M12 2v3M5 3l2 2m12-2-2 2M6 19v2m12-2v2",
 };
 
-function glyph(name) {
-  if (Object.hasOwn(shared, name)) return driveIcon(shared[name]);
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", Object.hasOwn(paths, name) ? paths[name] : paths.studio);
-  svg.append(path);
-  return svg;
-}
-
 export function clipIcon(name) {
-  const svg = glyph(name);
+  const alias = Object.hasOwn(shared, name) ? shared[name] : null;
+  const svg = alias ? driveIcon(alias) : pathIcon(Object.hasOwn(paths, name) ? paths[name] : paths.studio);
   svg.setAttribute("class", "clip-icon");
   svg.dataset.icon = name;
   svg.setAttribute("width", "22");

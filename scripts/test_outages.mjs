@@ -1,19 +1,14 @@
-// Power cuts (sim/outage.js): a signal whose lights are out is an all-way stop. The stand-in control,
-// traffic stopping at the line and taking turns there (and a driver caught too close to stop when the
-// lights go out going on through), a soak with every light in Halifax out, the driven car's sensing
-// (honest: only once it can see the junction), what models are told, the audit of a missed stop and
-// of going out of turn, coaching, people on foot crossing on a gap, the HUD, free-drive power cuts,
-// checkpoints, and the "Lights out" challenge.
-// node --experimental-default-type=module scripts/test_outages.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, wrapAngle } = await import("../static/js/map/mapdata.js");
+// An unpowered signal acts as an all-way stop, including for traffic and crossings.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { names, strictMap, v1Map } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, wrapAngle } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { StopMemory, advanceNotice, approachPhase, pedPhase, phaseOf } = await import("../static/js/sim/signals.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
+const { stepWithInput: step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { OUTAGE_COUNT, darkControl, outageNotice } = await import("../static/js/sim/outage.js");
 const { controlAt } = await import("../static/js/sim/features/index.js");
@@ -26,22 +21,7 @@ const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const HFX = load("49db0d437c8c");
+const HFX = v1Map(names.halifax);
 // Barrington Street at Morris Street, Halifax: northbound Barrington (the challenge's approach), Morris
 // from its right (westbound), and Barrington southbound opposite.
 const SIG = "sig24",
@@ -54,7 +34,6 @@ const FRONT = CAR.length - CAR.rearOverhang;
 const dt = 1 / 20;
 const straightOn = (edge) => HFX.successors(edge).find((o) => HFX.classifyTurn(HFX.turnAngle(edge, o)) === "straight");
 const idle = { enabled: false, step() {} };
-const step = (ctx, input = null) => stepWorld({ ...ctx, input }, 1 / 60, ctx.world.t * 1000);
 
 function quiet(seed = 3) {
   setWeather("dry");
@@ -96,14 +75,18 @@ const toLine = (n, edge) => {
     (n.path.s + FRONT)
   );
 };
-// A time at which the group of `edge` shows green.
+function phaseTime(expected, matches) {
+  const { cycle } = INTER.plan;
+  assert.ok(Number.isFinite(cycle) && cycle > 0, `${SIG}: invalid signal cycle`);
+  for (let t = 0; t <= cycle + 0.5; t += 0.5) if (matches(t)) return t;
+  assert.fail(`${SIG}: no ${expected} in a ${cycle} s cycle`);
+}
 const greenFor = (edge) => {
-  for (let t = 0; ; t += 0.5)
-    if (
-      phaseOf(INTER, t)[HFX.edges.get(edge).control.group] === "green" &&
-      phaseOf(INTER, t - 0.5)[HFX.edges.get(edge).control.group] !== "green"
-    )
-      return t;
+  const { group } = HFX.edges.get(edge).control;
+  return phaseTime(
+    `start of green for ${edge}`,
+    (t) => phaseOf(INTER, t)[group] === "green" && phaseOf(INTER, t - 0.5)[group] !== "green",
+  );
 };
 
 await test("a dark signal's control is an all-way stop with the signal's id, line and group; other controls are untouched", () => {
@@ -281,8 +264,9 @@ await test("soak: two minutes of Halifax traffic with every light out; no two cr
   console.log(`  (${entries} entries, longest wait ${longest.toFixed(1)} s)`);
 });
 
+const challengeMap = strictMap(CHALLENGE.map);
 await test("sensing: a dark signal is an all-way stop once the car can see it, and an unseen signal until then", () => {
-  const { world } = setupChallenge(HFX, CHALLENGE);
+  const { world } = setupChallenge(challengeMap, CHALLENGE);
   const i = buildSnapshot(world).intersection;
   assert.equal(i.id, `${SIG}@${NORTH}`);
   assert.equal(i.control, "stop");
@@ -295,33 +279,26 @@ await test("sensing: a dark signal is an all-way stop once the car can see it, a
   const see = world.visibility.canSee;
   world.visibility.canSee = () => false;
   const hidden = buildSnapshot(world).intersection;
-  assert.equal(hidden.control, "signal");
-  assert.equal(hidden.signal, "unknown");
-  assert.equal(hidden.dark, undefined);
+  assertFields(hidden, { control: "signal", signal: "unknown", dark: undefined });
   world.visibility.canSee = see;
   // (close to the line at speed, going on is ruled out as running the stop)
-  const lane = HFX.lane(NORTH, 0);
-  world.placeOnLane(lane, HFX.edges.get(NORTH).control.s_line - FRONT - 4);
+  const lane = world.map.lane(NORTH, 0);
+  world.placeOnLane(lane, lane.edgeRef.control.s_line - FRONT - 4);
   world.ego.v = 6;
   const snap = buildSnapshot(world),
     cands = sampleCandidates(snap, world);
   assert.ok(cands.some((c) => c.id === "stop_at_line"));
   simulateAll(cands, snap, world);
-  assert.ok(
-    cands.some((c) => c.reject === "runs_stop"),
-    "going on is ruled out",
-  );
+  assert.ok(cands.some((c) => c.reject === "runs_stop"));
 });
 
 await test("models are told the lights are out, and to treat the junction as an all-way stop", () => {
-  const { world } = setupChallenge(HFX, CHALLENGE);
+  const { world } = setupChallenge(challengeMap, CHALLENGE);
   const snap = buildSnapshot(world),
     cands = sampleCandidates(snap, world);
   simulateAll(cands, snap, world);
   const state = toJevState(snap, cands, {});
-  assert.equal(state.intersection.control, "stop");
-  assert.equal(state.intersection.all_way, true);
-  assert.equal(state.intersection.lights_out, true);
+  assertFields(state.intersection, { control: "stop", all_way: true, lights_out: true });
   const line = situationClauses(snap).find((c) => c.includes("lights"));
   assert.match(line, /traffic lights at the junction \d+ m ahead are out: treat it as an all-way stop/);
   assert.match(SYSTEM_PROMPT, /`intersection\.lights_out`/);
@@ -334,24 +311,24 @@ await test("models are told the lights are out, and to treat the junction as an 
 });
 
 await test("the audit: through a dark signal without stopping is a missed stop, with a coaching tip", () => {
-  const ctx = setupChallenge(HFX, CHALLENGE),
+  const ctx = setupChallenge(challengeMap, CHALLENGE),
     { world } = ctx;
   ctx.autopilot.setEnabled(false);
   const score = new DriveScore(world),
+    inter = world.map.intersections.get(SIG),
     events = [];
-  while ((world.t < 20 && Math.hypot(world.ego.x - INTER.x, world.ego.y - INTER.y) > 3) || world.t < 5) {
+  while ((world.t < 20 && Math.hypot(world.ego.x - inter.x, world.ego.y - inter.y) > 3) || world.t < 5) {
     const road = step(ctx, { throttle: world.ego.v < 10 ? 0.5 : 0, brake: 0, steer: 0 });
     score.record(world, road, 1 / 60);
     events.push(...world.events.filter((e) => e.type === "stop_sign"));
   }
-  assert.equal(world.violations.stop_signs_run, 1);
-  assert.equal(world.violations.red_lights_run, 0);
+  assertFields(world.violations, { stop_signs_run: 1, red_lights_run: 0 });
   assert.ok(events.length === 1 && events[0].dark);
   assert.ok(score.snapshot().tips.some((t) => /lights are out, treat the junction as an all-way stop/.test(t)));
 });
 
 await test("the audit: stopping, then going before the car whose turn it is, is a failure to yield", () => {
-  const ctx = setupChallenge(HFX, CHALLENGE),
+  const ctx = setupChallenge(challengeMap, CHALLENGE),
     { world } = ctx;
   // (Rules to the line, until it waits its turn behind the car from the right)
   while (world.t < 30 && !(world.egoStop.completed && world.allWay.status(world.ego, world)?.go === false)) step(ctx);
@@ -362,8 +339,7 @@ await test("the audit: stopping, then going before the car whose turn it is, is 
     step(ctx, { throttle: world.ego.v < 3 ? 0.4 : 0, brake: 0, steer: 0 });
     events.push(...world.events.filter((e) => e.type === "failed_to_yield"));
   }
-  assert.equal(world.violations.stop_signs_run, 0);
-  assert.equal(world.violations.failed_to_yield, 1);
+  assertFields(world.violations, { stop_signs_run: 0, failed_to_yield: 1 });
   assert.ok(events[0].dark && events[0].to === "all-way stop" && events[0].with === "challenge_right_1");
 });
 
@@ -375,23 +351,23 @@ await test("people on foot cross a dark junction on a gap, its walk signals out 
   assert.equal(info.inter.id, SIG);
   const cross = { node: INTER.vertices[0], leg, from: leg.ends[1], to: leg.ends[-1] };
   const group = leg.group === "A" ? "B" : "A";
-  let t = 0;
-  while (pedPhase(INTER, group, t) !== "dont") t += 0.5;
+  const t = phaseTime(`pedestrian dont for ${group}`, (time) => pedPhase(INTER, group, time) === "dont");
   assert.equal(crowd.mayCross(cross, t), false, "lights on: the hand says don't walk");
   world.outages.cut(SIG);
   assert.equal(crowd.mayCross(cross, t), true, "lights out: nothing coming, so they go");
 });
 
 await test("the HUD: stop at the line, wait your turn, your turn", () => {
-  const ctx = setupChallenge(HFX, CHALLENGE),
-    { world } = ctx;
+  const ctx = setupChallenge(challengeMap, CHALLENGE),
+    { world } = ctx,
+    inter = world.map.intersections.get(SIG);
   assert.deepEqual(outageNotice(world), {
     key: `${SIG}@${NORTH}:stop`,
     text: "LIGHTS OUT · ALL-WAY STOP · STOP AT THE LINE",
     stop: true,
   });
   const said = new Set();
-  while ((world.t < 40 && Math.hypot(world.ego.x - INTER.x, world.ego.y - INTER.y) > 12) || world.t < 5) {
+  while ((world.t < 40 && Math.hypot(world.ego.x - inter.x, world.ego.y - inter.y) > 12) || world.t < 5) {
     step(ctx);
     const n = outageNotice(world);
     if (n) said.add(n.text);
@@ -409,7 +385,7 @@ await test("the HUD: stop at the line, wait your turn, your turn", () => {
 });
 
 await test("no advance green is announced at a signal whose lights are out", () => {
-  const winnipeg = load("19bb885c9cae"),
+  const winnipeg = strictMap("winnipeg"),
     ctx = setupChallenge(
       winnipeg,
       CHALLENGES.find((c) => c.id === "left-arrow"),
@@ -423,7 +399,7 @@ await test("no advance green is announced at a signal whose lights are out", () 
 });
 
 await test("at a dark signal mapped as several nodes, a car that went has cleared it only past the farthest of them and the street there", () => {
-  const kits = load("623b012bc8b5"),
+  const kits = v1Map(names.kitsilano),
     inter = kits.intersections.get("sig15"),
     world = new World(kits, { parked: 0, pedestrians: 0 });
   const spread = Math.max(
@@ -471,7 +447,7 @@ await test("free drives: one signal at a time goes dark, out of the car's sight,
 });
 
 await test("a restored checkpoint ties the power cut back to the live world", () => {
-  const ctx = setupChallenge(HFX, CHALLENGE),
+  const ctx = setupChallenge(challengeMap, CHALLENGE),
     { world } = ctx;
   const recorder = new DriveRecorder();
   recorder.record({ world, fleet: ctx.fleet, autopilot: ctx.autopilot, drive: {}, clock: {} }, true);
@@ -490,16 +466,16 @@ await test("a restored checkpoint ties the power cut back to the live world", ()
 
 await test("the challenge, closed loop: Rules and the cautious agent stop at the dark signal, let the two cars that stopped first go, then go", async () => {
   assert.equal(CHALLENGE.map, "halifax");
-  const ctx = setupChallenge(HFX, CHALLENGE);
+  const ctx = setupChallenge(challengeMap, CHALLENGE);
   assert.equal(ctx.scenario.start.edge, NORTH);
   assert.equal(ctx.scenario.outage.signal, SIG);
-  assert.equal(HFX.edges.get(NORTH).name, "Barrington Street");
+  assert.equal(challengeMap.edges.get(NORTH).name, "Barrington Street");
   assert.deepEqual(
     ctx.scenario.allWay.map((c) => c.edge),
     [FROM_RIGHT, FROM_RIGHT, SOUTH],
   );
   for (const brain of ["rules", "cautious"]) {
-    const result = await evaluateChallenge(HFX, CHALLENGE, { brain });
+    const result = await evaluateChallenge(challengeMap, CHALLENGE, { brain });
     assert.ok(result.pass, `${brain}: ${JSON.stringify(result.failures)}`);
     assert.ok(result.arrived && result.stop_signs === 0 && result.failed_to_yield === 0 && result.collisions === 0);
     assert.ok(result.stopped_s > 8, `${brain} waited ${result.stopped_s} s`);
@@ -507,5 +483,4 @@ await test("the challenge, closed loop: Rules and the cautious agent stop at the
   }
 });
 
-console.log(`\n${checks} power cut checks passed`);
 process.exit(0);

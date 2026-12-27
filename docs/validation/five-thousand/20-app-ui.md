@@ -11,7 +11,7 @@ The driving app now handles interrupted routing, unavailable graphics and delaye
 7. Explain when browser storage prevents a benchmark watch link from loading. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
 8. Explain how to recover a watch link whose saved drive is missing. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
 9. Give corrupt benchmark watch data a recovery message. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
-10. Reject incomplete benchmark watch data before constructing a scenario. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
+10. Report an incomplete [Watch scenario](../../reference/benchmarks.md#benchmark-internals) before setup when the starting lane is missing. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
 11. Share a single cancellable request between Explore, scenic drives and the minimap. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
 12. Cancel a pending minimap lookup when selecting a precomputed suggested route. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
 13. Discard both success and failure responses from superseded routes. Validated by: `scripts/test_5k_app-ui_requests.mjs`.
@@ -157,7 +157,7 @@ The driving app now handles interrupted routing, unavailable graphics and delaye
 153. Skip synthesizer updates while the drive is paused or the document is hidden. Validated by: `scripts/test_5k_app-ui_readouts.mjs`.
 154. Keep non-finite vehicle measurements from reaching audio parameters. Validated by: `scripts/test_5k_app-ui_readouts.mjs`.
 155. Clear the previous gong strike when no train is ringing. Validated by: `scripts/test_5k_app-ui_readouts.mjs`.
-156. Avoid creating inaudible gong and horn oscillators. Validated by: `scripts/test_5k_app-ui_readouts.mjs`.
+156. Skip inaudible gong and horn samples. Validated by: `scripts/test_5k_app-ui_readouts.mjs`.
 157. Cancel provider model lookups when switching tabs, providers or closing setup. Validated by: `static/tests/ui-tests.js and static/tests/explorer-tests.js`.
 158. Invalidate model suggestions immediately after changing credentials or the server URL. Validated by: `static/tests/ui-tests.js and static/tests/explorer-tests.js`.
 159. Keep the current model edit when reselecting its provider. Validated by: `static/tests/ui-tests.js and static/tests/explorer-tests.js`.
@@ -196,8 +196,8 @@ The driving app now handles interrupted routing, unavailable graphics and delaye
 192. Cover Explorer search with whitespace between words. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.
 193. Cover province filters rejecting otherwise matching neighbourhoods. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.
 194. Cover Explorer showing all maps for a whitespace-only query. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.
-195. Cover unique feature switches when both the core list and registry name a flag. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.
-196. Cover lowercase URL flags for feature switches. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.
+195. Cover unique feature switches when both the core list and registry name a flag. Validated by: `scripts/test_k2_hud-ui_settings.mjs`.
+196. Cover lowercase URL flags for feature switches. Validated by: `scripts/test_k2_hud-ui_settings.mjs`.
 197. Cover the clipboard preserving a multiline inspector value. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.
 198. Cover clipboard access when the Clipboard API is unavailable. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.
 199. Cover sending a route selection as JSON with its abort signal. Validated by: `scripts/test_5k_app-ui_compatibility.mjs`.

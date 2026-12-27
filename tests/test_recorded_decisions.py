@@ -1,14 +1,10 @@
 """Public decision summaries retain actual choices, drive verdicts and historical provenance."""
 
 import json
-import tempfile
 import unittest
-from contextlib import redirect_stderr
-from io import StringIO
-from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+from helpers import run, temp_dir
 
 from scripts import build_recorded_decisions as summaries
 
@@ -49,10 +45,11 @@ class RecordedDecisions(unittest.TestCase):
             {"raw_response": True, "response": {"answer": {"candidate": "left_0.5_hold", "reason": "private"}}},
             {"response": {"answer": {"motion": "stop", "route": "alt_1"}, "content": '{"candidate":"hard_brake"}'}},
             {"response": {"invalid": "unreadable", "answer": None}},
+            {"response": None},
             {"response": {"answers": {"vector": {"choice": "hard_brake"}}}},
         ]
         result = summaries.recorded_answers({"key": replies}, "llm:claude-haiku-5-5")
-        self.assertEqual(result["responses"], 4)
+        self.assertEqual(result["responses"], 5)
         self.assertEqual(
             result["choices"],
             {
@@ -131,13 +128,10 @@ class RecordedDecisions(unittest.TestCase):
         )
 
     def test_check_flags_stale_content_without_rewriting(self):
-        with tempfile.TemporaryDirectory() as directory:
-            stale = Path(directory, "stale.json")
-            stale.write_text("{}")
-            with (
-                patch.object(summaries, "OUTPUT", stale),
-                patch.object(summaries, "render", return_value="updated"),
-                redirect_stderr(StringIO()),
-            ):
-                self.assertEqual(summaries.main(["--check"]), 1)
-            self.assertEqual(stale.read_text(), "{}")
+        stale = temp_dir(self) / "stale.json"
+        stale.write_text("{}")
+        with patch.object(summaries, "OUTPUT", stale), patch.object(summaries, "render", return_value="updated"):
+            code, _, err = run(summaries.main, "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("summaries are stale", err)
+        self.assertEqual(stale.read_text(), "{}")

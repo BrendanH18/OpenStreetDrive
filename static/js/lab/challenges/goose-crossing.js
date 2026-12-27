@@ -9,8 +9,8 @@
 // short of the crossing, the lead already at the kerb, so the car must stop. The adult in the middle of
 // the file stops in the car's lane for GS_STOP_S: a driver who goes as soon as the first geese have
 // crossed its lane drives at it.
+import { routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
 import { crossingGeometry } from "../../sim/geese.js";
 import { CAR } from "../../sim/vehicle.js";
 import { GUTTER } from "../../map/streets.js";
@@ -28,9 +28,9 @@ export const challenge = {
   geese: true,
   street: "Clemow Avenue",
   description:
-    "A family of Canada geese is headed from one park to another across Clemow Avenue. The goslings follow the adults across the roadway.",
+    "A family of Canada geese is headed from one park to another across Clemow Avenue. The goslings walk between the adults.",
   lesson:
-    "Stop far enough back to give the flock room, including a goose that pauses in your lane. Watch for the last gosling to leave the road before moving.",
+    "Stop far enough back to give the flock room, including a goose that pauses in your lane. Wait for the last goose to leave the road before moving.",
 };
 
 export const GS_START_M = 98,
@@ -79,16 +79,7 @@ export function geeseScenario(map, challenge) {
   const front = CAR.length - CAR.rearOverhang;
   const s = Math.max(1, (b.length - (GS_START_M - site.s)) * kB - front);
   const route = routeFromLanes(map, [laneB, lane], s, (site.s + GS_GOAL_M) * k);
-  const p = pointAt(laneB.pts, laneB.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: b.id, lane: 0, s, x: p[0], y: p[1], psi: headingAt(laneB.pts, laneB.cum, s) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    geese: { edge: e.id, s: site.s, sigma: -1 },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, laneB, s, route, { geese: { edge: e.id, s: site.s, sigma: -1 } });
 }
 
 // The gaggle on the grass of Patterson's Creek Park, the lead at the kerb (the world's own geese off).

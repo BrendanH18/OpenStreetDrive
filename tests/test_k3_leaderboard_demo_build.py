@@ -1,7 +1,5 @@
 """Third-thousand batch, leaderboard and demo: what the demo build adds to its pages, its checks and its report."""
 
-import contextlib
-import io
 import json
 import os
 import shutil
@@ -11,25 +9,22 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
+import helpers
 from scripts import build_demo
+from test_page_frame import Page
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 def run(argv, environment=None):
     """Run the command line; returns (exit code, stdout, stderr)."""
-    out, err = io.StringIO(), io.StringIO()
-    code = 0
     values = {key: value for key, value in os.environ.items() if key != "GITHUB_SHA"}
     values.update(environment or {})
-    with patch.dict(os.environ, values, clear=True), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            build_demo.main(argv)
-        except SystemExit as stop:
-            code = stop.code or 0
-    return code, out.getvalue(), err.getvalue()
+    with patch.dict(os.environ, values, clear=True):
+        code, out, err = helpers.run(build_demo.main, *argv)
+    return code or 0, out, err
 
 
 class BuiltDemoTests(unittest.TestCase):
@@ -41,6 +36,9 @@ class BuiltDemoTests(unittest.TestCase):
         cls.site = cls.root / "site"
         code, cls.message, err = run(["--output", str(cls.site), "--commit", SHA])
         assert code == 0, err
+        files = [path for path in cls.site.rglob("*") if path.is_file()]
+        cls.file_count = len(files)
+        cls.total_bytes = sum(path.stat().st_size for path in files)
 
     def copy(self):
         target = Path(tempfile.mkdtemp(dir=self.root)) / "site"
@@ -62,7 +60,7 @@ class BuiltDemoTests(unittest.TestCase):
         return change
 
     def test_the_build_says_how_large_the_site_is(self):
-        count, size = build_demo.site_size(self.site)
+        count, size = self.file_count, self.total_bytes
         self.assertEqual(
             self.message.strip(),
             f"Built 12 bundled neighbourhoods in {self.site} ({count} files, {size / 1_000_000:.1f} MB)",
@@ -184,19 +182,21 @@ class BuiltDemoTests(unittest.TestCase):
         with patch.object(build_demo, "MAX_SITE_BYTES", 1000):
             with self.assertRaisesRegex(ValueError, r"over the 1 GB a GitHub Pages site may hold"):
                 build_demo.verify(self.site)
-        _, size = build_demo.site_size(self.site)
-        build_demo.check_budget(self.site, size)
-        build_demo.check_budget(self.site, None)
+        size = self.total_bytes
+        build_demo.check_budget(size, size)
+        build_demo.check_budget(size, None)
         with self.assertRaisesRegex(ValueError, rf"The demo is {size} bytes, 1 over the budget of {size - 1}"):
-            build_demo.check_budget(self.site, size - 1)
+            build_demo.check_budget(size, size - 1)
 
     def test_budget_on_the_command_line(self):
-        _, size = build_demo.site_size(self.site)
+        size = self.total_bytes
         code, _, err = run(["--output", str(self.site), "--check", "--max-total-bytes", str(size - 1)])
         self.assertEqual(code, 1)
-        self.assertIn("over the budget", err)
-        code, _, _ = run(["--output", str(self.site), "--check", "--max-total-bytes", str(size)])
+        self.assertIn(f"The demo is {size} bytes, 1 over the budget of {size - 1}", err)
+        with patch.object(build_demo, "paths_in", wraps=build_demo.paths_in) as paths:
+            code, _, _ = run(["--output", str(self.site), "--check", "--max-total-bytes", str(size)])
         self.assertEqual(code, 0)
+        self.assertEqual(paths.call_args_list.count(call(self.site.resolve())), 1)
         code, _, err = run(["--output", str(self.site), "--report", "--max-total-bytes", "10"])
         self.assertEqual(code, 1)
         code, _, err = run(["--output", str(self.site), "--check", "--max-total-bytes", "0"])
@@ -238,7 +238,9 @@ class BuiltDemoTests(unittest.TestCase):
             self.assertEqual(entry["html_bytes"], (self.site / page).stat().st_size)
             self.assertGreater(entry["modules"], 0)
             self.assertGreater(entry["module_bytes"], 0)
-            self.assertGreater(entry["style_bytes"], 0)
+            sheets = Page(Path(page).stem).sheets
+            expected = sum((self.site / "css" / name).stat().st_size for name in sheets)
+            self.assertEqual(entry["style_bytes"], expected, page)
             self.assertGreaterEqual(entry["lazy_modules"], 0)
         # The app page starts from a small entry and loads the simulation lazily.
         self.assertGreater(weights["index.html"]["lazy_modules"], weights["index.html"]["modules"])

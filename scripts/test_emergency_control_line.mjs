@@ -1,81 +1,20 @@
-// Emergency-yield audits at control lines, close queues and snowbank narrowings.
-// Capture constraints when the call begins, keep drive-on authorization, and retain
-// penalties for avoidable stops and obstructions. Node 22; no server required.
-// node --experimental-default-type=module scripts/test_emergency_control_line.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData, cumulative } = await import("../static/js/map/mapdata.js");
-const { auditEmergency } = await import("../static/js/sim/emergency-audit.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle, AMBULANCE } = await import("../static/js/sim/vehicle.js");
+import { routeFromLanes } from "../static/js/demo/routing.js";
+import { MapData, cumulative } from "../static/js/map/mapdata.js";
+import { Route } from "../static/js/map/route.js";
+import { auditEmergency } from "../static/js/sim/emergency-audit.js";
+import { World } from "../static/js/sim/world.js";
+import { Vehicle, AMBULANCE } from "../static/js/sim/vehicle.js";
+import { oncomingAmbulance, pass } from "./emergency_fixtures.mjs";
+import { junctionPack } from "./junction_fixtures.mjs";
+import { throughStreet } from "./straight_roads.mjs";
 
 function setup(
   type = "signal",
   { speed = 0, midblock = false, blockFront = 130, gap = 0.7, queueGap = null, narrowing = false } = {},
 ) {
   const control = { type, id: "line", s_line: 185, group: "A", all_way: true };
-  const edge = {
-    id: "in",
-    from: "w",
-    to: "c",
-    pts: [
-      [-200, 0],
-      [0, 0],
-    ],
-    length: 200,
-    lanes: 1,
-    lane_width: 3.2,
-    lane_offsets: [1.6],
-    asphalt: [-5.3, 5.3],
-    parking: [2.1, 2.1],
-    cls: "residential",
-    limit: 11.1,
-    oneway: false,
-    control,
-  };
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-220, -20, 220, 20],
-    nodes: [
-      { id: "w", x: -200, y: 0 },
-      { id: "c", x: 0, y: 0 },
-    ],
-    edges: [
-      edge,
-      {
-        ...edge,
-        id: "out",
-        from: "c",
-        to: "w",
-        pts: [
-          [0, 0],
-          [-200, 0],
-        ],
-        control: null,
-      },
-    ],
-    lanes: [
-      {
-        edge: "in",
-        idx: 0,
-        pts: [
-          [-200, -1.6],
-          [0, -1.6],
-        ],
-      },
-      {
-        edge: "out",
-        idx: 0,
-        pts: [
-          [0, 1.6],
-          [-200, 1.6],
-        ],
-      },
-    ],
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
+  const map = throughStreet({ end: 0, both: { control: null }, east: { control } });
   const world = new World(map, { parked: 0, pedestrians: 0 });
   const front = world.ego.spec.length - world.ego.spec.rearOverhang;
   world.placeOnLane(map.lane("in", 0), (midblock ? blockFront : control.s_line - gap) - front);
@@ -105,27 +44,38 @@ function setup(
   return { world, ev };
 }
 
-function pass(world, ev) {
-  // Its centre crosses the car's centre after 10 s. No integration or route assumptions.
-  const middle = world.ego.spec.length / 2 - world.ego.spec.rearOverhang;
-  for (const [t, ahead] of [
-    [9.9, 0.1],
-    [10, -0.1],
-  ]) {
-    ev.x = world.ego.x + middle + ahead + ev.spec.length / 2 - ev.spec.rearOverhang;
-    ev.path.s = 100 - ev.x;
-    world.t = t;
-    auditEmergency(world, world.roadInfo());
-  }
-}
-
 for (const type of ["signal", "stop"])
   for (const speed of [0, 0.175]) {
     const { world, ev } = setup(type, { speed });
     pass(world, ev);
     assert.equal(world.violations.failed_to_yield, 0, `holding the ${type} line is yielding`);
   }
-console.log("✓ a car already stopped at a signal or stop line may hold that stop as the ambulance passes");
+
+// The street splits at x=0. The axle is still on w_in when the bumper reaches the signal on e_out.
+for (const [action, speed, travel, failures] of [
+  ["hold", 0, 0, 0],
+  ["cross", 0, 1, 1],
+  ["brake", 1, 0.5, 0],
+  ["change signal", 1, 0.5, 1],
+  ["change edge", 1, 0.5, 1],
+]) {
+  const map = new MapData(junctionPack(200, () => ({}), { w: 180, e: 0 }));
+  map.edges.get("e_out").control = { type: "signal", id: "line", s_line: 1, group: "A" };
+  const world = new World(map, { parked: 0, pedestrians: 0 });
+  world.route = new Route(routeFromLanes(map, [map.lane("w_in", 0), map.lane("e_out", 0)]), map);
+  Object.assign(world.ego, { x: -3.3, y: -1.6, psi: 0, v: speed });
+  const ev = oncomingAmbulance(world);
+  auditEmergency(world, world.roadInfo());
+  if (speed) assert.equal(world.evCalls.get(ev.id)?.lineApproach?.edge, "e_out");
+  const [line] = world.route.controls;
+  if (action === "change signal") line.control = { ...line.control, id: "other" };
+  if (action === "change edge") line.edge = "other";
+  world.ego.x += travel;
+  world.ego.v = 0;
+  world.t = 1;
+  auditEmergency(world, world.roadInfo());
+  assert.equal(pass(world, ev, 200), failures, `signal beyond the split, ${action}`);
+}
 
 {
   const { world, ev } = setup("signal", { speed: 8 });
@@ -190,7 +140,6 @@ for (const [axleRight, heading, expected] of [
     `rear-axle pull-over with axle ${axleRight} and heading ${heading}`,
   );
 }
-console.log("✓ late stops, mid-block stops, moving away and holding up the ambulance still fail the audit");
 // The siren can begin during the last crawl into a stop, not only after v reaches zero.
 for (const [speed, gap, travel] of [
   [0.784, 2.323, 1.45],
@@ -218,7 +167,6 @@ for (const [speed, gap, travel] of [
     "room to pull over at the call cannot be excused by a later line stop",
   );
 }
-console.log("✓ a constrained crawl may finish its line stop; an earlier opportunity to pull over is still audited");
 for (const queueGap of [2.8, 8]) {
   const { world, ev } = setup("signal", { midblock: true, queueGap });
   pass(world, ev);
@@ -298,7 +246,6 @@ for (const queueGap of [2.8, 8]) {
     "the authorization survives the queue opening and the car starting to move",
   );
 }
-console.log("✓ a close existing queue and a second blocker are distinguished from an avoidable obstruction");
 for (const offset of [-0.4, -0.407, -0.49, -0.51, -1]) {
   const { world, ev } = setup("signal", { midblock: true, narrowing: offset });
   pass(world, ev);
@@ -331,9 +278,6 @@ for (const offset of [-0.4, -0.407, -0.49, -0.51, -1]) {
   pass(world, ev);
   assert.equal(world.violations.failed_to_yield, 0, "the audit includes the full corridor's approach margin");
 }
-console.log(
-  "✓ snowbanks change the usable right edge; stopping farther left or outside the narrowing is still audited",
-);
 {
   const { world, ev } = setup("signal", { speed: 0.784, gap: 2.323 });
   const edge = world.map.edges.get("in");
@@ -345,5 +289,4 @@ console.log(
   pass(world, ev);
   assert.equal(world.violations.failed_to_yield, 1, "an approach allowance cannot transfer to another control");
 }
-console.log("✓ the crawl allowance stays with the original physical approach");
 process.exit(0);

@@ -3,6 +3,25 @@
 import argparse
 
 
+def pick_along_street(page):
+    """Two nearby points on the same street, both outside the corner snap radius."""
+    canvas = page.locator(".atlas-map")
+    canvas.focus()
+    x, y, second = page.evaluate("""() => {
+      const a = __jev.explorer.atlas;
+      for (let y = 140; y < 480; y += 16) for (let x = 560; x < 1080; x += 16) {
+        const p = a.placeAt([x, y]), q = a.placeAt([x + 12, y]);
+        if (p && q && p.id == null && q.id == null && p.name === q.name &&
+            Math.hypot(p.point[0] - q.point[0], p.point[1] - q.point[1]) > 3) return [x, y, q.point];
+      }
+      throw Error("No street between corners");
+    }""")
+    page.mouse.move(x, y)
+    page.mouse.move(x + 12, y)
+    canvas.press("Enter")
+    assert page.evaluate("__jev.explorer.routePlan.to.point") == second
+
+
 def check_explorer_route_plans(page, url, demo=False):
     from playwright.sync_api import expect
 
@@ -34,10 +53,9 @@ def check_explorer_route_plans(page, url, demo=False):
 
     if demo:
         choose()
-        response = None
     else:
         page.route("**/api/route", lambda req: req.fulfill(status=503, json={"error": "Temporary failure"}), times=1)
-        choose()
+        pick_along_street(page)
         expect(panel.get_by_text("Temporary failure", exact=False)).to_be_visible()
         page.route("**/api/route", lambda req: req.fulfill(json={"routes": [], "reason": "No connected lane"}), times=1)
         panel.get_by_role("button", name="Retry route").click()
@@ -84,8 +102,25 @@ def check_explorer_route_plans(page, url, demo=False):
     trip.click()
     expect(panel).to_be_visible()
     assert panel.inner_text() == planned and destination.input_value() == name
+    # The chosen route fits between the controls, including when the screen is turned.
+    fits = """([selected, count]) => {
+      const { trip, view, width, height, insets, due, settled } = __jev.explorer.atlas;
+      if (due || !settled || width !== innerWidth || height !== innerHeight) return false;
+      if (trip.chosen !== selected || trip.routes.length !== count) return false;
+      return trip.routes[selected].pts.every(([x, y]) => {
+        const px = view.ox + x * view.scale, py = view.oy - y * view.scale;
+        return px >= insets.left && py >= insets.top && px <= width - insets.right && py <= height - insets.bottom;
+      });
+    }"""
+    expected = [selected, 1 if demo else len(routes)]
+    page.wait_for_function(fits, arg=expected)
+    if not demo:
+        original = page.viewport_size
+        page.set_viewport_size({"width": original["height"], "height": original["width"]})
+        page.wait_for_function(fits, arg=expected)
+        page.set_viewport_size(original)
+        page.wait_for_function(fits, arg=expected)
     # The route in the street's own blue, the others dotted beside it, and a pin where it ends.
-    page.wait_for_function("!__jev.explorer.atlas.due && __jev.explorer.atlas.settled")
     palette = page.locator(".atlas-map").evaluate("""c => {
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, counts = {};
       for (let i = 0; i < d.length; i += 4) {
@@ -95,15 +130,36 @@ def check_explorer_route_plans(page, url, demo=False):
       return counts;
     }""")
     assert palette.get("76,194,255", 0) > 300 and palette.get("87,210,127", 0) > 100
-    shown = page.evaluate("""() => {
-      const { trip, view, width, height, insets } = __jev.explorer.atlas, route = trip.routes[trip.chosen];
-      const inside = route.pts.every(([x, y]) => {
-        const px = view.ox + x * view.scale, py = view.oy - y * view.scale;
-        return px >= insets.left && py >= insets.top && px <= width - insets.right && py <= height - insets.bottom;
-      });
-      return { chosen: trip.chosen, routes: trip.routes.length, inside };
-    }""")
-    assert shown == {"chosen": selected, "routes": 1 if demo else len(routes), "inside": True}, shown
+    if not demo:
+        # Follow the alternatives a pixel at a time, clear of the chosen line and the two pins.
+        # A dot must brighten the street and then leave a gap showing the original map.
+        dots = page.evaluate("""() => {
+          const {canvas, picture, ratio, trip, view} = __jev.explorer.atlas;
+          const pixels = c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+          const street = pixels(picture), drawn = pixels(canvas), chosen = trip.routes[trip.chosen];
+          return trip.routes.filter(route => route !== chosen).map(route => {
+            let marked = false, count = 0, longest = 0;
+            for (let px = 40; px < route.length * view.scale - 40; px++) {
+              const [x, y] = route.pointAt(px / view.scale);
+              const col = Math.floor((view.ox + x * view.scale) * ratio);
+              const row = Math.floor((view.oy - y * view.scale) * ratio);
+              if (col < 0 || col >= canvas.width || row < 0 || row >= canvas.height ||
+                  chosen.project(x, y, 0).distance * view.scale < 12) {
+                marked = false;
+                count = 0;
+                continue;
+              }
+              const i = 4 * (row * canvas.width + col);
+              if (drawn[i] > street[i] + 40) marked = true;
+              if (marked && [0, 1, 2].every(j => drawn[i + j] === street[i + j])) {
+                longest = Math.max(longest, ++count);
+                marked = false;
+              }
+            }
+            return longest;
+          });
+        }""")
+        assert max(dots) >= 3, dots
     assert steps[0].startswith("Start on ") and "from the chosen corner" in steps[-1]
     summary = panel.locator(".plan-metrics").inner_text()
     headline = panel.locator(".plan-headline strong").inner_text()
@@ -128,11 +184,13 @@ def check_explorer_route_plans(page, url, demo=False):
     # One distance for one route: over the sheet, in its details and where the directions end.
     metres = installed["metres"]
     said = f"{int(metres / 10 + 0.5) * 10} m" if metres < 995 else f"{metres / 1000:.1f} km"
-    assert headline == said and summary.startswith(said + " · "), (headline, summary, metres)
-    assert len(steps) == installed["turns"] + 2 and (metres >= 995 or steps[-1].startswith(said + " · ")), steps[-1]
+    arrival = said if metres < 995 else f"{metres / 1000:.2f} km"
+    assert len(steps) == installed["turns"] + 2 and steps[-1].startswith(arrival + " · "), steps[-1]
+    metrics = [said]
     for key, noun in [("turns", "turn"), ("signals", "signal"), ("stops", "stop sign")]:
         n = installed[key]
-        assert f"{n} {noun}{'' if n == 1 else 's'}" in summary
+        metrics.append(f"{n} {noun}{'' if n == 1 else 's'}")
+    assert headline == said and summary.split(" · ") == metrics, (headline, summary, metrics)
     if not demo:
         assert installed["edges"] == routes[selected]["edges"]
         assert installed["endpoint"] == routes[selected]["polyline"][-1]
@@ -143,6 +201,18 @@ def check_explorer_route_plans(page, url, demo=False):
     )
 
 
+def choose_trip_origin(panel):
+    """This corner offers three routes to St. George and Sussex on the local Toronto map."""
+    from playwright.sync_api import expect
+
+    name = "Bloor Street West & Robert Street & Walmer Road"
+    origin = panel.get_by_role("combobox", name="From", exact=True)
+    origin.fill("walmer bloor")
+    expect(panel.get_by_role("option").first).to_have_text(name)
+    origin.press("Enter")
+    expect(origin).to_have_value(name)
+
+
 def check_trip_from_a_corner(page, demo):
     """Plan with the arrow keys on the map and from a corner the car is not at: the street is built again there."""
     from playwright.sync_api import expect
@@ -151,16 +221,20 @@ def check_trip_from_a_corner(page, demo):
     canvas = page.locator(".atlas-map")
     page.wait_for_function("__jev.explorer.atlas.source?.corners?.length > 50")
     canvas.focus()
-    for key in ("ArrowRight", "ArrowDown", "ArrowRight"):
+    point = page.evaluate("""() => {
+      const atlas = __jev.explorer.atlas;
+      atlas.point(atlas.source.corners.find(c => c.name === "Spadina Avenue & Washington Avenue"));
+      return atlas.cursor.point;
+    }""")
+    for key, axis, sign in (("ArrowRight", 0, 1), ("ArrowDown", 1, -1), ("ArrowRight", 0, 1)):
         canvas.press(key)
-    end = page.evaluate("__jev.explorer.atlas.cursor.name")
+        moved = page.evaluate("__jev.explorer.atlas.cursor.point")
+        assert sign * (moved[axis] - point[axis]) > 0, (key, point, moved)
+        point = moved
     canvas.press("Enter")
     panel = page.get_by_role("region", name="Plan a route")
-    expect(panel.get_by_role("combobox", name="To", exact=True)).to_have_value(end)
-    origin = panel.get_by_role("combobox", name="From", exact=True)
-    origin.fill("harbord bathurst")
-    expect(panel.get_by_role("option").first).to_contain_text("Harbord")
-    origin.press("Enter")
+    expect(panel.get_by_role("combobox", name="To", exact=True)).to_have_value("St. George Street & Sussex Avenue")
+    choose_trip_origin(panel)
     go = panel.get_by_role("button", name="Drive this route")
     expect(go).to_be_visible()
     # The last of the routes offered: the router's own first choice would hide a pick that got lost on the way.

@@ -10,15 +10,14 @@
 // the rear axle at the origin. Normals come from the surfaces, not from the triangles, so a coarse
 // body catches the light the way the full one does.
 
+import { smoothstep as smooth } from "../paint/noise.js";
 import { Solid } from "./solid.js";
+
+export { smooth };
 
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const BOW = 2.2; // (how the feet of the windshield and rear glass curve across the car)
-export const smooth = (a, b, x) => {
-  const t = clamp((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
 
 // A curve through [x, y] knots that never overshoots them (Fritsch-Carlson), level past both ends.
 export function curve(knots) {
@@ -362,8 +361,8 @@ export const DETAIL = {
   },
 };
 
-// The lower body. Returns its Skin; faces are "paint", "clad" (the sill, arch rings and chin in black
-// plastic), "bed" (a pickup's liner) and "lip" (the return of each wheel arch).
+// The lower body's Skin has "paint" and "clad" faces (black plastic on the sill, arch rings and chin).
+// A pickup also has "bed" and "rail" faces for the liner and top edges.
 export function tubSkin(tub, detail) {
   const { d } = tub,
     skin = new Skin();
@@ -913,8 +912,8 @@ export function disc(tub, end, a, y, r, { hole = 0, lift = 0.006, sides = 14, sh
   return skin.solid("disc", { side });
 }
 
-// A thin line along `path` of [a, y] points on the skin, `half` metres either side of it.
-export function seam(tub, end, path, half = 0.0035, { lift = 0.0015, step = 0.09 } = {}) {
+// Subdivide the path and project both edges of a strip `half` metres either side of it.
+function seamStrip(path, half, step, project) {
   const skin = new Skin();
   const cuts = [];
   for (let i = 0; i + 1 < path.length; i++) {
@@ -929,42 +928,28 @@ export function seam(tub, end, path, half = 0.0035, { lift = 0.0015, step = 0.09
     const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     const da = (-(q[1] - p[1]) / l) * half,
       dy = ((q[0] - p[0]) / l) * half;
-    return [-1, 1].map((sign) => {
-      const g = tub.gOf(end, Math.max(end === "side" ? -9 : 0, a + da * sign)),
-        v = tub.vAt(tub.xOf(g), y + dy * sign);
-      const s = tub.point(g, v),
-        n = tub.normal(g, v);
-      return skin.vertex([s[0] + n[0] * lift, s[1] + n[1] * lift, s[2] + n[2] * lift], n, 0.3);
-    });
+    return [-1, 1].map((sign) => project(skin, a + da * sign, y + dy * sign));
   });
   for (let i = 0; i + 1 < lines.length; i++)
     skin.quad("seam", lines[i][0], lines[i + 1][0], lines[i + 1][1], lines[i][1]);
   return skin.solid("seam");
 }
 
+// A thin line along `path` of [a, y] points on the skin.
+export function seam(tub, end, path, half = 0.0035, { lift = 0.0015, step = 0.09 } = {}) {
+  return seamStrip(path, half, step, (skin, a, y) => {
+    const g = tub.gOf(end, Math.max(end === "side" ? -9 : 0, a)),
+      v = tub.vAt(tub.xOf(g), y);
+    const s = tub.point(g, v),
+      n = tub.normal(g, v);
+    return skin.vertex([s[0] + n[0] * lift, s[1] + n[1] * lift, s[2] + n[2] * lift], n, 0.3);
+  });
+}
+
 // The same along [x, z] points of the hood or the deck.
 export function topSeam(tub, path, half = 0.0035, { lift = 0.002, step = 0.12 } = {}) {
-  const skin = new Skin();
-  const cuts = [];
-  for (let i = 0; i + 1 < path.length; i++) {
-    const [a, y] = path[i],
-      [b, z] = path[i + 1];
-    const n = Math.max(1, Math.ceil(Math.hypot(b - a, z - y) / step));
-    for (let k = i ? 1 : 0; k <= n; k++) cuts.push([lerp(a, b, k / n), lerp(y, z, k / n)]);
-  }
-  const lines = cuts.map(([x, z], i) => {
-    const p = cuts[Math.max(0, i - 1)],
-      q = cuts[Math.min(cuts.length - 1, i + 1)];
-    const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
-    const dx = (-(q[1] - p[1]) / l) * half,
-      dz = ((q[0] - p[0]) / l) * half;
-    return [-1, 1].map((sign) => {
-      const px = x + dx * sign,
-        pz = Math.max(0, z + dz * sign);
-      return skin.vertex([px, tub.topY(px, pz) + lift, pz], tub.topNormal(px, pz), 0.3);
-    });
+  return seamStrip(path, half, step, (skin, x, z) => {
+    const pz = Math.max(0, z);
+    return skin.vertex([x, tub.topY(x, pz) + lift, pz], tub.topNormal(x, pz), 0.3);
   });
-  for (let i = 0; i + 1 < lines.length; i++)
-    skin.quad("seam", lines[i][0], lines[i + 1][0], lines[i + 1][1], lines[i][1]);
-  return skin.solid("seam");
 }

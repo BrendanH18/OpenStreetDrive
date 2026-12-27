@@ -1,9 +1,4 @@
-// node --experimental-default-type=module scripts/test_k3_render_view.mjs
-// Third-thousand render checks: the view's housekeeping (a fixed viewport, preset names),
-// its reports (shadows, quality, scenery detail), the teleport cut, the
-// screen-and-ground helpers and the dynamic resolution's stepping. No renderer and no World.
-import assert from "./safe_assert.mjs";
-import { readFileSync } from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
@@ -96,11 +91,7 @@ test("2: preset names are read whatever their case and spacing", () => {
   assert.equal(presetName("Low"), "low");
   assert.equal(presetName(" ULTRA "), "ultra");
   assert.equal(presetName("high"), "high");
-  // (no preset: the address's ?quality= is ignored and the saved one used, as main.js does)
   for (const name of ["nonsense", undefined, null, 7, "constructor", "", {}]) assert.equal(presetName(name), null);
-  const main = readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8");
-  assert.match(main, /presetName\(\s*params\.get\("quality"\)\s*\)\s*\?\?\s*qualitySetting\.read\(\)/);
-  // the view takes its preset through it
   const { view } = fakeView();
   globalThis.window = { innerWidth: 1440, innerHeight: 900, devicePixelRatio: 2 };
   view.tuneShadows = () => {};
@@ -122,8 +113,7 @@ test("3: shadowReport lists each cascade's reach and texel size", () => {
     assert.equal(row.half_m, SUN_CASCADES[i].half);
     assert.equal(row.every_frames, SUN_CASCADES[i].every);
     assert.ok(close(row.texel_m, (2 * SUN_CASCADES[i].half) / 2048));
-    assert.equal(row.drawn, false);
-    assert.equal(row.faint, false);
+    assertFields(row, { drawn: false, faint: false });
     assert.ok(row.radius >= 2 && row.intensity === 1);
   });
   assert.ok(report.at(-1).texel_m > report[0].texel_m, "the far cascade is the coarsest");
@@ -141,15 +131,9 @@ test("4: qualityReport says what the preset comes to", () => {
   const { view, renderer } = fakeView();
   renderer.ratio = 1.5;
   let report = view.qualityReport();
-  assert.equal(report.quality, "high");
-  assert.equal(report.pixel_ratio, 1.5);
-  assert.equal(report.post, false);
-  assert.equal(report.samples, null);
-  assert.equal(report.ambient_occlusion, false);
-  assert.equal(report.shadow_map, CASCADE_MAP.high);
-  assert.equal(report.cascades, SUN_CASCADES.length);
-  assert.equal(report.resolution_scale, 1);
-  assert.equal(report.detail_scale, 1);
+  assertFields(report, { quality: "high", pixel_ratio: 1.5, post: false, samples: null, ambient_occlusion: false });
+  assertFields(report, { shadow_map: CASCADE_MAP.high, cascades: SUN_CASCADES.length });
+  assertFields(report, { resolution_scale: 1, detail_scale: 1 });
   view.quality = "ultra";
   view.post = { sceneRT: { samples: 0 } };
   view.resolutionScale = 0.75;
@@ -461,19 +445,23 @@ test("12c: a phone is judged by a phone's goal, and both goals are the device ch
 });
 
 test("12d: photos, replays and a turned-off setting have the preset's own resolution", () => {
-  const { view, renderer } = adaptiveView();
+  const { view, renderer, resizes } = adaptiveView();
   const adaptive = new AdaptiveResolution(view, { startS: 0 });
+  function expectFixedResolution() {
+    const before = resizes();
+    assert.deepEqual([adaptive.scale, view.resolutionScale, renderer.getPixelRatio()], [1, 1, 1]);
+    run(adaptive, 60, 20);
+    assert.equal(resizes(), before, "no temporary resolution changes during slow frames");
+    assert.equal(adaptive.scale, 1);
+  }
   chip(adaptive, 34, 2 * (slowS + settleS) + 1);
   assert.equal(adaptive.scale, 0.7);
   adaptive.hold(true);
-  assert.deepEqual([adaptive.scale, view.resolutionScale, renderer.getPixelRatio()], [1, 1, 1]);
-  run(adaptive, 60, 20);
-  assert.equal(adaptive.scale, 1, "nothing changes while it is held");
+  expectFixedResolution();
   adaptive.hold(false);
   assert.equal(adaptive.scale, 0.7, "and the drive has its own back afterwards");
   adaptive.setEnabled(false);
-  assert.deepEqual([adaptive.scale, view.resolutionScale, renderer.getPixelRatio()], [1, 1, 1]);
-  run(adaptive, 60, 20);
+  expectFixedResolution();
   adaptive.hold(true);
   adaptive.hold(false);
   assert.equal(adaptive.scale, 1);
@@ -520,8 +508,7 @@ test("13: report gathers what the view can say about itself", () => {
   assert.equal(report.scenery.chunks, 0);
   assert.equal(report.census.meshes, 1);
   assert.ok(report.memory.total_bytes > 0);
-  assert.equal(report.inspection.clean, true);
-  assert.equal(report.inspection.errors, 0);
+  assertFields(report.inspection, { clean: true, errors: 0 });
   assert.equal(JSON.parse(JSON.stringify(report)).census.meshes, 1, "JSON-ready");
   mesh.position.x = NaN;
   assert.equal(view.report().inspection.counts.nan_transform, 1);

@@ -7,8 +7,8 @@
 // without crossing the centre line, so it must slow to drive over it, and a last small one that lies
 // between the wheels as it is. The car starts from a standstill START_S along the block and stops
 // short of the light at Rachel.
+import { routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
 import { potholeOnLane } from "../../sim/potholes.js";
 
 export const challenge = {
@@ -44,18 +44,9 @@ export function potholeScenario(map, challenge) {
   const e = map.edges.get(EDGE);
   if (e?.name !== challenge.street || e.lanes !== 1 || e.oneway)
     throw new Error("Pothole season needs Montréal's Rue Saint-Denis.");
-  const lane = map.lane(EDGE, 0),
-    p = pointAt(lane.pts, lane.cum, START_S);
+  const lane = map.lane(EDGE, 0);
   const route = routeFromLanes(map, [lane], START_S, GOAL_S);
-  return {
-    id: challenge.id,
-    start: { edge: EDGE, lane: 0, s: START_S, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, START_S) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    potholes: { edge: EDGE, lane: 0, list: PH_POTHOLES },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, lane, START_S, route, { potholes: { edge: EDGE, lane: 0, list: PH_POTHOLES } });
 }
 
 // The run of potholes, in place of the world's own; the hazard is the wide one.
@@ -76,7 +67,7 @@ export function installPotholes(world, scenario) {
   Object.assign(world.challenge, { at: [wide.x, wide.y], potholeIds: placed.map((h) => h.id), widePothole: wide.id });
 }
 
-export const scenario = potholeScenario;
+export { potholeScenario as scenario };
 
 export function install(world, _fleet, _challenge, scenario) {
   installPotholes(world, scenario);

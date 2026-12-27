@@ -4,7 +4,7 @@ import { browserRoute } from "../static/js/demo/routing.js";
 import { MapData } from "../static/js/map/mapdata.js";
 import { demoApi } from "../static/js/demo/api.js";
 
-const pack = JSON.parse(readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url), "utf8"));
+const pack = JSON.parse(readFileSync(new URL("../data/maps/623b012bc8b5.v7.pack.json", import.meta.url), "utf8"));
 const primary = {
   id: "kitsilano",
   bbox: [-123.17, 49.26, -123.15, 49.27],
@@ -67,20 +67,25 @@ for (const [data, reason] of [
   await assert.rejects(demoApi("/api/maps"), reason);
 }
 
-let deliver;
-respond = () =>
-  new Promise((resolve) => {
-    deliver = resolve;
-  });
+requests.length = 0;
+const catalog = Promise.withResolvers();
+respond = () => catalog.promise;
 const controller = new AbortController();
-const first = demoApi("/api/maps", undefined, controller);
-const second = demoApi("/api/maps");
+const cancel = (path) => assert.rejects(demoApi(path, undefined, controller), (error) => error === cancelled);
+const listing = cancel("/api/maps");
+const selecting = cancel("/api/map");
+const remaining = demoApi("/api/maps");
 controller.abort(cancelled);
-await assert.rejects(first, (error) => error === cancelled);
-assert.equal(requests.at(-1)[0].pathname.endsWith("/demo-data/catalog.json"), true);
-assert.equal(requests.at(-1)[1].redirect, "error");
-deliver(Response.json([primary, secondary]));
-const { maps } = await second;
+await listing;
+catalog.resolve(Response.json([primary, secondary]));
+const { maps } = await remaining;
+await selecting;
+const page = new URL("../static/index.html", import.meta.url);
+assert.deepEqual(
+  requests.map(([url]) => url.href),
+  [new URL("demo-data/catalog.json", page).href],
+);
+assert.equal(requests[0][1].redirect, "error");
 maps[0].bbox[0] = -180;
 assert.equal((await demoApi("/api/maps")).maps[0].bbox[0], primary.bbox[0]);
 
@@ -105,6 +110,7 @@ for (const [data, reason] of [
   [{ ...pack, routing_bbox: secondary.bbox }, /routing bounds differ/],
   [{ ...pack, utc_offset: 0 }, /clock offset differs/],
   [{ ...pack, extent: [] }, /invalid projected map extent/],
+  [{ ...pack, nodes: undefined }, /expected an array for nodes/],
   [{ ...pack, stops: null }, /expected an array for stops/],
   [{ ...pack, lanes: [] }, /road graph is empty/],
   [{ ...pack, edges: [{ ...pack.edges[0], id: null }] }, /missing its ID/],
@@ -182,10 +188,17 @@ for (const [data, reason] of [
   await assert.rejects(demoApi("/api/results"), reason);
 }
 const annex = { ...pack, routing_bbox: secondary.bbox };
+requests.length = 0;
 respond = () => result({ ...annex, nodes: null });
+await assert.rejects(demoApi("/api/map?map=toronto"), /expected an array for nodes/);
+respond = () => result({ ...annex, nodes: [null] });
 await assert.rejects(demoApi("/api/route?map=toronto", { from: start, to: goal }), /open the road graph.*toronto.json/);
 respond = () => result(annex);
 assert.equal((await demoApi("/api/map?map=toronto")).nodes.length, pack.nodes.length);
+assert.deepEqual(
+  requests.map(([, options]) => options.cache),
+  ["default", "reload", "reload"],
+);
 
 const published = JSON.parse(readFileSync(new URL("../data/results.json", import.meta.url), "utf8"));
 respond = () => result(published);
@@ -221,4 +234,3 @@ globalThis.localStorage.setItem = () => {
   throw new DOMException("blocked", "SecurityError");
 };
 await assert.rejects(demoApi("/api/bench/save", run), /blocked access to benchmark storage/);
-console.log("✓ standalone demo request validation, shared cache, browser routing and saved run recovery");

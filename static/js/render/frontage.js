@@ -49,8 +49,9 @@ function panel(builder, P, x, half, z0, z1, d, color) {
   // Pick up a strip of sky near the top like the neighbouring windows.
   if (color === PANE) {
     const { pos, col } = builder;
+    const bottom = pos[first + 1];
     for (let i = first; i < pos.length; i += 3) {
-      if (pos[i + 1] === z0) for (let j = 0; j < 3; j++) col[i + j] *= 0.2;
+      if (pos[i + 1] === bottom) for (let j = 0; j < 3; j++) col[i + j] *= 0.2;
     }
   }
 }

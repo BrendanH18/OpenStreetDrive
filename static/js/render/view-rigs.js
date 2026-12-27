@@ -71,7 +71,6 @@ export class ViewRigs {
     const x = finite(ego.x),
       y = finite(ego.y);
     const far = this.last && Math.hypot(x - this.last[0], y - this.last[1]) > 15;
-    this.last = [x, y];
     if (far) this.reset();
     this.last = [x, y];
     return far;

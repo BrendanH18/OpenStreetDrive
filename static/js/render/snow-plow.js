@@ -1,22 +1,16 @@
 import { addBeaconSpill, litLensColor, REFLECT_AMBER, REFLECT_RED, syncBeaconSpill } from "./actor-details.js";
-import {
-  rollWheels,
-  flashPhase,
-  syncHeadMaterial,
-  syncBrakeMaterial,
-  syncBodySway,
-  syncAmberLenses,
-  advanceRotation,
-} from "./actor-motion.js";
+import { flashPhase, syncBodySway, syncAmberLenses, advanceRotation } from "./actor-motion.js";
+import { syncCommercialVehicle } from "./vehicle-common.js";
+import { addWiper } from "./vehicle-parts.js";
 import { carMaterials, finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
   addContact,
   addTruckWheels,
   beacon,
   block,
   box,
-  brakeLamp,
   cabGlass,
   Coach,
   detail,
@@ -292,19 +286,7 @@ function plowShapes(color) {
     FINISH.gloss,
   );
   glass.push(cab.patch("front", [-0.93, -0.87], [0.93, 0.87], 2.06, 2.7, { lift: 0.01, round: 0.07, cols: 6 }));
-  for (const side of [-1, 1])
-    f.add(
-      cab.line(
-        "front",
-        [
-          [side * 0.55, 2.06],
-          [side * 0.3, 2.42],
-        ],
-        0.02,
-        { lift: 0.025 },
-      ),
-      BLACK,
-    );
+  for (const side of [-1, 1]) addWiper(f, cab, [side * 0.55, 2.06], [side * 0.3, 2.42], 0.02, 0.025, BLACK);
   f.add(hood.patch("front", -0.62, 0.62, 1.0, 1.72, { lift: 0.008, round: 0.06, cols: 4 }), BRIGHT, FINISH.metal);
   f.add(hood.patch("front", -0.57, 0.57, 1.05, 1.67, { lift: 0.013, round: 0.04, cols: 4 }), 0x0c0d0e, 0.3);
   for (let y = 1.12; y < 1.66; y += 0.085)
@@ -391,12 +373,8 @@ export function createPlowMesh(vehicle) {
   const spec = SNOW_PLOW,
     xf = spec.length - spec.rearOverhang,
     color = vehicle.color ?? PLOW_COLOR;
-  const g = new THREE.Group(),
-    body = new THREE.Group();
-  g.name = "snow-plow";
-  g.add(body);
   const shapes = model(`plow:${color}`, () => plowShapes(color));
-  const add = addCoachwork(body, shapes);
+  const { g, body, add } = createCoachwork("snow-plow", shapes);
   // (the blade, angled back toward the right)
   const blade = (name, plate, parts) => {
     const mesh = add(plate, fleetPaint, name, true);
@@ -412,10 +390,7 @@ export function createPlowMesh(vehicle) {
   const wing = blade("wing", shapes.wing, shapes.wingParts);
   wing.rotation.set(0, -Math.PI / 2, 0.12);
   wing.position.set(1.62, 1.75, spec.width / 2 + 0.04);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "tail-lamps", false);
+  const lights = addDrivingLights(add, shapes, shared.head, "tail-lamps");
   // (amber and blue lamps: a pair on the cab roof, a pair on the box's back corners)
   const amber = [],
     blue = [];
@@ -428,16 +403,12 @@ export function createPlowMesh(vehicle) {
   spinner.position.set(-spec.rearOverhang + 0.16, 0.66, 0);
   const turns = shapes.turns.map(([side, shape]) => ({ mesh: add(shape, turnLens(), "turn-indicator", false), side }));
   g.userData = {
-    head,
-    brake,
+    ...lights,
     body,
     wheelbase: spec.wheelbase,
     spinner,
     turns,
     spinAngle: 0,
-    prevV: null,
-    brakeLevel: 0,
-    plow: true,
     wheels,
     spin: 0,
     amber,
@@ -452,12 +423,7 @@ export function createPlowMesh(vehicle) {
 
 export function syncPlow(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   if (!mesh) return;
-  mesh.position.set(vehicle.x, 0, -vehicle.y);
-  mesh.rotation.y = vehicle.psi;
-  const u = mesh.userData;
-  syncHeadMaterial(u.head, lightsOn);
-  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
-  rollWheels(u, vehicle, dt, TIRE);
+  const u = syncCommercialVehicle(mesh, vehicle, dt, lightsOn, replay, TIRE);
   syncBodySway(u, u.body, vehicle, dt, { pitchPer: 0.0025, rollPer: 0.005, pivot: [u.wheelbase / 2, 1.1] });
   const phase = flashPhase(t, FLASH_S, u.phase),
     on = !!vehicle.beacons;

@@ -1,40 +1,20 @@
-// Decision-model drivers in the browser: registration, the Decision button's default, answer handling
-// and the Rules fallback. node --experimental-default-type=module scripts/test_decision_agent.mjs
-// (no server, no network: /api/decision/decide is a stand-in).
-import assert from "node:assert/strict";
-import fs from "node:fs";
+// Test decision-model answers and Rules fallback with a stubbed endpoint.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
+const { sampleCandidates } = await import("../static/js/brain/candidates.js");
+const { decisionRequest, endpointHarness } = await import("./drive_checks.mjs");
 const { DecisionBrain, registerDecisionAgents, defaultDecisionId, decisionBrainFor, decisionIds, decisionSummary } =
   await import("../static/js/brain/decision.js");
 const { agentDefinitions, agentAvailable, agentOptionLabel, isDecisionAgent, pillarOf } = await import(
   "../static/js/brain/registry.js"
 );
 
-const map = new MapData(
-  JSON.parse(fs.readFileSync(new URL("../data/maps/623b012bc8b5.v6.pack.json", import.meta.url))),
-);
-let assertions = 0;
-async function test(name, fn) {
-  await fn();
-  assertions++;
-  console.log(`✓ ${name}`);
-}
-
-function decisionRequest(challenge = CHALLENGES[0]) {
-  const { world } = setupChallenge(map, challenge);
-  const snap = buildSnapshot(world, null);
-  const candidates = sampleCandidates(snap, world);
-  const { eligible, rejected } = simulateAll(candidates, snap, world);
-  const state = toJevState(snap, candidates, { rejected }, "test style");
-  const { questions, local } = buildQuestions(snap, eligible, {});
-  return { snap, eligible, request: { epoch: 0, state, questions, local, candidates, eligible, flags: [] } };
-}
+const map = fixtureMap("623b012bc8b5.v7.pack.json");
 
 const D1 = {
   id: "decision:d1",
@@ -50,16 +30,9 @@ const D1 = {
 const NO_KEY = { ...D1, id: "decision:nokey", name: "nokey", label: "Keyless", usable: false, api_key_env: "MOCK_KEY" };
 const JEV_OFF = { configured: false, model: "jev-latest" };
 
-const calls = [];
-function serve(reply) {
-  globalThis.fetch = async (path, { body, signal } = {}) => {
-    const parsed = JSON.parse(body);
-    calls.push({ path, body: parsed });
-    const out = await reply(parsed, signal);
-    const status = out.status || 200;
-    return { ok: status < 400, status, json: async () => (status < 400 ? out : { error: out.error }) };
-  };
-}
+const { calls, serve, firstDecision } = endpointHarness((challenge = CHALLENGES[0]) =>
+  setupChallenge(map, challenge, { brain: D1.id }),
+);
 const meta = {
   model: "liquid/d1",
   endpoint: "d1",
@@ -70,7 +43,6 @@ const meta = {
   cost_known: true,
   live_call: true,
 };
-// System One answers: the last option of each question with most of the probability.
 const answersFor = (questions) =>
   Object.fromEntries(
     Object.entries(questions).map(([qid, q]) => {
@@ -108,7 +80,7 @@ const good = (body) => ({
 });
 
 registerDecisionAgents({ endpoints: [D1, NO_KEY], jev: JEV_OFF });
-const { snap, eligible, request } = decisionRequest();
+const { snap, eligible, request } = decisionRequest(setupChallenge(map, CHALLENGES[0]));
 
 await test("Jev and every decision:<name> are the Decision pillar; llm:<name> and Rules are not", () => {
   assert.ok(isDecisionAgent("jev") && isDecisionAgent("decision:d1"));
@@ -165,8 +137,7 @@ await test("the brain posts Jev's state and questions with the endpoint name onl
   assert.ok(!JSON.stringify(calls[0].body).includes("openrouter.ai"), "the browser never sends a URL");
   assert.ok(eligible.some((c) => c.id === d.candidateId));
   assert.equal(d.answers.vector.probabilities[d.candidateId], 0.9);
-  assert.equal(d.meta.source, "decision:d1");
-  assert.equal(d.meta.live_call, true);
+  assertFields(d.meta, { source: "decision:d1", live_call: true });
   assert.equal(brain.timeoutMs, 2750);
   assert.ok(brain.questionDriven);
 });
@@ -188,55 +159,66 @@ await test("an invalid answer throws with its spend and trace attached; HTTP err
   );
 });
 
-async function firstDecision(reply, configure = () => {}) {
-  serve(reply);
-  const ctx = setupChallenge(map, CHALLENGES[0], { brain: "decision:d1" });
-  configure(ctx.autopilot);
-  ctx.autopilot.step(1 / 60, 0);
-  await ctx.autopilot.firing;
-  return ctx;
-}
 await test("through the autopilot a valid answer executes and counts the live call, as for Jev", async () => {
   const { autopilot, world } = await firstDecision(good);
   const d = autopilot.lastDecision;
   assert.equal(autopilot.brainName, "decision:d1");
   assert.equal(d.meta.source, "decision:d1");
   assert.ok(d.candidates.find((c) => c.id === d.chosenId)?.eligible);
-  assert.equal(autopilot.totals.calls, 1);
-  assert.equal(autopilot.totals.tokens, 1800);
+  assertFields(autopilot.totals, { calls: 1, tokens: 1800 });
   assert.equal(world.violations.fallbacks, 0);
 });
-await test("a vector outside the eligible set keeps the model's motion and takes the Rules manoeuvre", async () => {
-  const { autopilot, world } = await firstDecision((body) => {
-    const out = good(body);
-    if (out.answers.vector) out.answers.vector.choice = "not_eligible"; // the server checks options, not eligibility
-    return out;
-  });
-  const d = autopilot.lastDecision;
-  assert.ok(d.questions.vector, "the first decision asks for a manoeuvre");
-  assert.equal(d.meta.source, "decision:d1");
-  assert.equal(d.meta.fallback, "invalid vector");
-  assert.equal(world.violations.fallbacks, 1);
-  assert.ok(d.candidates.find((c) => c.id === d.chosenId)?.eligible);
+await test("the client keeps the model's motion and uses Rules for an unoffered vector", async () => {
+  const challenge = CHALLENGES.find((c) => c.id === "amber-clear");
+  const { autopilot: rules } = setupChallenge(map, challenge);
+  rules.step(1 / 60, 0);
+  const expected = rules.lastDecision;
+  assert.equal(expected.motion, "drive");
+  assert.notEqual(expected.chosenId, expected.candidates.find((c) => c.eligible).id);
+  for (const motion of ["stop", "drive"]) {
+    // Defensive client check: the server normally rejects an unoffered choice.
+    const reply = (body) => ({ ...good(body), answers: { motion: { choice: motion }, vector: { choice: "fly" } } });
+    const { autopilot, world } = await firstDecision(reply, { challenge });
+    const d = autopilot.lastDecision;
+    assert.ok(Object.hasOwn(d.questions.motion.criteria, motion));
+    assert.ok(Object.hasOwn(d.questions.vector.criteria, expected.chosenId));
+    assert.equal(Object.hasOwn(d.questions.vector.criteria, "fly"), false);
+    assertFields(d.meta, { source: "decision:d1", fallback: "invalid vector" });
+    assert.equal(world.violations.fallbacks, 1);
+    assert.equal(d.motion, motion);
+    assert.equal(d.chosenId, motion === "stop" ? "hard_brake" : expected.chosenId);
+    assert.equal(autopilot.executing.candidate.id, d.chosenId);
+  }
 });
 await test("an answer without a route keeps the first route and stops asking; a fallback asks again", async () => {
   const routes = [
     { id: "r0", summary: "shortest" },
     { id: "r1", summary: "via Broadway" },
   ];
-  const asked = [];
+  const omitRoute = (body) => {
+    const out = good(body);
+    delete out.answers.route;
+    return out;
+  };
   for (const [reply, cleared] of [
-    [(body) => ({ ...good(body), answers: { ...good(body).answers, route: undefined } }), true],
+    [omitRoute, true],
     [() => ({ status: 502, error: "Decision endpoint 'd1': HTTP 500" }), false],
   ]) {
-    const { autopilot, world } = await firstDecision(reply, (a) => {
-      a.pendingRoutes = routes;
+    calls.length = 0;
+    let initial;
+    const { autopilot, world } = await firstDecision(reply, {
+      configure(a) {
+        initial = a.world.route;
+        a.pendingRoutes = routes;
+      },
     });
-    asked.push(calls.at(-1).body.questions.route?.criteria);
-    assert.equal(autopilot.pendingRoutes, cleared ? null : routes);
-    assert.ok(world.route, "the car keeps the route it follows");
+    assert.ok(autopilot.pendingRoutes === (cleared ? null : routes));
+    assert.ok(initial && world.route === initial, "the car keeps its original route");
+    autopilot.step(1 / 60, 1000);
+    await autopilot.firing;
+    const asked = calls.map(({ body }) => body.questions.route && Object.keys(body.questions.route.criteria));
+    assert.deepEqual(asked, [["r0", "r1"], cleared ? undefined : ["r0", "r1"]]);
   }
-  assert.deepEqual(Object.keys(asked[0]), ["r0", "r1"]);
   const { autopilot, world } = setupChallenge(map, CHALLENGES[0], { brain: "decision:d1" }); // nothing eligible: a local stop
   const snap0 = buildSnapshot(world, null),
     candidates = sampleCandidates(snap0, world);
@@ -251,7 +233,7 @@ await test("an answer without a route keeps the first route and stops asking; a 
       flags: [],
     },
   );
-  assert.equal(autopilot.pendingRoutes, routes, "an emergency stop never asked the model, so the route question stays");
+  assert.ok(autopilot.pendingRoutes === routes, "an emergency stop never asked the model, so the route question stays");
 });
 for (const [name, reply, configure, pattern] of [
   [
@@ -279,7 +261,7 @@ for (const [name, reply, configure, pattern] of [
   ],
 ]) {
   await test(`${name} falls back to Rules and records why`, async () => {
-    const { autopilot, world } = await firstDecision(reply, configure);
+    const { autopilot, world } = await firstDecision(reply, { configure });
     const d = autopilot.lastDecision;
     assert.equal(d.meta.source, "rules_fallback");
     assert.match(d.meta.error, pattern);
@@ -287,8 +269,7 @@ for (const [name, reply, configure, pattern] of [
     assert.equal(world.violations.fallbacks, 1);
     if (name === "an invalid answer") {
       // the call happened: it counts its call, tokens and cost
-      assert.equal(autopilot.totals.calls, 1);
-      assert.equal(autopilot.totals.tokens, 1800);
+      assertFields(autopilot.totals, { calls: 1, tokens: 1800 });
       assert.ok(d.trace.request.questions);
     }
   });
@@ -320,5 +301,4 @@ await test("the setup dialog's changes add, update and remove decision drivers; 
   assert.equal(decisionBrainFor("decision:jev-preview"), null);
   assert.ok(agentDefinitions().some((d) => d.id === "jev") && agentDefinitions().some((d) => d.id === "rules"));
 });
-console.log(`${assertions} decision agent checks passed.`);
 process.exit(0); // the runner's MessageChannel would otherwise keep Node alive

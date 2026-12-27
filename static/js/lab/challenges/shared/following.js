@@ -1,10 +1,7 @@
 // Two ordinary traffic movements that make following room matter. NPCs still use
 // the common car physics: the script changes a speed goal or starts a lane change.
+import { routeScenario, placeTrafficCar } from "./kit.js";
 import { routeFromLanes } from "../../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../../map/mapdata.js";
-import { Vehicle } from "../../../sim/vehicle.js";
-import { NpcPath } from "../../../sim/npc.js";
-import { StopMemory } from "../../../sim/signals.js";
 import { WEATHER } from "../../../sim/weather.js";
 import { getVehicleModel } from "../../../sim/vehicle-models.js";
 
@@ -17,16 +14,9 @@ export function followingScenario(map, challenge) {
   const lane = map.lane(edge.id, edge.lanes - 1),
     s = braking ? 30 : 20;
   const route = routeFromLanes(map, [lane], s, 230);
-  const p = pointAt(lane.pts, lane.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: edge.id, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
+  return routeScenario(challenge, lane, s, route, {
     following: { kind: braking ? "brake" : "merge", speed: braking ? 8.5 : 10, gap: braking ? 35 : 28 },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  });
 }
 
 export function installFollowing(world, fleet, scenario) {
@@ -34,46 +24,27 @@ export function installFollowing(world, fleet, scenario) {
     setup = scenario.following;
   const edge = world.map.edges.get(scenario.start.edge),
     lane = world.map.lane(edge.id, setup.kind === "merge" ? 0 : scenario.start.lane);
-  const s = scenario.start.s + setup.gap + world.ego.spec.length - world.ego.spec.rearOverhang + spec.rearOverhang;
-  const p = pointAt(lane.pts, lane.cum, s),
-    car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), setup.speed, spec);
   const cruise = setup.speed / WEATHER[world.weather].speed;
-  Object.assign(car, {
-    id: "challenge_following_leader",
-    color: 0x497b9b,
-    v0: cruise,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.5, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(world.map, fleet.random),
-    frozen: 0,
-    waiting: 0,
-    lcCooldown: 1e6,
-  });
-  car.path.start(edge.id, lane.idx, s);
-  fleet.vehicles.push(car);
-  // Traffic beside the driven car makes this a lesson in rebuilding room in its
-  // own lane. The other car is ordinary traffic, with no scripted speed changes.
-  if (setup.kind === "merge") {
-    const besideS = scenario.start.s - 2,
-      besideP = pointAt(lane.pts, lane.cum, besideS);
-    const beside = new Vehicle(besideP[0], besideP[1], headingAt(lane.pts, lane.cum, besideS), setup.speed, spec);
-    Object.assign(beside, {
-      id: "challenge_following_beside",
-      color: 0x956247,
+  function addCar(s, id, color) {
+    const car = placeTrafficCar(world.map, fleet, lane, s, {
+      id,
+      color,
       v0: cruise,
       driver: { aMax: 1.5, b: 2, s0: 2, T: 1.5, react: 0.5, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(world.map, fleet.random),
-      frozen: 0,
-      waiting: 0,
+      spec,
+      v: setup.speed,
       lcCooldown: 1e6,
     });
-    beside.path.start(edge.id, lane.idx, besideS);
-    fleet.vehicles.push(beside);
+    return car;
   }
+  const s = scenario.start.s + setup.gap + world.ego.spec.length - world.ego.spec.rearOverhang + spec.rearOverhang;
+  const car = addCar(s, "challenge_following_leader", 0x497b9b);
+  // Traffic beside the driven car makes this a lesson in rebuilding room in its
+  // own lane. The other car is ordinary traffic, with no scripted speed changes.
+  if (setup.kind === "merge") addCar(scenario.start.s - 2, "challenge_following_beside", 0x956247);
   world.ego.v = setup.speed;
   Object.assign(world.challenge, {
-    at: p,
+    at: [car.x, car.y],
     following: {
       kind: setup.kind,
       carId: car.id,
@@ -82,6 +53,10 @@ export function installFollowing(world, fleet, scenario) {
       released: false,
     },
   });
+}
+
+export function install(world, fleet, _challenge, scenario) {
+  installFollowing(world, fleet, scenario);
 }
 
 export function stepFollowing(world, fleet) {

@@ -1,8 +1,6 @@
 """Second-thousand batch (08, python): the routing replies have exactly the fields jev/shapes.py
 names, so an accidental change to a route's shape (and so to seeded results) fails here."""
 
-from __future__ import annotations
-
 import json
 import unittest
 from unittest.mock import patch

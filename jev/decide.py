@@ -184,7 +184,7 @@ def validate_expect(expect: Any) -> dict:
     return dict(expect)
 
 
-# AGENTS.md keeps a question's instructions under 4,000 characters on the city suite (Jev refuses 6,000).
+# The city suite requires fewer than 4,000 characters. The server accepts up to 6,000.
 INSTRUCTION_BUDGET_CHARS = 4000
 
 
@@ -194,7 +194,7 @@ STATE_NOTE_SHARE = 0.8
 
 def snapshot_notes(questions: dict, expect: dict, state: Any = None) -> list:
     """What a valid snapshot gets wrong without failing validation: expectations that can never fail
-    or name options it does not ask, and instructions over the 4,000-character budget. Shared by
+    or name options it does not ask, and instructions of 4,000 characters or more. Shared by
     /api/snapshot/save and scripts/verify_jev.py."""
     out = []
     expect = expect or {}
@@ -213,10 +213,9 @@ def snapshot_notes(questions: dict, expect: dict, state: Any = None) -> list:
         out.append("expected motion %s is not an asked option" % expect["motion"])
     for qid, question in sorted(questions.items()):
         length = len(question.get("instructions", "")) if isinstance(question, dict) else 0
-        if length > INSTRUCTION_BUDGET_CHARS:
-            out.append(
-                "%s instructions are %d characters, over the %d budget" % (qid, length, INSTRUCTION_BUDGET_CHARS)
-            )
+        if length >= INSTRUCTION_BUDGET_CHARS:
+            relation = "at" if length == INSTRUCTION_BUDGET_CHARS else "over"
+            out.append(f"{qid} instructions are {length} characters, {relation} the {INSTRUCTION_BUDGET_CHARS} budget")
     if state is not None:
         try:
             size = len(json.dumps(state, allow_nan=False))

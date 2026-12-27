@@ -10,7 +10,7 @@ const RUNS_KEY = "jev-demo-runs";
 const RUNS_LIMIT = 10;
 // Projected local metres. This bounds the spatial index loops even for damaged JSON.
 const GRID_COORDINATE_LIMIT = 1_000_000;
-const PACK_ARRAYS = ["edges", "lanes", "intersections", "stops", "buildings"];
+const PACK_ARRAYS = ["nodes", "edges", "lanes", "intersections", "stops", "buildings"];
 const packCache = new Map();
 let catalogPromise;
 
@@ -113,30 +113,39 @@ function saveRun(body, storage, now = Date.now()) {
 
 const demoVersion = () => globalThis.document?.querySelector('meta[name="jev-version"]')?.content || "browser";
 
-// The list filters of the local server's /api/bench/runs, refused as it refuses them.
+// The local server checks a named run before applying list filters.
 const RUN_LIST_LIMIT = 30;
-function runFilters(params) {
-  const one = (field) => {
-    const values = params.getAll(field);
-    if (values.length > 1) throw new Error(`Specify one ${field} filter`);
-    return values.length ? values[0] : null;
-  };
-  const driver = one("driver"),
-    suite = one("suite_version"),
-    before = one("before"),
-    limitText = one("limit");
-  if (driver != null && (!driver || driver.length > 128))
-    throw new Error("driver must be a printable driver ID up to 128 characters");
-  if (suite != null && !/^(?:legacy|custom|v[1-9]\d*)$/.test(suite))
-    throw new Error("suite_version must be legacy, custom, or a numbered version");
-  if (before != null && !/^[\p{L}\p{N}_-]{1,200}$/u.test(before))
-    throw new Error("before must be a valid artifact name");
+const RUN_NAME_BYTES = 255 - ".json".length;
+function runQuery(params) {
+  // The server's parse_qs drops empty values.
+  const values = (field) => params.getAll(field).filter(Boolean);
+  const names = values("name");
+  if (names.length > 1) throw new Error("Specify one artifact name");
+  if (names.length) return { name: names[0] };
+  const limits = values("limit");
   let limit = RUN_LIST_LIMIT;
-  if (limitText != null) {
-    limit = /^\d{1,2}$/.test(limitText) ? Number(limitText) : 0;
+  if (limits.length) {
+    limit = limits.length === 1 && /^\d{1,2}$/.test(limits[0]) ? Number(limits[0]) : 0;
     if (!(limit >= 1 && limit <= RUN_LIST_LIMIT))
       throw new Error(`limit must be an integer from 1 to ${RUN_LIST_LIMIT}`);
   }
+  const one = (field) => {
+    const entries = values(field);
+    if (entries.length > 1) throw new Error(`Specify one ${field} filter`);
+    return entries[0] ?? null;
+  };
+  const before = one("before"),
+    suite = one("suite_version"),
+    driver = one("driver");
+  if (
+    before != null &&
+    (!/^[\p{L}\p{N}_-]+$/u.test(before.normalize("NFC")) || new TextEncoder().encode(before).length > RUN_NAME_BYTES)
+  )
+    throw new Error("before must be a valid artifact name");
+  if (suite != null && !/^(?:legacy|custom|v[1-9]\d*)$/.test(suite))
+    throw new Error("suite_version must be legacy, custom, or a numbered version");
+  if (driver != null && !/^[\p{L}\p{M}\p{N}\p{P}\p{S} ]{1,128}$/u.test(driver))
+    throw new Error("driver must be a printable driver ID up to 128 characters");
   return { driver, suite, before, limit };
 }
 
@@ -185,11 +194,14 @@ function reportDownload(progress) {
 const downloadLimits = { stallMs: 60_000, retries: 0, retryDelayMs: 400 };
 export function setDemoDownloadLimits(limits = {}) {
   const previous = { ...downloadLimits };
+  const next = {};
   for (const key of Object.keys(downloadLimits)) {
-    if (limits[key] === undefined) continue;
-    if (!Number.isFinite(limits[key]) || limits[key] < 0) throw new RangeError(`${key} must be a number of 0 or more.`);
-    downloadLimits[key] = limits[key];
+    const value = limits[key];
+    if (value === undefined) continue;
+    if (!Number.isFinite(value) || value < 0) throw new RangeError(`${key} must be a number of 0 or more.`);
+    next[key] = value;
   }
+  Object.assign(downloadLimits, next);
   return () => Object.assign(downloadLimits, previous);
 }
 
@@ -431,12 +443,16 @@ function cachedPack(item) {
 }
 
 function loadPack(item) {
-  return json(`${item.id}.json`, { validate: (pack) => packIssue(pack, item) })
-    .then((pack) => ({ pack, map: null }))
+  const discard = () => {
+    if (packCache.get(item.id) === pending) packCache.delete(item.id);
+  };
+  const pending = json(`${item.id}.json`, { validate: (pack) => packIssue(pack, item) })
+    .then((pack) => ({ pack, map: null, discard }))
     .catch((error) => {
-      packCache.delete(item.id);
+      discard();
       throw error;
     });
+  return pending;
 }
 
 async function selection(query, body, signal) {
@@ -493,7 +509,8 @@ function routeMap(item, entry) {
     entry.map ??= new MapData(entry.pack);
     return entry.map;
   } catch (error) {
-    packCache.delete(item.id);
+    entry.discard();
+    damaged.add(`${item.id}.json`);
     throw new Error(`Could not open the road graph in bundled demo data ${item.id}.json.`, { cause: error });
   }
 }
@@ -511,23 +528,22 @@ export async function demoApi(path, body, { signal } = {}) {
   if (api === "/api/maps") return { maps: structuredClone(await loadCatalog(signal)) };
   if (api === "/api/results") return loadResults(signal);
   if (api === "/api/bench/runs") {
-    const name = url.searchParams.get("name");
+    const { name, driver, suite, before, limit } = runQuery(url.searchParams);
     const all = readRuns(localRunStorage());
     if (name) {
-      // (as the local server answers: an error naming the run, not an empty record)
-      const run = all.find((saved) => saved.name === name);
+      const stem = name.replace(/\.json$/, "");
+      const run = all.find((saved) => saved.name === name || saved.name === stem);
       if (!run) throw new Error(`No saved run named ${name} on this browser.`);
       return run;
     }
-    // (the local server's driver, suite_version, before and limit filters, so a filtered list means the
-    // same thing on the demo: server.py api_bench_runs)
-    const { driver, suite, before, limit } = runFilters(url.searchParams);
+    // Saved order survives a clock change and names with a two-digit suffix.
+    const cursor = before == null ? -1 : all.findIndex((run) => run.name === before);
     const runs = all
       .filter(
-        (run) =>
+        (run, index) =>
           (driver == null || run.config.brain === driver) &&
           (suite == null || (run.suite_version ?? LEGACY_SUITE) === suite) &&
-          (before == null || run.name < before),
+          (before == null || (cursor < 0 ? run.name < before : index > cursor)),
       )
       .slice(0, limit);
     return {

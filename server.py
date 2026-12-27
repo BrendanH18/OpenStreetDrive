@@ -35,7 +35,7 @@ import urllib.request
 import webbrowser
 import zlib
 from email.utils import formatdate, parsedate_to_datetime
-from functools import cache, lru_cache
+from functools import cache, lru_cache, partialmethod
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -73,7 +73,9 @@ from jev.config import (
     closest_preset,
     parse_bbox,
 )
+from jev.geometry import is_finite_number
 from jev.osm import fetch
+from jev.osm.cache import write_bytes
 from jev.osm.pack import build_pack, pack_path, synthetic_pack
 from jev.osm.bus_lanes import build_buslanes
 from jev.osm.calming import build_calming
@@ -90,7 +92,7 @@ from jev.osm.zones import build_zones
 from jev.osm.restrictions import build_restrictions
 from jev.routing import Router
 from jev.maps import MAP_CATALOG, catalog, catalog_stamp, layers_on_disk, map_identity
-from jev.drives import destinations, suggested_drives
+from jev.drives import suggested_drives
 
 STATIC = PROJECT_ROOT / "static"
 mimetypes.init()  # the system table too, as guess_type would load it (_send_asset)
@@ -113,6 +115,7 @@ MAX_RECORDING_BYTES = 32 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_RECORDING_HEADER_BYTES = 64 * 1024  # bounds what each cached recording listing holds
 MAX_RUN_BYTES = 16 * 1024 * 1024
+MAX_SNAPSHOT_BYTES = 256 * 1024
 MAX_LISTING_METADATA_BYTES = 256 * 1024
 MAX_ARTIFACT_FILENAME_BYTES = 255
 MAX_SAVE_ATTEMPTS = 16
@@ -174,6 +177,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
+            newline="",
             prefix=".save-",
             suffix=".tmp",
             dir=str(path.parent),
@@ -239,6 +243,10 @@ def _read_json_file(path: Path, limit: int):
             data = fh.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Saved file exceeds the decoded size limit")
+    return _decode_json(data)
+
+
+def _decode_json(data: bytes):
     return json.loads(
         data.decode("utf-8-sig"),
         parse_constant=_reject_json_constant,
@@ -338,7 +346,7 @@ def _listed_artifact(path: Path, recording: bool = False):
     info = _artifact_stat(path)
     if info is None:
         return None
-    signature = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    signature = preload.file_stamp(info)
     return _artifact_metadata(path, signature, recording, MAX_ARCHIVE_BYTES if recording else MAX_RUN_BYTES)
 
 
@@ -436,17 +444,34 @@ def _build_map(bbox: tuple) -> dict:
         return extract if extract is not None else fetch.read_cached_osm(bbox, MAPS_DIR, log)
 
     try:
-        pack = dict(build_pack(bbox, MAPS_DIR, log=log, load_osm=fetched))
+        pending = pack_path(MAPS_DIR, bbox).with_suffix(".layers-pending")
+        retry = pending.exists()
+        # An interrupted CLI import may have used --osm-file, leaving an unrelated raw cache.
+        if pending.is_symlink() or (retry and pending.read_bytes() != b"server"):
+            raise fetch.FetchError(f"unfinished import {pending.name}. Retry fetch_map.py with the original source.")
+
+        rebuilt = False
+
+        def start_replacement():
+            nonlocal rebuilt
+            write_bytes(pending, b"server", replace=retry)
+            rebuilt = True
+
+        pack = dict(
+            build_pack(bbox, MAPS_DIR, force=retry, log=log, load_osm=fetched, before_publish=start_replacement)
+        )
         for name, build_layer in map_layers():
             # (the coast has a download of its own: jev/osm/coast.py)
             shared = {} if name == "coast" else {"load_osm": saved}
-            layer = build_layer(bbox, MAPS_DIR, pack, log=log, **shared)
+            layer = build_layer(bbox, MAPS_DIR, pack, force=rebuilt, log=log, **shared)
             if layer:
                 pack[name] = layer
+        if rebuilt:
+            pending.unlink()
         offset = map_identity(bbox).get("utc_offset")
         if offset is not None:
             pack["utc_offset"] = offset
-    except fetch.FetchError as err:
+    except (fetch.FetchError, OSError) as err:
         log(f"map: {err}, using the synthetic grid")
         error = str(err)
         pack = synthetic_pack()
@@ -545,6 +570,15 @@ def _map_summary(key, entry, now):
     }
 
 
+def _jev_status():
+    return {
+        "configured": client.configured,
+        "key_source": client.key_source,
+        "model": client.model,
+        "backend": client.backend,
+    }
+
+
 def api_diagnostics(_body, _query):
     """Read-only server health and runtime snapshot without exposing secrets or triggering cold map loads."""
     now = time.monotonic()
@@ -579,12 +613,7 @@ def api_diagnostics(_body, _query):
         # (setting names, ranges and defaults only, never a value from .env)
         "settings_problems": settings.problems(),
         "endpoints": {
-            "jev": {
-                "configured": client.configured,
-                "key_source": client.key_source,
-                "model": client.model,
-                "backend": client.backend,
-            },
+            "jev": _jev_status(),
             "llm": llm_registry.public(),
             "decision": decision_registry.public(),
         },
@@ -602,22 +631,25 @@ def api_diagnostics(_body, _query):
     }
 
 
+def _model_status():
+    return {
+        "llm": llm_setup.public(settings, llm_registry),
+        "decision": decision_setup.public(settings, decision_registry, client),
+        "keys": key_setup.public(settings),
+    }
+
+
 def api_status(_body, query):
     """The server's state for the app: version, model drivers, spend and the loaded map."""
     entry = load_map(_map_query(query))
     pack = entry["pack"]
     return {
         "version": VERSION,
-        "configured": client.configured,
-        "key_source": client.key_source,
-        "model": client.model,
-        "backend": client.backend,
+        **_jev_status(),
         "price_per_mtok_input": PRICE_PER_INPUT_TOKEN_USD * 1_000_000,
         "spend": client.guard.snapshot(),
         "npcs": settings.npcs,
-        "llm": llm_setup.public(settings, llm_registry),
-        "decision": decision_setup.public(settings, decision_registry, client),
-        "keys": key_setup.public(settings),
+        **_model_status(),
         "map": {
             **map_identity(entry["bbox"]),
             "bbox": list(entry["bbox"]),
@@ -664,48 +696,51 @@ def _synthetic_router():
     return Router(synthetic_pack())
 
 
+def _flag(body, name):
+    value = body.get(name, False)
+    if not isinstance(value, bool):
+        raise BadRequest(f"{name} must be a boolean")
+    return value
+
+
 def _routing_router(body):
     selector = _map_selector(body.get("bbox"))
-    synthetic = body.get("synthetic", False)
-    if not isinstance(synthetic, bool):
-        raise BadRequest("synthetic must be a boolean")
     # The same synthetic grid serves every fallback bbox, even after its streets become available.
-    if synthetic:
+    if _flag(body, "synthetic"):
         return _synthetic_router()
     return load_map(selector)["router"]
 
 
-def _coordinate_problem(name, raw, fields=("x", "y")):
-    """Which coordinate of a refused point is at fault: "; to.y is missing"."""
+def _route_number(value):
+    # Routes and drive suggestions accept numeric strings. The snap API requires JSON numbers.
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _route_point(name, raw, fields=("x", "y")):
     if not isinstance(raw, dict):
-        return "; %s is %s" % (name, "missing" if raw is None else "not an object")
+        return None, "; %s is %s" % (name, "missing" if raw is None else "not an object")
+    point = {}
     for field in fields:
         value = raw.get(field)
         if value is None:
-            return f"; {name}.{field} is missing"
-        try:
-            usable = not isinstance(value, bool) and math.isfinite(float(value))
-        except (TypeError, ValueError, OverflowError):
-            usable = False
-        if not usable:
-            return f"; {name}.{field} is not a finite number"
-    return ""
+            return None, f"; {name}.{field} is missing"
+        point[field] = _route_number(value)
+        if point[field] is None:
+            return None, f"; {name}.{field} is not a finite number"
+    return point, ""
 
 
 def api_drives(body, _query):
     """Three suggested drives from the car's position: an easy cruise, junction practice, a long tour."""
-    raw = body.get("from")
-    try:
-        if not isinstance(raw, dict) or any(isinstance(raw[k], bool) for k in ("x", "y", "heading")):
-            raise TypeError()
-        start = {k: float(raw[k]) for k in ("x", "y", "heading")}
-        if not all(math.isfinite(v) for v in start.values()):
-            raise ValueError()
-    except (KeyError, TypeError, ValueError, OverflowError):
-        raise BadRequest(
-            "from {x, y, heading} with finite coordinates is required"
-            + _coordinate_problem("from", raw, ("x", "y", "heading"))
-        )
+    start, problem = _route_point("from", body.get("from"), ("x", "y", "heading"))
+    if problem:
+        raise BadRequest("from {x, y, heading} with finite coordinates is required" + problem)
     start["heading"] = _heading(start["heading"])
     router = _routing_router(body)
     tried = {}
@@ -722,25 +757,17 @@ def api_drives(body, _query):
     if snap is not None and isinstance(router, Router):
         # (where the search started and how many destinations it tried, only in an empty reply)
         reply["start"] = router.snap_summary(snap)
-        reply["destinations_tried"] = (
-            tried["destinations"] if "destinations" in tried else len(destinations(router, start))
-        )
+        reply["destinations_tried"] = tried["destinations"]
     return reply
 
 
 def _finite_coordinate(raw, field, *, optional=False):
-    value = raw.get(field) if isinstance(raw, dict) else None
+    value = raw.get(field)
     if value is None and optional:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not is_finite_number(value):
         raise BadRequest("%s must be a finite number" % field)
-    try:
-        number = float(value)
-    except OverflowError:
-        raise BadRequest("%s must be a finite number" % field) from None
-    if not math.isfinite(number):
-        raise BadRequest("%s must be a finite number" % field)
-    return number
+    return float(value)
 
 
 MAX_SNAP_RADIUS_M = 500.0
@@ -766,58 +793,36 @@ def api_snap(body, _query):
     return {"snap": router.snap_summary(snap), "nearby": nearby}
 
 
+def _route_integer(value, name):
+    try:
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            raise ValueError
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise BadRequest(f"{name} must be an integer") from None
+
+
 def api_route(body, _query):
     """Up to three routes between two points (`explain: true` adds how the search chose them)."""
     raw_start, raw_goal = body.get("from"), body.get("to")
-    wanted = "from {x, y, heading?} and to {x, y} with finite coordinates are required"
-    if not isinstance(raw_start, dict) or not isinstance(raw_goal, dict):
-        raise BadRequest(wanted + _coordinate_problem("from", raw_start) + _coordinate_problem("to", raw_goal))
-    try:
-        sx, sy = raw_start["x"], raw_start["y"]
-        sh = raw_start.get("heading")
-        gx, gy = raw_goal["x"], raw_goal["y"]
-        if any(isinstance(v, bool) for v in (sx, sy, sh, gx, gy)):
-            raise TypeError("boolean is not a coordinate")
-        start = {
-            "x": float(sx),
-            "y": float(sy),
-            "heading": float(sh) if sh is not None else None,
-        }
-        goal = {"x": float(gx), "y": float(gy)}
-        coords = [start["x"], start["y"], goal["x"], goal["y"]]
-        if start["heading"] is not None:
-            coords.append(start["heading"])
-        if not all(math.isfinite(v) for v in coords):
-            raise ValueError("coordinates must be finite")
-    except (KeyError, TypeError, ValueError, OverflowError):
-        fields = ("x", "y") if raw_start.get("heading") is None else ("x", "y", "heading")
-        raise BadRequest(wanted + _coordinate_problem("from", raw_start, fields) + _coordinate_problem("to", raw_goal))
+    has_heading = isinstance(raw_start, dict) and raw_start.get("heading") is not None
+    fields = ("x", "y", "heading") if has_heading and isinstance(raw_goal, dict) else ("x", "y")
+    start, start_error = _route_point("from", raw_start, fields)
+    goal, goal_error = _route_point("to", raw_goal)
+    if start_error or goal_error:
+        raise BadRequest(
+            "from {x, y, heading?} and to {x, y} with finite coordinates are required" + start_error + goal_error
+        )
+    start.setdefault("heading", None)
     raw_k = body.get("k")
-    try:
-        if isinstance(raw_k, bool) or (isinstance(raw_k, float) and not raw_k.is_integer()):
-            raise TypeError("k is not an integer")
-        asked_k = int(1 if raw_k is None else raw_k)
-        k = max(1, min(asked_k, 3))
-    except (TypeError, ValueError, OverflowError):
-        raise BadRequest("k must be an integer")
-    raw_hour = body.get("hour", 15.5)
-    try:
-        if isinstance(raw_hour, bool):
-            raise TypeError("boolean is not hour")
-        hour = float(raw_hour)
-        if not math.isfinite(hour):
-            raise ValueError("hour must be finite")
-    except (TypeError, ValueError, OverflowError):
+    asked_k = _route_integer(1 if raw_k is None else raw_k, "k")
+    k = max(1, min(asked_k, 3))
+    hour = _route_number(body.get("hour", 15.5))
+    if hour is None:
         raise BadRequest("hour must be a finite number")
     if not 0 <= hour < 24:
         raise BadRequest("hour must be from 0 up to 24")
-    raw_weekday = body.get("weekday", 0)
-    try:
-        if isinstance(raw_weekday, bool) or (isinstance(raw_weekday, float) and not raw_weekday.is_integer()):
-            raise TypeError("weekday is not an integer")
-        weekday = int(raw_weekday)
-    except (TypeError, ValueError, OverflowError):
-        raise BadRequest("weekday must be an integer")
+    weekday = _route_integer(body.get("weekday", 0), "weekday")
     if not 0 <= weekday <= 6:
         raise BadRequest("weekday must be from 0 (Monday) to 6 (Sunday)")
     # (edges no route may enter: a block closed for an event, static/js/sim/road-closures.js)
@@ -830,27 +835,15 @@ def api_route(body, _query):
         or not all(isinstance(a, str) and 0 < len(a) <= 64 and a.isprintable() and a.strip() == a for a in avoid)
     ):
         raise BadRequest("avoid must be a list of edge ids")
-    restrictions = body.get("restrictions", False)
-    if not isinstance(restrictions, bool):
-        raise BadRequest("restrictions must be a boolean")
-    explain = body.get("explain", False)
-    if not isinstance(explain, bool):
-        raise BadRequest("explain must be a boolean")
+    restrictions = _flag(body, "restrictions")
+    explain = _flag(body, "explain")
     if start["heading"] is not None:
         start["heading"] = _heading(start["heading"])
     router = _routing_router(body)
-    started = time.perf_counter()
-    routes = router.routes(
-        start,
-        goal,
-        k=k,
-        restrictions=restrictions,
-        hour=hour,
-        weekday=weekday,
-        avoid=avoid,
-    )
-    reply = {"routes": routes, "compute_ms": round((time.perf_counter() - started) * 1000, 1)}
     options = {"restrictions": restrictions, "hour": hour, "weekday": weekday, "avoid": avoid}
+    started = time.perf_counter()
+    routes = router.routes(start, goal, k=k, **options)
+    reply = {"routes": routes, "compute_ms": round((time.perf_counter() - started) * 1000, 1)}
     if not routes:
         # (only for an empty reply, so a found route's reply is exactly as before)
         reply["reason"] = router.no_route_reason(start, goal, **options)
@@ -908,16 +901,9 @@ def api_llm_decide(body, _query):
         raise BadRequest(str(err))
 
 
-def _probe_force(body):
-    force = body.get("force", False)
-    if not isinstance(force, bool):
-        raise BadRequest("force must be a boolean")
-    return force
-
-
 def api_llm_check(body, _query):
     """Probe every configured endpoint (GET {base_url}/models, no spend). POST so it needs the token."""
-    return {"endpoints": llm_registry.check_all(force=_probe_force(body))}
+    return {"endpoints": llm_registry.check_all(force=_flag(body, "force"))}
 
 
 def _setup(action, body):
@@ -934,12 +920,7 @@ def _saved(result):
     with llm_setup._lock:
         llm_registry.reload()
         decision_registry.reload()
-        return {
-            **result,
-            "llm": llm_setup.public(settings, llm_registry),
-            "decision": decision_setup.public(settings, decision_registry, client),
-            "keys": key_setup.public(settings),
-        }
+        return {**result, **_model_status()}
 
 
 def _mutate_setup(action, body, message, result_key):
@@ -989,7 +970,7 @@ def api_decision_decide(body, _query):
 
 def api_decision_check(body, _query):
     """Probe every decision endpoint (one free GET each). POST so it needs the token."""
-    return {"endpoints": decision_registry.check_all(force=_probe_force(body))}
+    return {"endpoints": decision_registry.check_all(force=_flag(body, "force"))}
 
 
 def api_decision_models(body, _query):
@@ -1023,22 +1004,20 @@ def api_snapshot_save(body, _query):
     safe = "".join(ch for ch in name if ch.isalnum() or ch in "-_")[:60] or "snapshot"
     try:
         req = decide.validate_request(body)
-    except decide.InvalidRequest as err:
-        raise BadRequest(str(err))
-    try:
         # (the fields scripts/verify_jev.py checks; a misspelt one would never be checked)
         expect = decide.validate_expect(body.get("expect"))
     except decide.InvalidRequest as err:
         raise BadRequest(str(err))
     path = SNAPSHOTS_DIR / ("%s.json" % safe)
     payload = {
-        "name": safe,
         "state": req["state"],
         "questions": req["questions"],
         "expect": expect or {},
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
-    path = _save_artifact(path, lambda dest: json.dumps({**payload, "name": dest.stem}, indent=2, allow_nan=False))
+    path = _save_artifact(
+        path, lambda dest: json.dumps({"name": dest.stem, **payload}, indent=2, allow_nan=False), MAX_SNAPSHOT_BYTES
+    )
     reply = {"saved": str(path.relative_to(PROJECT_ROOT)), "name": path.stem}
     # (saved anyway; these are what verify_jev.py --offline would point out)
     notes = decide.snapshot_notes(req["questions"], payload["expect"], req["state"])
@@ -1047,12 +1026,16 @@ def api_snapshot_save(body, _query):
     return reply
 
 
-MAX_SNAPSHOT_BYTES = 256 * 1024
+def _load_snapshot(path: Path):
+    data = _load_saved_object(path, MAX_SNAPSHOT_BYTES)
+    if data is None or not isinstance(data.get("questions"), dict) or not isinstance(data.get("state"), dict):
+        return None
+    return data
 
 
 def _snapshot_listing(path: Path):
-    data = _load_saved_object(path, MAX_SNAPSHOT_BYTES)
-    if data is None or not isinstance(data.get("questions"), dict) or not isinstance(data.get("state"), dict):
+    data = _load_snapshot(path)
+    if data is None:
         return None
     expect = data.get("expect")
     return {
@@ -1074,8 +1057,8 @@ def api_snapshots(_body, query):
         path = SNAPSHOTS_DIR / ("%s.json" % name)
         if _artifact_stat(path) is None:
             raise NotFound("No snapshot named %s" % name)
-        data = _load_saved_object(path, MAX_SNAPSHOT_BYTES)
-        if _snapshot_listing(path) is None:
+        data = _load_snapshot(path)
+        if data is None:
             raise BadRequest("Snapshot %s could not be read" % name)
         return data
     limit = _list_limit(query, 100)
@@ -1191,6 +1174,40 @@ def _artifact_filters(query, name_is_valid):
     return before, suite, driver
 
 
+def _artifact_page(query, *, recording):
+    limit = _list_limit(query, 50 if recording else 30)
+    valid_name = _recording_basename if recording else _run_name
+    before, suite, driver = _artifact_filters(query, valid_name)
+    if recording:
+        paths = sorted(
+            [*RECORDINGS_DIR.glob("*.json"), *RECORDINGS_DIR.glob("*.json.gz")],
+            key=lambda p: (_recording_name(p), p.name.endswith(".json")),
+            reverse=True,
+        )
+    else:
+        paths = sorted(RUNS_DIR.glob("*.json"), reverse=True)
+    items = []
+    seen = set()
+    for path in paths:
+        name = _recording_name(path) if recording else path.stem
+        if name in seen or not valid_name(name) or (before is not None and name >= before):
+            continue
+        item = _listed_artifact(path, recording=recording)
+        if item is None:
+            continue
+        # An uncompressed recording takes precedence over its gzip copy, even if filtered out.
+        seen.add(name)
+        summary = item["header"] if recording else item
+        if suite is not None and summary.get("suite_version", "legacy") != suite:
+            continue
+        if driver is not None and (summary.get("driver") if recording else item["config"].get("brain")) != driver:
+            continue
+        items.append(item)
+        if len(items) == limit:
+            break
+    return items
+
+
 def api_bench_runs(_body, query):
     """Recent runs, newest first: name, config, and summary (?name=<run> returns one in full)."""
     name = _artifact_query_name(query)
@@ -1207,22 +1224,7 @@ def api_bench_runs(_body, query):
         if not _usable_run(data):
             raise BadRequest("Run %s could not be read" % name)
         return data
-    limit = _list_limit(query, 30)
-    before, suite, driver = _artifact_filters(query, _run_name)
-    runs = []
-    for path in sorted(RUNS_DIR.glob("*.json"), reverse=True):
-        if len(runs) >= limit:
-            break
-        if not _run_name(path.stem) or (before is not None and path.stem >= before):
-            continue
-        item = _listed_artifact(path)
-        if (
-            item is not None
-            and (suite is None or item["suite_version"] == suite)
-            and (driver is None or item["config"].get("brain") == driver)
-        ):
-            runs.append(item)
-    return {"runs": runs}
+    return {"runs": _artifact_page(query, recording=False)}
 
 
 # Model recordings (ROADMAP 2.6): every answer a model driver got, keyed by its request, so a run
@@ -1348,34 +1350,7 @@ def api_recordings(_body, query):
         if found:
             raise BadRequest("Recording %s could not be read" % name)
         raise NotFound("No recording named %s" % name)
-    recordings = []
-    limit = _list_limit(query, 50)
-    before, suite, driver = _artifact_filters(query, _recording_basename)
-    if RECORDINGS_DIR.is_dir():
-        paths = sorted(
-            list(RECORDINGS_DIR.glob("*.json")) + list(RECORDINGS_DIR.glob("*.json.gz")),
-            key=lambda p: (_recording_name(p), p.name.endswith(".json")),
-            reverse=True,
-        )
-    else:
-        paths = []
-    seen = set()
-    for path in paths:
-        if len(recordings) >= limit:
-            break
-        rec_name = _recording_name(path)
-        if rec_name in seen or not _recording_basename(rec_name) or (before is not None and rec_name >= before):
-            continue
-        item = _listed_artifact(path, recording=True)
-        if item is None:
-            continue
-        seen.add(rec_name)
-        header = item["header"]
-        if (suite is None or header.get("suite_version", "legacy") == suite) and (
-            driver is None or header.get("driver") == driver
-        ):
-            recordings.append(item)
-    return {"recordings": recordings}
+    return {"recordings": _artifact_page(query, recording=True)}
 
 
 def api_results(_body, _query):
@@ -1534,9 +1509,8 @@ def _with_modules(html, page, plain=False):
     return _with_preloads(html, page)
 
 
-def _asset_version(file):
-    info = file.stat()
-    return "%x-%x" % (info.st_mtime_ns, info.st_size)
+def _asset_version(info):
+    return "%x-%x-%x-%x-%x" % preload.file_stamp(info)
 
 
 _STYLESHEET = re.compile(r'(<link rel="stylesheet" href=")(/css/[\w-]+\.css)(")')
@@ -1547,7 +1521,7 @@ def _with_versions(html):
 
     def versioned(match):
         file = Handler._static_file(match[2].lstrip("/"))
-        return match[0] if file is None else f"{match[1]}{match[2]}?v={_asset_version(file)}{match[3]}"
+        return match[0] if file is None else f"{match[1]}{match[2]}?v={_asset_version(file.stat())}{match[3]}"
 
     return _STYLESHEET.sub(versioned, html)
 
@@ -1672,7 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
         if allow:
             self.send_header("Allow", ", ".join(allow))
         for name, value in extra:
-            self.send_header(name, value)
+            self.send_header(name, value.replace("\r", "").replace("\n", ""))
         started = getattr(self, "_started", None)
         if started is not None and getattr(self, "_request_path", "").startswith("/api"):
             # (time spent answering, so a slow route shows in the browser's network panel)
@@ -1838,8 +1812,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(415, {"error": "Content-Encoding is not supported"})
         route = ROUTES.get(("GET" if method == "HEAD" else method, path))
         if route is not None:
-            if length > (MAX_RECORDING_BYTES if path == "/api/recordings/save" else MAX_BODY_BYTES):
-                limit = MAX_RECORDING_BYTES if path == "/api/recordings/save" else MAX_BODY_BYTES
+            limit = MAX_RECORDING_BYTES if path == "/api/recordings/save" else MAX_BODY_BYTES
+            if length > limit:
                 raise BadRequest("Request body too large: this endpoint accepts %d MiB" % (limit >> 20))
             try:
                 body = self._read_body(length)
@@ -1882,9 +1856,10 @@ class Handler(BaseHTTPRequestHandler):
         if file is None or not file.is_file():
             return self._send(404, {"error": "Not found"})
         if file.suffix == ".css" and "v" in query:
-            data = file.read_bytes()
-            if query["v"] == [_asset_version(file)]:  # (once read, so that the bytes are that version's)
-                return self._send_named(data, serving.gzip_bytes(data), "text/css; charset=utf-8")
+            with file.open("rb") as handle:
+                data = handle.read()
+                if query["v"] == [_asset_version(os.fstat(handle.fileno()))]:
+                    return self._send_named(data, serving.gzip_bytes(data), "text/css; charset=utf-8")
         return self._send_asset(file)
 
     def _send_joined(self, path, query):
@@ -1941,13 +1916,7 @@ class Handler(BaseHTTPRequestHandler):
             info = os.fstat(handle.fileno())
             if not stat.S_ISREG(info.st_mode):
                 return self._send(404, {"error": "Not found"})
-            etag = 'W/"%x-%x-%x-%x-%x"' % (
-                info.st_dev,
-                info.st_ino,
-                info.st_size,
-                info.st_mtime_ns,
-                info.st_ctime_ns,
-            )
+            etag = f'W/"{_asset_version(info)}"'
             modified = info.st_mtime_ns // 10**9
             asset = etag, modified
             status = 304 if self._asset_is_fresh(etag, modified) else 200
@@ -1991,12 +1960,7 @@ class Handler(BaseHTTPRequestHandler):
             raise BadRequest("Request body is incomplete")
         self._unread_body = 0
         try:
-            body = json.loads(
-                raw.decode("utf-8-sig"),
-                parse_constant=_reject_json_constant,
-                parse_float=_json_float,
-                object_pairs_hook=_json_object,
-            )
+            body = _decode_json(raw)
             _valid_unicode(body)
         except (ValueError, RecursionError) as err:
             raise BadRequest("Body must be valid UTF-8 JSON: " + _json_problem(err)) from None
@@ -2010,26 +1974,13 @@ class Handler(BaseHTTPRequestHandler):
         value = self.headers.get(name)
         return [] if value is None else [value]
 
-    def do_GET(self):
-        self._handle("GET")
-
-    def do_POST(self):
-        self._handle("POST")
-
-    def do_HEAD(self):
-        self._handle("HEAD")
-
-    def do_OPTIONS(self):
-        self._handle("OPTIONS")
-
-    def do_PUT(self):
-        self._handle("PUT")
-
-    def do_PATCH(self):
-        self._handle("PATCH")
-
-    def do_DELETE(self):
-        self._handle("DELETE")
+    do_GET = partialmethod(_handle, "GET")
+    do_POST = partialmethod(_handle, "POST")
+    do_HEAD = partialmethod(_handle, "HEAD")
+    do_OPTIONS = partialmethod(_handle, "OPTIONS")
+    do_PUT = partialmethod(_handle, "PUT")
+    do_PATCH = partialmethod(_handle, "PATCH")
+    do_DELETE = partialmethod(_handle, "DELETE")
 
 
 def _arguments(argv):
@@ -2240,12 +2191,7 @@ def main(argv=None):
         print(settings.export_safe_env())
         return 0
     if args.config:
-        jev_info = {
-            "configured": client.configured,
-            "key_source": client.key_source,
-            "model": client.model,
-            "backend": client.backend,
-        }
+        jev_info = _jev_status()
         report = server_diag.config_report(settings, llm_registry.public(), decision_registry.public(), jev_info)
         if args.json:
             sys.stdout.write(json.dumps(report, indent=2) + "\n")

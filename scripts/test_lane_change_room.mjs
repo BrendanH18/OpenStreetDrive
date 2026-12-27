@@ -1,18 +1,14 @@
-// Two lanes from the route's lane before a turn, the car's first lane change leaves room for the
-// second: it shares the room before its lane ends with the changes still to come. Planned at the full
-// 50 m of a change at 50 km/h, the first left too little for the second in Winnipeg's city smoke s1-1
-// (after a road-closure detour); the car slowed mid-change, stopped short of finishing it, and needed
-// four deadlock recoveries. One lane away, a change is planned as before.
-// node --experimental-default-type=module scripts/test_lane_change_room.mjs
+// Winnipeg s1-1. Two changes before a turn must share the available distance before the first lane
+// ends.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Route } = await import("../static/js/map/route.js");
-const { routeFromLanes } = await import("../static/js/demo/routing.js");
-const { laneChangeLength } = await import("../static/js/sim/controller.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates } = await import("../static/js/brain/candidates.js");
+import { MapData } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { Route } from "../static/js/map/route.js";
+import { routeFromLanes } from "../static/js/demo/routing.js";
+import { laneChangeLength } from "../static/js/sim/controller.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { sampleCandidates } from "../static/js/brain/candidates.js";
+import { driveStationaryTraffic } from "./drive_checks.mjs";
 
 // A one-way street with three lanes, then a left turn onto a one-lane street.
 const offsets = [-3.5, 0, 3.5];
@@ -61,22 +57,8 @@ const map = new MapData({
   ],
   edges: [main, side],
   lanes: [
-    ...offsets.map((o, k) => ({
-      edge: "main",
-      idx: k,
-      pts: [
-        [0, -o],
-        [300, -o],
-      ],
-    })),
-    {
-      edge: "side",
-      idx: 0,
-      pts: [
-        [300, 0],
-        [300, 150],
-      ],
-    },
+    ...offsets.map((offset, idx) => ({ edge: main.id, idx, pts: main.pts.map(([x]) => [x, -offset]) })),
+    { edge: side.id, idx: 0, pts: side.pts },
   ],
   intersections: [],
   stops: [],
@@ -84,34 +66,37 @@ const map = new MapData({
 });
 assert.equal(map.classifyTurn(map.turnAngle("main", "side")), "left");
 
-function change(lane, toEnd, v = 14) {
+function checkReturns(lane, toEnd, squeezed = false) {
   const world = new World(map, { parked: 0, pedestrians: 0 });
   // (the router's lane before a left turn: the leftmost)
   world.route = new Route(routeFromLanes(map, [map.lane("main", 0), map.lane("side", 0)], 5, 100), map, world.ego.spec);
-  world.placeOnLane(map.lane("main", lane), 300 - toEnd);
-  world.ego.v = v;
+  world.destination = world.route.endPoint();
+  world.placeOnLane(map.lane("main", lane), main.length - toEnd);
+  world.ego.v = 14;
   const snap = buildSnapshot(world);
-  const c = sampleCandidates(snap, world).find((c) => c.id.startsWith("change_left"));
+  assert.equal(snap.lane.delta, lane);
+  const changes = sampleCandidates(snap, world).filter((c) => c.id.startsWith("change_left_"));
+  assert.ok(new Set(changes.map((c) => c.law.vTarget)).size > 1, "returns at different speeds");
   const front = world.ego.spec.length - world.ego.spec.rearOverhang;
-  return {
-    delta: snap.lane.delta,
-    len: c?.law.shift.len ?? null,
-    leaving: snap.lane.until_s - snap.routeProj.s - front,
-  };
+  const room = snap.lane.until_s - snap.routeProj.s - front;
+  const usual = laneChangeLength(14);
+  if (squeezed) assert.ok(room / 2 > 12 && room / 2 < usual, "half the room is between the minimum and usual lengths");
+  const expected = squeezed ? room / 2 : usual;
+  for (const c of changes)
+    assert.ok(Math.abs(c.law.shift.len - expected) < 1e-6, `${c.id} should use ${expected} m at ${toEnd} m`);
+  return world;
 }
 
-const two = change(2, 75);
-assert.equal(two.delta, 2, "two lanes right of the route's lane");
-assert.ok(two.len !== null, "a change left is on offer");
-assert.ok(
-  two.len <= two.leaving / 2 + 1e-6,
-  `the first of two changes takes at most half the room left (${two.len.toFixed(1)} of ${two.leaving.toFixed(1)} m)`,
-);
-assert.ok(two.len < laneChangeLength(14), "shorter than an unhurried change at 50 km/h");
-// (with room for both at their usual length, it keeps its usual length)
-assert.ok(Math.abs(change(2, 200).len - laneChangeLength(14)) < 1e-6);
-const one = change(1, 75);
-assert.equal(one.delta, 1);
-assert.ok(Math.abs(one.len - Math.min(laneChangeLength(14), one.leaving)) < 1e-6, "one lane away: as before");
+checkReturns(2, 200);
+checkReturns(1, 75);
+const world = checkReturns(2, 75, true);
+const returns = new Set();
+driveStationaryTraffic(world, 30, (_world, pilot) => {
+  const c = pilot.executing?.candidate;
+  if (c?.change?.offer === "return") returns.add(c.law.fromLane);
+});
+assert.deepEqual([...returns], [2, 1], "Rules takes both changes toward the turn lane");
+assert.equal(world.route === null, true, "arrived after the turn");
+assert.equal(world.violations.deadlock_overrides, 0);
 console.log("A lane change that leaves the car a lane from its route leaves room for the next");
 process.exit(0);

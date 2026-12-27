@@ -9,7 +9,7 @@
 // again, and where the browser can share files a Share button sends the photo. The last look is
 // remembered for next time.
 
-import { h } from "../common.js";
+import { selectInput, actionButton, h } from "../common.js";
 import { TIME_PRESETS, formatClock } from "../sim/world-clock.js";
 import { driveIcon } from "./drive-icons.js";
 import { PhotoEncoder } from "./photo-encoder.js";
@@ -79,7 +79,18 @@ export const SAVE_SCALES = Object.freeze([1, 2]);
 export const MAX_SAVE_PX = 8192;
 export function saveScale(scale, width, height) {
   if (!SAVE_SCALES.includes(scale) || scale === 1) return 1;
-  return Math.max(width, height) * scale <= MAX_SAVE_PX ? scale : 1;
+  return Math.floor(Math.max(width, height) * scale) <= MAX_SAVE_PX ? scale : 1;
+}
+
+// Three floors the dimensions after scaling the pixel ratio. Doubling the rounded
+// live canvas instead can undercount a pixel, even at the 8192 px limit.
+function captureBuffer({ renderer, rendererSize }, requested) {
+  const ratio = renderer.getPixelRatio?.() ?? 1;
+  const size = renderer.getSize?.(rendererSize);
+  const width = size ? size.x * ratio : renderer.domElement.width;
+  const height = size ? size.y * ratio : renderer.domElement.height;
+  const scale = saveScale(requested, width, height);
+  return { ratio, scale, width: Math.floor(width * scale), height: Math.floor(height * scale) };
 }
 // The time-of-day jumps.
 export const TIME_JUMPS = Object.freeze([
@@ -349,8 +360,7 @@ export class PhotoMode {
       },
     });
     this.weather = setWeather
-      ? h(
-          "select",
+      ? selectInput(
           {
             "aria-label": "Weather",
             onchange: (ev) => {
@@ -358,9 +368,7 @@ export class PhotoMode {
               this.changed();
             },
           },
-          Object.entries({ dry: "Dry", rain: "Rain", fog: "Fog", snow: "Snow" }).map(([value, name]) =>
-            h("option", { value }, name),
-          ),
+          Object.entries({ dry: "Dry", rain: "Rain", fog: "Fog", snow: "Snow" }),
         )
       : null;
     this.grid = h("div", { class: "photo-grid", "aria-hidden": "true", hidden: true });
@@ -369,27 +377,20 @@ export class PhotoMode {
     this.guidePreference = preference("photo-guide", legacyGrid.read() ? "thirds" : "none", undefined, {
       valid: (value) => Object.hasOwn(GUIDES, value),
     });
-    this.guide = h(
-      "select",
+    this.guide = selectInput(
       {
         "aria-label": "Composition guide",
         onchange: (ev) => this.setGuide(ev.target.value),
       },
-      Object.entries(GUIDES).map(([value, label]) => h("option", { value }, label)),
+      Object.entries(GUIDES),
     );
     this.guide.value = this.guidePreference.read();
     this.presetButtons = Object.entries(LOOK_PRESETS).map(([name, preset]) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          "data-photo-preset": name,
-          "aria-pressed": "false",
-          onclick: () => this.applyPreset(name),
-        },
-        preset.label,
-      ),
+      actionButton(preset.label, () => this.applyPreset(name), {
+        class: "chip-button",
+        "data-photo-preset": name,
+        "aria-pressed": "false",
+      }),
     );
     this.fovOutput = h("output", { class: "photo-value" }, "Auto");
     this.fovInput = h("input", {
@@ -403,30 +404,18 @@ export class PhotoMode {
       oninput: (ev) => this.setFov(ev.target.value),
     });
     this.focalButtons = [0, ...FOCAL_LENGTHS].map((mm) =>
-      h(
-        "button",
-        {
-          type: "button",
-          "data-photo-focal": String(mm),
-          "aria-pressed": String(!mm),
-          "aria-label": mm ? `${mm} mm lens` : "The camera's own lens",
-          onclick: () => this.setFov(mm ? fovOf(mm) : 0),
-        },
-        mm ? String(mm) : "Auto",
-      ),
+      actionButton(mm ? String(mm) : "Auto", () => this.setFov(mm ? fovOf(mm) : 0), {
+        "data-photo-focal": String(mm),
+        "aria-pressed": String(!mm),
+        "aria-label": mm ? `${mm} mm lens` : "The camera's own lens",
+      }),
     );
     this.stopButtons = F_STOPS.map((stop) =>
-      h(
-        "button",
-        {
-          type: "button",
-          "data-photo-stop": String(stop),
-          "aria-pressed": String(!stop),
-          "aria-label": stop ? `Aperture f/${stop}` : "Everything in focus",
-          onclick: () => this.setStop(stop),
-        },
-        stop ? `f/${stop}` : "All sharp",
-      ),
+      actionButton(stop ? `f/${stop}` : "All sharp", () => this.setStop(stop), {
+        "data-photo-stop": String(stop),
+        "aria-pressed": String(!stop),
+        "aria-label": stop ? `Aperture f/${stop}` : "Everything in focus",
+      }),
     );
     this.focusOutput = h("output", { class: "photo-value" }, "");
     this.focusInput = h("input", {
@@ -438,51 +427,39 @@ export class PhotoMode {
       "aria-label": "Focus distance",
       oninput: (ev) => this.focusOn(focusAt(Number(ev.target.value))),
     });
-    this.focusCar = h(
-      "button",
-      { type: "button", class: "chip-button", "aria-pressed": "true", onclick: () => this.focusOn("car") },
-      "The car",
-    );
+    this.focusCar = actionButton("The car", () => this.focusOn("car"), {
+      class: "chip-button",
+      "aria-pressed": "true",
+    });
     this.cameraButtons = ["orbit", "cinematic", "chase", "driver", "hood"].map((mode) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          "data-photo-camera": mode,
-          "aria-pressed": "false",
-          onclick: () => this.setCamera(mode),
-        },
+      actionButton(
         { orbit: "Free", cinematic: "Cinematic", chase: "Chase", driver: "Driver", hood: "Hood" }[mode],
+        () => this.setCamera(mode),
+        { class: "chip-button", "data-photo-camera": mode, "aria-pressed": "false" },
       ),
     );
     this.status = h("p", { class: "photo-status", role: "status", "aria-live": "polite" });
     const savedOptions = preference("photo-options", {}, undefined, { valid: (v) => v && typeof v === "object" });
     this.optionsPreference = savedOptions;
     const options = savedOptions.read();
-    this.timerSelect = h(
-      "select",
+    this.timerSelect = selectInput(
       { "aria-label": "Self-timer", onchange: () => this.saveOptions() },
-      TIMERS.map((s) => h("option", { value: String(s) }, s ? `${s} s timer` : "No timer")),
+      TIMERS.map((s) => [s, s ? `${s} s timer` : "No timer"]),
+      TIMERS.includes(options.timer) ? options.timer : 0,
     );
-    this.timerSelect.value = String(TIMERS.includes(options.timer) ? options.timer : 0);
-    this.scaleSelect = h(
-      "select",
+    this.scaleSelect = selectInput(
       { "aria-label": "Photo size", onchange: () => this.saveOptions() },
-      SAVE_SCALES.map((s) => h("option", { value: String(s) }, s === 1 ? "Screen size" : `${s}× size`)),
+      SAVE_SCALES.map((s) => [s, s === 1 ? "Screen size" : `${s}× size`]),
+      SAVE_SCALES.includes(options.scale) ? options.scale : 1,
     );
-    this.scaleSelect.value = String(SAVE_SCALES.includes(options.scale) ? options.scale : 1);
     this.cropCheck = h("input", { type: "checkbox", checked: !!options.crop, onchange: () => this.saveOptions() });
     this.stampCheck = h("input", { type: "checkbox", checked: !!options.stamp, onchange: () => this.saveOptions() });
-    const choice = (label, table, value) => {
-      const select = h(
-        "select",
+    const choice = (label, table, value) =>
+      selectInput(
         { "aria-label": label, onchange: () => this.saveOptions() },
-        Object.entries(table).map(([name, item]) => h("option", { value: name }, item.label ?? item)),
+        Object.entries(table).map(([name, item]) => [name, item.label ?? item]),
+        Object.hasOwn(table, value) ? value : Object.keys(table)[0],
       );
-      select.value = Object.hasOwn(table, value) ? value : Object.keys(table)[0];
-      return select;
-    };
     this.formatSelect = choice("File type", PHOTO_FORMATS, options.format);
     this.frameSelect = choice("Border", PHOTO_FRAMES, options.frame);
     this.cornerSelect = choice("Stamp corner", STAMP_CORNERS, options.corner);
@@ -497,23 +474,14 @@ export class PhotoMode {
       oninput: () => this.saveOptions(),
     });
     this.sizeNote = h("p", { class: "photo-status photo-size" });
-    this.clearGallery = h(
-      "button",
-      { type: "button", class: "chip-button", hidden: true, onclick: () => this.emptyGallery() },
-      "Clear photos",
-    );
-    this.clockStyle = clockPreference().read();
+    this.clearGallery = actionButton("Clear photos", () => this.emptyGallery(), { class: "chip-button", hidden: true });
     this.carCheck = h("input", {
       type: "checkbox",
       checked: true,
       onchange: (ev) => this.showCar(ev.target.checked),
     });
     this.timeButtons = TIME_JUMPS.map(([name, label]) =>
-      h(
-        "button",
-        { type: "button", class: "chip-button", "data-photo-time": name, onclick: () => this.jumpTime(name) },
-        label,
-      ),
+      actionButton(label, () => this.jumpTime(name), { class: "chip-button", "data-photo-time": name }),
     );
     this.galleryEl = h("div", {
       class: "photo-gallery",
@@ -528,27 +496,12 @@ export class PhotoMode {
     const field = (label, control) =>
       h("label", { class: "photo-field" }, h("span", { class: "label" }, label), control);
     const check = (box, text) => h("label", { class: "check" }, box, ` ${text}`);
-    const chip = (text, act) => h("button", { type: "button", class: "chip-button", onclick: act }, text);
-    this.copyButton = h(
-      "button",
-      { type: "button", class: "button quiet", hidden: !canCopyImages(), onclick: () => this.copy() },
-      "Copy",
-    );
-    this.shareButton = h(
-      "button",
-      { type: "button", class: "button quiet", hidden: !canShareFiles(), onclick: () => this.share() },
-      "Share",
-    );
-    this.captureButton = h(
-      "button",
-      {
-        type: "button",
-        class: "button primary photo-capture",
-        "aria-keyshortcuts": "Space",
-        onclick: () => this.capture(),
-      },
-      "Save photo",
-    );
+    this.copyButton = actionButton("Copy", () => this.copy(), { class: "button quiet", hidden: !canCopyImages() });
+    this.shareButton = actionButton("Share", () => this.share(), { class: "button quiet", hidden: !canShareFiles() });
+    this.captureButton = actionButton("Save photo", () => this.capture(), {
+      class: "button primary photo-capture",
+      "aria-keyshortcuts": "Space",
+    });
     this.hint = h("p", { class: "photo-status photo-hint" });
     const parts = {
       camera: [
@@ -574,12 +527,12 @@ export class PhotoMode {
         h("div", { class: "photo-times", role: "group", "aria-label": "Time of day" }, this.timeButtons),
         slider("Time of day", this.timeInput, this.timeOutput),
         this.weather && field("Weather", this.weather),
-        chip("Reset conditions", () => this.resetConditions()),
+        actionButton("Reset conditions", () => this.resetConditions()),
       ],
       look: [
         h("div", { class: "photo-presets", role: "group", "aria-label": "Look presets" }, this.presetButtons),
         sliders.slice(1),
-        chip("Reset look", () => this.resetLook()),
+        actionButton("Reset look", () => this.resetLook()),
       ],
       frame: [
         field("Guides", this.guide),
@@ -605,17 +558,11 @@ export class PhotoMode {
     };
     this.groups = GROUPS.map(([id, label]) => ({
       id,
-      tab: h(
-        "button",
-        {
-          type: "button",
-          role: "tab",
-          id: `photo-tab-${id}`,
-          "aria-controls": `photo-group-${id}`,
-          onclick: () => this.showGroup(id),
-        },
-        label,
-      ),
+      tab: actionButton(label, () => this.showGroup(id), {
+        role: "tab",
+        id: `photo-tab-${id}`,
+        "aria-controls": `photo-group-${id}`,
+      }),
       body: h(
         "div",
         { class: "photo-group", role: "tabpanel", id: `photo-group-${id}`, "aria-labelledby": `photo-tab-${id}` },
@@ -652,18 +599,12 @@ export class PhotoMode {
           { class: "tab-strip", role: "tablist", "aria-label": "Photo controls", onkeydown: (ev) => this.moveTab(ev) },
           this.groups.map(({ tab }) => tab),
         ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "button quiet photo-hide",
-            "aria-label": "Hide photo controls",
-            "aria-keyshortcuts": "H",
-            "data-tip": "Hide photo controls",
-            onclick: () => this.collapse(true),
-          },
-          "Hide",
-        ),
+        actionButton("Hide", () => this.collapse(true), {
+          class: "button quiet photo-hide",
+          "aria-label": "Hide photo controls",
+          "aria-keyshortcuts": "H",
+          "data-tip": "Hide photo controls",
+        }),
       ),
       h(
         "div",
@@ -678,11 +619,10 @@ export class PhotoMode {
       ),
     );
     this.showGroup("camera");
-    this.reveal = h(
-      "button",
-      { type: "button", class: "button photo-reveal", hidden: true, onclick: () => this.collapse(false) },
-      "Show photo controls",
-    );
+    this.reveal = actionButton("Show photo controls", () => this.collapse(false), {
+      class: "button photo-reveal",
+      hidden: true,
+    });
     // The crop, the border and the stamp as they will be saved, over the picture.
     this.stampView = h("span", { class: "photo-stamp" });
     this.footView = h("span", { class: "photo-foot" }, h("b", {}), h("span", {}));
@@ -718,13 +658,13 @@ export class PhotoMode {
     this.clockStyle = clockPreference().read();
     document.body.classList.add("photo-mode");
     this.panel.hidden = false;
+    this.syncConditions();
     this.collapse(false);
     this.setGuide(this.guide.value);
     this.setFov(0);
     this.setStop(0);
     this.focusOn("car");
     this.watch();
-    this.syncConditions();
     // (the look from the last photo session, if one was kept)
     const remembered = this.lookPreference.read();
     const look =
@@ -742,6 +682,7 @@ export class PhotoMode {
     if (!this.active) return;
     this.active = false;
     this.session++;
+    this.shareButton.disabled = false;
     this.encoder.close();
     this.cancelTimer(false);
     this.lookPreference.write({ ...this.view.look });
@@ -763,6 +704,7 @@ export class PhotoMode {
   }
 
   updateTimeLabel(hour) {
+    this.hour = hour;
     this.timeOutput.textContent = formatClock(hour);
     this.timeInput.setAttribute("aria-valuetext", this.timeOutput.textContent);
     this.layOut();
@@ -808,17 +750,29 @@ export class PhotoMode {
     this.sizes?.observe(this.panel);
     globalThis.addEventListener?.("resize", () => this.layOut(), { signal });
     const canvas = this.view.renderer?.domElement;
-    let from = null;
-    canvas?.addEventListener?.("pointerdown", (ev) => (from = ev.button ? null : [ev.clientX, ev.clientY]), { signal });
-    canvas?.addEventListener?.(
-      "pointerup",
-      (ev) => {
-        const still = from && Math.hypot(ev.clientX - from[0], ev.clientY - from[1]) < TAP_PX;
-        from = null;
-        if (still) this.focusAtPoint(ev.clientX, ev.clientY);
-      },
-      { signal },
-    );
+    const pointers = new Set();
+    let tap = null;
+    const clear = () => {
+      pointers.clear();
+      tap = null;
+    };
+    const track = (ev) => {
+      if (ev.type === "pointerdown") {
+        pointers.add(ev.pointerId);
+        tap = !ev.button && pointers.size === 1 ? ev : null;
+        return;
+      }
+      if (ev.type !== "pointermove") pointers.delete(ev.pointerId);
+      if (!tap || tap.pointerId !== ev.pointerId) return;
+      const still = Math.hypot(ev.clientX - tap.clientX, ev.clientY - tap.clientY) < TAP_PX;
+      if (still && ev.type === "pointermove") return;
+      tap = null;
+      if (still && ev.type === "pointerup") this.focusAtPoint(ev.clientX, ev.clientY);
+    };
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"])
+      canvas?.addEventListener?.(type, track, { signal, capture: true });
+    globalThis.addEventListener?.("blur", clear, { signal });
+    document.addEventListener("visibilitychange", clear, { signal });
     this.layOut();
   }
 
@@ -826,6 +780,7 @@ export class PhotoMode {
   layOut() {
     const canvas = this.view.renderer?.domElement;
     if (!this.active || !canvas?.style || !this.mount) return;
+    this.showSize();
     const [width, height] = [window.innerWidth, window.innerHeight];
     const box = { x: 0, y: 0, width, height };
     const open = !this.panel.hidden;
@@ -882,7 +837,7 @@ export class PhotoMode {
 
   // What is written on a photo: over a corner, or in a print's foot.
   words() {
-    const hour = Number(this.timeInput.value);
+    const { hour } = this;
     const caption = this.captionInput.value;
     const detail = [
       caption.trim() ? this.place : "",
@@ -1001,7 +956,6 @@ export class PhotoMode {
       corner: this.cornerSelect.value,
       caption: this.captionInput.value.slice(0, CAPTION_MAX),
     });
-    this.showSize();
     this.layOut();
   }
 
@@ -1009,8 +963,8 @@ export class PhotoMode {
   showSize() {
     const canvas = this.view?.renderer?.domElement;
     if (!canvas || !this.sizeNote) return null;
-    const size = outputSize(canvas.width, canvas.height, {
-      scale: Number(this.scaleSelect.value),
+    const { width, height } = captureBuffer(this.view, Number(this.scaleSelect.value));
+    const size = outputSize(width, height, {
       guide: this.guide.value,
       crop: this.cropCheck.checked,
       frame: this.frameSelect.value,
@@ -1088,7 +1042,6 @@ export class PhotoMode {
     this.guidePreference.write(guide);
     this.grid.className = `photo-grid photo-guide-${guide}`;
     this.grid.hidden = !this.active || guide === "none";
-    this.showSize();
     this.layOut();
     return guide;
   }
@@ -1174,8 +1127,7 @@ export class PhotoMode {
   }
 
   resetLook() {
-    const defaults = this.view.setLook({ exposure: 0, contrast: 0, saturation: 0, vignette: 0 });
-    this.syncLook(defaults);
+    this.syncLook(this.view.setLook({ ...LOOK_PRESETS.natural.look }));
   }
 
   // Render a fresh frame and put it on the clipboard as a PNG (where the browser allows images there).
@@ -1208,8 +1160,7 @@ export class PhotoMode {
   compose() {
     const renderer = this.view.renderer;
     const canvas = renderer.domElement;
-    const ratio = renderer.getPixelRatio?.() ?? 1;
-    const scale = saveScale(Number(this.scaleSelect.value), canvas.width, canvas.height);
+    const { ratio, scale } = captureBuffer(this.view, Number(this.scaleSelect.value));
     const crop = this.cropCheck.checked && Object.hasOwn(CROPS, this.guide.value);
     const stamp = this.stampCheck.checked;
     const frame = this.frameSelect.value;
@@ -1319,16 +1270,10 @@ export class PhotoMode {
             { class: "photo-thumb", href: item.url, download: item.name, title: `Save ${item.name} again` },
             h("img", { src: item.url, alt: `Photo ${this.gallery.length - i}: ${item.name}` }),
           ),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "photo-thumb-remove",
-              "aria-label": `Remove photo ${this.gallery.length - i}`,
-              onclick: () => this.removePhoto(item.url),
-            },
-            "×",
-          ),
+          actionButton("×", () => this.removePhoto(item.url), {
+            class: "photo-thumb-remove",
+            "aria-label": `Remove photo ${this.gallery.length - i}`,
+          }),
         ),
       ),
     );
@@ -1382,19 +1327,23 @@ export class PhotoMode {
   share() {
     if (!this.active || this.shareButton.disabled || !canShareFiles()) return;
     const session = this.session;
+    const title = stampText(this.place, this.hour, "", this.clockStyle);
+    const name = photoFilename(this.place);
     this.shareButton.disabled = true;
     const done = (message) => {
+      if (session !== this.session) return;
       this.shareButton.disabled = false;
-      if (session === this.session && message) this.status.textContent = message;
+      if (message) this.status.textContent = message;
     };
     try {
       const { source } = this.compose();
       const send = (blob) => {
+        if (session !== this.session) return;
         if (!blob?.size) return done(t("photo.shareFailed"));
-        const file = new File([blob], photoFilename(this.place), { type: "image/png" });
+        const file = new File([blob], name, { type: "image/png" });
         if (!navigator.canShare({ files: [file] })) return done(t("photo.shareFailed"));
         navigator
-          .share({ files: [file], title: stampText(this.place, Number(this.timeInput.value)) })
+          .share({ files: [file], title })
           .then(() => done(t("photo.shared")))
           .catch((err) => done(err?.name === "AbortError" ? "" : t("photo.shareFailed")));
       };

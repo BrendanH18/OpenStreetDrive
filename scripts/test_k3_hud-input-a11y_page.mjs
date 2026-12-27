@@ -1,6 +1,3 @@
-// Saved places, the minimap's pointer and zoom buttons, the HUD extras' text helpers, the daylight
-// theme, and the page's markup and stylesheet contracts for the third-thousand HUD work.
-// node --experimental-default-type=module scripts/test_k3_hud-input-a11y_page.mjs
 import { readFileSync } from "node:fs";
 import { FrameRate, driveReportText, pilotTotals, sparkPoints, vehicleDetails } from "../static/js/ui/hud-extras.js";
 import { INSIGHTS_TABS } from "../static/js/ui/hud-layout.js";
@@ -16,50 +13,33 @@ import {
   togglePin,
   validPlaces,
 } from "../static/js/ui/places.js";
-import assert from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const html = read("static/index.html");
 const css = read("static/css/hud-extras.css");
 const extras = read("static/js/ui/hud-extras.js");
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
-const memory = () => {
-  const map = new Map();
-  return {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    map,
-  };
-};
 const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 const place = (x, y, name = "") => ({ x, y, name });
+const placeNames = (rows) => rows.map((p) => p.name);
 
 test("recent destinations keep the last five, newest first, without repeats", () => {
   let recents = [];
   for (let i = 0; i < 7; i++) recents = addRecent(recents, place(i * 100, 0, `Place ${i}`));
   assert.equal(recents.length, RECENT_MAX);
-  assert.deepEqual(
-    recents.map((p) => p.name),
-    ["Place 6", "Place 5", "Place 4", "Place 3", "Place 2"],
-  );
+  assert.deepEqual(placeNames(recents), ["Place 6", "Place 5", "Place 4", "Place 3", "Place 2"]);
   // (the same spot again, a few metres off, moves to the front)
   recents = addRecent(recents, place(404, 3, "Place 4 again"));
-  assert.deepEqual(
-    recents.map((p) => p.name),
-    ["Place 4 again", "Place 6", "Place 5", "Place 3", "Place 2"],
-  );
-  assert.equal(addRecent(recents, { x: NaN, y: 0 }).length, 5);
+  assert.deepEqual(placeNames(recents), ["Place 4 again", "Place 6", "Place 5", "Place 3", "Place 2"]);
+  const before = structuredClone(recents);
+  assert.deepEqual(addRecent(recents, { x: NaN, y: 0 }), before);
   assert.deepEqual(validPlaces([place(1.23456, 2), { x: "a", y: 1 }, null], 5), [{ x: 1.2, y: 2, name: "" }]);
 });
 
-test("a place is pinned and unpinned, and a full list refuses another", () => {
+test("a nearby place toggles the same pin", () => {
   let [pinned, on] = togglePin([], place(10, 20, "Home"));
   assert.equal(on, true);
   assert.equal(isPinned(pinned, place(12, 21)), true);
@@ -67,11 +47,6 @@ test("a place is pinned and unpinned, and a full list refuses another", () => {
   [pinned, on] = togglePin(pinned, place(11, 20));
   assert.equal(on, false);
   assert.equal(pinned.length, 0);
-  for (let i = 0; i < PINNED_MAX; i++) [pinned] = togglePin(pinned, place(i * 100, 0));
-  assert.equal(pinned.length, PINNED_MAX);
-  [pinned, on] = togglePin(pinned, place(5000, 0));
-  assert.equal(on, false);
-  assert.equal(pinned.length, PINNED_MAX);
 });
 
 test("the list shows saved places first, then recents, each with its distance from the car", () => {
@@ -88,42 +63,51 @@ test("the list shows saved places first, then recents, each with its distance fr
   assert.equal(placeRows(recents, pinned)[0].distance, null);
 });
 
-test("places are remembered for each map and recents can be cleared", () => {
+test("tabs keep each other's saved places and recent edits on the same map", () => {
   const storage = memory();
-  const kits = new Places("kitsilano", { storage });
-  kits.visit(place(10, 20, "Yew Street"));
-  assert.equal(kits.toggle(place(500, 20, "Beach")), true);
-  const other = new Places("ottawa", { storage });
+  const open = (map = "kitsilano") => new Places(map, { storage });
+  const names = (map) => placeNames(open(map).rows());
+  const first = open();
+  const second = open();
+  const beach = place(500, 20, "Beach");
+  assert.equal(first.toggle(beach), true);
+  second.visit(place(10, 20, "Yew Street"));
+  assert.deepEqual(names(), ["Beach", "Yew Street"]);
+  const other = open("ottawa");
   assert.equal(other.rows().length, 0);
   other.visit(place(1, 2, "Bank Street"));
-  const again = new Places("kitsilano", { storage });
-  assert.deepEqual(
-    again.rows().map((r) => r.name),
-    ["Beach", "Yew Street"],
-  );
-  assert.equal(again.clearRecents(), true);
-  assert.equal(again.clearRecents(), false);
-  assert.deepEqual(
-    new Places("kitsilano", { storage }).rows().map((r) => r.name),
-    ["Beach"],
-  );
-  assert.deepEqual(
-    new Places("ottawa", { storage }).rows().map((r) => r.name),
-    ["Bank Street"],
-  );
-  // (blocked storage: the list still works for this visit)
-  const blocked = {
-    getItem: () => {
-      throw new Error("blocked");
-    },
-    setItem: () => {
-      throw new Error("blocked");
-    },
-    removeItem: () => {},
+  assert.deepEqual(first.toggleResult(place(90, 20, "Home")), {
+    changed: true,
+    on: true,
+    persisted: true,
+    full: false,
+  });
+  assert.deepEqual(names(), ["Beach", "Home", "Yew Street"]);
+  assert.equal(second.clearRecents(), true);
+  assert.equal(second.clearRecents(), false);
+  assert.deepEqual(names(), ["Beach", "Home"]);
+  assert.equal(first.toggle(beach), false);
+  assert.deepEqual(names(), ["Home"]);
+  for (let i = 1; i <= 7; i++) assert.equal(second.toggle(place(i * 100, 100)), true);
+  assert.deepEqual(first.toggleResult(beach), { changed: false, on: false, persisted: false, full: true });
+  assert.equal(first.pinned.length, PINNED_MAX);
+  assert.deepEqual(first.pinned, second.pinned);
+  assert.deepEqual(open().pinned, second.pinned);
+  assert.deepEqual(names("ottawa"), ["Bank Street"]);
+});
+
+test("blocked storage keeps edits for this visit", () => {
+  const blocked = () => {
+    throw new Error("blocked");
   };
-  const temporary = new Places("kitsilano", { storage: blocked });
-  temporary.visit(place(1, 1, "Here"));
-  assert.equal(temporary.rows().length, 1);
+  const temporary = new Places("kitsilano", { storage: { getItem: blocked, setItem: blocked } });
+  const home = place(100, 0, "Home");
+  assert.equal(temporary.visit(place(1, 1, "Here")), false);
+  assert.deepEqual(temporary.toggleResult(home), { changed: true, on: true, persisted: false, full: false });
+  assert.deepEqual(placeNames(temporary.rows()), ["Home", "Here"]);
+  assert.equal(temporary.clearRecents(), true);
+  assert.deepEqual(temporary.toggleResult(home), { changed: true, on: false, persisted: false, full: false });
+  assert.deepEqual(temporary.rows(), []);
 });
 
 test("the pointer sits on the map's edge toward a destination outside the view", () => {
@@ -135,8 +119,7 @@ test("the pointer sits on the map's edge toward a destination outside the view",
   const ahead = edgePointer(ego, { x: 1000, y: 0 }, view);
   assert.equal(close(ahead.u, 0.5), true);
   assert.equal(close(ahead.v, 0.08), true);
-  assert.equal(ahead.angle, 0);
-  assert.equal(ahead.distance, 1000);
+  assertFields(ahead, { angle: 0, distance: 1000 });
   // (to the car's right, which is south when heading east: the right edge)
   const right = edgePointer(ego, { x: 0, y: -1000 }, view);
   assert.equal(close(right.u, 0.92), true);
@@ -211,11 +194,10 @@ test("the latency trend draws its points left to right inside its box", () => {
 test("the pilot's totals give the 95th percentile, the fallback share and the count", () => {
   assert.equal(pilotTotals([], {}, 0), "");
   assert.equal(pilotTotals([100, 120], { decisions: 2 }, 0), "0% fallbacks · 2 decisions");
-  const many = Array.from({ length: 20 }, (_, i) => 100 + i * 10);
-  const line = pilotTotals(many, { decisions: 40, tokens: 12345 }, 2);
-  assert.equal(line.startsWith("p95 "), true);
-  assert.equal(line.endsWith("5% fallbacks · 40 decisions · 12,345 tokens"), true);
-  assert.equal(pilotTotals([1500, 1500, 1500, 1500, 1500], { decisions: 1 }, 0).startsWith("p95 1.50 s"), true);
+  const ms = [44, 51, 49, 2000, 47, 52, 48, 50, 40, 43, 45, 800, 41, 42, 53, 54, 46, 55, 57, 56, 58];
+  const line = pilotTotals(ms, { decisions: 40, tokens: 12345 }, 2);
+  assert.equal(line, "p95 800 ms · 5% fallbacks · 40 decisions · 12,345 tokens");
+  assert.equal(pilotTotals(Array(5).fill(1500), { decisions: 5 }), "p95 1.50 s · 0% fallbacks · 5 decisions");
 });
 
 test("the frame rate follows the frames and ignores a stall", () => {
@@ -270,15 +252,11 @@ const lookedUp = [
     .slice(extras.indexOf("this.el = Object.fromEntries("), extras.indexOf("].map((id)"))
     .matchAll(/"([a-z0-9-]+)"/g),
 ].map((m) => m[1]);
-const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+const all = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const ids = new Set(all);
 
 test("every element hud-extras.js looks up is in the page, once", () => {
   assert.equal(lookedUp.length > 70, true);
-  assert.deepEqual(
-    lookedUp.filter((id) => !ids.has(id)),
-    [],
-  );
-  const all = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(
     lookedUp.filter((id) => all.filter((other) => other === id).length !== 1),
     [],
@@ -286,10 +264,9 @@ test("every element hud-extras.js looks up is in the page, once", () => {
   assert.equal(new Set(lookedUp).size, lookedUp.length);
 });
 
-test("the Trip tab is the sixth insights tab and has its panel", () => {
-  assert.equal(INSIGHTS_TABS.includes("trip"), true);
-  assert.equal(INSIGHTS_TABS.length, 6);
-  assert.equal(/data-insights-tab="trip"/.test(html), true);
+test("the insights tabs follow keyboard order and Trip has its panel", () => {
+  const tabs = [...html.matchAll(/\bdata-insights-tab="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(tabs, INSIGHTS_TABS);
   assert.equal(ids.has("insights-trip"), true);
 });
 
@@ -330,9 +307,14 @@ test("every token hud-extras.css uses is declared in a stylesheet or set by a sc
 });
 
 test("the extras honour reduced motion and forced colours", () => {
-  assert.equal(css.includes("@media (prefers-reduced-motion: reduce)"), true);
+  const app = strip(read("static/css/app.css"));
+  const reduced = app.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(reduced, /body:not\(\.full-motion\)/);
+  assert.match(reduced, /\*\s*,[^{}]*\*::before\s*,[^{}]*\*::after\s*\{/);
+  assert.match(reduced, /animation:\s*none\s*!important/);
+  assert.match(reduced, /transition:\s*none\s*!important/);
+  assert.match(reduced, /scroll-behavior:\s*auto\s*!important/);
   assert.equal(css.includes("@media (forced-colors: active)"), true);
 });
 
-console.log(`${passed} checks passed`);
 process.exit(0);

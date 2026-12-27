@@ -1,7 +1,3 @@
-// "Who drives best?" at the top of the leaderboard (lab/results-standing.js) and the arena's strips, verdict
-// and saved list (lab/arena-insights.js): worked out from the committed data/results.json and small
-// made-up runs. No server, no DOM.
-// node --experimental-default-type=module scripts/test_results_standing.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -45,19 +41,32 @@ test("the standing says what the committed runs say, repeat by repeat", () => {
   }
 });
 
-test("a drive in the trouble list was failed by the drivers it names, and by nobody else", () => {
-  const version = defaultSuite(data);
-  const trouble = troubleDrives(data, version);
-  for (const entry of trouble) {
-    for (const suite of standingTracks(data, version)) {
-      const view = standing(data, version, suite);
-      const at = view.drives.findIndex((drive) => drive.id === entry.id);
-      for (const driver of view.drivers) {
-        const misses = driver.runs.filter((run) => run.marks[at]?.state === "fail").length;
-        const listed = entry.failed.find((d) => d.id === driver.id && d.suite === suite);
-        assert.equal(listed?.failed ?? 0, misses, `${entry.id}: ${driver.id} on ${suite}`);
-        if (misses) assert.ok(!entry.passed.some((d) => d.id === driver.id));
+test("the trouble list includes every failure and every consistent passer across tracks", () => {
+  for (const version of [defaultSuite(data), "legacy"]) {
+    const rows = data.rows.filter((row) => row.suite_version === version && ["open", "challenges"].includes(row.suite));
+    const latest = rows.filter(
+      (row) => !rows.some((r) => r.driver === row.driver && r.suite === row.suite && r.date > row.date),
+    );
+    const ids = new Set(latest.flatMap((row) => row.failed.map((drive) => drive.id)));
+    const trouble = troubleDrives(data, version);
+    assert.deepEqual(trouble.map((entry) => entry.id).sort(), [...ids].sort(), version);
+    for (const entry of trouble) {
+      const runs = latest.filter((row) => row.drives.some((drive) => drive.id === entry.id));
+      const misses = runs.filter((row) => row.failed.some((drive) => drive.id === entry.id));
+      const passed = new Set(runs.map((row) => row.driver));
+      const failed = new Map();
+      for (const { driver, suite } of misses) {
+        passed.delete(driver);
+        const key = `${driver}/${suite}`;
+        failed.set(key, (failed.get(key) ?? 0) + 1);
       }
+      assert.deepEqual(entry.failed.map((d) => [`${d.id}/${d.suite}`, d.failed]).sort(), [...failed].sort(), entry.id);
+      assert.deepEqual(entry.passed.map((d) => d.id).sort(), [...passed].sort(), entry.id);
+    }
+    if (version === "legacy") {
+      const passers = trouble.find((entry) => entry.id === "flagger").passed.map((d) => d.id);
+      assert.equal(passers.filter((id) => id === "llm:deepseek").length, 1, "guarded-only passer");
+      assert.ok(!passers.includes("llm:claude-haiku-5-5"), "failed on the other track");
     }
   }
 });
@@ -100,7 +109,12 @@ test("only the runs of the newest date are repeats, and none is pooled", () => {
   assert.equal(spreadText(model.passed), "9 to 10");
   assert.equal(model.runs[0].marks[1].state, "fail");
   assert.equal(model.runs[1].marks[4].state, "flag");
-  assert.equal(failedRunsText(troubleDrives(rows, "v9")[0].failed[0]), "failed 1 of 2 runs: ran out of time");
+  const trouble = troubleDrives(rows, "v9");
+  assert.deepEqual(
+    trouble.map((entry) => entry.id),
+    ["d1"],
+  );
+  assert.equal(failedRunsText(trouble[0].failed[0]), "failed 1 of 2 runs: ran out of time");
 });
 
 test("the answer never claims more than the runs show", () => {

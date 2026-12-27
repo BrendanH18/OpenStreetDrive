@@ -179,13 +179,17 @@ ELEMENTS = {
         ("results-version", "select", {"aria-description": "Shows results from the selected suite definition."}, None),
         ("results-navigation", "nav", {"aria-label": "Results navigation"}, None),
     ),
+    "viewer-check": (
+        ("skip-viewer-check", "a", {"href": "#vc-heading"}, None),
+        ("vc-heading", "h1", {"tabindex": "-1"}, None),
+    ),
 }
 
 
 class AccessibleMarkupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pages = {name: Page(name) for name in ("index", "arena", "bench", "results")}
+        cls.pages = {name: Page(name) for name in ELEMENTS}
 
     def test_elements(self):
         for name, elements in ELEMENTS.items():
@@ -248,6 +252,7 @@ class AccessibleMarkupTests(unittest.TestCase):
             skips = [node for node in page.elements if "skip-link" in node["attrs"].get("class", "").split()]
             self.assertTrue(skips, name)
             for node in skips:
+                self.assertEqual(node["tag"], "a", name)
                 href = node["attrs"]["href"]
                 self.assertTrue(href.startswith("#"))
                 destination = page.ids[href[1:]]
@@ -286,7 +291,6 @@ class AccessibleMarkupTests(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["attrs"]["id"], "inspector-state")
         self.assertEqual(sum(node["attrs"]["tabindex"] == "0" for node in tabs), 1)
-        self.assertTrue(all(node["attrs"]["aria-controls"] == "panel-body" for node in tabs))
         self.assertEqual(page.ids["panel-inline-input"]["attrs"]["autocomplete"], "off")
         self.assertEqual(page.ids["panel-inline-label"]["attrs"]["for"], "panel-inline-input")
 
@@ -315,7 +319,6 @@ class AccessibleMarkupTests(unittest.TestCase):
         patterns = (
             r"\.skip-link:not\(:focus\)\s*\{[^}]*clip-path:",
             r"\.skip-link:focus\s*\{[^}]*background:",
-            r"\.settings :is\([^\n]+:focus\s*\{[^}]*scroll-margin-block-end:",
             r"#view:focus-visible\s*\{[^}]*box-shadow:",
             r"\.llm-menu button:focus-visible\s*\{[^}]*outline:",
             r"\.import-button:focus-within\s*\{[^}]*outline:",

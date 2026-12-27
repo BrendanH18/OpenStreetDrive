@@ -33,11 +33,12 @@
 // With the option off nothing here is built, stepped, drawn from a random stream or looked at.
 
 import { CAR, G, ROAD, comfort } from "./vehicle.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
-import { rng } from "../common.js";
+import { pointAt, headingAt, offsetPoint, projectPoint, nodeInfo } from "../map/mapdata.js";
+import { r1, rng } from "../common.js";
 import { oppositeOf, onStreet } from "./double-parked.js";
-import { railIndex } from "./rail.js";
+import { siteExclusions } from "./work-zone.js";
 import { segmentHitsBox } from "./crosswalk.js";
+import { segAt } from "./lane-hazards.js";
 import { wayOf } from "./path-way.js";
 import { GUTTER, CURB, streetOf, sidewalkOffset } from "../map/streets.js";
 
@@ -132,23 +133,6 @@ function hardDecelUnder(v) {
 const HOLD_M = 0.2;
 const BRAKE_RAMP_S = 0.15;
 export const waitPoint = (en, front) => (en - front >= WAIT_M ? en - WAIT_M : en - HOLD_M);
-function offsetPoint(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
-}
-// The streets meeting at `node`, and the half width of the widest of them.
-function nodeInfo(map, node) {
-  const ids = [...(map.inn.get(node) || []), ...(map.out.get(node) || [])];
-  const next = new Set();
-  let half = 0;
-  for (const id of ids) {
-    const o = map.edges.get(id);
-    next.add(o.from === node ? o.to : o.from);
-    half = Math.max(half, Math.abs(o.asphalt[0]), Math.abs(o.asphalt[1]));
-  }
-  return { junction: next.size >= 3, half };
-}
 
 // Where a car parked at the right kerb of edge `e` stands in a narrowing (its centre, right of the
 // centreline), and how far right of it another vehicle `spec` may keep (its centre).
@@ -162,11 +146,7 @@ export const keepAt = (e, spec = CAR) => pushedLat(e) - CAR.width / 2 - SIDE_CLE
 const siteCache = new WeakMap();
 export function narrowingSites(map) {
   if (siteCache.has(map)) return siteCache.get(map);
-  const routed = new Set();
-  for (const route of map.transit?.routes || [])
-    for (const run of route.runs || []) for (const id of run.edges || []) routed.add(id);
-  for (const c of railIndex(map).crossings) for (const on of c.edges) routed.add(on.edge);
-  const crossed = new Set((map.crosswalks || []).map((c) => c.edge));
+  const { routed, crossed } = siteExclusions(map);
   const span = (e) => {
     const L = lengthOf(e),
       a = nodeInfo(map, e.from),
@@ -207,7 +187,8 @@ export function narrowingSites(map) {
 // direction's edge's own frame: where it comes into it, and where it leaves.
 const entryOf = (nw, dir) => (dir > 0 ? nw.a : nw.L - nw.b);
 const exitOf = (nw, dir) => (dir > 0 ? nw.b : nw.L - nw.a);
-const keyOf = (v, nw) => `${v.id ?? EGO_ID}|${nw.id}`;
+const nextVisit = (visits, rear) => visits.find((v) => v.ex >= rear) || null;
+const keyOf = (c, nw) => `${c.id}|${nw.id}${c.visit ? `|${c.visit}` : ""}`;
 const narrowable = (v) =>
   !!v &&
   !v.parked &&
@@ -226,10 +207,11 @@ export class Snowbanks {
     this.piles = [];
     // (static once built: the banks, the corner piles that hide and their grid; shared by checkpoints)
     this.geo = { runs: [], piles: [], grid: new Map(), byEdge: new Map() };
-    this.since = new Map(); // "<vehicle>|<narrowing>" -> when it came within ZONE_M of its end
-    this.go = new Map(); // "<vehicle>|<narrowing>" -> its turn come, it has gone
+    // Keep a fresh turn on each visit, even if the car never leaves LOOK_M between them.
+    this.since = new Map(); // when it came within ZONE_M of its end
+    this.go = new Map(); // its turn come, it has gone
     this.lists = new Map(); // narrowing id -> everyone coming to or in it (worked out once a tick)
-    this.stall = new Map(); // "<vehicle>|<narrowing>" -> how long it has stood short of its end, free to go
+    this.stall = new Map(); // how long it has stood short of its end, free to go
     this.tick = -1;
     this.routeEnds = new WeakMap();
     // (their own stream, drawn from only while the option is on, and only once it has snowed)
@@ -251,6 +233,14 @@ export class Snowbanks {
         const a = site.lo + r() * (site.hi - site.lo - len);
         list.push({ edge: site.edge, a, b: a + len });
       }
+    // A challenge can replace a seeded narrowing on the same edge, reusing its id but
+    // changing where the turn begins. Its claims, priority and entry history start fresh.
+    this.tick = -1;
+    this.lists.clear();
+    this.since.clear();
+    this.go.clear();
+    this.stall.clear();
+    this.world.snowbankCalls?.clear();
     this.narrowings = list.map((x) => this.narrowing(x));
     this.geo = { runs: [], piles: [], grid: new Map(), byEdge: new Map() };
     for (const nw of this.narrowings) {
@@ -344,13 +334,13 @@ export class Snowbanks {
           dirt: r(),
         };
         this.geo.runs.push(run);
-        if (pc.corner && quiet && base >= HIDE_H) this.addPile(e, run);
+        if (pc.corner && quiet && base >= HIDE_H) this.addPile(e, run, pc.corner);
       }
     }
   }
 
   // A corner pile that hides: boxes every SLICE_M along it, filed in the grid.
-  addPile(e, run) {
+  addPile(e, run, corner) {
     const slices = [];
     for (let s = run.s0; s < run.s1 - 0.1; s += SLICE_M) {
       const s1 = Math.min(run.s1, s + SLICE_M),
@@ -370,8 +360,8 @@ export class Snowbanks {
       id: `pile_${this.geo.piles.length + 1}`,
       edge: e.id,
       side: run.side,
-      end: run.s1 >= lengthOf(e) / 2 ? "end" : "start",
-      node: run.s1 >= lengthOf(e) / 2 ? e.to : e.from,
+      end: corner > 0 ? "end" : "start",
+      node: corner > 0 ? e.to : e.from,
       run,
       slices,
       box: [Math.min(...xs) - 6, Math.min(...ys) - 6, Math.max(...xs) + 6, Math.max(...ys) + 6],
@@ -433,7 +423,7 @@ export class Snowbanks {
   // ---- taking turns ----
 
   // Where vehicle `v` stands to narrowing `nw`: { v, id, dir, gap (its front to where it comes in, along
-  // its way; below 0 once in), inside, speed, en, ex (along its route or path, where it has one) }, or
+  // its way; below 0 once in), inside, speed, en, ex (along its route or path), visit (route visit) }, or
   // null when it is not coming to it within LOOK_M, or is through it.
   claimFor(nw, v) {
     if (!narrowable(v)) return null;
@@ -445,17 +435,20 @@ export class Snowbanks {
       spec = v.spec || CAR,
       fr = spec.length - spec.rearOverhang;
     if (Math.abs(v.x - nw.x) > nw.reach + LOOK_M || Math.abs(v.y - nw.y) > nw.reach + LOOK_M) return null;
-    const make = (dir, gap, en = null, ex = null) => {
-      const toExit = gap + (exitOf(nw, dir) - entryOf(nw, dir));
+    const make = (dir, gap, en = null, ex = null, visit = 0) => {
+      const toExit = gap + (v === world.ego && ex !== null ? ex - en : exitOf(nw, dir) - entryOf(nw, dir));
       if (gap > LOOK_M || toExit + spec.length < 0) return null;
-      return { v, id: v.id ?? EGO_ID, dir, gap, inside: gap < 0, speed: Math.max(0, v.v), en, ex };
+      return { v, id: v.id ?? EGO_ID, dir, gap, inside: gap < 0, speed: Math.max(0, v.v), en, ex, visit };
     };
     if (v === world.ego) {
       const route = world.route,
-        ends = route ? this.alongRoute(route, nw) : null;
-      if (ends) {
+        visits = route && this.routeVisits(route, nw);
+      if (visits?.length) {
         const p = route.project(v.x, v.y, route.hint ?? 0);
-        if (p && p.distance < 6) return make(ends.dir, ends.en - (p.s + fr), ends.en, ends.ex);
+        if (p && p.distance < 6) {
+          const ends = nextVisit(visits, p.s - spec.rearOverhang);
+          return ends ? make(ends.dir, ends.en - (p.s + fr), ends.en, ends.ex, ends.visit) : null;
+        }
       }
     } else if (v.path?.edges?.length && Number.isFinite(v.path.s)) {
       for (const pe of v.path.edges) {
@@ -474,18 +467,33 @@ export class Snowbanks {
     return on.same ? make(1, nw.a - (on.s + fr)) : make(-1, on.s - fr - nw.b);
   }
 
-  // Where route `route` comes into and leaves narrowing `nw` (route arc lengths, on its lane), or null.
-  alongRoute(route, nw) {
+  // The first visit the car's rear has not cleared, including on the way back from a turnaround.
+  alongRoute(route, nw, rear = null) {
+    const visits = this.routeVisits(route, nw);
+    if (!visits.length) return null;
+    if (rear === null) {
+      const ego = this.world.ego;
+      rear = route.project(ego.x, ego.y, route.hint ?? 0).s - ego.spec.rearOverhang;
+    }
+    return nextVisit(visits, rear);
+  }
+
+  // Project each visit onto its own part of the route, even when the same lane is driven twice.
+  routeVisits(route, nw) {
     if (!this.routeEnds.has(route)) this.routeEnds.set(route, new Map());
     const memo = this.routeEnds.get(route);
-    if (memo.has(nw.id)) return memo.get(nw.id);
-    let out = null;
-    const i = route.edges.findIndex((id) => id === nw.edge || id === nw.opposite);
-    if (i >= 0) {
-      const map = this.world.map,
-        dir = route.edges[i] === nw.edge ? 1 : -1,
-        e = map.edges.get(route.edges[i]),
-        lat = e.lane_offsets?.[0] ?? e.lane_width / 2;
+    if (memo.has(nw)) return memo.get(nw);
+    const visits = [],
+      starts = route.laneEdgeStarts();
+    for (let i = 0; i < route.edges.length; i++) {
+      if (route.edges[i] !== nw.edge && route.edges[i] !== nw.opposite) continue;
+      const dir = route.edges[i] === nw.edge ? 1 : -1,
+        e = this.world.map.edges.get(route.edges[i]),
+        lat = e.lane_offsets?.[0] ?? e.lane_width / 2,
+        lo = segAt(route, starts[i]),
+        hi = segAt(route, starts[i + 1]) + 2,
+        pts = route.pts.slice(lo, hi),
+        cum = route.cum.slice(lo, hi);
       const at = (s) => {
         // A drive can start or finish inside the stretch. Its truncated polyline cannot project
         // the missing end: keep that end beyond the route boundary in the same street's frame.
@@ -501,15 +509,15 @@ export class Snowbanks {
           if (end && s > end.s) return route.length + s - end.s;
         }
         const q = offsetPoint(e, s, lat),
-          p = projectPoint(route.pts, route.cum, q, null);
+          p = projectPoint(pts, cum, q, null);
         return p && p.distance < 3 ? p.s : null;
       };
       const en = at(entryOf(nw, dir)),
         ex = at(exitOf(nw, dir));
-      if (en !== null && ex !== null && ex > en) out = { dir, en, ex, edge: e.id };
+      if (en !== null && ex !== null && ex > en) visits.push({ dir, en, ex, edge: e.id, visit: visits.length });
     }
-    memo.set(nw.id, out);
-    return out;
+    memo.set(nw, visits);
+    return visits;
   }
 
   // Everyone coming to or in narrowing `nw` now (worked out once a tick, or again with `force`).
@@ -555,7 +563,7 @@ export class Snowbanks {
   }
 
   sinceOf(nw, c) {
-    return this.since.get(keyOf(c.v, nw)) ?? (c.gap <= ZONE_M ? this.world.t : Infinity);
+    return this.since.get(keyOf(c, nw)) ?? (c.gap <= ZONE_M ? this.world.t : Infinity);
   }
 
   // It has the way, whatever else: in, gone (its turn come), or too close to stop short of it. As others
@@ -563,7 +571,7 @@ export class Snowbanks {
   // stop short of it even braking hard, on the grip under its wheels (black ice too), so that one already
   // in, coming the other way, outranks a late claim from a driver still outside that could still stop.
   committed(nw, c, self = false) {
-    if (c.inside || (!self && this.go.get(keyOf(c.v, nw)))) return true;
+    if (c.inside || (!self && this.go.get(keyOf(c, nw)))) return true;
     if (c.speed <= 0.3) return false;
     if (!self) return c.gap < (c.speed * c.speed) / (2 * comfort().decel) + COMMIT_M;
     // (after the brakes' response, and the ramp to full braking, then braking hard)
@@ -595,7 +603,7 @@ export class Snowbanks {
     for (const nw of this.narrowings) {
       const claims = this.claims(nw);
       for (const c of claims) {
-        const key = keyOf(c.v, nw);
+        const key = keyOf(c, nw);
         live.add(key);
         if (c.gap <= ZONE_M && !this.since.has(key)) this.since.set(key, t);
         const may = !c.inside && c.gap <= ZONE_M ? narrowingTurn(this, nw, c).mayEnter : false;
@@ -610,7 +618,7 @@ export class Snowbanks {
   }
 
   stalled(nw, c) {
-    return (this.stall.get(keyOf(c.v, nw)) || 0) > STALL_S;
+    return (this.stall.get(keyOf(c, nw)) || 0) > STALL_S;
   }
 
   // The narrowings edge `id` runs through, with the way along it.
@@ -671,7 +679,7 @@ export function narrowingTurn(sb, nw, c, seen = null) {
   // A latched turn keeps two waiting approaches from swapping priority. It cannot outrank a
   // vehicle that has since appeared inside (pulling out from the kerb, for example), while this
   // driver is still outside and can stop. Only physical inability to stop allows it to continue.
-  const self = sb.committed(nw, c, true) || (first?.inside !== true && !!sb.go.get(keyOf(c.v, nw)));
+  const self = sb.committed(nw, c, true) || (first?.inside !== true && !!sb.go.get(keyOf(c, nw)));
   return { mayEnter: self || !first, committed: self, oncoming: first, reason };
 }
 
@@ -693,13 +701,13 @@ export function edgeSpeed(gap) {
 
 // Whether the fronts of `c` and of one coming the other way in the stretch are within SQUEEZE_M of
 // meeting (both in it).
-function squeezing(sb, nw, c) {
+function squeezing(sb, nw, c, seen = null) {
   if (!c.inside) return null;
   const at = (x) => (x.dir > 0 ? nw.a - x.gap : nw.b + x.gap);
   for (const o of sb.claims(nw)) {
     if (o.dir === c.dir || !o.inside) continue;
     const apart = c.dir > 0 ? at(o) - at(c) : at(c) - at(o);
-    if (apart > -2 && apart < SQUEEZE_M) return o;
+    if (apart > -2 && apart < SQUEEZE_M && (!seen || seen(o.v))) return o;
   }
   return null;
 }
@@ -709,7 +717,7 @@ function squeezing(sb, nw, c) {
 // rounds the corners where its lanes join. Kept on `pe`, relative to its start, as the path moves on.
 function pathEnds(map, path, pe, nw, dir) {
   const memo = pe.snowbank;
-  if (memo?.id === nw.id) return { en: pe.sStart + memo.en, ex: pe.sStart + memo.ex };
+  if (memo?.nw === nw) return { en: pe.sStart + memo.en, ex: pe.sStart + memo.ex };
   const e = map.edges.get(pe.id),
     lat = e.lane_offsets?.[pe.lane ?? 0] ?? e.lane_width / 2,
     k = (pe.sEnd - pe.sStart) / Math.max(1e-6, nw.L);
@@ -719,7 +727,7 @@ function pathEnds(map, path, pe, nw, dir) {
   };
   const en = at(entryOf(nw, dir)),
     ex = at(exitOf(nw, dir));
-  pe.snowbank = { id: nw.id, en: en - pe.sStart, ex: ex - pe.sStart };
+  pe.snowbank = { nw, en: en - pe.sStart, ex: ex - pe.sStart };
   return { en, ex };
 }
 
@@ -842,18 +850,18 @@ function egoNarrowing(world, frontS) {
     route = world.route;
   let best = null;
   for (const nw of sb.narrowings) {
-    if (!route || !sb.alongRoute(route, nw)) continue;
+    if (!route || !sb.alongRoute(route, nw, frontS - ego.spec.length)) continue;
     const c = sb.claims(nw).find((x) => x.v === ego) || sb.claimFor(nw, ego);
     if (c && c.en !== null && (!best || c.gap < best.c.gap)) best = { nw, c };
   }
   if (!best) return null;
   const { nw, c } = best,
-    turn = narrowingTurn(sb, nw, c, (v) => world.sees(ego, v));
+    seen = (v) => world.sees(ego, v),
+    turn = narrowingTurn(sb, nw, c, seen);
   const wait = !turn.mayEnter,
     stop = wait ? waitPoint(c.en, frontS) : null,
-    squeeze = squeezing(sb, nw, c);
-  const o = turn.oncoming,
-    r1 = (x) => Math.round(x * 10) / 10;
+    squeeze = squeezing(sb, nw, c, seen);
+  const o = turn.oncoming;
   const e = world.map.edges.get(c.dir > 0 ? nw.edge : nw.opposite),
     shift = keepRel(world.map, nw, c.dir, ego.spec);
   // (whether it can see to the far end, where anyone coming would come in: when it cannot, in snow or

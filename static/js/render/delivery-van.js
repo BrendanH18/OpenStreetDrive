@@ -1,21 +1,16 @@
-import {
-  rollWheels,
-  flashPhase,
-  syncHeadMaterial,
-  syncBrakeMaterial,
-  syncBodySway,
-  syncAmberLenses,
-} from "./actor-motion.js";
+import { flashPhase, syncBodySway, syncAmberLenses } from "./actor-motion.js";
 import { REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
+import { syncCommercialVehicle } from "./vehicle-common.js";
+import { addWiper } from "./vehicle-parts.js";
 import { detailedWheel, plainWheel, WHEEL_HALF } from "./car-wheels.js";
 import { FINISH, finished } from "./car-finish.js";
 import { geometryOf } from "./solid-geometry.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
   addContact,
   addWheels,
   block,
-  brakeLamp,
   cabGlass,
   Coach,
   detail,
@@ -29,10 +24,9 @@ import {
 // The delivery van (sim/double-parked.js): a high-roof long-wheelbase cargo van at its simulated size
 // (a short sloping hood under a raked windshield, a tall body with a sliding side door and twin rear
 // doors, a courier's stripe and parcel on its sides), its amber corner lamps blinking together while its
-// hazards are on. The same mesh drives off as traffic once its driver is back. Local +X is forward, +Z is
-// right, rear axle at the origin, as for cars.
+// hazards are on. The departing van gets a new traffic mesh with the same colour. As for cars,
+// local +X is forward, +Z is right and the rear axle is at the origin.
 
-import * as THREE from "three";
 import { DELIVERY_VAN } from "../sim/vehicle.js";
 import { lamp, shared } from "./emergency.js";
 import { hash01 } from "./geo.js";
@@ -115,18 +109,7 @@ function vanShapes(color) {
   f.add(van.patch("front", -0.94, 0.94, 1.3, 2.2, { lift: 0.004, round: 0.12, cols: 8 }), BLACK, FINISH.gloss);
   glass.push(van.patch("front", [-0.88, -0.78], [0.88, 0.78], 1.42, 2.14, { lift: 0.01, round: 0.09, cols: 8 }));
   for (const side of [-1, 1])
-    f.add(
-      van.line(
-        "front",
-        [
-          [side * 0.1 - 0.12, 1.36],
-          [side * 0.36 + 0.24, 1.44],
-        ],
-        0.02,
-        { lift: 0.03 },
-      ),
-      BLACK,
-    );
+    addWiper(f, van, [side * 0.1 - 0.12, 1.36], [side * 0.36 + 0.24, 1.44], 0.02, 0.03, BLACK);
   // the nose: a dark grille between dark lamp housings, a plain bumper below
   f.add(van.wrap(wb + arch + 0.01, 0.31, 0.6, { lift: 0.022 }), 0x2d3034, 0.12);
   f.add(van.patch("front", -0.5, 0.5, 0.66, 0.96, { lift: 0.008, round: 0.05, cols: 6 }), BLACK, FINISH.gloss);
@@ -211,70 +194,36 @@ function vanShapes(color) {
       [2.3, 2.2],
       [2.72, 2.2],
     ]);
+    const trim = (from, to, y, width, lift, color, finish) =>
+      f.add(
+        van.line(
+          "side",
+          [
+            [from, y],
+            [to, y],
+          ],
+          width,
+          { side, lift },
+        ),
+        color,
+        finish,
+      );
     if (side > 0) {
       cut([
         [0.98, 0.44],
         [0.98, 2.28],
         [2.26, 2.28],
       ]);
-      f.add(
-        van.line(
-          "side",
-          [
-            [-1.02, 1.24],
-            [0.94, 1.24],
-          ],
-          0.035,
-          { side, lift: 0.006 },
-        ),
-        BLACK,
-        0.2,
-      );
-      f.add(
-        van.line(
-          "side",
-          [
-            [0.96, 0.4],
-            [2.26, 0.4],
-          ],
-          0.03,
-          { side, lift: 0.006 },
-        ),
-        BLACK,
-        0.2,
-      );
+      trim(-1.02, 0.94, 1.24, 0.035, 0.006, BLACK, 0.2);
+      trim(0.96, 2.26, 0.4, 0.03, 0.006, BLACK, 0.2);
       f.add(block(0.2, 0.05, 0.05, 1.14, 1.3, side * 1.04), BLACK, 0.3, "slider-door-grip");
     } else
       cut([
         [0.98, 0.44],
         [0.98, 2.28],
       ]);
-    f.add(
-      van.line(
-        "side",
-        [
-          [0.56, 0.62],
-          [3.12, 0.62],
-        ],
-        0.1,
-        { side, lift: 0.014 },
-      ),
-      0x2d3034,
-      0.12,
-    );
-    f.add(
-      van.line(
-        "side",
-        [
-          [-1.05, 0.62],
-          [-0.56, 0.62],
-        ],
-        0.1,
-        { side, lift: 0.014 },
-      ),
-      0x2d3034,
-      0.12,
-    );
+    trim(0.56, 3.12, 0.62, 0.1, 0.014, 0x2d3034, 0.12);
+    trim(-1.05, -0.56, 0.62, 0.1, 0.014, 0x2d3034, 0.12);
     f.add(block(0.19, 0.045, 0.045, 2.48, 1.24, side * 1.035), BLACK, 0.3, "cab-door-grips");
     f.add(block(0.15, 0.32, 0.19, 3.0, 1.62, side * 1.18, 0.045), BLACK, 0.3, "cab-mirror-housing");
     f.add(block(0.012, 0.25, 0.14, 2.922, 1.63, side * 1.18, 0.005), 0x8fa0ad, FINISH.metal);
@@ -365,16 +314,9 @@ function vanShapes(color) {
 export function createVanMesh(vehicle) {
   const spec = DELIVERY_VAN,
     color = vehicle.color ?? 0xf2f2ee;
-  const g = new THREE.Group(),
-    body = new THREE.Group();
-  g.name = "delivery-van";
-  g.add(body);
   const shapes = model(`van:${color}`, () => vanShapes(color));
-  const add = addCoachwork(body, shapes);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "tail-lamps", false);
+  const { g, body, add } = createCoachwork("delivery-van", shapes);
+  const lights = addDrivingLights(add, shapes, shared.head, "tail-lamps");
   // (the hazards: amber lamps at the four corners and on the mirrors, blinking together)
   const lenses = shapes.lenses.map(([name, side, shape]) => ({
     mesh: add(shape, lamp(AMBER), name, false),
@@ -386,12 +328,9 @@ export function createVanMesh(vehicle) {
   }));
   const wheels = addWheels(g, spec, TIRE, () => wheel);
   g.userData = {
-    head,
-    brake,
+    ...lights,
     body,
     wheelbase: spec.wheelbase,
-    prevV: null,
-    brakeLevel: 0,
     van: true,
     wheels,
     spin: 0,
@@ -405,12 +344,7 @@ export function createVanMesh(vehicle) {
 
 export function syncVan(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   if (!mesh) return;
-  mesh.position.set(vehicle.x, 0, -vehicle.y);
-  mesh.rotation.y = vehicle.psi;
-  const u = mesh.userData;
-  syncHeadMaterial(u.head, lightsOn);
-  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
-  rollWheels(u, vehicle, dt, TIRE);
+  const u = syncCommercialVehicle(mesh, vehicle, dt, lightsOn, replay, TIRE);
   syncBodySway(u, u.body, vehicle, dt, { pitchPer: 0.0035, rollPer: 0.0075, pivot: [u.wheelbase / 2, 0.9] });
   syncAmberLenses(u.lenses, vehicle, flashPhase(t, BLINK_S, u.phase) < 0.5);
 }

@@ -1,19 +1,7 @@
-// Node 22: node --experimental-default-type=module scripts/test_k2_sim-brain_trace.mjs
-// The decision trace's new readings (static/js/brain/decision-trace.js) on a traced city drive and on a
-// crafted export: a timeline, the difference between two decisions, runs of one manoeuvre, the decision
-// in effect at a time, why a manoeuvre was not taken, hazard spans, close calls, near-ties, CSV, reloading
-// an export, the richer explanation and summary, and filters that refuse a misspelt name.
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
-const { drive, run, state, started } = await import("./k2_sim_brain_fixture.mjs");
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run, state } = await import("./k2_sim_brain_fixture.mjs");
 const { DecisionTrace, TRACE_FILTERS, TRACE_CSV_COLUMNS } = await import("../static/js/brain/decision-trace.js");
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 const traced = drive(),
   twin = drive();
@@ -88,16 +76,15 @@ await test("whyNot tallies a manoeuvre's fate across the drive", () => {
   assert.throws(() => trace.whyNot(""), /manoeuvre id/);
 });
 
-await test("hazard spans cover each hazard's decisions exactly", () => {
-  const spans = trace.hazardSpans();
-  const tally = trace.summarize().hazards;
-  for (const [hazard, n] of Object.entries(tally))
-    assert.equal(
-      spans.filter((s) => s.hazard === hazard).reduce((k, s) => k + s.decisions, 0),
-      n,
-      hazard,
-    );
-  for (const s of spans) assert.ok(s.to >= s.from && s.endMs >= s.startMs);
+await test("a hazard spans consecutive decisions and starts again after a gap", () => {
+  const data = trace.export({ untilMs: all[3].simMs });
+  const flags = [["pedestrian"], ["pedestrian", "cyclist"], [], ["pedestrian"]];
+  for (const [i, hazards] of flags.entries()) Object.assign(data.entries[i], { simMs: 100 + i * 250, hazards });
+  assert.deepEqual(DecisionTrace.fromExport(data).hazardSpans(), [
+    { hazard: "pedestrian", from: 1, to: 2, startMs: 100, endMs: 350, decisions: 2 },
+    { hazard: "cyclist", from: 2, to: 2, startMs: 350, endMs: 350, decisions: 1 },
+    { hazard: "pedestrian", from: 4, to: 4, startMs: 850, endMs: 850, decisions: 1 },
+  ]);
 });
 
 await test("close calls and narrow margins pick out what their thresholds say", () => {
@@ -128,11 +115,31 @@ await test("the summary counts ties and hazards", () => {
   );
 });
 
-await test("CSV has a header and one row per decision", () => {
+await test("CSV keeps each decision's fields in order and quotes the reason", () => {
   const csv = trace.toCSV().trimEnd().split("\n");
   assert.equal(csv[0], TRACE_CSV_COLUMNS.join(","));
   assert.equal(csv.length, all.length + 1);
-  assert.ok(csv[1].startsWith("1,"));
+  const data = trace.export({ untilMs: all[0].simMs });
+  Object.assign(data.entries[0], {
+    simMs: 125,
+    driver: "pilot",
+    track: "open",
+    decidedBy: "fallback",
+    reason: 'unknown "move", braking',
+    requestedId: "go",
+    selectedId: "hold",
+    executedId: "hard_brake",
+    motion: "stop",
+    partial: true,
+    offered: ["hold", "hard_brake"],
+    asked: ["motion", "vector"],
+    hazards: ["cyclist", "pedestrian"],
+    predictions: [{ id: "go", rejectedBy: "collision" }, { id: "hold" }],
+  });
+  assert.deepEqual(DecisionTrace.fromExport(data).toCSV().trimEnd().split("\n"), [
+    "sequence,simMs,driver,track,decidedBy,reason,requestedId,selectedId,executedId,motion,partial,offered,asked,hazards,rejected",
+    '1,125,pilot,open,fallback,"unknown ""move"", braking",go,hold,hard_brake,stop,true,hold;hard_brake,motion;vector,cyclist;pedestrian,go:collision',
+  ]);
 });
 
 await test("an export reloads into a trace that reads the same", () => {
@@ -206,5 +213,4 @@ await test("filters refuse a misspelt name, a bad time and a reversed window", (
   assert.equal(trace.entries({ sinceMs: all[3].simMs, untilMs: all[3].simMs }).length, 1);
 });
 
-console.log(`${checks} decision trace checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

@@ -2,17 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import unittest
 
-import helpers  # noqa: F401 (puts the repository on sys.path)
+from test_inspect_run import OPEN_ARENA, ROOT, SAMPLE
 from scripts.run_insights import decisions, motion, outcomes, profiles, safety, scores
-
-
-ROOT = Path(__file__).resolve().parents[1]
-SAMPLE = ROOT / "data/runs/20261120-120000-rules.json"
 
 
 class ScoresFormulaParityTests(unittest.TestCase):
@@ -93,6 +88,8 @@ class ScoresFormulaParityTests(unittest.TestCase):
         # Zero time_s produces pace 0 and no division by zero; empty driver_scores returns nulls.
         zero_time = {"arrived": True, "distance_m": 100, "time_s": 0}
         self.assertEqual(scores.drive_scores(zero_time)["pace"], 0.0)
+        unknown = scores.driver_scores([{"arrived": "false", "pass": "false", "progress": 0}])
+        self.assertEqual((unknown["progress"], unknown["passed"]), (0, 0))
         self.assertEqual(
             scores.driver_scores([]),
             {
@@ -116,7 +113,6 @@ class ScoresFormulaParityTests(unittest.TestCase):
         self.assertEqual(agg["drives"], 2)
         self.assertEqual(agg["passed"], 2)
         self.assertEqual(agg["progress"], 1.0)
-        # Verify s1-1 and s1-2 exact values match JS formula
         s1 = scores.drive_scores(rows[0])
         self.assertEqual(s1["progress"], 1.0)
         self.assertGreater(s1["score"], 0)
@@ -125,7 +121,7 @@ class ScoresFormulaParityTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node") or os.environ.get("JEV_REQUIRE_NODE"), "Node is not on PATH")
     def test_composite_scores_match_browser(self):
-        paths = [SAMPLE, ROOT / "data/results/2026-11-20/claude-haiku-open.json"]
+        paths = [SAMPLE, OPEN_ARENA]
         suites = [
             [],
             [{"arrived": False, "time_s": 1.25, "progress": 0.0245, "tags": {"length_m": 0}}],
@@ -153,46 +149,35 @@ console.log(JSON.stringify(suites.map((rows) => [rows.map(driveScores), driverSc
 
 class ScoresReportsTests(unittest.TestCase):
     def setUp(self):
+        tied = {
+            "pass": True,
+            "arrived": True,
+            "tags": {"length_m": 400, "signals": 0, "stops": 1, "lefts": 1, "rights": 0},
+            "distance_m": 400,
+            "time_s": 40,
+            "avg_kmh": 36,
+            "rms_jerk": 1.5,
+            "hard_brakes": 0,
+            "max_lat_accel": 2.5,
+            "lane_rms_m": 0.15,
+            "collisions": 0,
+            "min_ttc_s": 4.0,
+            "min_headway_s": 2.0,
+            "min_gap_m": 12.0,
+            "safety_brakes": 0,
+        }
         self.rows = [
             {
+                **tied,
                 "id": "r2",
-                "pass": True,
-                "arrived": True,
-                "tags": {"length_m": 400, "signals": 0, "stops": 1, "lefts": 1, "rights": 0},
-                "distance_m": 400,
-                "time_s": 40,
-                "avg_kmh": 36,
-                "rms_jerk": 1.5,
-                "hard_brakes": 0,
-                "max_lat_accel": 2.5,
-                "lane_rms_m": 0.15,
-                "collisions": 0,
-                "min_ttc_s": 4.0,
-                "min_headway_s": 2.0,
-                "min_gap_m": 12.0,
-                "safety_brakes": 0,
                 "latency_p50_ms": 100,
                 "latency_p95_ms": 200,
                 "model_share": 0.9,
                 "fallback_share": 0.0,
             },
             {
+                **tied,
                 "id": "r1",
-                "pass": True,
-                "arrived": True,
-                "tags": {"length_m": 400, "signals": 0, "stops": 1, "lefts": 1, "rights": 0},
-                "distance_m": 400,
-                "time_s": 40,
-                "avg_kmh": 36,
-                "rms_jerk": 1.5,
-                "hard_brakes": 0,
-                "max_lat_accel": 2.5,
-                "lane_rms_m": 0.15,
-                "collisions": 0,
-                "min_ttc_s": 4.0,
-                "min_headway_s": 2.0,
-                "min_gap_m": 12.0,
-                "safety_brakes": 0,
                 "latency_p50_ms": 120,
                 "latency_p95_ms": 240,
                 "model_share": 0.8,

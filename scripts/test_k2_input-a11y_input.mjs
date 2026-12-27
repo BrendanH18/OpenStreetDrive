@@ -1,9 +1,4 @@
-// The input core (static/js/ui/input.js) and key tables (key-bindings.js): the last device used,
-// removing a source, smooth keyboard steering, the sticky accelerator, the per-device description
-// for the controls test (input-monitor.js), key presets and swapping keys between controls, with
-// the analog invariant kept: with the assists off a key still drives exactly as 1.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_input.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -42,8 +37,7 @@ const fake = { kind: "gamepad", state: { steer: 0, throttle: 0, brake: 0, hardBr
 input.addSource(fake);
 fake.state = { steer: true, throttle: false, brake: 0, hardBrake: false };
 input.poll();
-assert.equal(input.right, 1);
-assert.equal(input.throttle, 0);
+assertFields(input, { right: 1, throttle: 0 });
 assert.deepEqual(devices, ["keyboard", "gamepad"], "a source that drives becomes the last device");
 input.poll();
 assert.equal(devices.length, 2, "the same device again is not news");
@@ -67,8 +61,7 @@ const blockedWheel = {
 };
 input.addSource(blockedWheel);
 const previewed = input.describe().sources.find((s) => s.kind === "wheel").state;
-assert.equal(previewed.steer, -0.5);
-assert.equal(previewed.throttle, 0.4);
+assertFields(previewed, { steer: -0.5, throttle: 0.4 });
 assert.equal(input.removeSource(blockedWheel), true);
 assert.equal(steerText(-0.35), "35% left");
 assert.equal(steerText(0), "centred");
@@ -173,15 +166,19 @@ input.setBindings(DEFAULT_BINDINGS);
 // Swapping a key that another control already has.
 const refused = rebind(DEFAULT_BINDINGS, "throttle", 0, "a", SHORTCUT_KEYS);
 assert.equal(refused.conflict.kind, "drive");
-const swap = rebind(DEFAULT_BINDINGS, "throttle", 0, "a", SHORTCUT_KEYS, { swap: true });
-assert.equal(swap.swapped, "left");
-assert.deepEqual(swap.bindings.throttle, ["a", "arrowup"]);
-assert.deepEqual(swap.bindings.left, ["w", "arrowleft"], "steer left takes W");
-assert.deepEqual(validateBindings(swap.bindings, SHORTCUT_KEYS).errors, []);
-// into an empty second slot: the other control gives the key up (it keeps its first key)
+// A filled slot trades keys. An empty slot takes the spare key from Steer left.
+for (const [action, slot, key, expected, left] of [
+  ["throttle", 0, "a", ["a", "arrowup"], ["w", "arrowleft"]],
+  ["brake", 1, "arrowleft", ["s", "arrowleft"], ["a", "arrowdown"]],
+  ["hardBrake", 1, "arrowleft", [" ", "arrowleft"], ["a"]],
+]) {
+  const { bindings, swapped } = rebind(DEFAULT_BINDINGS, action, slot, key, SHORTCUT_KEYS, { swap: true });
+  assert.equal(swapped, "left");
+  assert.deepEqual(bindings[action], expected);
+  assert.deepEqual(bindings.left, left);
+  assert.deepEqual(validateBindings(bindings, SHORTCUT_KEYS).errors, []);
+}
 const arrowsOnly = BINDING_PRESETS.arrows.bindings;
-const moved = rebind(DEFAULT_BINDINGS, "brake", 1, "arrowleft", SHORTCUT_KEYS, { swap: true });
-assert.deepEqual(moved.bindings.left, ["a", "arrowdown"], "a filled slot trades");
 const intoEmpty = rebind(arrowsOnly, "throttle", 1, "arrowdown", SHORTCUT_KEYS, { swap: true });
 assert.ok(intoEmpty.error, "a swap that would empty a first key is refused");
 assert.equal(
@@ -190,5 +187,4 @@ assert.equal(
   "shortcuts never swap",
 );
 
-console.log("Last device, removeSource, smooth steering, sticky accelerator, description, presets and swaps passed.");
 process.exit(0);

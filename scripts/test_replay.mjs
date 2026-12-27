@@ -1,11 +1,13 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { replayPosition, reportIncidentTarget } from "../static/js/lab/playback.js";
 import { copyDriveLink, driveLink, exportFilename, exportDriveCard } from "../static/js/lab/share.js";
 import { cloneState, DriveRecorder } from "../static/js/lab/recorder.js";
+import "./k3_you-vs-models_dom.mjs";
+import { test, testAsync } from "./named_checks.mjs";
 
-globalThis.document = { querySelector: () => null };
 const { DriveLab } = await import("../static/js/ui/lab.js");
 const { incidentDrive, loadPublishedDrive } = await import("../static/js/ui/published-replay.js");
 const fetchDrive = globalThis.fetch;
@@ -29,9 +31,7 @@ try {
       assert.equal(replay.challenge, challenge);
       assert.equal(replay.source, recording);
       assert.equal(replay.suite_version, suite === "legacy" ? "legacy" : "custom");
-      assert.equal(replay.model, source.header.model);
-      assert.equal(replay.result_sha, result_sha);
-      assert.equal(replay.pass, pass);
+      assertFields(replay, { model: source.header.model, result_sha, pass });
       assert.equal(replay.choices.filter((choice) => choice.flag).length, flagged_choices);
       assert.ok(replay.frames.every((frame, i) => i === 0 || frame.t > replay.frames[i - 1].t));
       globalThis.fetch = async () => Response.json(replay);
@@ -72,7 +72,7 @@ try {
 } finally {
   globalThis.fetch = fetchDrive;
 }
-const frames = [10, 10.5, 11, 11.2, 11.2].map((t) => ({ t }));
+const frames = [10, 10.5, 11, 11.2, 11.2].map((t) => ({ t, state: {} }));
 const near = (actual, expected) => assert(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
 let position = replayPosition(frames, 0, 0.25);
 assert.equal(position.index, 0);
@@ -97,18 +97,17 @@ const lab = Object.assign(Object.create(DriveLab.prototype), {
   replayElapsed: 0,
   replayAlpha: 0,
   replay: {},
-  slider: { value: 0 },
+  slider: { value: 0, setAttribute() {} },
+  branchCandidate: { replaceChildren() {} },
+  tryCandidate: {},
   play: {},
   rewind: {},
   controls: {},
   replayStatus: {},
   recorder: { frames },
   seeks: [],
-  seek(index) {
-    this.slider.value = index;
+  onSeek(index) {
     this.seeks.push(index);
-    this.replayElapsed = 0;
-    this.replayAlpha = 0;
   },
 });
 lab.update(lab.recorder, 1250);
@@ -212,16 +211,7 @@ lab.endReview();
 lab.openReplay(0);
 assert.equal(lab.slider.value, 0);
 assert(!lab.playing);
-console.log(
-  "Replay timing and incident navigation passed: variable intervals, pause/resume, nonzero drive start, retained boundaries, history identity and paused event seeking.",
-);
 
-// Lab validation additions
-function test(label, fn) {
-  const result = fn();
-  if (result instanceof Promise) return result.then(() => console.log(`✓ ${label}`));
-  console.log(`✓ ${label}`);
-}
 test("Recover the replay cursor and interpolation from nonnumeric inputs", () => {
   assert.deepEqual(replayPosition([{ t: 0 }, { t: 1 }], NaN, 0.25), {
     index: 0,
@@ -325,39 +315,34 @@ test("Use clean filename separators when a download slug ends at its length cap"
 });
 test("Check that a score-card filename uses the challenge ID and requested image extension", () => {
   const name = exportFilename(
-    { config: { challenge: "À travers" }, title: "Different title", started_at: "2026-11-19T17:00:00Z" },
+    { config: { challenge: "À travers" }, title: "Different title", started_at: "2026-11-19T17:00:00" },
     "png",
     "jev-card",
   );
-  assert.match(name, /^jev-card-a-travers-2026-11-19-\d{6}\.png$/);
+  assert.equal(name, "jev-card-a-travers-2026-11-19-170000.png");
 });
-await test("Check that copying a drive link offers the exact URL when clipboard access is denied", async () => {
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const oldLocation = globalThis.location;
-  globalThis.location = new URL("https://example.test/repo/");
-  Object.defineProperty(globalThis, "navigator", {
-    configurable: true,
-    value: {
-      clipboard: {
-        writeText: async () => {
-          throw new Error("denied");
-        },
-      },
-    },
-  });
+await testAsync("Check that copying a drive link offers the exact URL when clipboard access is denied", async () => {
+  const { writeText } = navigator.clipboard;
+  let attempted;
+  navigator.clipboard.writeText = async (link) => {
+    attempted = link;
+    throw new Error("denied");
+  };
   try {
     await assert.rejects(copyDriveLink({ challenge: "rain-check" }), (error) => {
       assert.match(error.message, /Clipboard unavailable/);
-      assert.equal(new URL(error.link).searchParams.get("challenge"), "rain-check");
+      const site = process.env.BUNDLED_SITE
+        ? pathToFileURL(`${process.env.BUNDLED_SITE}/`)
+        : new URL("../static/", import.meta.url);
+      assert.equal(attempted, new URL("?challenge=rain-check", site).href);
+      assert.equal(error.link, attempted);
       return true;
     });
   } finally {
-    if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor);
-    else delete globalThis.navigator;
-    globalThis.location = oldLocation;
+    navigator.clipboard.writeText = writeText;
   }
 });
-await test("Keep complete Unicode characters when truncating score-card titles", async () => {
+await testAsync("Keep complete Unicode characters when truncating score-card titles", async () => {
   const oldDocument = globalThis.document;
   const painted = [];
   const noop = () => {};
@@ -386,4 +371,3 @@ await test("Keep complete Unicode characters when truncating score-card titles",
     globalThis.document = oldDocument;
   }
 });
-// End lab validation additions

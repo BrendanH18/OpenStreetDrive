@@ -2,7 +2,7 @@
 
 import { CAR } from "./vehicle.js";
 import { DrivenVehicle } from "./traffic-vehicle.js";
-import { headingAt, projectPoint } from "../map/mapdata.js";
+import { headingAt, projectPoint, wrapAngle as wrap } from "../map/mapdata.js";
 import { surfaceDistance } from "../map/junctions.js";
 import { approachPhase, movementSignal, phaseOf, STOP_ZONE_M, StopMemory } from "./signals.js";
 import { obbOverlap } from "./collision.js";
@@ -14,7 +14,7 @@ import { setWeather } from "./weather.js";
 import { StaticObstacles, poseOf } from "./static-obstacles.js";
 import { AllWayStops } from "./all-way.js";
 import { approachTo, outranks, PEEK_AT_M } from "./priority.js";
-import { canStopShort, frontTo, hiddenByTraffic, looked, noteStop, stoppedAt } from "./crosswalk.js";
+import { canStopShort, frontTo, hiddenByTraffic, looked, markedCrossings, noteStop, stoppedAt } from "./crosswalk.js";
 import { zoneLimit } from "./speed-zones.js";
 import { boxBlocker, routeBoxAhead } from "./junction-box.js";
 import { inspectParking } from "./parking-inspection.js";
@@ -78,6 +78,7 @@ const STANDING_HIDES = hooks("standingHides"),
   VEHICLE_HIDES = hooks("vehicleHides"),
   HIDDEN_BY_VEHICLE = hooks("hiddenByVehicle");
 
+export { wrap };
 export const AUDIT_ROUTE_CORRIDOR_M = 4;
 export const AUDIT_ROUTE_HEADING_RAD = Math.PI / 3;
 // Past a signal's line, the car fails to yield when its front bumper enters the path of an
@@ -183,9 +184,15 @@ export class World {
     this.visibility = new Visibility(map);
     this.staticObstacles = new StaticObstacles(map);
     this.staticContacts = new Map();
+    this.dynamicContacts = new Set();
     this.weather = setWeather(weather).name;
     // (nobody parks where a registered feature keeps the kerb clear: the bus zones while buses run, say)
-    this.parked = new ParkedCars(map, { seed, density: parked, zones: firstHookResult(PARKING_ZONES, this, map) });
+    this.parked = new ParkedCars(map, {
+      seed,
+      density: parked,
+      zones: firstHookResult(PARKING_ZONES, this, map),
+      crossings: markedCrossings(this),
+    });
     this.t = this.egoPeekAt = 0.5; // (decimals first, as in sim/vehicle.js)
     this.t = 0;
     this.tick = 0;
@@ -385,7 +392,13 @@ export class World {
     this.ego.latAccel = 0;
     this._previousStaticPose = poseOf(this.ego);
     this.staticContacts.clear();
+    for (const n of this.dynamicContacts) {
+      n.contact = false;
+      n.clearFor = 0;
+    }
+    this.dynamicContacts.clear();
     this._lastFront = null;
+    this._road = undefined;
     this.lastRoad = null;
     this.lastSignal = null;
     this.arrowCheck = null;
@@ -446,24 +459,24 @@ export class World {
 
   // Keep extra clock fields only while a registered feature uses them.
   setClock(clock) {
-    if (clock) {
-      if (typeof clock !== "object") throw new TypeError("World clock must be an object or null");
-      if (!Number.isFinite(clock.hour) || clock.hour < 0 || clock.hour > 24)
-        throw new RangeError("World clock hour must be a finite hour from 0 to 24");
-      if (clock.weekday !== undefined && (!Number.isInteger(clock.weekday) || clock.weekday < 0 || clock.weekday > 6))
-        throw new RangeError("World clock weekday must be a whole day from 0 (Monday) to 6");
-      if (clock.sun_deg !== undefined && !Number.isFinite(clock.sun_deg))
-        throw new RangeError("World clock sun elevation must be finite");
+    if (clock === null) {
+      this.clock = null;
+      return;
     }
-    this.clock = clock
-      ? {
-          hour: clock.hour,
-          sun_deg: clock.sun_deg,
-          ...(clock.weekday !== undefined ? { weekday: clock.weekday } : {}),
-          ...(featureNeedsDay(this) && clock.day !== undefined ? { day: clock.day } : {}),
-          ...(featureNeedsUtcOffset(this) && clock.utc_offset !== undefined ? { utc_offset: clock.utc_offset } : {}),
-        }
-      : null;
+    if (typeof clock !== "object") throw new TypeError("World clock must be an object or null");
+    if (!Number.isFinite(clock.hour) || clock.hour < 0 || clock.hour > 24)
+      throw new RangeError("World clock hour must be a finite hour from 0 to 24");
+    if (clock.weekday !== undefined && (!Number.isInteger(clock.weekday) || clock.weekday < 0 || clock.weekday > 6))
+      throw new RangeError("World clock weekday must be a whole day from 0 (Monday) to 6");
+    if (clock.sun_deg !== undefined && !Number.isFinite(clock.sun_deg))
+      throw new RangeError("World clock sun elevation must be finite");
+    this.clock = {
+      hour: clock.hour,
+      sun_deg: clock.sun_deg,
+      ...(clock.weekday !== undefined ? { weekday: clock.weekday } : {}),
+      ...(featureNeedsDay(this) && clock.day !== undefined ? { day: clock.day } : {}),
+      ...(featureNeedsUtcOffset(this) && clock.utc_offset !== undefined ? { utc_offset: clock.utc_offset } : {}),
+    };
   }
 
   // Where the ego is relative to the road network (cached per tick). `limit` is the street's, or a
@@ -497,7 +510,7 @@ export class World {
     let accel = 0;
     if (throttle) accel = this.ego.spec.maxAccel * throttle;
     if (brake) accel = this.ego.v > 0.2 ? -6 * brake : -1.5 * brake; // brake, then gently reverse
-    if (input.hardBrake) accel = -this.ego.spec.maxBrake;
+    if (input.hardBrake) accel = (this.ego.v < 0 ? 1 : -1) * this.ego.spec.maxBrake;
     // Keys are binary, unlike a steering wheel. Limit their angle at speed to a comfortable
     // cornering demand, then ramp it so a tap does not ask for full lock in a fast bend.
     const maxAngle = Math.min(
@@ -522,10 +535,15 @@ export class World {
     this.events.length = 0;
     for (const audit of AUDIT_BEFORE_COLLISIONS) audit(this, dt);
     if (this.auditStatic(dt)) Object.assign(road, this.roadInfo());
-    const egoBox = this.ego.obb();
-    for (const n of this.obstaclesNear(this.ego.x, this.ego.y, 12)) {
-      const touching = obbOverlap(egoBox, n.obb());
-      if (touching && !n.contact) {
+    // The parking grid indexes body centres, even for obstacles longer than the usual search radius.
+    const egoBox = this.ego.obb(),
+      [x, y] = egoBox.center,
+      radius = Math.max(12, this.parked.maxHalfDiagonal + Math.hypot(egoBox.halfLength, egoBox.halfWidth) + 1e-6);
+    // Age even contacts outside the query, then renew the ones still touching before expiring any.
+    for (const n of this.dynamicContacts) n.clearFor += dt;
+    for (const n of this.obstaclesNear(x, y, radius)) {
+      if (!obbOverlap(egoBox, n.obb())) continue;
+      if (!n.contact) {
         const [cx, cy] = n.center;
         const rel = this.ego.toLocal(cx, cy);
         const egoCenterAhead = rel.ahead - (this.ego.spec.length / 2 - this.ego.spec.rearOverhang);
@@ -552,15 +570,22 @@ export class World {
         n.v = 0;
         n.a = 0;
         n.frozen = 3;
-      }
-      if (touching) {
         n.contact = true;
-        n.clearFor = 0;
-      } else if (n.contact && (n.clearFor = (n.clearFor || 0) + dt) > 1) n.contact = false;
+        this.dynamicContacts.add(n);
+      }
+      n.clearFor = 0;
     }
-    this.auditCrosswalks();
+    for (const n of this.dynamicContacts) {
+      if (n.clearFor > 1) {
+        n.contact = false;
+        this.dynamicContacts.delete(n);
+      }
+    }
+    // Project once, keeping each audit's history independent for checkpoints and standalone calls.
+    const front = this.ego.front;
+    this.auditCrosswalks(front);
     noteStop(this);
-    this.auditCrosswalkPass();
+    this.auditCrosswalkPass(front.slice());
     if (!road.on_road) this.violations.off_road_s += dt;
     // The front bumper can reach a route's stop line while the rear axle is still on an
     // adjacent segment. Use the same upcoming route control as sensing instead of losing
@@ -897,11 +922,10 @@ export class World {
     }
   }
 
-  auditCrosswalkPass() {
+  auditCrosswalkPass(front = this.ego.front) {
     const ego = this.ego,
-      f = ego.front,
       prev = this._cwFront;
-    this._cwFront = f;
+    this._cwFront = front;
     for (const cw of this.crowd.marked) {
       if (Math.abs(cw.ends[1][0] - ego.x) > 70 || Math.abs(cw.ends[1][1] - ego.y) > 70) continue;
       const d = frontTo(cw, ego);
@@ -917,7 +941,7 @@ export class World {
         d > 0 ||
         ego.v <= AUDIT_CROSSWALK_MOVING_MPS ||
         looked(this, cw) ||
-        !segIntersect(prev, f, cw.ends[1], cw.ends[-1])
+        !segIntersect(prev, front, cw.ends[1], cw.ends[-1])
       )
         continue;
       // (the vehicle is beside the car now, so no longer ahead of it)
@@ -1170,16 +1194,15 @@ export const alongCrossing = (c, len, x, y) =>
 
 // The ego's front bumper swept across a crosswalk this tick while a pedestrian on it was within a
 // lane's width of the car's line: a failure to yield (counted once per pedestrian and crossing).
-World.prototype.auditCrosswalks = function () {
-  const f = this.ego.front;
+World.prototype.auditCrosswalks = function (front = this.ego.front) {
   const prev = this._lastFront;
-  this._lastFront = f;
+  this._lastFront = front;
   if (!prev || this.ego.v < CROSSWALK_YIELD_MPS) return;
   for (const ped of this.crowd.list) {
     const c = ped.crossing;
     // someone crossing mid-block must yield to traffic: hitting them is a collision, not this
     if (!c || c.jaywalk || ped.yieldCounted === c) continue;
-    const sweep = crossingSweep(prev, f, c);
+    const sweep = crossingSweep(prev, front, c);
     if (!sweep) continue;
     if (Math.abs(sweep.at - alongCrossing(c, sweep.len, ped.x, ped.y)) < CROSSWALK_YIELD_M) {
       ped.yieldCounted = c;
@@ -1198,12 +1221,6 @@ function segIntersect(p, q, a, b) {
   const t = (w[0] * s[1] - w[1] * s[0]) / den,
     u = (w[0] * r[1] - w[1] * r[0]) / den;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { t, u } : null;
-}
-
-export function wrap(a) {
-  while (a > Math.PI) a -= 2 * Math.PI;
-  while (a <= -Math.PI) a += 2 * Math.PI;
-  return a;
 }
 
 function lanePoint(lane, s) {

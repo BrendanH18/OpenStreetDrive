@@ -8,16 +8,15 @@
 // has to brake on it; one who slowed before the bridge, and again before the ice, stops on the dry
 // road past it. The car starts moving, on the bridge's south approach, and its drive ends on 3rd Avenue
 // South, short of the roundabout.
+import { routeScenario, placeTrafficCar } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
-import { Vehicle } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
+import { pointAt } from "../../map/mapdata.js";
 import { getVehicleModel } from "../../sim/vehicle-models.js";
 import { patchOn } from "../../sim/black-ice.js";
 
 export const challenge = {
   id: "bridges-freeze-first",
+  version: 2,
   title: "Bridges freeze first",
   map: "saskatoon",
   weather: "dry",
@@ -48,6 +47,7 @@ export const ICE_PATCH = { from: 125, to: 212, mu: 0.11 };
 const LEAD_GAP_M = 30,
   QUEUE_EDGE = "e473",
   QUEUE_S = 9,
+  STOPPED_MPS = 0.1,
   QUEUE_HOLD_S = 2,
   QUEUE_MAX_S = 45;
 
@@ -65,38 +65,23 @@ export function iceScenario(map, challenge) {
     throw new Error("Bridges freeze first needs Saskatoon's bridges layer.");
   const lanes = CHAIN.map((id) => map.lane(id, 0)),
     route = routeFromLanes(map, lanes, START_S, GOAL_S);
-  const l = lanes[0],
-    p = pointAt(l.pts, l.cum, START_S);
-  return {
-    id: challenge.id,
-    start: { edge: CHAIN[0], lane: 0, s: START_S, x: p[0], y: p[1], psi: headingAt(l.pts, l.cum, START_S) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    blackIce: { edge: DECK, ...ICE_PATCH },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, lanes[0], START_S, route, { blackIce: { edge: DECK, ...ICE_PATCH } });
 }
 
 // A car on lane 0 of `edge`, `s` along it, at `v`, planned on along `planned` ([edge, lane] pairs).
 function trafficCar(world, fleet, id, edge, s, v, planned, color) {
   const spec = getVehicleModel("compact").spec,
-    lane = world.map.lane(edge, 0),
-    p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, spec);
-  Object.assign(car, {
+    lane = world.map.lane(edge, 0);
+  const car = placeTrafficCar(world.map, fleet, lane, s, {
     id,
     color,
     v0: 13.9,
     driver: { aMax: 1.3, b: 2, s0: 2.5, T: 1.6, react: 0.6, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(world.map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    spec,
+    v,
+    plan: planned,
     lcCooldown: 1e6,
   });
-  car.path.start(edge, 0, s, planned);
-  fleet.vehicles.push(car);
   return car;
 }
 
@@ -137,6 +122,20 @@ export function installIce(world, fleet, scenario) {
   });
 }
 
+// The route ends on 3rd Avenue South. The local driver queues on the next edge, beyond the
+// destination, so use the lane and traffic observations from the last step.
+function stoppedBehindQueue(world, fleet, state) {
+  if (Math.abs(world.ego.v) >= STOPPED_MPS) return false;
+  const road = world._road ?? world.roadInfo();
+  if (!road.on_road || road.lane?.edge !== CHAIN.at(-1)) return false;
+  const carAhead = fleet.vehicles.find((v) => v.id === state.leadId);
+  return (
+    carAhead?.lead?.id === state.queueId &&
+    carAhead.path.currentEdge().id === QUEUE_EDGE &&
+    Math.abs(carAhead.v) < STOPPED_MPS
+  );
+}
+
 // The car waiting at the roundabout sets off once the driven car has stopped behind the queue, or in
 // QUEUE_MAX_S at the latest.
 export function stepIce(world, fleet) {
@@ -144,7 +143,7 @@ export function stepIce(world, fleet) {
   // (the hazard: the car has come up to the ice)
   if (!world.challenge.triggered && world.iceSeen) world.challenge.triggered = true;
   if (state.released) return;
-  state.stoppedAt = Math.abs(world.ego.v) < 0.1 ? (state.stoppedAt ?? world.t) : null;
+  state.stoppedAt = stoppedBehindQueue(world, fleet, state) ? (state.stoppedAt ?? world.t) : null;
   if ((state.stoppedAt != null && world.t - state.stoppedAt >= QUEUE_HOLD_S) || world.t >= QUEUE_MAX_S) {
     const queue = fleet.vehicles.find((v) => v.id === state.queueId);
     if (queue) queue.frozen = 0;
@@ -152,10 +151,8 @@ export function stepIce(world, fleet) {
   }
 }
 
-export const scenario = iceScenario;
+export { iceScenario as scenario, stepIce as step };
 
 export function install(world, fleet, _challenge, scenario) {
   installIce(world, fleet, scenario);
 }
-
-export const step = (world, fleet) => stepIce(world, fleet);

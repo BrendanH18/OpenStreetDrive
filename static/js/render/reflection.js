@@ -8,6 +8,7 @@
 // reflection pass no longer submits a draw for every road, sidewalk and marking chunk in view.
 // The mirror also leaves out whatever lies beyond the fog's reach (cullBeyond).
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { lighting } from "./atmosphere.js";
 import { macroTexture } from "./textures.js";
@@ -240,10 +241,7 @@ export class GroundReflection {
 // Make a road material show the reflection when wet. `gloss` scales it (paint reflects a little
 // less than asphalt, concrete much less).
 export function wetReflective(material, gloss = 1) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, `wet-${gloss}`, (shader) => {
     shader.uniforms.tReflect = reflection.texture;
     shader.uniforms.reflMatrix = reflection.matrix;
     shader.uniforms.reflStrength = reflection.strength;
@@ -330,12 +328,11 @@ export function wetReflective(material, gloss = 1) {
           float ndv = clamp( dot( normalize( normal ), normalize( vViewPosition ) ), 0.0, 1.0 );
           float fres = 0.03 + 0.97 * pow( 1.0 - ndv, 5.0 );
           float k = border * reflStrength * ${gloss.toFixed(2)} * clamp( fres * ( 0.55 + 0.9 * puddle ) + 0.12 * puddle, 0.0, 0.92 );
-          outgoingLight = mix( outgoingLight, refl, k );
+          outgoingLight = mix( outgoingLight, refl, clamp( k, 0.0, 1.0 ) );
         }
         #include <opaque_fragment>`,
       );
-  };
-  material.customProgramCacheKey = () => `wet-${gloss}-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }

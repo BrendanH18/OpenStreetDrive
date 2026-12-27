@@ -4,13 +4,12 @@ import io
 import json
 import unittest
 import urllib.error
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
-from helpers import FakeClient
+from helpers import FakeClient, model_settings
 from test_decide import GOOD
 
 from jev import client, decide, decision, endpoints, llm
-from jev.config import Settings
 
 LLM_REQUEST = {
     "endpoint": "fixture",
@@ -26,7 +25,7 @@ def endpoint(config_class, endpoint_class, **fields):
     config = config_class({**BASE_CONFIG, **fields}, "fixture entry", problems)
     if not config.ok or problems:
         raise AssertionError(problems)
-    return endpoint_class(config, Settings({}), client.SpendGuard())
+    return endpoint_class(config, model_settings(), client.SpendGuard())
 
 
 def completion(content='{"motion":"drive","candidate":"a"}', **fields):
@@ -276,14 +275,14 @@ class UsageAndTypeSafe(unittest.TestCase):
                 guard.check()
 
     def test_constructor_normalizes_key_and_checks_timeout(self):
-        settings = Settings({})
+        settings = model_settings()
         self.assertEqual(client.JevClient(settings, api_key=" k ").api_key, "k")
         for value in (0, -1, float("inf"), True):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "timeout"):
                 client.JevClient(settings, timeout=value)
 
     def test_builtin_keeps_key_out_of_replies_and_failures(self):
-        driver = client.JevClient(Settings({}), api_key=KEY)
+        driver = client.JevClient(model_settings(), api_key=KEY)
         with patch.object(driver, "_post_system_one", return_value={"message": KEY, "usage": {"input_tokens": 5}}):
             out = driver.system_one({"key": KEY}, {})
         self.assertNotIn(KEY, json.dumps(out.trace()))
@@ -295,36 +294,35 @@ class UsageAndTypeSafe(unittest.TestCase):
         self.assertNotIn(KEY, str(caught.exception) + json.dumps(caught.exception.body))
 
     def test_builtin_stdlib_deadline_and_no_post_retry(self):
-        driver = client.JevClient(Settings({}), api_key=KEY, timeout=6)
-        failure = urllib.error.HTTPError("https://example.invalid", 402, "credit limit", {}, None)
-        with (
-            patch.object(client, "TypeSafeClient", None),
-            patch.object(endpoints, "post_json", side_effect=failure) as post,
-        ):
-            with self.assertRaisesRegex(client.JevError, "out of credits"):
-                driver.system_one({}, {})
-        post.assert_called_once()
-        self.assertEqual(driver.guard.live_calls, 0)
+        driver = client.JevClient(model_settings(), api_key=KEY, timeout=6)
+        with patch.object(client, "TypeSafeClient", None), patch.object(client.time, "monotonic", return_value=100):
+            for status, message in ((402, "out of credits"), (503, "503")):
+                failure = urllib.error.HTTPError("https://example.invalid", status, "fixture", {}, None)
+                with self.subTest(status=status), patch.object(endpoints, "post_json", side_effect=failure) as post:
+                    with self.assertRaisesRegex(client.JevError, message):
+                        driver.system_one({}, {})
+                    post.assert_called_once_with(ANY, ANY, KEY, 106)
+                    self.assertEqual(driver.guard.live_calls, 0)
 
     def test_sdk_no_post_retries(self):
-        driver = client.JevClient(Settings({}), api_key=KEY)
+        driver = client.JevClient(model_settings(), api_key=KEY)
         with patch.object(client, "TypeSafeClient") as factory, patch.object(client, "RetryPolicy") as retry:
             driver._sdk_client()
         retry.assert_called_once_with(max_retries=0, timeout=30)
         factory.assert_called_once()
 
     def test_builtin_model_list_requires_object(self):
-        driver = client.JevClient(Settings({}), api_key=KEY)
+        driver = client.JevClient(model_settings(), api_key=KEY)
         with patch.object(driver, "_models", return_value=[]), self.assertRaisesRegex(client.JevError, "model list"):
             driver.models()
 
     def test_builtin_model_list_redacts_payload(self):
-        driver = client.JevClient(Settings({}), api_key=KEY)
+        driver = client.JevClient(model_settings(), api_key=KEY)
         with patch.object(driver, "_models", return_value={"data": [{KEY: float("inf")}]}):
             self.assertEqual(driver.models(), {"data": [{"***": None}]})
 
     def test_fallback_model_list_size(self):
-        driver = client.JevClient(Settings({}), api_key=KEY)
+        driver = client.JevClient(model_settings(), api_key=KEY)
         with patch.object(endpoints._OPENER, "open", return_value=io.BytesIO(b" " * (client.MAX_MODEL_BYTES + 1))):
             with self.assertRaisesRegex(client.JevError, "model list is too large"):
                 driver._stdlib_request("GET", "/v1/models", None)

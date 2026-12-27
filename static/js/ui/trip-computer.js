@@ -1,6 +1,6 @@
 // The trip computer behind the insights drawer's Trip tab: distance and time driven, average and top
 // speed, stops, time over the limit, braking and cornering peaks, how much the autopilot drove, and
-// an odometer remembered between visits. It only reads the car once a frame; nothing here writes
+// an odometer remembered between visits. It reads the car after each physics step; nothing here writes
 // simulation state. Pure code, checked under Node (scripts/test_k3_hud-input-a11y_trip.mjs);
 // ui/hud-extras.js feeds it and draws its rows.
 
@@ -16,7 +16,7 @@ export const STOP_HOLD_S = 1;
 export const HARD_BRAKE_MPS2 = 3.5;
 // The sprint the Trip tab times: from a standstill to this speed (50 km/h).
 export const SPRINT_MPS = 50 / 3.6;
-// (a frame that asks for more than this is a teleport, a swap or a reset, not driving)
+// (a step that asks for more than this is a teleport, a swap or a reset, not driving)
 const MAX_ACCEL = 14;
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -30,6 +30,7 @@ export class TripComputer {
     Object.assign(this, {
       distance: 0,
       time: 0,
+      movingDistance: 0,
       movingTime: 0,
       stoppedTime: 0,
       stops: 0,
@@ -50,8 +51,7 @@ export class TripComputer {
     this.braking = false;
   }
 
-  // One frame of driving: `ego` is the car ({ v, psi }), `dt` seconds since the last frame. Paused
-  // frames and frames with no time are skipped, and the first frame after a pause only re-arms.
+  // Sample the car ({ v, psi }) over dt seconds. The first step after a pause skips the derivatives.
   sample(ego, dt, { limit = null, grace = 0, autopilot = false, paused = false } = {}) {
     if (paused || !(dt > 0) || !Number.isFinite(ego?.v)) {
       this.last = null;
@@ -79,6 +79,7 @@ export class TripComputer {
       this.stopFor += step;
       if (this.stopFor >= STOP_HOLD_S && this.stopFor - step < STOP_HOLD_S && this.distance > 1) this.stops++;
     } else {
+      this.movingDistance += speed * step;
       this.movingTime += step;
       this.stopFor = 0;
     }
@@ -88,11 +89,11 @@ export class TripComputer {
       const yaw = Number.isFinite(ego.psi) && Number.isFinite(this.last.psi) ? wrap(ego.psi - this.last.psi) / step : 0;
       const lateral = speed * yaw;
       if (Math.abs(accel) <= MAX_ACCEL && Math.abs(lateral) <= MAX_ACCEL) {
-        // (a short average, so one uneven frame does not set a peak)
-        this.longG += (accel / G - this.longG) * Math.min(1, step * 8);
+        // Measure along the direction of travel, keeping it through the step that comes to rest.
+        const along = accel * Math.sign(ego.v || this.last.v);
+        this.longG += (along / G - this.longG) * Math.min(1, step * 8);
         this.latG += (lateral / G - this.latG) * Math.min(1, step * 8);
-        // (slowing down, whichever way the car rolls)
-        const slowing = -this.longG * Math.sign(ego.v || 1) * G;
+        const slowing = -this.longG * G;
         if (slowing > this.peakBrake) this.peakBrake = slowing;
         if (Math.abs(this.latG) * G > this.peakLateral) this.peakLateral = Math.abs(this.latG) * G;
         const hard = slowing >= HARD_BRAKE_MPS2;
@@ -109,7 +110,7 @@ export class TripComputer {
     return this.time > 0 ? this.distance / this.time : 0;
   }
   get movingAverage() {
-    return this.movingTime > 0 ? this.distance / this.movingTime : 0;
+    return this.movingTime > 0 ? this.movingDistance / this.movingTime : 0;
   }
   get autoShare() {
     return this.distance > 0 ? Math.min(1, this.autoDistance / this.distance) : 0;
@@ -120,7 +121,7 @@ export class TripComputer {
 }
 
 // Incidents against the road driven, apart from the trip: resetting the trip figures changes neither.
-// `note` takes every frame's running count of incidents and the metres driven in that frame, so the
+// `note` takes every step's running count of incidents and the metres driven in that step, so the
 // clean streak starts where the incident happened, whether or not anything is showing it.
 export class IncidentTally {
   constructor() {
@@ -203,24 +204,28 @@ export class Odometer {
     this.total = this.saved.read();
     this.unsaved = 0;
     this.everyM = everyM;
+    this.writeAt = everyM;
   }
 
   add(metres) {
     if (!(metres > 0) || !Number.isFinite(metres)) return false;
     this.total += metres;
     this.unsaved += metres;
-    return this.unsaved >= this.everyM ? this.flush() : false;
+    return this.unsaved >= this.writeAt ? this.flush() : false;
   }
 
   flush() {
     if (!this.unsaved) return false;
-    this.unsaved = 0;
-    return this.saved.write(Math.round(this.total));
+    const saved = this.saved.write(Math.round(this.total));
+    if (saved) this.unsaved = 0;
+    this.writeAt = this.unsaved + this.everyM;
+    return saved;
   }
 
   reset() {
     this.total = 0;
     this.unsaved = 0;
+    this.writeAt = this.everyM;
     return this.saved.reset();
   }
 }

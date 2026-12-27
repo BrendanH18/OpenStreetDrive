@@ -1,68 +1,21 @@
 // Emergency stops are physical bumper positions, with enough room for the tail to clear a junction.
-// node --experimental-default-type=module scripts/test_emergency_traffic_stop.mjs
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { fixtureWorld } = await import("../static/tests/jev-fixtures.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR, SCHOOL_BUS } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
+import { fixtureWorld } from "../static/tests/jev-fixtures.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, CAR, SCHOOL_BUS } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { MapData } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { singleLanePack } from "./junction_fixtures.mjs";
 
 function junctionWorld(weather) {
-  const edges = [
-    {
-      id: "before",
-      from: "a",
-      to: "b",
-      pts: [
-        [0, 0],
-        [100, 0],
-      ],
-    },
-    {
-      id: "after",
-      from: "b",
-      to: "c",
-      pts: [
-        [100, 0],
-        [200, 0],
-      ],
-    },
-    {
-      id: "side",
-      from: "b",
-      to: "d",
-      pts: [
-        [100, 0],
-        [100, 100],
-      ],
-    },
-  ].map((e) => ({
-    ...e,
-    length: 100,
-    lanes: 1,
-    lane_offsets: [0],
-    lane_width: 3.5,
-    asphalt: [-5, 5],
-    parking: [0, 0],
-    cls: "residential",
-    limit: 13.9,
-  }));
-  const map = new MapData({
+  const pack = singleLanePack({
     extent: [0, -10, 201, 110],
-    buildings: [],
-    nodes: [
-      { id: "a", x: 0, y: 0 },
-      { id: "b", x: 100, y: 0 },
-      { id: "c", x: 200, y: 0 },
-      { id: "d", x: 100, y: 100 },
-    ],
-    edges,
-    lanes: edges.map((e) => ({ edge: e.id, idx: 0, pts: e.pts })),
-    intersections: [],
-    stops: [],
+    nodes: { a: [0, 0], b: [100, 0], c: [200, 0], d: [100, 100] },
+    links: { before: ["a", "b"], after: ["b", "c"], side: ["b", "d"] },
+    road: { lane_width: 3.5, asphalt: [-5, 5], limit: 13.9 },
   });
+  const map = new MapData(pack);
   return new World(map, { parked: 0, pedestrians: 0, weather });
 }
 

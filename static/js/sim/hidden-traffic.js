@@ -18,8 +18,7 @@
 // can come through before it. One coming along the lane does not: once it has passed, the car must
 // see what follows it.
 //
-// With hazards off (the seeded benchmark and the challenges other than "Between the cars" and "Blind
-// left") nothing here is computed.
+// With hazards off nothing here is computed.
 
 import { extraRedTurn } from "./features/index.js";
 import { CAR } from "./vehicle.js";
@@ -40,6 +39,21 @@ export const standsInRoad = (c) => !!(c.doubleParked || c.roadside || c.workzone
 export const hideable = (o) =>
   !!o && !o.parked && o.kind !== "pedestrian" && o.kind !== "door" && o.kind !== "train" && typeof o.obb === "function";
 
+// The parked grid indexes centres. A sight line can clip a corner over 12 m from a closure's centre.
+const standingRadii = new WeakMap();
+function standingRadius({ list, revision }) {
+  const kept = standingRadii.get(list);
+  if (kept && kept.revision === revision) return kept.radius;
+  let radius = 8;
+  for (const car of list) {
+    if (!standsInRoad(car)) continue;
+    const box = car.obb();
+    radius = Math.max(radius, Math.hypot(box.halfLength, box.halfWidth));
+  }
+  standingRadii.set(list, { revision, radius });
+  return radius;
+}
+
 // The vehicles whose bodies may hide something on the line from `observer` to (x, y): road vehicles in
 // traffic near it (not cyclists, not `skip`) and those standing in the road.
 export function blockersNear(world, observer, x, y, skip = null) {
@@ -54,14 +68,13 @@ export function blockersNear(world, observer, x, y, skip = null) {
     if (v.x > x0 - m && v.x < x1 + m && v.y > y0 - m && v.y < y1 + m) out.push(v);
   }
   const mx = (observer.x + x) / 2,
-    my = (observer.y + y) / 2;
-  for (const c of world.parked.near(mx, my, Math.hypot(x - observer.x, y - observer.y) / 2 + 8))
-    if (c !== skip && standsInRoad(c)) out.push(c);
+    my = (observer.y + y) / 2,
+    r = Math.hypot(x - observer.x, y - observer.y) / 2 + standingRadius(world.parked);
+  for (const c of world.parked.near(mx, my, r)) if (c !== skip && standsInRoad(c)) out.push(c);
   return out;
 }
 
 function blockerPool(world, observer, points) {
-  if (!points.length) return { npcs: [], parked: [] };
   let x0 = observer.x,
     x1 = observer.x,
     y0 = observer.y,
@@ -79,16 +92,17 @@ function blockerPool(world, observer, points) {
     if (v.x > x0 - m && v.x < x1 + m && v.y > y0 - m && v.y < y1 + m) npcs.push({ v, m });
   }
   const cx = (x0 + x1) / 2,
-    cy = (y0 + y1) / 2;
+    cy = (y0 + y1) / 2,
+    pad = standingRadius(world.parked);
   let radius = 0;
   for (const [x, y] of points) {
     const mx = (observer.x + x) / 2,
       my = (observer.y + y) / 2,
-      r = Math.hypot(x - observer.x, y - observer.y) / 2 + 8;
+      r = Math.hypot(x - observer.x, y - observer.y) / 2 + pad;
     radius = Math.max(radius, Math.hypot(mx - cx, my - cy) + r);
   }
   const parked = world.parked.near(cx, cy, radius + 1).filter(standsInRoad);
-  return { npcs, parked };
+  return { npcs, parked, pad };
 }
 
 function blockersFrom(pool, observer, x, y) {
@@ -100,7 +114,7 @@ function blockersFrom(pool, observer, x, y) {
   for (const { v, m } of pool.npcs) if (v.x > x0 - m && v.x < x1 + m && v.y > y0 - m && v.y < y1 + m) out.push(v);
   const mx = (observer.x + x) / 2,
     my = (observer.y + y) / 2,
-    r = Math.hypot(x - observer.x, y - observer.y) / 2 + 8;
+    r = Math.hypot(x - observer.x, y - observer.y) / 2 + pool.pad;
   for (const c of pool.parked) if ((c.center[0] - mx) ** 2 + (c.center[1] - my) ** 2 <= r * r) out.push(c);
   return out;
 }
@@ -128,18 +142,18 @@ export function hiddenVehicle(world, observer, o, reach = 0) {
   ].every(([x, y]) => hiderOf(observer, box.center[0] + x, box.center[1] + y, bodies));
 }
 
-// Where vehicle `n` is along `lane` (arc length, extended straight on past its end, the junction's
-// centre) and how far to one side of its line.
+// Where vehicle `n` is along `lane` (arc length, extended straight past either end) and how far to one side.
 function alongLane(lane, n) {
   const L = lane.cum[lane.cum.length - 1];
   const pr = projectPoint(lane.pts, lane.cum, [n.x, n.y]);
-  if (pr.s < L - 0.01) return { s: pr.s, side: Math.abs(pr.lateral), heading: pr.heading };
-  const h = headingAt(lane.pts, lane.cum, L),
-    end = lane.pts[lane.pts.length - 1];
+  if (pr.s > 0 && pr.s < L - 0.01) return { s: pr.s, side: Math.abs(pr.lateral), heading: pr.heading };
+  const s = pr.s === 0 ? 0 : L,
+    h = headingAt(lane.pts, lane.cum, s),
+    end = s === 0 ? lane.pts[0] : lane.pts.at(-1);
   const ex = n.x - end[0],
     ey = n.y - end[1];
   return {
-    s: L + ex * Math.cos(h) + ey * Math.sin(h),
+    s: s + ex * Math.cos(h) + ey * Math.sin(h),
     side: Math.abs(ex * Math.sin(h) - ey * Math.cos(h)),
     heading: h,
   };
@@ -173,8 +187,9 @@ export function laneSight(world, observer, lane, from, far) {
     )
       continue;
     const a = alongLane(lane, n),
-      front = a ? a.s + (n.spec || CAR).length - (n.spec || CAR).rearOverhang : Infinity;
-    if (!a || a.side > IN_LANE_M || front > L + PAST_END_M || Math.abs(wrap(n.psi - a.heading)) > SAME_WAY) continue;
+      spec = n.spec || CAR,
+      front = a.s + spec.length - spec.rearOverhang;
+    if (a.side > IN_LANE_M || front > L + PAST_END_M || Math.abs(wrap(n.psi - a.heading)) > SAME_WAY) continue;
     // (from its front on: anything behind it is covered, as is the lane it stands in)
     if (world.sees(observer, n)) covers.push(Math.max(0, L - front));
   }
@@ -182,14 +197,12 @@ export function laneSight(world, observer, lane, from, far) {
   let last = from;
   const samples = [];
   for (let back = from; back <= far && back < first; back += SAMPLE_M) samples.push(laneBack(lane, back));
-  let sampleIndex = 0,
-    pool = null;
-  for (let back = from; back <= far; back += SAMPLE_M) {
-    if (back >= first) return null;
-    const p = samples[sampleIndex++];
+  let pool;
+  for (let i = 0, back = from; i < samples.length; i++, back += SAMPLE_M) {
+    const p = samples[i];
     if (Math.hypot(p[0] - observer.x, p[1] - observer.y) > world.visibility.rangeAt(observer, ...p)) return null;
     // One conservative pool preserves each sample's exact blocker order.
-    pool ??= blockerPool(world, observer, samples.slice(sampleIndex - 1));
+    pool ??= blockerPool(world, observer, samples);
     const by = hiderOf(observer, p[0], p[1], blockersFrom(pool, observer, p[0], p[1]));
     if (by) return { sight_m: Math.max(0, last), hidden_by: by.id, at: p, back };
     last = back;
@@ -208,6 +221,9 @@ const NAMES = {
   police: "police car",
   tow_truck: "tow truck",
   work_zone: "work truck",
+  lane_closure: "lane closure",
+  collection_truck: "garbage truck",
+  snow_plow: "snow plow",
 };
 export function hiderName(world, id) {
   const v = world.npcs.find((n) => n.id === id) || world.parked.list.find((c) => c.id === id);

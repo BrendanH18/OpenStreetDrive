@@ -3,6 +3,7 @@
 // yard-kit.js makes the shapes, and this draws them. Render-only: the simulation never sees
 // any of it. With multi-draw the yards are three draws (the ground, the side and back yards' ground, and everything
 // standing on them) and one per nearby shadow cascade.
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { BatchBuilder, BatchLOD, multiDrawAvailable, shareSites } from "./batching.js";
 import { hideParkedCar, restoreParkedCar } from "./cars.js";
@@ -153,10 +154,7 @@ export function yardGroundMaterial() {
   );
   material.name = "Yard ground";
   material.defines = { ...material.defines, SNOW_TRACK: "yardTrack" };
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "yard-ground", (shader) => {
     shader.vertexShader = shaderEdits(shader.vertexShader, [
       [
         "#include <common>",
@@ -184,8 +182,7 @@ export function yardGroundMaterial() {
       ],
       ["float k = border * reflStrength *", "float k = yardHard * border * reflStrength *"],
     ]);
-  };
-  material.customProgramCacheKey = () => `yard-ground-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
@@ -406,17 +403,25 @@ function laterShapes(kit) {
   return shapes;
 }
 
-function* batchedPieces(root, pieces, kit, { material, depth }) {
+function* firstPieces(root, pieces, kit, atlas, front) {
+  const materials = yield* yardMaterialSteps(atlas);
+  yield;
+  if (!multiDrawAvailable()) {
+    const squares = new PieceSquares(pieces, kit, materials);
+    root.add(squares);
+    return squares;
+  }
+  const { material, depth } = materials;
   const builder = new BatchBuilder(material, { name: "Yards", castShadow: true });
   for (const { kind, v } of pieces.looks) {
     for (const shape of kit.levels(kind, v)) builder.shape(shape);
     yield;
   }
-  for (const shape of laterShapes(kit)) builder.shape(shape);
+  if (front) for (const shape of laterShapes(kit)) builder.shape(shape);
   yield;
   const [first] = builder.shapes.keys();
   builder.add(first, new THREE.Matrix4(), PLAIN);
-  const batch = builder.build();
+  const batch = yield* builder.buildSteps();
   batch.setVisibleAt(0, false);
   // (its pieces come and go, so its bounds hold all there are)
   batch.boundingBox = boxOf(pieces).expandByScalar(2);
@@ -643,7 +648,7 @@ export function yardInputs({ id = null, buildings, furniture }) {
 // atlasSteps paints (yard-kit.js yardMaterialSteps), if the caller has it. The group's userData.cars are the cars in
 // the lots, for the parked car batches, and its userData.entrances where their entrances cross the curbs, for
 // roadSteps. The side and back yards come later: userData.later(add, back) gives the steps that draw them, into this
-// group's batches where they can, handing `add` anything else they make (a batch of ground, with multi-draw). `back`
+// group's batches where they can, handing `add` any new ground or the first pieces of a street with none yet. `back`
 // is the worker's plan of them; without it they are planned here. Once they are done the planner and its plan are let
 // go (some 50 to 100 MiB of grids and sheets), though a caller may still hold the steps.
 export function* yardSteps(map, { id = null, buildings, furniture, inputs = null, atlas = null, front = null }) {
@@ -655,13 +660,7 @@ export function* yardSteps(map, { id = null, buildings, furniture, inputs = null
   const ground = yield* groundSteps(root, plan.ground);
   const kit = new YardKit(yardStyle(id));
   const count = plan.pieces.count;
-  let pieces = null;
-  if (count) {
-    const materials = yield* yardMaterialSteps(atlas);
-    yield;
-    if (multiDrawAvailable()) pieces = yield* batchedPieces(root, plan.pieces, kit, materials);
-    else root.add((pieces = new PieceSquares(plan.pieces, kit, materials)));
-  }
+  const pieces = count ? yield* firstPieces(root, plan.pieces, kit, atlas, true) : null;
   // (the parked cars' own fallback would spend some 90 draws on them)
   const cars = plan.cars.length;
   root.userData.cars = multiDrawAvailable() ? plan.cars : [];
@@ -677,13 +676,14 @@ export function* yardSteps(map, { id = null, buildings, furniture, inputs = null
         yield* work.front();
       }
       const later = back ?? (yield* work.back());
-      if (later.ground.length) {
+      const first = !pieces && later.pieces.count > 0;
+      if (later.ground.length || first) {
         const more = new THREE.Group();
-        more.name = "Back yard ground";
-        yield* groundSteps(more, later.ground, ground);
+        more.name = first ? "Back yards" : "Back yard ground";
+        if (later.ground.length) yield* groundSteps(more, later.ground, ground);
+        if (first) yield* firstPieces(more, later.pieces, kit, atlas, false);
         if (more.children.length) add(more);
       }
-      // (a street with no front yards at all has no batch, and no houses with yards behind them)
       if (pieces && later.pieces.count) {
         if (pieces instanceof PieceSquares) pieces.more(later.pieces);
         else laterPieces(pieces, later.pieces);

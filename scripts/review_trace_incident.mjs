@@ -1,6 +1,6 @@
 // Inspect observed episodes in one tuned benchmark capture without running the simulation.
 import { HELDOUT_SEEDS } from "../static/js/bench/heldout.js";
-import { validateTracePair } from "./bench_trace.mjs";
+import { validateTrace } from "./bench_trace.mjs";
 import { checkFiles, isMain, parseOptions, wholeNumber, writeArtifact } from "./cli_tools.mjs";
 import { readArtifactJson } from "./recording_artifacts.mjs";
 
@@ -35,7 +35,7 @@ function validateInput(trace) {
   )
     throw new Error("Incident review requires a tuned benchmark trace.");
   // Reuse the capture schema applied by the comparator.
-  validateTracePair(trace, trace, true);
+  validateTrace(trace, "left", true);
 }
 
 function round(value) {
@@ -224,9 +224,14 @@ function sampleWindow(steps, tick, radius, stride, actor) {
   };
 }
 
+const strideTicks = (value) => wholeNumber("stride", value, DEFAULTS.stride, { min: 1 });
+
 export function reviewTraceIncident(trace, options = {}) {
+  return review(trace, { ...DEFAULTS, ...options, stride: strideTicks(options.stride) });
+}
+
+function review(trace, options) {
   validateInput(trace);
-  options = { ...DEFAULTS, ...options };
   if (options.at !== undefined && options.incident !== undefined) throw new Error("Choose one of --at and --incident.");
   const end = trace.steps.length - 1;
   if (options.at !== undefined && options.at > end) throw new Error(`--at exceeds the last captured tick (${end}).`);
@@ -315,13 +320,13 @@ function main(argv) {
     at: args.at === undefined ? undefined : wholeNumber("at", args.at, 0),
     incident: args.incident,
     radius: wholeNumber("radius", args.radius, DEFAULTS.radius, { max: 10000 }),
-    stride: wholeNumber("stride", args.stride, DEFAULTS.stride, { min: 1 }),
+    stride: strideTicks(args.stride),
     limit: wholeNumber("limit", args.limit, DEFAULTS.limit, { max: 10000 }),
     braking: numeric(args.braking, "braking", DEFAULTS.braking),
     stopped: numeric(args.stopped, "stopped", DEFAULTS.stopped),
     near: numeric(args.near, "near", DEFAULTS.near),
   };
-  const report = reviewTraceIncident(readArtifactJson(args.trace), options);
+  const report = review(readArtifactJson(args.trace), options);
   const output = `${JSON.stringify(report, null, 2)}\n`;
   if (args.output) writeArtifact(args.output, output, { gzip: args.output.endsWith(".gz") });
   else process.stdout.write(output);

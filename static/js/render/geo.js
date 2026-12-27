@@ -713,15 +713,4 @@ const acrossFace = (p) => (level ? p[0] : p[0] * tx + p[1] * ty);
 const upFace = (p) => (level ? p[1] : p[0] * bx + p[1] * by + p[2] * bz);
 
 // Deterministic per-item randomness from a string or number.
-export function hash01(key, salt = 0) {
-  let h = 2166136261 ^ salt;
-  const s = String(key);
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  h ^= h >>> 13;
-  h = Math.imul(h, 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
+export { sceneryHash as hash01 } from "../map/scenery-hash.js";

@@ -7,7 +7,7 @@ Pause the drive first, then call them from the browser console.
 
 ## World and parking inspection
 
-`window.__jev.world.inspect()` returns `{ world, parking }`. Each part has counts and an `issues`
+`window.__jev.world.inspect()` returns `{ world, parking, crowd }`. Each part has counts and an `issues`
 list of `{ code, message, ...where }`; an empty list means every check passed.
 
 - `world` (`sim/world-inspection.js`, `WORLD_ISSUES`): the clock and tick, the weather name, the
@@ -266,9 +266,10 @@ how much room the offer left (how many manoeuvres passed every check and how far
 - `explainSight(world, target)` (`sim/sight-report.js`) says why the car can or cannot see a road user or
   a point, and how far it sees that way: too far off (through distance, darkness, weather or sun glare),
   behind a building (with its height), or behind a vehicle or something at the roadside.
-- `signalTimetable(map, id, { from, seconds })` (`sim/signal-timetable.js`) lists what each light and
-  walk signal of a junction shows at a time and every change after it, for timing a challenge's actors to
-  a phase.
+- `signalTimetable(map, id, { from, seconds, world })` (`sim/signal-timetable.js`) lists the initial
+  vehicle and walk signals and each phase change over the interval. Pass the optional `world` to start
+  at its clock by default and hold its current outage state fixed for the forecast. Call again after
+  power is restored. With a map alone, the timetable starts at zero unless you supply `from`.
 
 ## Maps and routes
 

@@ -28,18 +28,20 @@ Chromium draws with software WebGL here, so shader compiling and drawing take fa
 
 import argparse
 import json
+import math
 import statistics
-import subprocess
 import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
+from contextlib import contextmanager
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from screen_shots import ROOT, serve
+from screen_shots import ROOT, serve_revisions, shot_size
 
 TIMEOUT_MS = 240_000
 FLAGS = ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-precise-memory-info"]
@@ -206,6 +208,7 @@ def visit(playwright, url, case, options, profile_dir=None, profile=False, trace
             page.wait_for_timeout(options.watch * 1000)
             result = None
             if profile:
+                profile_end = page.evaluate("performance.now()")
                 result = cdp.send("Profiler.stop")["profile"]
             if trace:
                 result = json.loads(browser.stop_tracing())
@@ -214,7 +217,7 @@ def visit(playwright, url, case, options, profile_dir=None, profile=False, trace
             record = page.evaluate(READ)
             record["errors"] = errors
             if profile:
-                record["profile"] = cpu_sites(result, record)
+                record["profile"] = cpu_sites(result, record, profile_end)
             if trace:
                 record["trace"] = browser_work(result)
             return record
@@ -251,12 +254,18 @@ def numbers(record):
         waits = [gap for at, gap in record["frames"] if marks["menu"] <= at < marks["ready"]]
         out["title frames late"] = sum(gap > 50 for gap in waits)
         out["title longest frame"] = max(waits, default=0)
-    ends = [at for at, _ in record["steps"][1:]] + [marks["ready"]]
-    for (at, text), end in zip(record["steps"], ends, strict=True):
+    for (at, text), (end, _) in pairwise([*record["steps"], (marks["ready"], None)]):
         name = " ".join(text.split()[:2]).rstrip("…")
         out[f"step: {name if name != 'Building the' else 'Building scenery'}"] = end - at
     if record["line"] and marks.get("shown"):
-        out["line off"] = max(abs(done - min(1, at / marks["shown"])) for at, done in record["line"])
+        previous = worst = 0
+        for at, done in record["line"]:
+            if at > marks["shown"]:
+                break
+            elapsed = at / marks["shown"]
+            worst = max(worst, abs(previous - elapsed), abs(done - elapsed))
+            previous = done
+        out["line off"] = max(worst, abs(previous - 1))
     out["megabytes"] = record["sent"] / 1e6
     out["requests"] = record["requests"]
     if record["heap"]:
@@ -266,23 +275,22 @@ def numbers(record):
     return out
 
 
-def cpu_sites(profile, record, top=90):
+def profile_label(node):
+    frame = node["callFrame"]
+    url = frame.get("url", "")
+    module = url.rsplit("/js/", 1)[-1].split("?")[0] if url else "(native)"
+    if "/vendor/" in url:
+        module = "vendor/" + url.rsplit("/", 1)[-1]
+    return f"{frame.get('functionName') or '(anonymous)'} {module}:{frame.get('lineNumber', -1) + 1}", module
+
+
+def cpu_sites(profile, record, end, top=90):
     """Where the page's thread spent the visit: milliseconds by function, module and loading step."""
     nodes = {node["id"]: node for node in profile["nodes"]}
     parent = {child: node["id"] for node in profile["nodes"] for child in node.get("children", [])}
 
-    def name(node):
-        frame = node["callFrame"]
-        url = frame["url"]
-        module = url.rsplit("/js/", 1)[-1].split("?")[0] if url else "(native)"
-        if "/vendor/" in url:
-            module = "vendor/" + url.rsplit("/", 1)[-1]
-        return f"{frame['functionName'] or '(anonymous)'} {module}:{frame['lineNumber'] + 1}", module
-
-    # (the last sample is taken about when the last mark was seen; the steps are on the page's clock)
-    marks = record["marks"]
-    end = marks.get("linked") or marks.get("submitted") or marks["ready"]
-    span = sum(profile["timeDeltas"]) / 1000
+    # CDP deltas start at startTime. Anchor the profile's end to the page clock just before Profiler.stop.
+    span = (profile["endTime"] - profile["startTime"]) / 1000
     at, steps = end - span, [(when, text) for when, text in record["steps"]]
     steps.append((record["marks"]["ready"], "Controls ready"))
     by_self, by_total, by_module, by_step = Counter(), Counter(), Counter(), defaultdict(Counter)
@@ -290,12 +298,12 @@ def cpu_sites(profile, record, top=90):
         ms = delta / 1000
         at += ms
         step = next((text for when, text in reversed(steps) if when <= at), "Page and modules")
-        label, module = name(nodes[node_id])
+        label, module = profile_label(nodes[node_id])
         by_self[label] += ms
         by_module[module] += ms
         labels, node = set(), node_id
         while node is not None:
-            labels.add(name(nodes[node])[0])
+            labels.add(profile_label(nodes[node])[0])
             node = parent.get(node)
         for label in labels:
             by_total[label] += ms
@@ -367,9 +375,28 @@ def table(case, results, versions):
 
 def version(text):
     label, _, ref = text.partition("=")
-    if not ref:
+    if not label.strip() or Path(label).name != label or label == ".." or not ref:
         raise argparse.ArgumentTypeError("a version is LABEL=COMMIT, or LABEL=. for this tree")
     return label, ref
+
+
+def selected_versions(parser, options):
+    cases = [case[0].replace(":", "-") for case in options.case]
+    if any(Path(name).name != name for name in cases) or len(set(cases)) != len(cases):
+        parser.error("--case values must give distinct file names")
+    versions = options.version
+    if versions and len(dict(versions)) != len(versions):
+        parser.error("--version labels must be distinct")
+    return versions or [("now", ".")]
+
+
+@contextmanager
+def version_servers(versions):
+    """Serve each revision in order and keep its temporary directory available for browser profiles."""
+    trees = [(label, ROOT if ref == "." else ref) for label, ref in versions]
+    with serve_revisions(trees) as (urls, temporary):
+        time.sleep(4)  # each server joins its modules as it starts
+        yield dict(urls), temporary
 
 
 def main():
@@ -378,7 +405,7 @@ def main():
     parser.add_argument("--case", type=parse_case, action="append", required=True)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--out", type=Path, default=Path(".shots/startup"))
-    parser.add_argument("--size", type=lambda text: tuple(int(n) for n in text.split("x")), default=(1440, 900))
+    parser.add_argument("--size", type=shot_size, default=(1440, 900), metavar="WIDTHxHEIGHT")
     parser.add_argument("--cpu", type=float, default=1, help="slow the page's thread this many times")
     parser.add_argument("--latency", type=float, default=0, help="milliseconds added to each request")
     parser.add_argument("--mbps", type=float, default=0, help="download speed limit")
@@ -393,35 +420,40 @@ def main():
     parser.add_argument("--profile", action="store_true", help="a CPU profile of one visit, from separate modules")
     parser.add_argument("--trace", action="store_true", help="a browser trace of one visit")
     options = parser.parse_args()
+    if options.until == "linked" and options.settle:
+        parser.error("--settle requires a submitted frame and cannot be used with --until linked")
+    if options.runs < 0 or (options.runs == 0 and not (options.profile or options.trace)):
+        parser.error("--runs must be positive or zero with --profile or --trace")
+    for flag in ("cpu", "latency", "mbps", "dwell", "watch"):
+        value = getattr(options, flag)
+        minimum = 1 if flag == "cpu" else 0
+        if not math.isfinite(value) or value < minimum:
+            parser.error(f"--{flag} must be finite and at least {minimum}")
+    versions = selected_versions(parser, options)
     from playwright.sync_api import sync_playwright
 
-    versions = options.version or [("now", ".")]
     options.out.mkdir(parents=True, exist_ok=True)
-    servers, urls = [], {}
-    with tempfile.TemporaryDirectory() as temporary, sync_playwright() as playwright:
-        try:
-            for label, ref in versions:
-                tree = ROOT
-                if ref != ".":
-                    tree = Path(temporary) / label
-                    subprocess.run(["git", "worktree", "add", "--detach", "-f", str(tree), ref], cwd=ROOT, check=True)
-                process, urls[label] = serve(tree)
-                servers.append(process)
-            time.sleep(4)  # (each server joins its modules as it starts)
-            labels = list(urls)
-            record = {"options": {k: str(v) for k, v in vars(options).items()}, "cases": {}}
+    with version_servers(versions) as (urls, temporary):
+        labels = list(urls)
+        record = {"options": {k: str(v) for k, v in vars(options).items()}, "cases": {}}
+        with sync_playwright() as playwright:
             for case in options.case:
+
+                def capture(label, profile_dir, **flags):
+                    seen = visit(playwright, urls[label], case, options, profile_dir, **flags)
+                    if seen["errors"]:
+                        raise RuntimeError(f"{label} {case[0]}: {seen['errors']}")
+                    return seen
+
                 results, raw = defaultdict(list), defaultdict(list)
-                profiles = {label: Path(temporary) / f"{label}-{case[0].replace(':', '-')}" for label in labels}
+                profiles = {label: temporary / f"{label}-{case[0].replace(':', '-')}" for label in labels}
                 for label in labels:  # (each server reads the map and compresses it on its first visit)
                     for _ in range(EARLIER if case[2] == "warm" else 1):
-                        visit(playwright, urls[label], case, options, profiles[label])
+                        capture(label, profiles[label])
                 places = profiles if case[2] == "warm" else {}
                 for turn in range(options.runs):
                     for label in labels if turn % 2 == 0 else labels[::-1]:
-                        seen = visit(playwright, urls[label], case, options, places.get(label))
-                        if seen["errors"]:
-                            raise RuntimeError(f"{label} {case[0]}: {seen['errors']}")
+                        seen = capture(label, places.get(label))
                         raw[label].append(seen)
                         results[label].append(numbers(seen))
                         print(
@@ -435,18 +467,9 @@ def main():
                     if not getattr(options, kind):
                         continue
                     for label in labels:
-                        seen = visit(playwright, urls[label], case, options, places.get(label), **{kind: True})
-                        entry.setdefault(kind, {})[label] = seen[kind]
+                        entry.setdefault(kind, {})[label] = capture(label, places.get(label), **{kind: True})[kind]
                 (options.out / "startup.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
                 (options.out / f"visits-{case[0].replace(':', '-')}.json").write_text(json.dumps(raw), encoding="utf-8")
-        finally:
-            for process in servers:
-                process.terminate()
-            for label, ref in versions:
-                if ref != ".":
-                    subprocess.run(
-                        ["git", "worktree", "remove", "--force", str(Path(temporary) / label)], cwd=ROOT, check=False
-                    )
     return 0
 
 

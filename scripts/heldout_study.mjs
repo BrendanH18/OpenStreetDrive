@@ -234,6 +234,7 @@ function inspectCollection(collection, plan, driver, definition) {
         row.pass === (row.failures.length === 0) &&
         (!row.pass || (row.arrived && !row.simulation_error)) &&
         counted.every((key) => isCount(row[key])) &&
+        row.decisions === row.model_decisions + row.local_decisions + row.fallback_decisions &&
         row.partial_decisions <= row.model_decisions &&
         Number.isFinite(row.cost_usd) &&
         row.cost_usd >= 0,
@@ -487,7 +488,7 @@ function markdown(result) {
   ];
   for (const r of rows) {
     const m = r.measures;
-    const counts = m ? `${m.model_decisions}/${m.model_decisions + m.local_decisions + m.fallback_decisions}` : "—";
+    const counts = m ? `${m.model_decisions}/${m.decisions}` : "—";
     lines.push(
       `| ${r.driver} | ${r.state} | ${r.observed ?? "—"} | ${m?.passed ?? "—"} | ${m?.arrived ?? "—"} | ${m?.score ?? "—"} | ${counts} | ${m?.local_decisions ?? "—"} | ${m?.fallback_decisions ?? "—"} | ${m?.safety_brakes ?? "—"} | ${m?.cost_usd ?? "—"} |`,
     );

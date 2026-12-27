@@ -6,7 +6,8 @@
 // and take the detour (Queen Street, Clyde Street, back onto Birmingham Street) rather than stop in the
 // junction or drive past the barricades.
 import { browserRoute } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
+import { pointAt, headingAt } from "../../map/mapdata.js";
+import { routeTags } from "./shared/kit.js";
 
 export const challenge = {
   id: "road-closed",
@@ -73,13 +74,7 @@ export function roadClosureScenario(map, challenge) {
     goal: route.polyline.at(-1),
     traffic_seed: challenge.seed,
     roadClosure: { edge: CLOSED, street: closed.name, from: cross.name, to: exit.name },
-    tags: {
-      length_m: Math.round(cumulative(route.polyline).at(-1)),
-      signals: route.edges.filter((id) => map.edges.get(id).control?.type === "signal").length,
-      stops: route.edges.filter((id) => map.edges.get(id).control?.type === "stop").length,
-      lefts: route.turns.filter((t) => t.dir === "left").length,
-      rights: route.turns.filter((t) => t.dir === "right").length,
-    },
+    tags: routeTags(map, route),
   };
 }
 
@@ -99,10 +94,8 @@ export function stepRoadClosure(world) {
   if (!state.triggered && world.roadClosuresSeen) state.triggered = true;
 }
 
-export const scenario = roadClosureScenario;
+export { roadClosureScenario as scenario, stepRoadClosure as step };
 
 export function install(world, fleet, _challenge, scenario) {
   installRoadClosure(world, fleet, scenario);
 }
-
-export const step = (world) => stepRoadClosure(world);

@@ -1,6 +1,6 @@
 // A field that finds a corner by name as it is typed: a text box with a list under it, worked with the
 // arrow keys and Enter (the ARIA combobox pattern). Explore's planner has one for each end of a trip.
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 
 const SHOWN = 7;
@@ -47,17 +47,11 @@ export class PlaceField {
       onblur: () => this.settle(),
       onkeydown: (ev) => this.key(ev),
     });
-    this.clear = h(
-      "button",
-      {
-        type: "button",
-        class: "icon-button",
-        "aria-label": `Clear ${label.toLowerCase()}`,
-        hidden: true,
-        onclick: () => this.onClear(),
-      },
-      driveIcon("close"),
-    );
+    this.clear = actionButton(driveIcon("close"), () => this.onClear(), {
+      class: "icon-button",
+      "aria-label": `Clear ${label.toLowerCase()}`,
+      hidden: true,
+    });
     this.element = h(
       "div",
       { class: "place-field" },

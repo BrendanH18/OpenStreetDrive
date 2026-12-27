@@ -7,10 +7,13 @@ Requires Playwright and its Chromium browser (or --chromium /path/to/chromium).
 import argparse
 import json
 import re
-import tempfile
+from contextlib import closing, contextmanager
+from copy import deepcopy
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+
+from browser_driving_view import click_download
 
 # The arena folds away the options most runs leave alone. The checks reach them open.
 OPEN_FOLDS = """addEventListener('DOMContentLoaded', () => {
@@ -39,6 +42,96 @@ PICK_AND_PRESS = """(picks) => {
 }"""
 
 
+def json_file(data, name="evaluation.json"):
+    # Round trips must give the importer the bytes the browser actually downloaded.
+    buffer = data if isinstance(data, bytes) else json.dumps(data).encode()
+    return {"name": name, "mimeType": "application/json", "buffer": buffer}
+
+
+def first_attempts(run, count, label):
+    plan = run["plan"]
+    # Keep edits to one fixture's decision trace out of the other runs in its bundle.
+    return deepcopy(
+        {
+            **run,
+            "label": label,
+            "plan": {**plan, "attempts": plan["attempts"][:count]},
+            "results": run["results"][:count],
+        }
+    )
+
+
+def arena_page(context, url, errors):
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(url)
+    expect(page.locator("#arena-status")).to_contain_text("Ready")
+    return page
+
+
+def delayed_import(page, file):
+    before = page.locator("#arena-history option").count()
+    page.evaluate("""() => {
+        const text = File.prototype.text;
+        File.prototype.text = async function () {
+            File.prototype.text = text;
+            await new Promise(resolve => {
+                window.finishArenaImport = resolve;
+                console.debug("Arena import pending");
+            });
+            return text.call(this);
+        };
+    }""")
+    chooser = page.locator("#arena-import")
+    # The page's CSP blocks wait_for_function's eval on subsequent polling frames.
+    with page.expect_console_message(lambda message: message.text == "Arena import pending"):
+        chooser.set_input_files(file)
+    expect(page.locator("#arena-run")).to_be_disabled()
+    expect(page.locator("#arena-delete")).to_be_disabled()
+    page.evaluate("window.finishArenaImport()")
+    expect(chooser).to_be_enabled()
+    expect(page.locator("#arena-history option")).to_have_count(before + 1)
+
+
+def copy_view(page):
+    page.evaluate("""() => {
+        window.copiedLink = null;
+        Object.defineProperty(navigator, "clipboard", {configurable: true, value: {
+          writeText: async text => { window.copiedLink = text; }
+        }});
+    }""")
+    page.locator("#arena-copy-view").click()
+    return page.evaluate("window.copiedLink")
+
+
+def check_shared_history(page, url, one_drive, two_drives, errors):
+    one = json_file(one_drive)
+    page.locator("#arena-import").set_input_files(one)
+    expect(page.locator("#arena-status")).to_contain_text("Imported 2 attempts")
+    page.locator("#arena-history").select_option("0")
+    page.locator("#arena-baseline").select_option("0")
+    expect(page.locator("#comparison-status")).to_contain_text("2/2 attempts match")
+    other = arena_page(page.context, url, errors)
+    other.locator("#arena-import").set_input_files(json_file(two_drives))
+    expect(other.locator("#arena-status")).to_contain_text("Imported 4 attempts")
+    # The other tab inserted a run ahead of both selections.
+    page.locator("#arena-run-name").fill("Renamed")
+    page.locator("#arena-rename").click()
+    expect(page.locator("#history-status")).to_contain_text('Saved run named "Renamed"')
+    for picker in ("#arena-history", "#arena-baseline"):
+        expect(page.locator(f"{picker} option:checked")).to_contain_text("Renamed")
+        expect(page.locator(f'{picker} option[value="0"]')).to_contain_text("Two drives")
+    expect(page.locator("#arena-results .result-button")).to_have_count(2)
+    delete = page.locator("#arena-delete-all")
+    delete.click()
+    expect(delete).to_have_text("Confirm deleting 2?")
+    other.locator("#arena-import").set_input_files(json_file(first_attempts(one_drive, 1, "One attempt")))
+    expect(other.locator("#arena-status")).to_contain_text("Imported 1 attempts")
+    delete.click()
+    expect(page.locator("#history-status")).to_contain_text("Saved evaluations changed")
+    expect(page.locator("#arena-history option")).to_contain_text(["One attempt", "Two drives", "Renamed"])
+
+
 def change_history(page, name, change):
     """Runs JavaScript on `store`, a store of the saved history, in one transaction."""
     page.evaluate(
@@ -56,22 +149,16 @@ def change_history(page, name, change):
     )
 
 
-def check_saved_history(browser, url, exports, n, errors):
+def check_saved_history(page, exports, n):
     """Three saved runs, listed from the index: opened, read, exported together and brought back."""
-    context = browser.new_context(viewport={"width": 1440, "height": 1050})
-    context.add_init_script(OPEN_FOLDS)
-    context.add_init_script(COUNT_RUN_READS)
-    page = context.new_page()
-    page.on("pageerror", lambda error: errors.append(str(error)))
 
     def reopened(reads):
+        expect(page.locator("#arena-import")).to_be_enabled()
         page.reload()
         expect(page.locator("#arena-status")).to_contain_text("Ready")
         assert page.evaluate("window.runsRead") == reads, f"{page.evaluate('window.runsRead')} saved runs read"
         return page.locator("#arena-saved").inner_text()
 
-    page.goto(url)
-    expect(page.locator("#arena-status")).to_contain_text("Ready")
     page.locator("#arena-import").set_input_files(exports)
     expect(page.locator("#arena-history option")).to_have_count(4)
     # (opening reads no run, or each of them once when an earlier version of the app wrote the index)
@@ -115,24 +202,21 @@ def check_saved_history(browser, url, exports, n, errors):
     page.locator("#arena-delete").click()
     expect(page.locator("#arena-history option")).to_have_count(4)
     # One file holds every run, and brings them all back in their order.
-    with page.expect_download() as downloaded:
-        page.locator("#arena-export-all").click()
+    bundle_download = click_download(page.locator("#arena-export-all"))
     expect(page.locator("#history-status")).to_contain_text("Exported 3 saved evaluations in one file")
-    with tempfile.TemporaryDirectory() as directory:
-        bundle = Path(directory) / "every-run.json"
-        downloaded.value.save_as(bundle)
-        page.locator("#arena-delete-all").click()
-        page.locator("#arena-delete-all").click()
-        expect(page.locator("#arena-history option")).to_have_count(1)
-        page.locator("#arena-import").set_input_files(bundle)
-        expect(page.locator("#arena-history option")).to_have_count(4)
-        # (the page shows the newest, still while another is read)
-        expect(page.locator("#arena-results tr")).to_have_count(n)
-        with page.expect_download() as downloaded:
-            page.evaluate(PICK_AND_PRESS, ["1"])
-        assert "engine_version" not in json.loads(downloaded.value.path().read_text())["results"][0]
-        page.locator("#arena-history").select_option("current")
-        expect(page.locator("#arena-details")).to_be_hidden()
+    bundle = json_file(bundle_download.path().read_bytes(), "every-run.json")
+    page.locator("#arena-delete-all").click()
+    page.locator("#arena-delete-all").click()
+    expect(page.locator("#arena-history option")).to_have_count(1)
+    page.locator("#arena-import").set_input_files(bundle)
+    expect(page.locator("#arena-history option")).to_have_count(4)
+    # (the page shows the newest, still while another is read)
+    expect(page.locator("#arena-results tr")).to_have_count(n)
+    with page.expect_download() as downloaded:
+        page.evaluate(PICK_AND_PRESS, ["1"])
+    assert "engine_version" not in json.loads(downloaded.value.path().read_text())["results"][0]
+    page.locator("#arena-history").select_option("current")
+    expect(page.locator("#arena-details")).to_be_hidden()
     assert reopened(0) == listed
     # A damaged record is found when its run is chosen: the page says so and stays as it was.
     change_history(
@@ -144,13 +228,13 @@ def check_saved_history(browser, url, exports, n, errors):
     expect(page.locator("#history-status")).to_contain_text("Could not read the saved evaluation")
     expect(page.locator("#arena-history")).to_have_value("current")
     expect(page.locator("#arena-history option")).to_have_count(3)
-    context.close()
 
 
 def check(url, chromium=None, output=None):
-    with sync_playwright() as p, tempfile.TemporaryDirectory() as directory:
+    with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=chromium, args=["--no-sandbox"])
-        page = browser.new_page(viewport={"width": 1440, "height": 1050})
+        viewport = {"width": 1440, "height": 1050}
+        page = browser.new_page(viewport=viewport)
         errors = []
         map_requests = []
         workers = []
@@ -170,9 +254,13 @@ def check(url, chromium=None, output=None):
         page.reload()
         expect(page.locator("#arena-status")).to_contain_text("Ready")
         # every challenge, once for each of the two drivers the arena starts with
-        n = 2 * page.evaluate(
-            """() => import(new URL("./challenges.js", document.querySelector('script[type="module"][src*="arena"]').src)).then((m) => m.CHALLENGES.length)"""
-        )
+        n, jobs, worker_url = page.evaluate("""async () => {
+          const entry = document.querySelector('script[type="module"][src*="arena"]').src;
+          const {CHALLENGES} = await import(new URL("./challenges.js", entry));
+          const {poolSize} = await import(new URL("../bench/drive-pool.js", entry));
+          const n = 2 * CHALLENGES.length;
+          return [n, poolSize(n), new URL("../bench/drive-worker.js", entry).href];
+        }""")
         page.locator("#arena-run").click()
         expect(page.locator("#arena-import")).to_be_disabled()
         # While it runs the setup makes way for the count, and each driver's strip has a mark for every drive.
@@ -194,15 +282,17 @@ def check(url, chromium=None, output=None):
         expect(page.locator("#arena-standing .drive-strip[role=img] .mark-pass")).to_have_count(n)
         expect(page.locator("#arena-saved > li")).to_have_count(1)
         expect(page.locator("#arena-saved > li")).to_contain_text("Rules")
-        # The attempts are driven by workers, a few at once (bench/drive-pool.js). A worker has no import
-        # map, so each starts from the joined script's copy of its module: the script the page already has.
-        if page.evaluate("navigator.hardwareConcurrency") > 1:
-            shim = re.compile(r"/b/[0-9a-f]{16}/js/bench/drive-worker\.js$")
-            assert workers and all(shim.search(worker) for worker in workers), workers
-            assert not undriven, undriven
+        # The worker uses the same joined or loose module tree as the page. A pool of one stays on the page.
+        assert workers == ([worker_url] * jobs if jobs > 1 else []), workers
+        if jobs > 1 and not page.evaluate("new URLSearchParams(location.search).get('modules') === '1'"):
+            assert re.search(r"/b/[0-9a-f]{16}/js/bench/drive-worker\.js$", worker_url), worker_url
+        assert not undriven, undriven
         # Lab item: Fetch each map once per Arena evaluation even when several drives share it.
         if not page.locator('meta[name="jev-demo"]').count():
             assert map_requests and len(map_requests) == len(set(map_requests)), map_requests
+        expect(page.locator("#arena-history")).to_have_value("current")
+        current_link = copy_view(page)
+        assert "run=run-" in current_link and "attempt=" not in current_link, current_link
         # Lab item: Announce the visible attempt count when Arena search changes.
         search = page.locator("#arena-search")
         search.fill("no such drive")
@@ -218,6 +308,9 @@ def check(url, chromium=None, output=None):
         expect(time_cell.locator("small")).to_contain_text(" s vs baseline")
         page.locator(".result-button").first.click()
         expect(page.locator("#arena-details")).to_be_visible()
+        heading = page.locator("#details-heading").inner_text()
+        attempt_link = copy_view(page)
+        assert "attempt=" in attempt_link, attempt_link
         expect(page.locator("#details-content")).to_contain_text("Authored hazard triggered")
         assert "nullnull" not in page.locator("#details-content").inner_text()
         event_type = page.locator("#details-content").get_by_role("combobox", name="Event type")
@@ -233,68 +326,61 @@ def check(url, chromium=None, output=None):
         if output:
             Path(output).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(Path(output) / "arena-comparison.png"), full_page=True)
-        with page.expect_download() as downloaded:
-            page.locator("#arena-export").click()
-        export = Path(directory) / "evaluation.json"
-        downloaded.value.save_as(export)
-        original = json.loads(export.read_text())
+        downloaded = click_download(page.locator("#arena-export")).path().read_bytes()
+        assert len(downloaded) < 5 * 1024 * 1024
+        export = json_file(downloaded)
+        original = json.loads(downloaded.decode())
         assert original["schema"] == "jev-agent-evaluation-v3"
+        assert len(original["results"]) == n
         assert all(r["decisions_trace"] for r in original["results"])
         assert all(r["events"] for r in original["results"])
         assert all(r["hard_brakes"] == sum(e["type"] == "hard_brake" for e in r["events"]) for r in original["results"])
-        assert export.stat().st_size < 5 * 1024 * 1024
-        page.reload()
+        page.goto(current_link)
         expect(page.locator("#arena-status")).to_contain_text("Ready")
-        page.locator("#arena-history").select_option("0")
+        expect(page.locator("#arena-history")).to_have_value("0")
         expect(page.locator("#arena-results tr")).to_have_count(n)
-        page.locator("#arena-baseline").select_option("0")
-        page.locator("#arena-baseline-agent").select_option("cautious")
-        page.evaluate("""() => {
-            const text = File.prototype.text;
-            File.prototype.text = async function () {
-                File.prototype.text = text;
-                await new Promise((resolve) => { window.finishArenaImport = resolve; });
-                return text.call(this);
-            };
-        }""")
-        page.locator("#arena-import").set_input_files(export)
-        expect(page.locator("#arena-run")).to_be_disabled()
-        expect(page.locator("#arena-delete")).to_be_disabled()
-        page.evaluate("window.finishArenaImport()")
+        expect(page.locator("#arena-details")).to_be_hidden()
+        page.goto(attempt_link)
+        expect(page.locator("#arena-status")).to_contain_text("Ready")
+        expect(page.locator("#arena-details")).to_be_visible()
+        expect(page.locator("#details-heading")).to_have_text(heading)
+        expect(page.locator("#arena-baseline")).to_have_value("0")
+        expect(page.locator("#arena-baseline-agent")).to_have_value("cautious")
+        version = original["challenge_version"]
+        delayed_import(page, json_file({**original, "challenge_version": version + 1}))
         expect(page.locator("#arena-status")).to_contain_text(f"Imported {n} attempts")
+        expect(page.locator("#arena-stale")).to_be_visible()
+        expect(page.locator("#arena-stale")).to_have_text(
+            f"This evaluation uses different versions (challenge set {version + 1}, now {version}). "
+            "Comparisons check each drive separately."
+        )
         expect(page.locator("#comparison-status")).to_contain_text(f"{n}/{n} attempts match")
-        old_clock = json.loads(export.read_text())
+        old_clock = deepcopy(original)
         for r in old_clock["results"]:
             r["engine_version"] = "drive-lab-3"
-        old_clock_path = Path(directory) / "old-time-limit.json"
-        old_clock_path.write_text(json.dumps(old_clock))
-        page.locator("#arena-import").set_input_files(old_clock_path)
+        old_clock_file = json_file(old_clock, "old-time-limit.json")
+        page.locator("#arena-import").set_input_files(old_clock_file)
         expect(page.locator("#comparison-status")).to_contain_text(f"0/{n} attempts match")
         expect(page.locator("#arena-results .comparison-note").first).to_contain_text("simulation version")
-        changed = json.loads(export.read_text())
+        changed = deepcopy(original)
         changed["plan"]["mode"] = "realtime"
         for r in changed["results"]:
             r["mode"] = "realtime"
-        mismatch = Path(directory) / "different-clock.json"
-        mismatch.write_text(json.dumps(changed))
-        page.locator("#arena-import").set_input_files(mismatch)
+        page.locator("#arena-import").set_input_files(json_file(changed))
         expect(page.locator("#comparison-status")).to_contain_text(f"0/{n} attempts match")
         expect(page.locator("#arena-results .comparison-note").first).to_contain_text("decision clock")
-        bad = Path(directory) / "bad.json"
-        bad.write_text('{"schema":"other"}')
-        page.locator("#arena-import").set_input_files(bad)
+        page.locator("#arena-import").set_input_files(json_file({"schema": "other"}))
         expect(page.locator("#history-status")).to_contain_text("Import failed")
         expect(page.locator("#arena-results tr")).to_have_count(n)
-        legacy = json.loads(export.read_text())
+        legacy = deepcopy(original)
         legacy.pop("plan")
         legacy["schema"] = "jev-agent-evaluation-v1"
         legacy["challenge_version"] = 1
         for r in legacy["results"]:
             for key in ["decisions_trace", "events", "engine_version", "limit_s"]:
                 r.pop(key, None)
-        old = Path(directory) / "legacy.json"
-        old.write_text(json.dumps(legacy))
-        page.locator("#arena-import").set_input_files(old)
+        legacy_file = json_file(legacy, "legacy.json")
+        delayed_import(page, legacy_file)
         expect(page.locator("#comparison-status")).to_contain_text(f"0/{n} attempts match")
         page.locator(".result-button").first.click()
         expect(page.locator("#details-content")).to_contain_text("no decision context")
@@ -310,31 +396,23 @@ def check(url, chromium=None, output=None):
         expect(page.locator("#history-status")).to_contain_text("deleted")
         expect(page.locator("#arena-baseline")).to_have_value(str(baseline - 1))
         expect(page.locator("#arena-baseline-agent")).to_have_value("cautious")
-        large = Path(directory) / "large-evaluation.json"
-        large_run = json.loads(export.read_text())
-        large_run["results"] = large_run["results"][:1]
-        large_run["plan"]["attempts"] = large_run["plan"]["attempts"][:1]
+        large_run = first_attempts(original, 1, "Oversized")
         decision = next(d for d in large_run["results"][0]["decisions_trace"] if d.get("context_recorded"))
         decision["state"]["observations"] = "x" * (5 * 1024 * 1024)
-        large.write_text(json.dumps(large_run))
-        page.locator("#arena-import").set_input_files(large)
+        page.locator("#arena-import").set_input_files(json_file(large_run))
         expect(page.locator("#arena-status")).to_contain_text("Imported 1 attempts")
         expect(page.locator("#history-status")).to_contain_text("Saved on this browser")
         page.locator("#arena-mode").select_option("realtime")
         page.locator("#arena-run").click()
-        expect(page.locator("#arena-status")).to_contain_text(f"1/{n}")
+        expect(page.locator("#arena-status")).to_contain_text(re.compile(rf"1/{n} .*s into the drive"), timeout=30_000)
         page.locator("#arena-run").click()
         expect(page.locator("#arena-status")).to_contain_text("Stopped", timeout=10000)
         expect(page.locator("#arena-results")).to_contain_text("STOPPED")
         expect(page.locator("#arena-results .pass")).to_have_count(0)
-        guarded_and_open = json.loads(export.read_text())
+        guarded_and_open = {**original, "results": deepcopy(original["results"][:2])}
         guarded_and_open.pop("plan")
-        guarded, opened = guarded_and_open["results"][:2]
-        opened.update(track="open", flagged_choices=1, flagged_by_check={"red light": 1})
-        guarded_and_open["results"] = [guarded, opened]
-        tracks = Path(directory) / "mixed-tracks.json"
-        tracks.write_text(json.dumps(guarded_and_open))
-        page.locator("#arena-import").set_input_files(tracks)
+        guarded_and_open["results"][1].update(track="open", flagged_choices=1, flagged_by_check={"red light": 1})
+        page.locator("#arena-import").set_input_files(json_file(guarded_and_open, "mixed-tracks.json"))
         expect(page.locator("#arena-status")).to_contain_text("Imported 2 attempts")
         # Lab item: Show tracks explicitly when viewing a mixed imported run.
         expect(page.locator("#arena-results tr").first.locator("td").nth(5)).to_have_text("guarded")
@@ -344,9 +422,7 @@ def check(url, chromium=None, output=None):
         expect(page.locator("#arena-results tr").last.locator("td").nth(6)).to_have_text("1")
         # Lab item: Export the current Arena track selection in CSV.
         page.locator("#arena-filter-track").select_option("open")
-        with page.expect_download() as filtered_csv:
-            page.locator("#arena-csv").click()
-        csv = filtered_csv.value.path().read_text()
+        csv = click_download(page.locator("#arena-csv")).path().read_text()
         assert "Track,Flagged choices" in csv
         assert len(csv.splitlines()) == 2 and ",open,1," in csv, csv
         # Lab item: Clear the Arena filters together and resume keyboard search.
@@ -360,40 +436,44 @@ def check(url, chromium=None, output=None):
         if output:
             page.screenshot(path=str(Path(output) / "arena-mobile.png"), full_page=True)
         page.close()
-        check_saved_history(browser, url, [export, old_clock_path, old], n, errors)
+
+        @contextmanager
+        def history_page(setup=None, **options):
+            with closing(browser.new_context(**options)) as context:
+                context.add_init_script(OPEN_FOLDS)
+                if setup:
+                    context.add_init_script(setup)
+                yield arena_page(context, url, errors)
+
+        with history_page(COUNT_RUN_READS, viewport=viewport) as page:
+            check_saved_history(page, [export, old_clock_file, legacy_file], n)
+        one_drive = first_attempts(original, 2, "One drive")
+        two_drives = first_attempts(original, 4, "Two drives")
+        with history_page(viewport=viewport, has_touch=True) as page:
+            check_shared_history(page, url, one_drive, two_drives, errors)
         # history saved in localStorage before IndexedDB moves into IndexedDB, and the old key goes
-        moved = browser.new_context()
-        moved.add_init_script(OPEN_FOLDS)
-        moved.add_init_script(
+        seed_legacy = (
             "if (location.origin === new URL(%s).origin && !sessionStorage.getItem('seeded')) {"
             " sessionStorage.setItem('seeded', '1');"
             " localStorage.setItem('jev-fsd-evaluations-v2', JSON.stringify([%s])); }"
             % (json.dumps(url), json.dumps(legacy))
         )
-        page = moved.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url)
-        expect(page.locator("#arena-status")).to_contain_text("Ready")
-        expect(page.locator("#arena-history option")).to_have_count(2)
-        assert page.evaluate("localStorage.getItem('jev-fsd-evaluations-v2')") is None
-        page.reload()
-        expect(page.locator("#arena-status")).to_contain_text("Ready")
-        page.locator("#arena-history").select_option("0")
-        expect(page.locator("#arena-results tr")).to_have_count(n)
-        moved.close()
-        blocked = browser.new_context()
-        blocked.add_init_script(OPEN_FOLDS)
-        blocked.add_init_script(
-            "for (const name of ['localStorage', 'indexedDB']) Object.defineProperty(window, name, { get() { throw new Error('Storage blocked'); } });"
-        )
-        page = blocked.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url)
-        expect(page.locator("#arena-status")).to_contain_text("Ready")
-        page.locator("#arena-import").set_input_files(export)
-        expect(page.locator("#arena-status")).to_contain_text(f"Imported {n} attempts")
-        expect(page.locator("#history-status")).to_contain_text("Could not save locally")
-        expect(page.locator("#arena-export")).to_be_enabled()
+        with history_page(seed_legacy) as page:
+            expect(page.locator("#arena-history option")).to_have_count(2)
+            assert page.evaluate("localStorage.getItem('jev-fsd-evaluations-v2')") is None
+            page.reload()
+            expect(page.locator("#arena-status")).to_contain_text("Ready")
+            page.locator("#arena-history").select_option("0")
+            expect(page.locator("#arena-results tr")).to_have_count(n)
+        block_storage = """for (const name of ['localStorage', 'indexedDB'])
+          Object.defineProperty(window, name, { get() { throw new Error('Storage blocked'); } });"""
+        with history_page(block_storage) as page:
+            page.locator("#arena-import").set_input_files(export)
+            expect(page.locator("#arena-status")).to_contain_text(f"Imported {n} attempts")
+            expect(page.locator("#history-status")).to_contain_text("Could not save locally")
+            expect(page.locator("#arena-export")).to_be_enabled()
+            assert copy_view(page) is None
+            expect(page.locator("#arena-copy-status")).to_contain_text("no saved copy to link to")
         assert not errors, errors
         browser.close()
     print(

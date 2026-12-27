@@ -1,19 +1,6 @@
-// Photo mode's lens (static/js/render/photo-lens.js) and the lens and framing choices beside it
-// (ui/photo-mode.js): what is in focus stays still from every point of the glass and the rest moves by its
-// distance from there, the camera is put back exactly, and the picture always fits the room beside the controls.
-//   node --experimental-default-type=module scripts/test_photo_lens.mjs
-import { registerHooks } from "node:module";
-import assert from "./safe_assert.mjs";
+import assert, { near } from "./safe_assert.mjs";
+import "./three_test_hooks.mjs";
 
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(`examples/jsm/${specifier.slice(13)}`, vendor).href, context);
-    return next(specifier, context);
-  },
-});
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
 document.querySelector = () => null;
@@ -109,21 +96,27 @@ for (const [width, height] of [
   for (const guide of Object.keys(photo.CROPS))
     for (const frame of Object.keys(photo.PHOTO_FRAMES)) {
       const box = { x: 10, y: 4, width: width - 30, height: height * 0.6 };
-      const at = photo.framePicture(width, height, box, { guide, crop: true, frame, margin: 12 });
+      const options = { guide, crop: true, frame, margin: 12 };
+      const { x, y, k, area, edge, foot } = photo.framePicture(width, height, box, options);
       const name = `${guide}, ${frame}, ${width} × ${height}`;
+      const crop = photo.cropRect(width, height, guide);
+      near(x + k * crop.x, area.x, 1e-6, name);
+      near(y + k * crop.y, area.y, 1e-6, name);
+      near(x + k * (crop.x + crop.width), area.x + area.width, 1e-6, name);
+      near(y + k * (crop.y + crop.height), area.y + area.height, 1e-6, name);
       const outer = {
-        left: at.area.x - at.edge,
-        top: at.area.y - at.edge,
-        width: at.area.width + 2 * at.edge,
-        height: at.area.height + 2 * at.edge + at.foot,
+        left: area.x - edge,
+        top: area.y - edge,
+        width: area.width + 2 * edge,
+        height: area.height + 2 * edge + foot,
       };
       assert.ok(outer.left >= box.x + 11.99 && outer.top >= box.y + 11.99, name);
       assert.ok(outer.left + outer.width <= box.x + box.width - 11.99, name);
       assert.ok(outer.top + outer.height <= box.y + box.height - 11.99, name);
-      assert.ok(Math.abs(2 * outer.left + outer.width - 2 * box.x - box.width) < 1e-6, `${name}: centred`);
-      const saved = photo.outputSize(width, height, { guide, crop: true, frame });
+      near(outer.left + outer.width / 2, box.x + box.width / 2, 1e-6, name);
+      near(outer.top + outer.height / 2, box.y + box.height / 2, 1e-6, name);
+      const saved = photo.outputSize(width, height, options);
       assert.ok(Math.abs(outer.width / outer.height - saved.width / saved.height) < 0.01, `${name}: as it is saved`);
     }
 
-console.log("The lens keeps what is in focus still and puts the camera back; the picture fits beside the controls.");
 process.exit(0);

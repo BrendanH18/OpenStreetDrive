@@ -15,13 +15,12 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
-from helpers import ROOT
+from helpers import ROOT, temp_dir
 
 import server
-from jev import bundle
+from jev import bundle, preload
 from test_backend_hardening import _start_test_server
-from test_module_preload import write
+from test_module_preload import LINK, write
 
 NODE = shutil.which("node")
 needs_node = unittest.skipUnless(
@@ -29,18 +28,34 @@ needs_node = unittest.skipUnless(
 )
 
 
-def run_node(code: str, *args: str, cwd: Path = ROOT, env: dict | None = None) -> str:
-    done = subprocess.run(
-        [NODE or "node", "--experimental-default-type=module", "--input-type=module", "-e", code, *args],
-        cwd=cwd,
+def node_process(*args: str, site: Path | None = None, timeout: int = 180):
+    env = os.environ.copy()
+    if site is not None:
+        args = ("--import", "./scripts/bundled_modules.mjs", *args)
+        env["BUNDLED_SITE"] = str(site)
+    return subprocess.run(
+        [NODE or "node", "--experimental-default-type=module", *args],
+        cwd=ROOT,
         capture_output=True,
         text=True,
-        timeout=180,
-        env={**os.environ, **(env or {})},
+        timeout=timeout,
+        env=env,
     )
+
+
+def run_node(code: str, *args: str, site: Path | None = None) -> str:
+    done = node_process("--input-type=module", "-e", code, *args, site=site)
     if done.returncode:
         raise AssertionError(done.stderr[-3000:])
     return done.stdout
+
+
+def replace_same_size(path, content):
+    replacement = path.with_suffix(".tmp")
+    replacement.write_text(content, encoding="utf-8")
+    assert replacement.stat().st_size == path.stat().st_size
+    shutil.copystat(path, replacement)
+    replacement.replace(path)
 
 
 def vlq(text: str) -> list[int]:
@@ -144,19 +159,19 @@ class BundlerTests(unittest.TestCase):
     }
 
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name) / "static"
-        self.site = Path(temp.name) / "site"
+        temp = temp_dir(self)
+        self.root, self.site = temp / "static", temp / "site"
         write(self.root, self.FILES)
         self.bundler = bundle.Bundler(self.root, ("index.html",))
 
+    def write_site(self):
+        joined = self.bundler.current()
+        write(self.site, {name: data.decode() for name, data in joined.files().items()})
+        return joined, (self.site / joined.path).parent
+
     @needs_node
     def test_joined_modules_run_as_they_would_apart(self):
-        joined = self.bundler.current()
-        for name, data in joined.files().items():
-            write(self.site, {name: data.decode()})
-        shims = (self.site / joined.path).parent
+        joined, shims = self.write_site()
         out = json.loads(
             run_node(
                 "const base = process.argv[1];\n"
@@ -189,12 +204,14 @@ class BundlerTests(unittest.TestCase):
             "index.html": '<head></head><script type="module" src="/js/main.js"></script>',
             "js/main.js": (
                 'import "./order.js";\nimport { late, early } from "./cycle-a.js";\nimport * as lib from "./lib.js";\n'
+                'import { aliases } from "./cycle-b.js";\n'
                 'import { slashes } from "./slashes.js";\nimport { awaited } from "./awaits.js";\n'
                 'import { passed } from "./passes.js";\nimport { picked } from "./picks.js";\n'
                 "const failures = [];\n"
                 'for (let i = 0; i < 2; i++) await import("./fails.js").catch((error) => failures.push(error.message));\n'
                 'const name = "./lib.js";\nconst computed = await import(name), queried = await import("./lib.js?v=1");\n'
                 "export const out = { order: globalThis.order, late, early, slashes, awaited, failures, picked,\n"
+                "  aliases: aliases(),\n"
                 '  lib: Object.keys(passed), computed: computed.one, queried: queried.one, text: "import.meta.url",\n'
                 '  template: `import("./gone.js")`, one: lib.one };\n'
             ),
@@ -205,11 +222,13 @@ class BundlerTests(unittest.TestCase):
             # (two modules in a cycle: b reads a's constants and class while a is still running)
             "js/cycle-a.js": (
                 'import { read, Again } from "./cycle-b.js";\nexport const base = 20;\nexport class Kept { size = 2; }\n'
+                "export const x = 7;\n"
                 "const hidden = 5;\nexport { hidden as shown };\nexport default [1, 2, 3];\n"
                 "export const early = read();\nexport const late = new Again().base;\n"
             ),
             "js/cycle-b.js": (
-                'import list, { base, Kept, shown } from "./cycle-a.js";\nexport { base };\n'
+                'import list, { base, Kept, shown, x as a, x as b, x as v } from "./cycle-a.js";\nexport { base };\n'
+                "export const aliases = () => [a, b, v];\n"
                 "export const read = () => base + new Kept().size + shown + list.length;\n"
                 "export class Again { base = base; }\n"
             ),
@@ -237,16 +256,14 @@ class BundlerTests(unittest.TestCase):
             "js/signal.js": 'globalThis.signal("told");\n',
             "js/fails.js": '(globalThis.order ??= []).push("fails");\nthrow new Error("fixture");\n',
         }
-        with tempfile.TemporaryDirectory() as temp:
-            root, site = Path(temp) / "static", Path(temp) / "site"
-            write(root, files)
-            joined = bundle.Bundler(root, ("index.html",)).current()
-            write(site, {name: data.decode() for name, data in joined.files().items()})
-            write(site, {"js/lib.js": files["js/lib.js"]})  # (for the addresses that are not the bundle's)
-            show = "console.log(JSON.stringify((await import(process.argv[1])).out));"
-            apart = json.loads(run_node(show, (root / "js/main.js").as_uri()))
-            together = json.loads(run_node(show, ((site / joined.path).parent / "js/main.js").as_uri()))
+        write(self.root, files)
+        _, shims = self.write_site()
+        write(self.site, {"js/lib.js": files["js/lib.js"]})  # (for the addresses that are not the bundle's)
+        show = "console.log(JSON.stringify((await import(process.argv[1])).out));"
+        apart = json.loads(run_node(show, (self.root / "js/main.js").as_uri()))
+        together = json.loads(run_node(show, (shims / "js/main.js").as_uri()))
         self.assertEqual(apart["early"], 30)
+        self.assertEqual(apart["aliases"], [7, 7, 7])
         self.assertEqual(apart["failures"], ["fixture", "fixture"])
         self.assertEqual(together, apart)
 
@@ -281,11 +298,13 @@ class BundlerTests(unittest.TestCase):
     def test_an_edit_changes_the_address_and_the_old_one_still_answers(self):
         first = self.bundler.current()
         self.assertIs(self.bundler.current(), first)
-        write(self.root, {"vendor/lib.js": "export const PI = 3.14;\nexport function area() { return PI; }\n"})
+        replace_same_size(self.root / "vendor/lib.js", self.FILES["vendor/lib.js"].replace("PI = 3", "PI = 4"))
         second = self.bundler.current()
         self.assertNotEqual(first.path, second.path)
-        for joined in (first, second):
-            self.assertEqual(self.bundler.asset("/" + joined.path)[0], joined.code)
+        for joined, expected in ((first, b"PI = 3"), (second, b"PI = 4")):
+            code = self.bundler.asset("/" + joined.path)[0]
+            self.assertEqual(code, joined.code)
+            self.assertIn(expected, code)
         self.assertIsNone(self.bundler.asset("/b/0000000000000000/app.js"))
         self.assertIsNone(self.bundler.asset(f"/b/{second.hash}/js/loose.js"))
 
@@ -304,7 +323,7 @@ class BundlerTests(unittest.TestCase):
     def test_the_page_names_the_script_and_maps_the_modules_to_it(self):
         page = bundle.use_bundle(self.PAGE, self.bundler)
         joined = self.bundler.current()
-        imports = json.loads(re.search(r'<script type="importmap">(.*?)</script>', page)[1])["imports"]
+        _, imports = preload.page_modules(page)
         shims = f"/b/{joined.hash}"
         self.assertEqual(
             imports,
@@ -361,39 +380,30 @@ class AppBundleTests(unittest.TestCase):
 
     @needs_node
     def test_the_joined_modules_export_what_the_files_do(self):
-        # (modules that need a browser to run are left to the browser checks)
-        out = json.loads(
+        urls = [url for url in self.bundle.order if url.startswith(("/js/sim/", "/js/brain/", "/js/map/"))]
+        self.assertGreater(len(urls), 100)
+        errors = json.loads(
             run_node(
                 "const [site, files, urls] = [process.argv[1], process.argv[2], JSON.parse(process.argv[3])];\n"
                 "const kinds = (m) => Object.keys(m).sort().map((k) => k + ':' + typeof m[k]).join();\n"
-                "const wrong = [], ran = [];\n"
+                "const errors = [];\n"
                 "for (const url of urls) {\n"
-                "  let file; try { file = await import(files + url); } catch { continue; }\n"
-                "  ran.push(url);\n"
-                "  if (kinds(file) !== kinds(await import(site + url))) wrong.push(url);\n"
+                "  try {\n"
+                "    const file = kinds(await import(files + url)), joined = kinds(await import(site + url));\n"
+                "    if (file !== joined) errors.push(url + ': exports differ');\n"
+                "  } catch (error) { errors.push(url + ': ' + error); }\n"
                 "}\n"
-                "console.log(JSON.stringify({ wrong, ran: ran.length })); process.exit(0);\n",
+                "process.stdout.write(JSON.stringify(errors), () => process.exit(0));\n",
                 (self.site / self.bundle.path).parent.as_uri(),
                 (ROOT / "static").as_uri(),
-                json.dumps(
-                    [url for url in self.bundle.order if url.startswith(("/js/sim/", "/js/brain/", "/js/map/"))]
-                ),
+                json.dumps(urls),
             )
         )
-        self.assertEqual(out["wrong"], [])
-        self.assertGreater(out["ran"], 100)
+        self.assertFalse(errors, "\n".join(errors))
 
     @needs_node
     def test_a_recorded_drive_replays_on_the_joined_modules(self):
-        done = subprocess.run(
-            [NODE or "node", "--experimental-default-type=module", "--import", "./scripts/bundled_modules.mjs"]
-            + ["scripts/test_replay.mjs"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            env={**os.environ, "BUNDLED_SITE": str(self.site)},
-        )
+        done = node_process("scripts/test_replay.mjs", site=self.site, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
 
 
@@ -409,11 +419,15 @@ class ServedBundleTests(unittest.TestCase):
 
     def test_the_app_pages_load_one_script_that_a_browser_keeps(self):
         browser = {"Accept_Encoding": "gzip", "Sec_Fetch_Dest": "script"}
+        script = "/" + server._app_bundler().current().path
+        self.assertRegex(script, r"^/b/[0-9a-f]{16}/app\.js$")
         for path in ("/", "/arena", "/bench", "/results"):
             response, page = self.get(path)
-            script = re.search(rb'rel="modulepreload" href="(/b/[0-9a-f]{16}/app\.js)"', page)[1].decode()
             self.assertEqual((response.status, response.getheader("Cache-Control")), (200, "no-store"))
+            preloads = [url for url in LINK.findall(page.decode()) if url.partition("?")[0].endswith("/app.js")]
+            self.assertEqual(preloads, [script], path)
         response, plain = self.get(script)
+        self.assertEqual(response.status, 200)
         self.assertEqual(response.getheader("Cache-Control"), "private, max-age=31536000, immutable")
         self.assertIsNone(response.getheader("Content-Encoding"))
         response, packed = self.get(script, **browser)
@@ -430,26 +444,33 @@ class ServedBundleTests(unittest.TestCase):
         self.assertIn(b'from "./../app.js"', data)
         self.assertEqual(self.get(script.replace("app.js", "js/nothing.js"))[0].status, 404)
 
+    def serve_fixture(self):
+        root = temp_dir(self)
+        page = BundlerTests.PAGE.replace("</head>", '<link rel="stylesheet" href="/css/app.css"></head>')
+        write(root, {**BundlerTests.FILES, "index.html": page, "css/app.css": "a{color:red}"})
+        self.enterContext(patch.multiple(server, STATIC=root, _bundler=bundle.Bundler(root, ("index.html",))))
+        return root
+
     def test_a_module_saved_after_the_page_loaded_is_found(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp) / "static"
-            write(root, {**BundlerTests.FILES, "js/agents/mine.js": "export default {};\n"})
-            fresh = bundle.Bundler(root, ("index.html",))
-            folder = f"/b/{fresh.current().hash}"
-            with patch.object(server, "_app_bundler", return_value=fresh):
-                # (the page's import map sends /js/ to the bundle's folder; a redirect is not mapped again)
-                for address, target in (
-                    ("/js/agents/mine.js", "/js/agents/mine.js"),
-                    ("/js/agents/mine.js?v=2", "/js/agents/mine.js?v=2"),
-                    ("/js/main.js?v=2", "/js/main.js?v=2"),  # (in the bundle, but asked for as another copy)
-                    ("//js/agents/mine.js", "/js/agents/mine.js"),
-                ):
-                    response, _ = self.get(folder + address)
-                    self.assertEqual((response.status, response.getheader("Location")), (307, target))
-                    self.assertEqual(response.getheader("Cache-Control"), "no-store")
-                for address in ("//example.com/x.js", "/js/agents/../../../server.js", "/index.html", "/js/gone.js"):
-                    self.assertEqual(self.get(folder + address)[0].status, 404, address)
-                self.assertEqual(self.get("/b/0000000000000000/js/agents/mine.js")[0].status, 404)
+        root = self.serve_fixture()
+        _, imports = preload.page_modules(self.get("/")[1].decode())
+        self.assertRegex(imports["/js/"], r"^/b/[0-9a-f]{16}/js/$")
+        self.assertNotIn("/js/agents/mine.js", imports)
+        folder = imports["/js/"].removesuffix("/js/")
+        write(root, {"js/agents/mine.js": "export default {};\n"})
+        for address, target in (
+            ("/js/agents/mine.js", "/js/agents/mine.js"),
+            ("/js/agents/mine.js?v=2", "/js/agents/mine.js?v=2"),
+            ("/js/main.js?v=2", "/js/main.js?v=2"),  # (in the bundle, but asked for as another copy)
+            ("//js/agents/mine.js", "/js/agents/mine.js"),
+        ):
+            response, _ = self.get(folder + address)
+            self.assertEqual((response.status, response.getheader("Location")), (307, target))
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+        self.assertEqual(self.get("/js/agents/mine.js")[1], b"export default {};\n")
+        for address in ("//example.com/x.js", "/js/agents/../../../server.js", "/index.html", "/js/gone.js"):
+            self.assertEqual(self.get(folder + address)[0].status, 404, address)
+        self.assertEqual(self.get("/b/0000000000000000/js/agents/mine.js")[0].status, 404)
 
     def test_the_page_is_compressed_and_its_stylesheets_are_kept(self):
         response, packed = self.get("/", Accept_Encoding="gzip", Sec_Fetch_Dest="document")
@@ -460,9 +481,24 @@ class ServedBundleTests(unittest.TestCase):
         response, data = self.get(sheets[0])
         self.assertEqual(data, (ROOT / "static" / "css" / "app.css").read_bytes())
         self.assertIn("immutable", response.getheader("Cache-Control"))
-        # (an address from before an edit gets the file as it is, to be checked again next time)
-        response, data = self.get("/css/app.css?v=old")
+
+    def test_replacing_a_stylesheet_invalidates_its_old_url_even_with_the_same_size_and_mtime(self):
+        root = self.serve_fixture()
+
+        def sheet_url():
+            return re.search(rb'href="(/css/app\.css\?v=[^"]+)"', self.get("/")[1])[1].decode()
+
+        old = sheet_url()
+        self.assertEqual(self.get(old)[1], b"a{color:red}")
+        replace_same_size(root / "css/app.css", "a{color:tan}")
+        new = sheet_url()
+        self.assertNotEqual(new, old)
+        response, data = self.get(new)
+        self.assertEqual(data, b"a{color:tan}")
+        self.assertIn("immutable", response.getheader("Cache-Control"))
+        response, data = self.get(old)
         self.assertEqual((response.status, response.getheader("Cache-Control")), (200, "private, no-cache"))
+        self.assertEqual(data, b"a{color:tan}")
 
     def test_a_page_falls_back_to_plain_modules(self):
         with (

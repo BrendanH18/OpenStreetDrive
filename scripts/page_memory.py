@@ -25,10 +25,7 @@ import argparse
 import contextlib
 import json
 import statistics
-import subprocess
 import sys
-import tempfile
-import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -38,8 +35,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from frame_costs import SETUP, STEP
 from frame_spikes import RETARGET
-from screen_shots import ROOT, serve
-from startup_times import FLAGS, TIMEOUT_MS, WATCH, version
+from render_profile import finite_limit
+from screen_shots import positive_int
+from startup_times import FLAGS, TIMEOUT_MS, WATCH, selected_versions, version, version_servers
 
 FPS = 20
 MB = 1e6
@@ -60,19 +58,29 @@ SPY = """(() => {
   };
   const seen = (window.__memory = { peak: 0, canvases: [] });
   setInterval(() => { seen.peak = Math.max(seen.peak, performance.memory.usedJSHeapSize); }, 10);
-  const { createElement } = Document.prototype;
-  Document.prototype.createElement = function (...args) {
-    const element = createElement.apply(this, args);
-    if (element instanceof HTMLCanvasElement) seen.canvases.push(new WeakRef(element));
-    return element;
-  };
+  for (const name of ['createElement', 'createElementNS']) {
+    const create = Document.prototype[name];
+    Document.prototype[name] = function (...args) {
+      const element = create.apply(this, args);
+      if (element instanceof HTMLCanvasElement) seen.canvases.push(new WeakRef(element));
+      return element;
+    };
+  }
   window.OffscreenCanvas = class extends OffscreenCanvas {
     constructor(...args) { super(...args); seen.canvases.push(new WeakRef(this)); }
   };
 })()"""
 
-CANVASES = """() => window.__memory.canvases.map((ref) => ref.deref()).filter(Boolean)
-  .reduce((bytes, { width, height }) => bytes + width * height * 4, 0)"""
+CANVASES = """() => {
+  const canvases = new Set(document.querySelectorAll('canvas'));
+  for (const ref of window.__memory.canvases) {
+    const canvas = ref.deref();
+    if (canvas) canvases.add(canvas);
+  }
+  let bytes = 0;
+  for (const { width, height } of canvases) bytes += width * height * 4;
+  return bytes;
+}"""
 
 # Until the roofs' snow is made, unless a version leaves it until it snows.
 FINISHED = """() => {
@@ -131,7 +139,7 @@ class Visit:
         turn = 0
         self.page.evaluate(RETARGET, turn)
         for _ in range(seconds):
-            result = self.page.evaluate(STEP, [FPS, FPS, False])
+            result = self.page.evaluate(STEP, [FPS, FPS])
             if self.errors or result["error"] or result["paused"]:
                 raise RuntimeError(f"stopped at {result['t']:.2f} s: {self.errors or result}")
             if result["remaining"] is None or result["remaining"] < 250:
@@ -205,49 +213,41 @@ def main():
     parser.add_argument("--case", type=parse_case, action="append", required=True)
     parser.add_argument("--drive", type=int, default=60, help="seconds driven")
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--jobs", type=int, default=2, help="browsers at the same time (this measures no times)")
+    parser.add_argument(
+        "--jobs", type=positive_int, default=2, help="browsers at the same time (this measures no times)"
+    )
     parser.add_argument("--snapshots", action="store_true", help="save heap snapshots")
-    parser.add_argument("--fail-above", type=float, metavar="MB", help="the most the last version may hold, driven")
+    parser.add_argument(
+        "--fail-above", type=finite_limit, metavar="MB", help="the most the last version may hold, driven"
+    )
     parser.add_argument("--out", type=Path, default=Path(".shots/memory"))
     options = parser.parse_args()
-    versions = options.version or [("now", ".")]
+    if options.runs < 1:
+        parser.error("--runs must be positive")
+    if options.drive < 0:
+        parser.error("--drive cannot be negative")
+    versions = selected_versions(parser, options)
     options.out.mkdir(parents=True, exist_ok=True)
-    servers, urls, over = [], {}, []
-    with tempfile.TemporaryDirectory() as temporary:
-        try:
-            for label, ref in versions:
-                tree = ROOT
-                if ref != ".":
-                    tree = Path(temporary) / label
-                    subprocess.run(["git", "worktree", "add", "--detach", "-f", str(tree), ref], cwd=ROOT, check=True)
-                process, urls[label] = serve(tree)
-                servers.append(process)
-            time.sleep(4)  # (each server joins its modules as it starts)
-            jobs = []
-            for name, query in options.case:
-                for run in range(options.runs):
-                    for label in urls:
-                        last = options.snapshots and run == options.runs - 1
-                        stem = options.out / f"{name.replace(':', '-')}-{label}"
-                        jobs.append((name, label, (urls[label], query, options.drive, stem if last else None)))
-            results = defaultdict(lambda: defaultdict(list))
-            with ThreadPoolExecutor(options.jobs) as pool:
-                for (name, label, _), numbers in zip(jobs, pool.map(visit, [job[2] for job in jobs]), strict=True):
-                    results[name][label].append(numbers)
-            for name, seen in results.items():
-                print(table(name, seen, list(urls)), flush=True)
-                held = statistics.median(run["driven: held"] for run in seen[list(urls)[-1]])
-                if options.fail_above and held > options.fail_above:
-                    over.append(f"{name}: {held:.1f} MB held after the drive, over {options.fail_above:g}")
-            (options.out / "memory.json").write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
-        finally:
-            for process in servers:
-                process.terminate()
-            for label, ref in versions:
-                if ref != ".":
-                    subprocess.run(
-                        ["git", "worktree", "remove", "--force", str(Path(temporary) / label)], cwd=ROOT, check=False
-                    )
+    over = []
+    with version_servers(versions) as (urls, _):
+        jobs = []
+        for name, query in options.case:
+            for run in range(options.runs):
+                for label in urls:
+                    last = options.snapshots and run == options.runs - 1
+                    stem = options.out / f"{name.replace(':', '-')}-{label}"
+                    jobs.append((name, label, (urls[label], query, options.drive, stem if last else None)))
+        results = defaultdict(lambda: defaultdict(list))
+        with ThreadPoolExecutor(options.jobs) as pool:
+            for (name, label, _), numbers in zip(jobs, pool.map(visit, [job[2] for job in jobs]), strict=True):
+                results[name][label].append(numbers)
+        labels = list(urls)
+        for name, seen in results.items():
+            print(table(name, seen, labels), flush=True)
+            held = statistics.median(run["driven: held"] for run in seen[labels[-1]])
+            if options.fail_above is not None and held > options.fail_above:
+                over.append(f"{name}: {held:.1f} MB held after the drive, over {options.fail_above:g}")
+        (options.out / "memory.json").write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
     print("\n".join(over), end="\n" if over else "")
     return 1 if over else 0
 

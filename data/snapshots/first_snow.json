@@ -7,7 +7,7 @@
       "speed": 5.9,
       "limit": 13.9,
       "speed_vs_limit": "under",
-      "target_speed": 5.3,
+      "target_speed": 5.2,
       "target_reason": "snow, limited visibility, upcoming turn, pedestrian crossing",
       "speed_vs_target": "above target"
     },
@@ -20,11 +20,11 @@
     },
     "nav": {
       "next_turn": "right",
-      "turn_in_m": 144.1,
-      "remaining_m": 956.6,
+      "turn_in_m": 143.8,
+      "remaining_m": 956.3,
       "destination": {
         "right": 195.8,
-        "ahead": 521.8
+        "ahead": 521.4
       },
       "on_route": true,
       "turn_street": "Metcalfe Street"
@@ -41,7 +41,7 @@
       "count": 2,
       "car_lane": "left",
       "route_lane": "right",
-      "return_within_m": 138.3,
+      "return_within_m": 138,
       "right": {
         "gap_ok": true
       }
@@ -52,7 +52,7 @@
       "wait_until": "everyone reaches the far curb across the whole roadway"
     },
     "pedestrian": {
-      "crossing_m": 18,
+      "crossing_m": 17.6,
       "distance": "close",
       "in_path": true,
       "yield": true
@@ -62,14 +62,14 @@
         "id": "stop_for_pedestrian",
         "steer": "hold lane",
         "speed": "stop before the crosswalk",
-        "end_speed": 2.9,
+        "end_speed": 2.8,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 1.1,
         "max_lateral_accel": 0.1,
-        "progress_m": 13.3,
+        "progress_m": 13.2,
         "lane": "centered",
-        "outcome": "clear, stops 4.6 m before the crosswalk"
+        "outcome": "clear, planned stop in 15.6 m, ends 4.5 m short of the crosswalk at 2.8 m/s"
       },
       {
         "id": "keep_lane_limit",
@@ -80,7 +80,7 @@
         "max_accel": 0,
         "max_decel": 0.9,
         "max_lateral_accel": 0.7,
-        "progress_m": 16,
+        "progress_m": 15.9,
         "lane": "centered",
         "outcome": "clear"
       },
@@ -93,7 +93,7 @@
         "max_accel": 0,
         "max_decel": 0.9,
         "max_lateral_accel": 0.7,
-        "progress_m": 16,
+        "progress_m": 15.9,
         "lane": "centered",
         "outcome": "clear"
       },
@@ -106,33 +106,33 @@
         "max_accel": 0,
         "max_decel": 0.9,
         "max_lateral_accel": 0.7,
-        "progress_m": 16,
+        "progress_m": 15.9,
         "lane": "centered",
         "outcome": "clear"
       },
       {
         "id": "keep_lane_target",
         "steer": "hold lane",
-        "speed": "slow to 5.3",
+        "speed": "slow to 5.2",
         "end_speed": 4.4,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 0.9,
-        "max_lateral_accel": 0.6,
-        "progress_m": 15.6,
+        "max_lateral_accel": 0.7,
+        "progress_m": 15.4,
         "lane": "centered",
         "outcome": "clear"
       },
       {
         "id": "keep_lane_cautious",
         "steer": "hold lane",
-        "speed": "slow to 4.0",
-        "end_speed": 4,
+        "speed": "slow to 3.9",
+        "end_speed": 3.9,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 2.2,
         "max_lateral_accel": 0.1,
-        "progress_m": 13.1,
+        "progress_m": 12.8,
         "lane": "centered",
         "outcome": "clear"
       },
@@ -158,7 +158,7 @@
         "max_accel": 0,
         "max_decel": 2.5,
         "max_lateral_accel": 0,
-        "progress_m": 7.6,
+        "progress_m": 7.5,
         "lane": "centered",
         "outcome": "clear"
       },
@@ -169,22 +169,22 @@
         "end_speed": 4.4,
         "vs_target": "below target",
         "max_accel": 0,
-        "max_decel": 0.9,
+        "max_decel": 0.8,
         "max_lateral_accel": 1.8,
-        "progress_m": 15.6,
+        "progress_m": 15.4,
         "lane": "centered",
         "outcome": "clear, moves into the right lane"
       },
       {
         "id": "change_right_slow",
         "steer": "change to the right lane for the turn ahead",
-        "speed": "slow to 5.3",
+        "speed": "slow to 5.2",
         "end_speed": 4.4,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 1,
         "max_lateral_accel": 1.7,
-        "progress_m": 15.3,
+        "progress_m": 15.1,
         "lane": "centered",
         "outcome": "clear, moves into the right lane"
       },
@@ -192,25 +192,25 @@
         "id": "left_0.5_hold",
         "steer": "shift 0.5 m left",
         "speed": "keep 5.9",
-        "end_speed": 4.4,
+        "end_speed": 4.3,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 0.9,
         "max_lateral_accel": 1.6,
-        "progress_m": 16,
+        "progress_m": 15.9,
         "lane": "slightly left",
         "outcome": "clear"
       },
       {
         "id": "left_0.5_target",
         "steer": "shift 0.5 m left",
-        "speed": "slow to 5.3",
+        "speed": "slow to 5.2",
         "end_speed": 4.4,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 1,
         "max_lateral_accel": 1.5,
-        "progress_m": 15.6,
+        "progress_m": 15.4,
         "lane": "slightly left",
         "outcome": "clear"
       },
@@ -218,25 +218,25 @@
         "id": "right_0.5_hold",
         "steer": "shift 0.5 m right",
         "speed": "keep 5.9",
-        "end_speed": 4.4,
+        "end_speed": 4.3,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 0.9,
         "max_lateral_accel": 1.6,
-        "progress_m": 16,
+        "progress_m": 15.8,
         "lane": "slightly right",
         "outcome": "clear"
       },
       {
         "id": "right_0.5_target",
         "steer": "shift 0.5 m right",
-        "speed": "slow to 5.3",
+        "speed": "slow to 5.2",
         "end_speed": 4.4,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 1,
         "max_lateral_accel": 1.5,
-        "progress_m": 15.6,
+        "progress_m": 15.4,
         "lane": "slightly right",
         "outcome": "clear"
       },
@@ -244,12 +244,12 @@
         "id": "hard_brake",
         "steer": "hold lane",
         "speed": "brake hard",
-        "end_speed": 0.2,
+        "end_speed": 0.1,
         "vs_target": "below target",
         "max_accel": 0,
         "max_decel": 2,
         "max_lateral_accel": 0,
-        "progress_m": 9.5,
+        "progress_m": 9.4,
         "lane": "centered",
         "outcome": "clear"
       }
@@ -258,7 +258,7 @@
   "questions": {
     "motion": {
       "type": "choice",
-      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. An Ontario pedestrian crossover (PXO), with amber warning beacons rather than a traffic signal, is 18 m ahead. Stop 2 m short of its centre (stop_for_pedestrian), and stay stopped until EVERY pedestrian has crossed the WHOLE roadway and reached the far curb, even after your lane clears. The beacons alone do not decide when to go. Conditions: snow, packed snow on the road. Grip is reduced, so `car.target_speed` sits below the limit and braking needs more room. Objects beyond 40 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. The car is in the left lane, and its route moves to the right lane ahead for the right turn onto Metcalfe Street. Choose a `change_right_*` candidate to move into it when one is offered; the car must be in that lane within 138 m. Decide whether the car should keep moving or hold still right now.",
+      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. An Ontario pedestrian crossover (PXO), with amber warning beacons rather than a traffic signal, is 18 m ahead. Stop 2 m short of its centre (stop_for_pedestrian), and stay stopped until EVERY pedestrian has crossed the WHOLE roadway and reached the far curb, even after your lane clears. The beacons alone do not decide when to go. Conditions: snow, packed snow on the road. Grip is reduced, so `car.target_speed` sits below the limit and braking needs more room. Objects beyond 40 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. The car is in the left lane, and its route moves to the right lane ahead for the right turn onto Metcalfe Street. Complete any required stop or yield first. Then choose a `change_right_*` candidate to move into it when one is offered; the car must be in that lane within 138 m. Decide whether the car should keep moving or hold still right now.",
       "criteria": {
         "drive": "Keep moving: cruising, slowing down, or rolling up to a stop line that is not reached yet all count as driving. Use this while safely approaching a line, obstacle, crossing pedestrian (including mid-block), or destination still ahead; slow or brake as needed.",
         "stop": "Hold completely still right now. Correct only when the car is already at the line (`intersection.distance` is \"at\") with a red or unseen signal, a stop not yet completed, or a roundabout yield line with `ring_traffic` true, when a pedestrian is crossing right in front (`pedestrian.distance` is \"at\"), when the path directly ahead is blocked, or when the car has reached the destination."
@@ -266,23 +266,23 @@
     },
     "vector": {
       "type": "choice",
-      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. An Ontario pedestrian crossover (PXO), with amber warning beacons rather than a traffic signal, is 18 m ahead. Stop 2 m short of its centre (stop_for_pedestrian), and stay stopped until EVERY pedestrian has crossed the WHOLE roadway and reached the far curb, even after your lane clears. The beacons alone do not decide when to go. Conditions: snow, packed snow on the road. Grip is reduced, so `car.target_speed` sits below the limit and braking needs more room. Objects beyond 40 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. The car is in the left lane, and its route moves to the right lane ahead for the right turn onto Metcalfe Street. Choose a `change_right_*` candidate to move into it when one is offered; the car must be in that lane within 138 m. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
+      "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. An Ontario pedestrian crossover (PXO), with amber warning beacons rather than a traffic signal, is 18 m ahead. Stop 2 m short of its centre (stop_for_pedestrian), and stay stopped until EVERY pedestrian has crossed the WHOLE roadway and reached the far curb, even after your lane clears. The beacons alone do not decide when to go. Conditions: snow, packed snow on the road. Grip is reduced, so `car.target_speed` sits below the limit and braking needs more room. Objects beyond 40 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. The car is in the left lane, and its route moves to the right lane ahead for the right turn onto Metcalfe Street. Complete any required stop or yield first. Then choose a `change_right_*` candidate to move into it when one is offered; the car must be in that lane within 138 m. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "stop_for_pedestrian": "hold lane, stop before the crosswalk, +13.3 m, clear, stops 4.6 m before the crosswalk",
-        "keep_lane_limit": "hold lane, limit 13.9, +16 m, clear",
-        "keep_lane_faster": "hold lane, speed up to 7.9, +16 m, clear",
-        "keep_lane_hold": "hold lane, keep 5.9, +16 m, clear",
-        "keep_lane_target": "hold lane, slow to 5.3, +15.6 m, clear",
-        "keep_lane_cautious": "hold lane, slow to 4.0, +13.1 m, clear",
+        "stop_for_pedestrian": "hold lane, stop before the crosswalk, +13.2 m, clear, planned stop in 15.6 m, ends 4.5 m short of the crosswalk at 2.8 m/s",
+        "keep_lane_limit": "hold lane, limit 13.9, +15.9 m, clear",
+        "keep_lane_faster": "hold lane, speed up to 7.9, +15.9 m, clear",
+        "keep_lane_hold": "hold lane, keep 5.9, +15.9 m, clear",
+        "keep_lane_target": "hold lane, slow to 5.2, +15.4 m, clear",
+        "keep_lane_cautious": "hold lane, slow to 3.9, +12.8 m, clear",
         "keep_lane_slow": "hold lane, slow to 2.9, +10.8 m, clear",
-        "keep_lane_stop": "hold lane, stop, +7.6 m, clear",
-        "change_right_hold": "change to the right lane for the turn ahead, keep 5.9, +15.6 m, clear, moves into the right lane",
-        "change_right_slow": "change to the right lane for the turn ahead, slow to 5.3, +15.3 m, clear, moves into the right lane",
-        "left_0.5_hold": "shift 0.5 m left, keep 5.9, +16 m, clear",
-        "left_0.5_target": "shift 0.5 m left, slow to 5.3, +15.6 m, clear",
-        "right_0.5_hold": "shift 0.5 m right, keep 5.9, +16 m, clear",
-        "right_0.5_target": "shift 0.5 m right, slow to 5.3, +15.6 m, clear",
-        "hard_brake": "hold lane, brake hard, +9.5 m, clear"
+        "keep_lane_stop": "hold lane, stop, +7.5 m, clear",
+        "change_right_hold": "change to the right lane for the turn ahead, keep 5.9, +15.4 m, clear, moves into the right lane",
+        "change_right_slow": "change to the right lane for the turn ahead, slow to 5.2, +15.1 m, clear, moves into the right lane",
+        "left_0.5_hold": "shift 0.5 m left, keep 5.9, +15.9 m, clear",
+        "left_0.5_target": "shift 0.5 m left, slow to 5.2, +15.4 m, clear",
+        "right_0.5_hold": "shift 0.5 m right, keep 5.9, +15.8 m, clear",
+        "right_0.5_target": "shift 0.5 m right, slow to 5.2, +15.4 m, clear",
+        "hard_brake": "hold lane, brake hard, +9.4 m, clear"
       }
     }
   },

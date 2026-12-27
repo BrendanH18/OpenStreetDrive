@@ -9,10 +9,25 @@
 //   s.files["static/js/sim/features/fallen-branches.js"]   // the record's source
 //   s.registration, s.checklist
 
-import { FEATURES, recordProblem, registryProblem } from "./features/index.js";
+import * as registry from "./features/index.js";
 
 const kebab = (key) => key.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 const text = (value) => typeof value === "string" && value.trim().length > 0;
+
+// Module binding restrictions and the registry's private names (its public names come from the namespace).
+const RESERVED_BINDINGS = new Set(
+  `arguments await break case catch class const continue debugger default delete do else enum eval export extends
+   false finally for function if implements import in instanceof interface let new null package private protected
+   public return static super switch this throw true try typeof var void while with yield undefined
+   featureRecordProblem featureRegistryProblem hookEntries slotOf setSignalPhaseResolver fillHookLists
+   runners cyclistPassing problem freezeDeclarations fillHooks noSlot nearest editDistance`.split(/\s+/),
+);
+
+// Infrastructure and records whose filenames differ from their option names.
+const OCCUPIED_FILES = new Set(
+  `index hook-lists amber black-ice collection-truck crossing-guard cyclist-pass destination-parking double-parked
+   following hidden-hazards lane-closure red-light-runner snow-plow traffic-calming turn-restrictions`.split(/\s+/),
+);
 
 // The record a scaffold describes, as an object: what the generated source evaluates to.
 function scaffoldRecord({ key, metric, failure, label }) {
@@ -42,7 +57,14 @@ export function scaffoldProblem(spec) {
     if (!text(spec[field])) return `a scaffold needs a ${field}`;
   if (!/^[a-z][A-Za-z0-9]*$/.test(spec.key)) return "key must be a camelCase option name, such as fallenBranches";
   const record = scaffoldRecord({ ...spec, label: spec.label ?? spec.title });
-  return recordProblem(record) ?? registryProblem([...FEATURES, record]) ?? null;
+  const problem = registry.registryProblem([...registry.FEATURES, record]);
+  if (problem) return problem;
+  const file = kebab(spec.key);
+  if (OCCUPIED_FILES.has(file) || registry.FEATURES.some((f) => kebab(f.key) === file))
+    return `static/js/sim/features/${file}.js is already in use`;
+  if (RESERVED_BINDINGS.has(spec.key) || Object.hasOwn(registry, spec.key))
+    return `"${spec.key}" is reserved as a module binding in the registry`;
+  return null;
 }
 
 // The files, the registration line and the checklist for a new feature. Throws when the names cannot
@@ -54,7 +76,8 @@ export function featureScaffold(spec) {
   const label = spec.label ?? title;
   const file = kebab(key);
   const q = JSON.stringify;
-  const source = `// ${title} as a feature record (sim/features/index.js, docs/feature-interface.md).
+  const heading = title.replace(/[\r\n\u2028\u2029]+/g, " ");
+  const source = `// ${heading} as a feature record (sim/features/index.js, docs/feature-interface.md).
 // Off means untouched: with the option off, place nothing, step nothing and draw no random number.
 
 export default {
@@ -94,7 +117,7 @@ export default {
       `Decide the situation with one shared test, used by sensing, candidates, Rules, the wording, traffic and the audit.`,
       `Add its challenge: static/js/lab/challenges/<id>.js, imported in static/js/lab/challenges.js (apply the roadmap's admission rule).`,
       `Add its check: scripts/test_${file.replaceAll("-", "_")}.mjs, with the feature off leaving a seeded drive unchanged.`,
-      `Add its row to the feature table in AGENTS.md and a page under docs/reference/.`,
+      `Add its row to docs/reference/opt-in-features.md, a page under docs/reference/ and any agent rules to AGENTS.md.`,
       `If it draws anything, point the record's \`view\` at its own module under static/js/render/.`,
       `Compare the bare and city suites, every challenge and both road tests before and after (they must match with the feature off).`,
     ],

@@ -24,8 +24,6 @@
 
 .a11y-heading { margin: 0; font-weight: inherit; }
 
-.settings :is(input, select, button, summary):focus { scroll-margin-block-end: 76px; }
-
 /* Use a dark inner ring on the road view so focus is readable on sky, snow and asphalt. */
 #view:focus-visible { box-shadow: inset 0 0 0 6px var(--bg); }
 .hud .llm-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -45,7 +43,7 @@
 }
 
 /* Settings > Controls (ui/key-bindings.js): each action with the keys that do it. */
-.binding-rows { display: grid; gap: 4px; }
+.binding-rows, .pad-button-rows { display: grid; gap: 4px; }
 .binding-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; gap: 6px; align-items: center; }
 .binding-action { min-width: 0; font-size: 13px; }
 .binding-key { min-height: 34px; padding-inline: 6px; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: center; }
@@ -55,7 +53,7 @@
   body.ui-scaled .binding-row { grid-template-columns: 1fr 1fr; padding-block: 4px; }
   body.ui-scaled .binding-action { grid-column: 1 / -1; }
 }
-.binding-footer { display: flex; justify-content: flex-end; margin-top: 12px; }
+.binding-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 12px; }
 .binding-status { min-height: 1.3em; margin: 0; font-size: 12px; }
 .binding-status:empty { display: none; }
 
@@ -74,22 +72,16 @@
   .photo-grid { forced-color-adjust: none; }
 }
 
-/* Reduced motion: the collision flash becomes a brief, faint vignette instead of a red flash. */
-@media (prefers-reduced-motion: reduce) {
-  .flash { background: radial-gradient(circle, transparent 55%, rgba(255, 60, 60, 0.18)); }
-}
-
 /* Sound captions (ui/captions.js): a strip above the HUD's bottom edge and any touch controls. */
 .sound-captions {
   position: fixed; z-index: var(--z-help); left: 50%; transform: translateX(-50%);
   bottom: calc(var(--gap) + var(--touch-h, 0px) + 72px); max-width: min(560px, calc(100vw - 32px));
-  display: grid; gap: 4px; justify-items: center; pointer-events: none;
+  display: grid; gap: 4px; justify-items: center; pointer-events: none; font-size: 14px;
 }
 .sound-caption {
   margin: 0; padding: 4px 12px; border-radius: var(--radius-sm); background: rgba(0, 0, 0, 0.78); color: #fff;
-  font-size: 14px; font-weight: 600; letter-spacing: 0.02em; text-align: center; overflow-wrap: anywhere;
+  font-weight: 600; letter-spacing: 0.02em; text-align: center; overflow-wrap: anywhere;
 }
-body.photo-mode .sound-captions { display: none; }
 
 /* Text size (Accessibility): the panels, settings, help, captions and photo controls grow together. What
    lies over the road stops at half as large again, so there is still a road to see. */
@@ -133,6 +125,16 @@ body.high-contrast {
   --border: rgba(255, 255, 255, 0.28);
   --accent-line: rgba(76, 194, 255, 0.8);
 }
+:root[data-hud-theme="light"] body.high-contrast {
+  --muted: #2f3d50;
+  --faint: #37475e;
+  --text-soft: var(--text);
+  --lab-text: var(--text);
+  --lab-dim: var(--muted);
+  --border: rgba(16, 32, 56, 0.38);
+  --border-strong: var(--muted);
+  --accent-line: var(--accent);
+}
 body.high-contrast .binding-key.empty { color: var(--text); }
 body.high-contrast :is(button, a, input, select, summary, [tabindex]):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 body.high-contrast .badge { background: var(--panel-solid); }
@@ -161,14 +163,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
 body.reduce-motion .flash { background: radial-gradient(circle, transparent 55%, rgba(255, 60, 60, 0.18)); }
 
 /* Gamepad buttons, wheel and test-controls rows (ui/controls-settings.js, ui/input-monitor.js). */
-.pad-button-rows { display: grid; gap: 4px; }
 .pad-button-row { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr); }
-.binding-footer { gap: 6px; flex-wrap: wrap; }
 .monitor-grid { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 10px; align-items: center; }
 .monitor-meter { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--fill-strong); overflow: hidden; }
 .monitor-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--value, 0) * 100%); background: var(--accent); }
 .monitor-meter.centred .monitor-fill { left: 50%; width: calc(var(--value, 0) * 50%); }
-.monitor-meter.centred .monitor-fill { transform-origin: left; }
 .monitor-meter.centred[aria-valuenow^="-"] .monitor-fill { left: auto; right: 50%; width: calc(var(--value, 0) * -50%); }
 .monitor-device, .monitor-row { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) {

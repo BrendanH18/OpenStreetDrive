@@ -1,16 +1,11 @@
-import json
-import tempfile
 import unittest
-from pathlib import Path
 
-import helpers  # noqa: F401  (puts the project on the path)
+from helpers import cached_layer
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
-from jev.osm import fetch
-from jev.osm.pack import pack_from_osm, pack_path
+from jev.osm.pack import pack_from_osm
 from jev.osm.project import Projection
 from jev.osm.scrambles import build_scrambles, load_scrambles, says_scramble, scrambles_from_osm, scrambles_path
-from test_calming import write_osm
 from test_crossings import LAT0, LON0, avenue
 
 
@@ -52,14 +47,17 @@ class ScrambleTests(unittest.TestCase):
             [(s["signal"], s["source"]) for s in out["scrambles"]], [(pack["intersections"][0]["id"], "tagged")]
         )
 
-    def test_a_diagonal_crossing_footway_makes_it_one_and_a_square_one_does_not(self):
-        square = [(70, -9, 9, {}), (71, 9, 9, {})]
-        osm, bbox = signalled(square, [(80, [70, 71], {"highway": "footway", "footway": "crossing"})])
-        self.assertEqual(scrambles_from_osm(osm, pack_from_osm(osm, bbox))["scrambles"], [])
-        diagonal = [(72, -9, -9, {}), (73, 9, 9, {})]
-        osm, bbox = signalled(diagonal, [(81, [72, 73], {"highway": "footway", "footway": "crossing"})])
-        out = scrambles_from_osm(osm, pack_from_osm(osm, bbox))
-        self.assertEqual([s["source"] for s in out["scrambles"]], ["diagonal"])
+    def test_crossing_footway_must_be_diagonal_and_near_the_signal(self):
+        crossing = (80, [70, 71], {"highway": "footway", "footway": "crossing"})
+        for start, end, expected in (
+            ((-9, -9), (9, 9), ["diagonal"]),
+            ((-9, 2), (9, 2), []),
+            ((-9, 1), (9, 19), []),  # parallel to the first diagonal, 7.1 m from the signal
+        ):
+            with self.subTest(start=start, end=end):
+                osm, bbox = signalled([(70, *start, {}), (71, *end, {})], [crossing])
+                out = scrambles_from_osm(osm, pack_from_osm(osm, bbox))
+                self.assertEqual([s["source"] for s in out["scrambles"]], expected)
 
     def test_tags_that_say_scramble(self):
         self.assertTrue(says_scramble({"crossing:scramble": "yes"}))
@@ -70,26 +68,12 @@ class ScrambleTests(unittest.TestCase):
 
     def test_built_beside_the_pack_from_the_cached_download_only(self):
         osm, bbox = signalled([(60, 8, 8, {"highway": "crossing", "crossing:scramble": "yes"})])
-        pack = pack_from_osm(osm, bbox)
-        with tempfile.TemporaryDirectory() as directory:
-            maps = Path(directory)
-            self.assertIsNone(build_scrambles(bbox, maps, pack))
-            self.assertFalse(scrambles_path(maps, bbox).exists())
-            write_osm(osm, fetch.cache_path(maps, bbox))
-            built = build_scrambles(bbox, maps, pack)
+        with cached_layer(
+            self, osm, bbox, build_scrambles, load_scrambles, scrambles_path, "scrambles_version", "1"
+        ) as built:
             self.assertEqual(len(built["scrambles"]), 1)
-            self.assertEqual(load_scrambles(bbox, maps), built)
-            self.assertEqual(json.loads(scrambles_path(maps, bbox).read_text())["scrambles_version"], "1")
 
-    def test_every_bundled_map_has_its_file_and_victoria_its_scramble_by_the_empress(self):
-        for name, bbox in PRESET_BBOXES.items():
-            with self.subTest(name=name):
-                scrambles = load_scrambles(bbox, MAPS_DIR)
-                self.assertIsNotNone(scrambles)
-                pack = json.loads(pack_path(MAPS_DIR, bbox).read_text())
-                ids = {i["id"] for i in pack["intersections"]}
-                for s in scrambles["scrambles"]:
-                    self.assertIn(s["signal"], ids)
+    def test_victoria_has_its_scramble_by_the_empress(self):
         victoria = load_scrambles(PRESET_BBOXES["victoria"], MAPS_DIR)
         self.assertEqual([s["signal"] for s in victoria["scrambles"]], ["sig32"])
 

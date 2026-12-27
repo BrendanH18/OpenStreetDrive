@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { inspectMapPack, MapData, cumulative, projectPoint } from "../static/js/map/mapdata.js";
+import { mock } from "node:test";
+import { inspectMapPack, MapData } from "../static/js/map/mapdata.js";
+import { polylineIndex } from "../static/js/map/polyline-index.js";
 
 const points = [
   [0, 0],
@@ -71,7 +73,7 @@ const pack = {
     areas: [
       {
         id: "park",
-        kind: "grass",
+        kind: "recreation_ground",
         closed: true,
         rings: [
           [
@@ -80,8 +82,9 @@ const pack = {
             [2, 2],
           ],
         ],
-        lines: [points],
+        lines: [],
       },
+      { id: "canal", kind: "canal", closed: false, rings: [], lines: [points] },
     ],
     spans: [{ ...span, left: "park", right: "park", water: false }],
   },
@@ -253,7 +256,7 @@ for (const [path, value, expected] of [
   ["parks.areas[0].kind", "parking"],
   ["parks.areas[0].closed", "yes"],
   ["parks.areas[0].rings", [points]],
-  ["parks.areas[0].lines", ["river"]],
+  ["parks.areas[1].lines", ["river"]],
   ["parks.spans[0].edge", "gone"],
   ["parks.spans[0].from", -1],
   ["parks.spans[0].to", 19],
@@ -355,38 +358,48 @@ assert.equal(valid.headingOut("gone"), NaN);
 assert.equal(valid.classifyTurn(NaN), null);
 assert.equal(valid.crossingHalfWidth("gone"), 0);
 assert.equal(valid.junctionNodes({ approaches: [{ edge: "gone" }] }).size, 0);
-// An exactly equidistant lane chosen in the dense lookup wins in the sparse lookup too.
-assert.equal(valid.nearestLane(30, 0, null, 0).lane.edge, valid.nearestLane(30, 0, null, 1e80).lane.edge);
-let reads = 0;
-const counting = [0, 0];
-Object.defineProperty(counting, 0, {
-  get: () => {
-    reads++;
-    return 0;
-  },
+// The lower row wins the tie despite being inserted last, in both dense and sparse searches.
+const tied = new MapData({
+  ...pack,
+  lanes: pack.lanes.map((lane, i) => ({ ...lane, pts: lane.pts.map(([x]) => [x, i ? -1 : 1]) })),
 });
-const lane = valid.lane("east", 0);
-lane.pts = [counting, points[1]];
-const center = [30, 0];
-projectPoint(lane.pts, cumulative(points), center);
-const oneProjection = reads;
-reads = 0;
-valid.nearestLane(...center, Math.PI / 2);
-assert.ok(reads > 0 && reads <= oneProjection, "distance fallback projects the lane no more than once");
+for (const radius of [2, 1e80]) assert.equal(tied.nearestLane(30, 0, null, radius).lane.edge, "west");
+
+// Perpendicular heading: one search per lane, plus at most one more to materialize the winner.
+const searches = ["east", "west"].map((edge) => {
+  const { pts, cum } = valid.lane(edge, 0);
+  return mock.method(polylineIndex(pts, cum), "search").mock;
+});
+const nearest = valid.nearestLane(30, 2, Math.PI / 2);
+assert.deepEqual([nearest.lane.edge, nearest.s, nearest.distance, nearest.lateral], ["east", 30, 2, -2]);
+assert.ok([1, 2].includes(searches[0].callCount()));
+assert.equal(searches[1].callCount(), 1);
+mock.restoreAll();
 
 // Canonical packs and layers provide a second, real-world sample for the inspection contract.
 const dir = new URL("../data/maps/", import.meta.url);
 const files = readdirSync(dir);
+const read = (file) => JSON.parse(readFileSync(new URL(file, dir), "utf8"));
+function inspect(name, data) {
+  const issues = inspectMapPack(data);
+  assert.equal(issues.length, 0, `${name}: ${JSON.stringify(issues.slice(0, 8))}`);
+}
 let total = 0;
-for (const file of files.filter((name) => name.endsWith(".v6.pack.json"))) {
-  const data = JSON.parse(readFileSync(new URL(file, dir), "utf8"));
+for (const file of files.filter((name) => name.endsWith(".v7.pack.json"))) {
+  const data = read(file);
   const key = file.split(".")[0];
   for (const layer of files.filter((name) => name.startsWith(`${key}.`) && /\.v\d+\.json$/.test(name))) {
     const [, name] = layer.split(".");
-    data[name] = JSON.parse(readFileSync(new URL(layer, dir), "utf8"));
+    if (name !== "crossings") data[name] = read(layer);
   }
-  const issues = inspectMapPack(data);
-  assert.equal(issues.length, 0, `${key}: ${JSON.stringify(issues.slice(0, 8))}`);
+  const versions = [2, 1].filter((v) => files.includes(`${key}.crossings.v${v}.json`));
+  if (!versions.length) inspect(key, data);
+  for (const version of versions) {
+    const layer = `${key}.crossings.v${version}.json`;
+    const crossings = read(layer);
+    assert.equal(crossings?.crossings_version, String(version), layer);
+    inspect(layer, { ...data, crossings });
+  }
   total++;
 }
 assert.equal(total >= 12, true);

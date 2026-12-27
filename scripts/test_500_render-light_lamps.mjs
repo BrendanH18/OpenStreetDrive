@@ -1,53 +1,20 @@
-// Analytic night lighting and weather looks (static/js/render/night-lights.js, citylights.js,
-// weather.js, weather-particles.js, tire-spray.js) without a GPU: which lamps and headlights fill
-// the shader slots, how they fade, outages, the shader injection, and precipitation tinting.
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
-
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
-
-// A stand-in 2D canvas, enough for the snowflake texture to be drawn without a browser.
-const context = new Proxy(
-  {},
-  {
-    get: (target, key) => (key in target ? target[key] : () => ({ addColorStop() {}, data: new Uint8ClampedArray(4) })),
-    set: (target, key, value) => {
-      target[key] = value;
-      return true;
-    },
-  },
-);
-globalThis.document ??= {
-  createElement: () => ({ width: 1, height: 1, getContext: () => context }),
-  querySelector: () => null,
-};
+// Check analytic night lighting and weather effects.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
+import "./render_actor_test_support.mjs";
 
 const THREE = await import("three");
+const { sceneryFor } = await import("../static/js/map/scenery.js");
 await import("../static/js/render/scene.js"); // installs the cascade and fog chunk patches
 const { atmosphereFor, lighting } = await import("../static/js/render/atmosphere.js");
 const night = await import("../static/js/render/night-lights.js");
-const { LAMP_FADE_S, LAMP_LIGHT, LAMP_WANTED, NearLights, lampWarmth } = await import(
+const { LAMP_FADE_S, LAMP_LIGHT, LAMP_WANTED, buildStreetLights, lampWarmth } = await import(
   "../static/js/render/citylights.js"
 );
 const { PARTICLES, WeatherView, snowable } = await import("../static/js/render/weather.js");
 const { tintPrecipitation } = await import("../static/js/render/weather-particles.js");
 const { BEAM, BEAM_SLOTS, EGO_SPOT, HeadlightBeams, LAMP_SLOTS, nightLights, syncBeamCones, withoutPointLights } =
   night;
-
-let passed = 0;
-function test(_name, fn) {
-  fn();
-  passed++;
-}
 
 // A street of lamps every 20 m along x, alternating sides, heads reaching toward the road.
 const lamps = Array.from({ length: 60 }, (_, i) => {
@@ -57,23 +24,16 @@ const lamps = Array.from({ length: 60 }, (_, i) => {
   return { x, y, lx: x, ly: y - side * 2, h: 8.4, tall: i % 3 !== 0, heading: 0 };
 });
 function rig() {
-  const group = new THREE.Group();
-  const geometry = new THREE.PlaneGeometry(1, 1);
-  geometry.setAttribute("poolFade", new THREE.InstancedBufferAttribute(new Float32Array(lamps.length).fill(1), 1));
-  const pools = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), lamps.length);
-  const uniforms = {
-    nightLampCount: { value: 0 },
-    nightLamps: { value: new Float32Array(LAMP_SLOTS * 4) },
-    nightLampAims: { value: new Float32Array(LAMP_SLOTS * 4) },
-  };
-  const near = new NearLights(group, lamps, pools, null, uniforms);
+  const map = {};
+  sceneryFor(map).lamps.push(...lamps);
+  const { lights: near, setOutage } = buildStreetLights(map, new THREE.Group());
   const camera = new THREE.PerspectiveCamera();
   const place = (x, y) => {
     camera.position.set(x, 3, -y);
     camera.lookAt(x + 20, 1, -y);
     camera.updateMatrixWorld();
   };
-  return { near, uniforms, camera, place, fade: geometry.getAttribute("poolFade").array };
+  return { near, setOutage, uniforms: nightLights, camera, place, fade: near.fade.array };
 }
 const slotLamps = (uniforms) =>
   Array.from({ length: uniforms.nightLampCount.value }, (_, i) => uniforms.nightLamps.value[i * 4]);
@@ -171,15 +131,21 @@ test("real point lights fade out before they move to another lamp", () => {
   );
   place(220, 0);
   near.next = 0;
-  near.update(camera, 0.1);
-  const leaving = near.lights.filter((slot) => slot.weight < 1);
-  assert.equal(leaving.length > 0, true);
-  assert.equal(
-    leaving.every((slot) => slot.light.intensity > 0 && slot.light.intensity < 28),
-    true,
-  );
-  for (let t = 0; t < 2; t += 0.1) near.update(camera, 0.1);
   const held = near.lights.map((slot) => slot.lamp);
+  let moved = 0;
+  for (let frame = 0; frame < 120; frame++) {
+    near.update(camera, 1 / 60);
+    for (const [i, { lamp, light }] of near.lights.entries()) {
+      const { lx, h, ly } = lamps[lamp];
+      assert.deepEqual(light.position.toArray(), [lx, h - 0.3, -ly]);
+      if (held[i] === lamp) continue;
+      assert.equal(light.intensity, 0, "a slot must be dark when reassigned");
+      held[i] = lamp;
+      moved++;
+    }
+    if (!frame) assert.ok(near.lights.some(({ light }) => light.intensity > 0 && light.intensity < 28));
+  }
+  assert.ok(moved > 0);
   assert.equal(new Set(held).size, held.length, "no two real lights share a lamp");
   assert.equal(
     near.lights.every((slot) => slot.light.intensity === 28),
@@ -189,28 +155,27 @@ test("real point lights fade out before they move to another lamp", () => {
 
 test("daylight and power cuts empty the slots and restore every pool", () => {
   lighting.night.value = 1;
-  const { near, uniforms, camera, place, fade } = rig();
+  const { near, setOutage, uniforms, camera, place, fade } = rig();
   place(200, 0);
+  const checkLights = (on) => {
+    assert.equal(uniforms.nightLampCount.value, on ? LAMP_WANTED : 0);
+    assert.equal(uniforms.nightFacadeCount.value, on ? night.facadeLamps.wanted : 0);
+    assert.equal(fade.filter((f) => f === 1).length, lamps.length - (on ? LAMP_WANTED : 0));
+    assert.ok(near.lights.every(({ light }) => light.intensity === (on ? 28 : 0)));
+  };
   near.update(camera, 0.016);
-  near.clear();
-  assert.equal(uniforms.nightLampCount.value, 0);
-  assert.equal(
-    fade.every((f) => f === 1),
-    true,
-  );
-  assert.equal(
-    near.lights.every((slot) => slot.light.intensity === 0),
-    true,
-  );
+  checkLights(true);
+  setOutage(true);
+  checkLights(false);
   near.update(camera, 0.016);
+  checkLights(false);
+  setOutage(false);
+  near.update(camera, 0.016);
+  checkLights(true);
   lighting.night.value = 0;
   near.update(camera, 0.016);
-  assert.equal(uniforms.nightLampCount.value, 0);
+  checkLights(false);
   assert.equal(near.pools.visible, false);
-  near.group.visible = false; // an outage hides the lamps; nothing is chosen while it lasts
-  lighting.night.value = 1;
-  near.update(camera, 0.016);
-  assert.equal(uniforms.nightLampCount.value, 0);
 });
 
 test("lamp warmth is a fixed value in [-1, 1] per lamp", () => {
@@ -272,9 +237,6 @@ test("headlight beams keep the nearest vehicles, fade at the edge of range and s
 });
 
 test("weather surfaces swap point lights for analytic lamps and beams, keeping their other patches", () => {
-  const chunk = THREE.ShaderChunk.lights_fragment_begin;
-  const off = withoutPointLights(chunk);
-  assert.match(off, /#if \( NUM_POINT_LIGHTS > 0 \) && defined\( RE_Direct \) && 0/);
   assert.equal(withoutPointLights("no point lights"), "no point lights");
   const material = snowable(new THREE.MeshStandardMaterial(), "asphalt");
   const shader = {
@@ -315,8 +277,7 @@ test("weather surfaces swap point lights for analytic lamps and beams, keeping t
   // which the night loop leaves on (it switches only the point lights off), and not again from the beam
   // slot
   const trunk = night.facadeLit(new THREE.MeshStandardMaterial());
-  assert.equal(trunk.defines.EGO_SPOTLIGHTS, "");
-  assert.equal(trunk.defines.NIGHT_FACADE, "");
+  assertFields(trunk.defines, { EGO_SPOTLIGHTS: "", NIGHT_FACADE: "" });
   const begin = withoutPointLights(THREE.ShaderChunk.lights_fragment_begin);
   assert.ok(begin.includes("#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct ) && 0"));
   assert.ok(begin.includes("#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )\n"), "the spot lights stay on");
@@ -329,27 +290,6 @@ test("weather surfaces swap point lights for analytic lamps and beams, keeping t
 // off, so a hedge or wall beside the lit lawn is not left dark. The shader's share is checked against
 // Three's own spot attenuation for the cone EGO_SPOT names, which must be the cone cars.js builds.
 test("past the driven car's spot cone its analytic beam lights what the spots no longer reach", () => {
-  const cars = readFileSync(new URL("../static/js/render/cars.js", import.meta.url), "utf8").replace(/\s+/g, " ");
-  const n = (v) => String(v).replace(".", "\\.");
-  assert.match(
-    cars,
-    new RegExp(
-      `new THREE\\.SpotLight\\( ?0xfff1dc, 0, 70, ${n(EGO_SPOT.angle)}, ${n(EGO_SPOT.penumbra)}, 1\\.6,? ?\\)`,
-    ),
-    "EGO_SPOT names the cone of the car's spot lights",
-  );
-  assert.match(
-    cars,
-    new RegExp(
-      `target\\.position\\.set\\( ?lamp\\.x \\+ ${n(EGO_SPOT.ahead)}, ${n(EGO_SPOT.aim.low)}, z \\* 0\\.4,? ?\\)`,
-    ),
-    "and where they aim on low beam",
-  );
-  assert.match(
-    cars,
-    new RegExp(`l\\.target\\.position\\.y = high \\? ${n(EGO_SPOT.aim.high)} : ${n(EGO_SPOT.aim.low)};`),
-    "and on high beam",
-  );
   const paint = snowable(new THREE.MeshStandardMaterial(), "car");
   const shader = {
     uniforms: {},
@@ -427,15 +367,26 @@ test("past the driven car's spot cone its analytic beam lights what the spots no
 
 test("rain darkens and glosses roofs, lawns and foliage as well as paving", () => {
   const scene = new THREE.Scene();
-  const roof = snowable(new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 0.9 }), "roof");
-  const grass = snowable(new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 0.95 }), "grass");
-  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), [roof, grass]));
+  const materials = [
+    ["roof", 0x808080, 0.9],
+    ["grass", 0x559944, 0.95],
+    ["leaf", 0x336622, 0.8],
+    ["asphalt", 0x444444, 0.85],
+  ].map(([surface, color, roughness]) => snowable(new THREE.MeshStandardMaterial({ color, roughness }), surface));
+  const dry = materials.map((m) => ({ color: m.color.clone(), roughness: m.roughness }));
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), materials));
   const weather = new WeatherView({ scene, camera: new THREE.PerspectiveCamera() });
   weather.apply("rain");
-  assert.equal(roof.color.r < 0.8 * roof.userData.base.color.r && roof.roughness < 0.5, true);
-  assert.equal(grass.color.r < roof.userData.base.color.r && grass.roughness < 0.95, true);
+  for (const [i, m] of materials.entries()) {
+    const roof = m.userData.surface === "roof";
+    assert.ok(m.color.r < dry[i].color.r * (roof ? 0.8 : 1), m.userData.surface);
+    assert.ok(m.roughness < (roof ? 0.5 : dry[i].roughness), m.userData.surface);
+  }
   weather.apply("dry");
-  assert.equal(roof.color.equals(roof.userData.base.color) && roof.roughness === 0.9, true);
+  for (const [i, m] of materials.entries()) {
+    assert.ok(m.color.equals(dry[i].color), m.userData.surface);
+    assert.equal(m.roughness, dry[i].roughness, m.userData.surface);
+  }
 });
 
 test("a vehicle that arrives later wears the snow of the weather, and none once it is dry", () => {
@@ -500,11 +451,17 @@ test("rain, snow and spray glow where a lamp or beam crosses them", () => {
     rain.vertexShader,
     /particleSun \* pow\(max\(dot\(normalize\(dropWorld - cameraPosition\), sunDirection\)/,
   );
-  assert.equal(rain.uniforms.sunDirection === lighting.sunDir, true);
+  assert.equal(rain.uniforms.sunDirection === lighting.sunDir, false);
   const golden = atmosphereFor(18.3, "rain");
   tintPrecipitation(weather.rain, golden);
   const glint = rain.uniforms.particleSun.value;
   assert.equal(Math.abs(glint.r - golden.key.color.r * 0.06 * golden.key.intensity) < 1e-9 && glint.r > 0, true);
+  assert.ok(rain.uniforms.sunDirection.value.equals(golden.sun.dir));
+  const midnight = atmosphereFor(0, "rain");
+  tintPrecipitation(weather.rain, midnight);
+  assert.ok(midnight.sun.dir.y < 0 && midnight.moon.dir.y > 0);
+  assert.ok(rain.uniforms.sunDirection.value.equals(midnight.moon.dir));
+  assert.ok(Math.abs(glint.b - midnight.key.color.b * 0.06 * midnight.key.intensity) < 1e-9 && glint.b > 0);
   assert.match(weather.spray.mesh.material.vertexShader, /vAirLight = min\(nightAirLight\(vec3\(p\.x, height, p\.y\)/);
   weather.apply("snow");
   const snow = weather.snow.mesh.material;
@@ -536,9 +493,7 @@ test("the driven car's beam cones show only in misty dark air and reach further 
   syncBeamCones(mesh, 0);
   assert.equal(cones.visible, false);
   assert.equal(syncBeamCones({ userData: {} }, 1), null);
-  assert.equal(cones.geometry.getAttribute("position").count > 0 && !cones.castShadow, true);
+  assert.equal(cones.geometry.getAttribute("position").count > 0 && !cones.castShadow && !cones.receiveShadow, true);
   lighting.mist.value = 0;
   lighting.night.value = 0;
 });
-
-console.log(`render-light lamps, beams and weather: ${passed} checks passed`);

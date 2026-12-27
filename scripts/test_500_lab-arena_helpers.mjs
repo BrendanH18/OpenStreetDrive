@@ -1,6 +1,3 @@
-// The drive lab, arena, leaderboard and demo helpers added in the 500-improvement batch (worker 06):
-// pure functions of saved results, filters and the committed data, checked without a server or a DOM.
-// node --experimental-default-type=module scripts/test_500_lab-arena_helpers.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -44,7 +41,6 @@ import { publishedReplayFor, publishedReplayOf, replaySelection } from "../stati
 const memory = () => {
   const store = new Map();
   return {
-    store,
     getItem: (k) => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)),
   };
@@ -243,13 +239,14 @@ test("The library footer counts the bundled places, and Surprise me prefers untr
   assert.equal(placesText([{ id: "a", city: "Halifax" }]), "1 neighbourhood · 1 Canadian city");
   assert.equal(placesText([]), null);
   assert.equal(placesText(undefined), null);
-  const drives = [{ id: "one" }, { id: "two" }, { id: "three" }];
+  const drives = [{ id: "one" }, { id: "two" }, { id: "three" }, { id: "four" }];
   const at = "2026-11-24T00:00:00Z";
   const records = {
     one: { version: 1, attempts: 1, completed: true, best_score: 90, last_at: at },
     two: { version: 1, attempts: 2, completed: false, best_score: null, last_at: at },
   };
-  assert.equal(surpriseChallenge(drives, records, () => 0.99).id, "three");
+  assert.equal(surpriseChallenge(drives, records, () => 0).id, "three");
+  assert.equal(surpriseChallenge(drives, records, () => 0.99).id, "four");
   assert.equal(surpriseChallenge(drives.slice(0, 2), records, () => 0).id, "two");
   const done = { two: { ...records.one } };
   assert.equal(surpriseChallenge([{ id: "two" }], done, () => 0.5).id, "two");
@@ -349,7 +346,7 @@ test("The same-drive comparison headline sets your verdict beside the published 
     "You passed. 1 of 2 published drivers passed; you passed where Jev did not.",
   );
   assert.equal(comparisonHeadline(false, theirs), "You did not pass. 1 of 2 published drivers passed.");
-  assert.equal(comparisonHeadline(null, []), "Your verdict is unavailable. No published driver has this drive yet.");
+  assert.equal(comparisonHeadline(null, []), "Your verdict is unavailable. No published results match this drive.");
   assert.equal(
     comparisonHeadline(true, [{ label: "Rules", pass: true }]),
     "You passed. 1 of 1 published driver passed.",

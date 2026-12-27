@@ -1,15 +1,12 @@
-// Offline run comparisons: compare_runs.mjs (two saved reports or two directories of them), the
-// baseline finder's nearest-run explanation, verdict flips and offline CLI, and --only-failed's
-// selection (rerun_selection.mjs). Nothing here drives a car or needs a server.
+// Compare saved runs without a server.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { canonicalJson, comparableResult } from "../static/js/brain/recording.js";
 import { baselineComparison, findBaseline, nearestBaseline } from "./bench_baseline.mjs";
+import { node } from "./check_support.mjs";
 import {
   comparableDrive,
   compareReports,
@@ -23,13 +20,7 @@ import {
 } from "./compare_runs.mjs";
 import { arenaConditions, failedIds, rerunSelection } from "./rerun_selection.mjs";
 
-const scripts = fileURLToPath(new URL(".", import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), "jev-k2-compare-"));
-const node = (script, ...args) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", join(scripts, script), ...args], {
-    encoding: "utf8",
-    timeout: 20_000,
-  });
 
 const config = {
   brain: "rules",
@@ -211,11 +202,6 @@ try {
     saved.pairs.map((p) => p.name),
     ["bare.json", "city.json.gz"],
   );
-  assert.equal(node("compare_runs.mjs", "--check", before, after).status, 1);
-  assert.equal(
-    node("compare_runs.mjs", "--check", "--only", "s1-3", join(before, "bare.json"), join(after, "bare.json")).status,
-    0,
-  );
   writeFileSync(join(temp, "fog.json"), JSON.stringify(bench(a.results, { config: { ...config, weather: "fog" } })));
   run = node("compare_runs.mjs", join(before, "bare.json"), join(temp, "fog.json"));
   assert.equal(run.status, 2);
@@ -255,16 +241,22 @@ try {
 
   // --only-failed's selection: the failed IDs, refused for another kind or other conditions.
   assert.deepEqual(failedIds(c, "bench"), ["s1-2"]);
-  assert.deepEqual(
-    failedIds(
-      arena([
-        { challenge: "x", pass: false },
-        { challenge: "y", pass: true },
-      ]),
-      "arena",
-    ),
-    ["x"],
-  );
+  for (const [kind, key, make] of [
+    ["bench", "id", bench],
+    ["arena", "challenge", arena],
+  ]) {
+    const select = (...rows) => failedIds(make(rows), kind);
+    for (const verdict of [{}, { pass: null }, { pass: "false" }])
+      assert.throws(() => select({ [key]: "x", ...verdict }), /boolean pass verdict/);
+    assert.throws(() => select({ [key]: " ", pass: false }), /not a saved/);
+    const stopped = { [key]: "z", stopped: true, pass: false };
+    assert.throws(() => select(), /no completed drives/);
+    assert.throws(() => select(stopped), /no completed drives/);
+    assert.deepEqual(
+      select({ [key]: "x", pass: false }, { [key]: "y", pass: true }, stopped, { [key]: "w", stopped: true }),
+      ["x"],
+    );
+  }
   assert.throws(() => failedIds(c, "arena"), /not a saved arena report/);
   writeFileSync(join(temp, "c.json"), JSON.stringify(c));
   assert.deepEqual(

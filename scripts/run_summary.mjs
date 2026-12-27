@@ -8,10 +8,10 @@
 //
 // Several reports get an overview table first (driver, conditions, passes, score and suite per
 // report), then each report's own summary.
-import { appendFileSync, readdirSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { appendFileSync, statSync } from "node:fs";
+import { basename } from "node:path";
 import { driverScores } from "../static/js/bench/scores.js";
-import { isMain, parseOptions, readJson } from "./cli_tools.mjs";
+import { checkAnalysisFiles, isMain, parseOptions, readJson, reportPaths, showHelp, splitCli } from "./cli_tools.mjs";
 
 export {
   benchConditions,
@@ -35,6 +35,15 @@ export function appendSummary(file, text) {
   }
 }
 
+// Older Arena reports lack distance and ride measurements. Missing headway can mean no leader.
+export const hasScoreMeasurements = (result) =>
+  Number.isFinite(result.distance_m) && Number.isFinite(result.rms_jerk) && Number.isFinite(result.max_lat_accel);
+
+export function requireVerdicts(report, name) {
+  if (report.results.some((result) => !result.stopped && typeof result.pass !== "boolean"))
+    throw new Error(`${name} needs a boolean pass verdict for each completed drive.`);
+}
+
 // One row per saved report: its file, driver, conditions, passes, mean score and suite label.
 export function overviewMarkdown(entries) {
   const lines = [
@@ -50,9 +59,10 @@ export function overviewMarkdown(entries) {
     }
     const heading = savedRunHeading(report);
     const driver = report.config?.brain ?? report.summary?.brain ?? "unknown";
-    const scores = driverScores(report.results.filter((result) => !result.stopped));
+    const completed = report.results.filter((result) => !result.stopped);
+    const score = completed.every(hasScoreMeasurements) ? driverScores(completed).score : null;
     lines.push(
-      `| ${markdownCell(name)} | ${markdownCell(driver)} | ${markdownCell(heading.conditions.join(" · "))} | ${report.results.filter((result) => result.pass).length}/${report.results.length} | ${scores.score ?? "—"} | ${markdownCell(report.suite_version ?? "legacy")} |`,
+      `| ${markdownCell(name)} | ${markdownCell(driver)} | ${markdownCell(heading.conditions.join(" · "))} | ${completed.filter((result) => result.pass === true).length}/${report.results.length} | ${score ?? "—"} | ${markdownCell(report.suite_version ?? "legacy")} |`,
     );
   }
   return `${lines.join("\n")}\n\n`;
@@ -62,50 +72,34 @@ const USAGE = [
   "Usage: node --experimental-default-type=module scripts/run_summary.mjs [--output FILE] [--score-breakdown] REPORT [REPORT...]",
   "  REPORT            a saved bench_node.mjs or arena_node.mjs --json report (.json or .json.gz), or a directory of them",
   "  --output <path>   append the Markdown to this file (for example GITHUB_STEP_SUMMARY) instead of printing it",
-  "  --score-breakdown include the score distribution sparkbar and costliest driving habit",
+  "  --score-breakdown include the score distribution sparkbar and weakest measure",
   "  --help, -h        show this help",
 ].join("\n");
 
 function main(argv) {
-  const options = [];
-  const paths = [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--output") options.push(argv[i], argv[++i]);
-    else if (argv[i].startsWith("--") || argv[i] === "-h") options.push(argv[i]);
-    else paths.push(argv[i]);
-  }
+  const { options, paths } = splitCli(argv, ["output"]);
   let parsed;
   try {
-    parsed = parseOptions(
-      options.filter((value) => value !== undefined),
-      ["output"],
-      ["score-breakdown"],
-    );
+    parsed = parseOptions(options, ["output"], ["score-breakdown"]);
   } catch (error) {
     console.error(error.message);
     return 2;
   }
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   if (!paths.length) {
     console.error("Name at least one saved report. Use --help for usage.");
     return 2;
   }
   // (a directory stands for the reports in it, by file name: a before or after tree's outputs)
   const files = paths.flatMap((path) =>
-    statSync(path, { throwIfNoEntry: false })?.isDirectory()
-      ? readdirSync(path)
-          .filter((name) => /\.json(?:\.gz)?$/.test(name))
-          .sort()
-          .map((name) => join(path, name))
-      : [path],
+    statSync(path, { throwIfNoEntry: false })?.isDirectory() ? reportPaths(path) : [path],
   );
+  checkAnalysisFiles(files, parsed.args);
   const entries = files.map((path) => {
     try {
       const report = readJson(path);
       if (!savedRunHeading(report)) throw new Error("not a saved benchmark or arena report");
+      requireVerdicts(report, path);
       return { name: basename(path), report };
     } catch (error) {
       return { name: basename(path), error: error.message };

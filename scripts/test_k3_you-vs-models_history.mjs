@@ -1,15 +1,8 @@
-// The drive report and its history, third-thousand additions (you-vs-models): values that never print
-// as NaN, your record on a drive, this attempt against your best, category changes, the event tally
-// and CSV, verdict counts, the practice filter, importing exported reports, new sort orders and keys;
-// and scripts/practice_versus.mjs, your practice backup beside the published drivers offline.
-// Pure functions and the script run as a command; no server, no browser.
-// node --experimental-default-type=module scripts/test_k3_you-vs-models_history.mjs
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import assert from "./safe_assert.mjs";
+import { cli as runCli, tempTree } from "./check_support.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { parseArgs, versusCsv, versusMarkdown, versusReport, versusTable } from "./practice_versus.mjs";
 import { CHALLENGES } from "../static/js/lab/challenges.js";
 import { HISTORY_SORTS, personalBests, previousAttempt, sortHistory } from "../static/js/lab/drive-history.js";
@@ -90,7 +83,13 @@ test("This attempt is set against your best and your quickest clean arrival", ()
   );
   // (the failed attempt is not a clean arrival; one clean arrival alone has nothing to compare)
   assert.equal(tools.quickestClean([second, first], second, verdictOf), null);
-  assert.equal(tools.quickestCleanText(null), null);
+  for (const hard_brakes of [0, 1]) {
+    const reset = { ...current, resets: 1, hard_brakes };
+    const quickest = tools.quickestClean([first], reset, verdictOf);
+    assert.equal(quickest, null);
+    assert.equal(tools.quickestCleanText(quickest), null);
+    assert.equal(cardCaption(reset, verdictOf(reset)), "CAR RESET · PRACTICE ONLY");
+  }
 });
 
 test("Coaching categories are compared with the last try", () => {
@@ -185,13 +184,22 @@ test("Exported reports merge into the saved ones without duplicates, newest firs
     tools.mergeHistoryText(tools.mergeHistory(saved, "not a list", () => true, 20)),
     "Imported 0 drives. Practice progress is unchanged.",
   );
+  const original = { ...current, recording_id: "drive" };
+  const takeover = { ...original, recording_id: "takeover", branched: true };
+  const merged = tools.mergeHistory([], [original, takeover, { ...original }], () => true, 20);
+  assert.deepEqual([merged.added, merged.duplicates], [2, 1]);
+  assert.deepEqual(
+    merged.reports.map((r) => r.recording_id),
+    ["drive", "takeover"],
+  );
 });
 
 test("The report gives its start, the trend its direction, and arrow keys step between reports", () => {
   assert.match(tools.startedText("2026-12-03T14:02:00Z"), /^Started .*2026/);
   assert.equal(tools.startedText("never"), null);
-  assert.equal(tools.trendWords([50, 60, 70, 80]), "rising");
-  assert.equal(tools.trendWords([80, 70, 50, 40]), "falling");
+  assert.equal(tools.trendWords([80, 20, 100, 70]), "rising"); // 50 to 85 despite the lower last score
+  assert.equal(tools.trendWords([60, 62, 100, 58, 60]), "falling"); // 61 to 59, omitting the middle score
+  assert.equal(tools.trendWords([70, 0, 70]), "steady");
   assert.equal(tools.trendWords([70, 71]), "steady");
   assert.equal(tools.trendWords([70]), null);
   const key = (name, extra = {}) => ({ key: name, target: { tagName: "BODY" }, ...extra });
@@ -204,8 +212,7 @@ test("The report gives its start, the trend its direction, and arrow keys step b
 });
 
 test("History sorts by shortest time and by drive name", () => {
-  assert.equal(HISTORY_SORTS.quickest, "Shortest time");
-  assert.equal(HISTORY_SORTS.title, "Drive name");
+  assertFields(HISTORY_SORTS, { quickest: "Shortest time", title: "Drive name" });
   const untimed = drive("2026-12-02T10:00:00Z", 50, undefined);
   assert.deepEqual(
     sortHistory([current, untimed, other, second], "quickest").map((r) => r.elapsed_s),
@@ -231,8 +238,13 @@ test("The last try and the personal best compare like with like", () => {
   assert.equal(bests.has(robot), true);
   assert.equal(bests.has(branch), false);
   assert.equal(bests.size, 1);
-  const modified = drive("2026-12-02T10:00:00Z", 100, 40, { modified: true });
+  const modified = drive("2026-12-02T10:00:00Z", 100, 40, { ok: true, modified: true });
   assert.equal(personalBests([modified, ...history]).has(modified), false);
+  for (const attempt of [modified, branch]) {
+    assert.equal(tools.driveRecord(history, attempt, verdictOf), null);
+    assert.equal(tools.bestAttemptChange(history, attempt), null);
+    assert.equal(tools.quickestClean(history, attempt, verdictOf), null);
+  }
 });
 
 test("The score card carries the challenge verdict", () => {
@@ -408,12 +420,9 @@ test("The script's options are checked before anything is read", () => {
 });
 
 test("Run as a command it reads a backup and the committed results, and exits 2 on misuse", () => {
-  const dir = mkdtempSync(join(tmpdir(), "k3-versus-"));
+  const dir = tempTree({ "backup.json": JSON.stringify(backup) });
   const file = join(dir, "backup.json");
-  writeFileSync(file, JSON.stringify(backup));
-  const script = new URL("./practice_versus.mjs", import.meta.url).pathname;
-  const cli = (...args) =>
-    spawnSync(process.execPath, ["--experimental-default-type=module", script, ...args], { encoding: "utf8" });
+  const cli = (...args) => runCli("practice_versus.mjs", args);
   const json = cli(file, "--json", "--only", "tried");
   assert.equal(json.status, 0, json.stderr.slice(0, 400));
   const report = JSON.parse(json.stdout);

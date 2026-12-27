@@ -70,7 +70,6 @@ export async function buildSuite(map, { count = 12, seed = 1, restrictions = nul
     const data = res.routes[0];
     if (!data) continue;
     const route = new Route(data, map);
-    if (!Number.isFinite(route.length)) throw new Error(`Invalid route length for suite seed ${seed}.`);
     if (route.length < MIN_ROUTE_M || route.length > MAX_ROUTE_M) continue;
     const signals = route.controls.filter((c) => c.control.type === "signal").length;
     const stops = route.controls.filter((c) => c.control.type === "stop").length;

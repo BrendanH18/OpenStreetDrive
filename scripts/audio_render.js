@@ -86,13 +86,14 @@
     });
     // what was played when, for the picture's labels
     const events = [];
-    const mark = (name) => events.push({ t: c.currentTime, name });
+    const mark = (name, stem = "signals") => events.push({ t: c.currentTime, name, stem });
     if (audio.shots)
-      for (const shots of Object.values(audio.shots)) {
+      for (const [bus, shots] of Object.entries(audio.shots)) {
+        const stem = bus === "cues" ? "signals" : bus;
         const play = shots.play;
         shots.play = function (buffer, ...rest) {
           const channel = play.call(this, buffer, ...rest);
-          if (channel) for (const [name, known] of audio.bank.buffers) if (known === buffer) mark(name);
+          if (channel) for (const [name, known] of audio.bank.buffers) if (known === buffer) mark(name, stem);
           return channel;
         };
       }
@@ -170,21 +171,27 @@
       window.AudioContext = new Proxy(LIVE, { construct: () => c });
       audio.context = null;
       audio.enabled = false;
+      audio.activeGain = 0;
       await audio.toggle();
       window.AudioContext = LIVE;
+      if (!audio.enabled) throw new Error(`Sound did not start: ${audio.button.title}`);
       for (const name of STEMS) if (alone && name !== alone) audio.mix.ends[name].disconnect();
       for (let i = 0; i < 3; i++) frame();
       const from = performance.now();
+      let buffer;
       if (moving) {
         const { spec, psi, x, y } = app.world.ego,
           ego = { spec, psi, x, y, v: 0, ax: 0 };
-        await frames(render, seconds * FPS, (i) => {
+        buffer = await frames(render, seconds * FPS, (i) => {
           ego.v = 11 + 5 * Math.sin(i / 100);
           ego.ax = 3 * Math.cos(i / 100);
           frame(ego);
         });
-      } else await render.start();
-      return round1((performance.now() - from) / seconds);
+      } else buffer = await render.start();
+      const ms = round1((performance.now() - from) / seconds);
+      if (!alone && !peakOf([buffer.getChannelData(0), buffer.getChannelData(1)]))
+        throw new Error("The full mix was silent during the audio cost measurement");
+      return ms;
     };
     await time(); // (once to warm up)
     const audio_ms = { all: await time(), moving: await time(null, true) };
@@ -229,15 +236,15 @@
   }
   const lufs = (power) => (power > 1e-10 ? -0.691 + 10 * Math.log10(power) : -100);
   // Loudness (ITU-R BS.1770): each 400 ms, every 100 ms, and the whole with its two gates.
+  const HOP = RATE / 10,
+    SPAN = HOP * 4;
   function loudness(channels) {
     const weighted = channels.map(kWeighted),
-      hop = RATE / 10,
-      span = hop * 4,
       blocks = [];
-    for (let at = 0; at + span <= weighted[0].length; at += hop) {
+    for (let at = 0; at + SPAN <= weighted[0].length; at += HOP) {
       let sum = 0;
-      for (const w of weighted) for (let i = at; i < at + span; i++) sum += w[i] * w[i];
-      blocks.push(sum / span);
+      for (const w of weighted) for (let i = at; i < at + SPAN; i++) sum += w[i] * w[i];
+      blocks.push(sum / SPAN);
     }
     const mean = (list) => list.reduce((a, b) => a + b, 0) / Math.max(1, list.length);
     const loud = blocks.filter((p) => lufs(p) > -70);
@@ -502,7 +509,7 @@
         stems,
         ...result,
         speeds: undefined,
-        events: result.events.map((e) => [Math.round(e.t * 100) / 100, e.name]),
+        events: result.events.map((e) => [Math.round(e.t * 100) / 100, e.name, e.stem]),
       },
       picture: canvas.toDataURL("image/jpeg", 0.86),
     };
@@ -563,8 +570,15 @@
       const ms = performance.now() - from,
         channels = renderSound(name, RATE),
         x = channels[0],
-        long = new Float32Array(RATE * 1.5);
-      long.set(x.subarray(0, Math.min(x.length, long.length)));
+        preview = new Float32Array(RATE * 1.5),
+        length = Math.max(SPAN, Math.ceil(x.length / HOP) * HOP);
+      preview.set(x.subarray(0, preview.length));
+      const full = channels.map((samples) => {
+        if (samples.length === length) return samples;
+        const padded = new Float32Array(length);
+        padded.set(samples);
+        return padded;
+      });
       const ends = SOUNDS[name].loop
         ? Math.abs(x[0] - x[x.length - 1])
         : Math.max(Math.abs(x[0]), Math.abs(x[x.length - 1]));
@@ -572,12 +586,12 @@
         seconds: x.length / RATE,
         peak: db(peakOf(channels)),
         ends: Math.round(ends * 1e4) / 1e4,
-        loudest: round1(loudness([long, long]).loudest),
+        loudest: round1(loudness([full[0], full[1] ?? full[0]]).loudest),
         strongest_hz: strongest(x),
         made_in_ms: round1(ms),
       };
       const box = [16 + (i % cols) * w, 56 + Math.floor(i / cols) * (hh + 26), w - 12, hh];
-      spectrogram(g, long, box, -80, -14);
+      spectrogram(g, preview, box, -80, -14);
       g.fillStyle = "#fff";
       g.fillText(name, box[0], box[1] - 5);
     });

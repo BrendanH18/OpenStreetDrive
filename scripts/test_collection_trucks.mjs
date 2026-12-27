@@ -1,19 +1,13 @@
-// Garbage trucks on collection day: the streets they stop on, a truck's round (driving, stopping,
-// its crew to the bins and back, one now and then across the street, driving on), the crew waiting for
-// a gap to cross, the way round not clear while one of the crew is in the street (for the driven car,
-// one it can see), traffic waiting behind and going round, the driven car's sensing and what models
-// and the HUD are told, the audit of close passes, nothing at all with the option off, a free-drive
-// soak, and the "Collection day" challenge with Rules and the cautious agent.
-// node --experimental-default-type=module scripts/test_collection_trucks.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, COLLECTION_TRUCK } = await import("../static/js/sim/vehicle.js");
+const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { runUntil, step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { rng } = await import("../static/js/common.js");
 const { CREW_CLEAR_M, DWELL_S, TRUCK_MPS, TRUCK_NAME, TRUCK_WAIT_M, crewInRoad, isTruck, truckSites } = await import(
@@ -32,36 +26,7 @@ const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { EvaluationTrace } = await import("../static/js/lab/trace.js");
 const { featureObstacle } = await import("../static/js/sim/features/index.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -7;
-  return new MapData(pack);
-};
-const KITS = load("623b012bc8b5");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const KITS = fixtureMap(names.kitsilano, { utc: -7 });
 const idle = { enabled: false, step() {} };
 const CH = CHALLENGES.find((c) => c.id === "collection");
 const { sites } = truckSites(KITS);
@@ -70,11 +35,10 @@ const SITE = sites.find((s) => s.edge === "e228") || sites[0];
 const E = KITS.edges.get(SITE.edge),
   LANE = KITS.lane(SITE.edge, 0);
 
-function street({ collection = 1, seed = 4 } = {}) {
+function street({ collection = 0, vehicleSpec = CAR } = {}) {
   setWeather("dry");
-  const world = new World(KITS, { seed, parked: 0, pedestrians: 0 });
+  const world = new World(KITS, { seed: 4, parked: 0, pedestrians: 0, vehicleSpec });
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5, collection });
-  fleet.collection.target = 0; // (no free-drive spawning: the tests put trucks down themselves)
   // (the car out of the way, on another street)
   world.placeOnLane(KITS.lane("e129", 0), 20);
   return { world, fleet, ctx: { world, fleet, autopilot: idle } };
@@ -106,6 +70,14 @@ function car(_world, fleet, id, lane, s, v = 0) {
   fleet.vehicles.push(c);
   return c;
 }
+function checkCrew(world) {
+  for (const p of world.crowd.list) {
+    if (!p.crew) continue;
+    const body = p.obb();
+    for (const v of [world.ego, ...world.npcs])
+      assert.ok(!obbOverlap(body, v.obb()), `${v.id} hit ${p.id} at ${world.t} s`);
+  }
+}
 
 await test("trucks stop only on quiet two-way streets with one lane each way, with room for their length", () => {
   assert.ok(sites.length > 10, `${sites.length}`);
@@ -130,10 +102,9 @@ await test("a truck drives its round at its pace, stops, and stands as a double-
     top = Math.max(top, truck.v);
     if (truck.collect.phase === "work") stood = truck.collect.record;
   }
-  assert.ok(stood, "it stopped");
+  assert.ok(stood !== null, "it stopped");
   assert.ok(top <= TRUCK_MPS + 0.3, `drove at ${top}`);
-  assert.equal(stood.truck, true);
-  assert.equal(stood.name, TRUCK_NAME);
+  assertFields(stood, { truck: true, name: TRUCK_NAME });
   assert.equal(stood.van.id, truck.id);
   assert.ok(isVan(truck) && truck.hazards);
   assert.ok(Math.abs(stood.rear - stood.wait - TRUCK_WAIT_M) < 1e-6);
@@ -143,50 +114,35 @@ await test("a truck drives its round at its pace, stops, and stands as a double-
   const crew = world.crowd.list.filter((p) => p.crew === stood.id);
   assert.ok(crew.length >= 1 && crew.every((p) => p.worker));
   // (the crew back on, it drives on; its record goes, and it stops again further on)
-  let left = false,
-    again = false;
-  for (let i = 0; i < 60 * 90 && !again; i++) {
-    step(ctx);
-    if (!left && truck.collect.phase === "drive") {
-      left = true;
-      assert.equal(
-        world.doubleParked.vans.some((x) => x.id === stood.id),
-        false,
-      );
-      assert.equal(isVan(truck), false);
-      assert.equal(
-        world.crowd.list.some((p) => p.crew === stood.id),
-        false,
-      );
-    }
-    if (left && truck.collect.phase === "work") again = true;
-  }
-  assert.ok(left, "drove on");
-  assert.ok(world.t > DWELL_S[0]);
+  const arrival = world.t,
+    { dwell } = truck.collect;
+  assert.ok(dwell >= DWELL_S[0] && dwell <= DWELL_S[1]);
+  assert.ok(runUntil(ctx, () => truck.collect.phase === "drive", 90));
+  const elapsed = world.t - arrival;
+  assert.ok(elapsed >= dwell, `worked ${elapsed} s of a planned ${dwell} s`);
+  assert.ok(!world.doubleParked.vans.some((x) => x.id === stood.id) && !isVan(truck));
+  assert.ok(!world.crowd.list.some((p) => p.crew === stood.id));
+  assert.ok(runUntil(ctx, () => truck.collect.phase === "work", 90 - elapsed));
+  const next = truck.collect.record;
+  assert.ok(next && next.id !== stood.id && (next.edge !== stood.edge || next.rear > stood.rear));
 });
 
 await test("a worker crossing behind the truck waits for a gap in the oncoming lane, and is in the road while crossing", () => {
   const { world, fleet, ctx } = street();
   const truck = standing(fleet, SITE.lo + 5, true),
     d = truck.collect.record;
-  const o = KITS.edges.get(d.opposite),
-    ol = KITS.lane(o.id, 0);
-  // (a car coming the other way, 2 s off)
-  const s = ((o.length - d.rear + 25) * ol.length) / o.length;
-  car(world, fleet, "oncoming", ol, Math.max(1, s - 22), 11);
   const crosser = world.crowd.list.find((p) => p.crew === d.id && p.path.some((w) => w.cross?.worker));
-  assert.ok(crosser);
-  let waitedFor = false,
-    inRoad = false;
-  for (let i = 0; i < 60 * 30; i++) {
-    step(ctx);
-    const near = fleet.vehicles.find((v) => v.id === "oncoming");
-    if (!crosser.crossing && crosser.path[0]?.cross && near && Math.hypot(near.x - crosser.x, near.y - crosser.y) < 25)
-      waitedFor = true;
-    if (crosser.crossing && crewInRoad(world, d)?.id === crosser.id) inRoad = true;
-  }
-  assert.ok(waitedFor, "waited for the oncoming car");
-  assert.ok(inRoad, "was in the road while crossing");
+  assert.ok(runUntil(ctx, () => crosser.pause <= 0, 2));
+  const lane = KITS.lane(d.opposite, 0);
+  const along = (point) => projectPoint(lane.pts, lane.cum, point).s;
+  const crossing = along(crosser.path[0].cross.from);
+  const oncoming = car(world, fleet, "oncoming", lane, crossing - 22 - (CAR.length - CAR.rearOverhang), 11);
+  for (let i = 0; i < 30; i++) step(ctx);
+  const gap = crossing - along(oncoming.front);
+  assert.ok(gap > 0 && gap < 22 && crosser.waiting > 0.4 && !crosser.crossing, "waited as the car approached");
+  assert.ok(runUntil(ctx, () => crosser.crossing, 30));
+  assert.ok(along(oncoming.front) - CAR.length >= crossing, "the rear was clear before the first step");
+  assert.equal(crewInRoad(world, d)?.id, crosser.id);
 });
 
 await test("the way round is not clear while a worker is in the street; the driven car counts only one it can see", () => {
@@ -224,20 +180,25 @@ await test("traffic waits well back of a working truck while its crew is out, th
   truck.collect.held = true;
   const follower = car(world, fleet, "follower", LANE, Math.max(1, ((d.rear - 45) * LANE.length) / E.length), 8);
   let minGap = Infinity,
+    waited = 0,
     roundWithCrew = false,
     round = false;
   for (let i = 0; i < 60 * 45; i++) {
     step(ctx);
+    checkCrew(world);
     const q = projectPoint(E.pts, E.cum, [follower.x, follower.y], null);
     if (!q) continue;
     const front = q.s + CAR.length - CAR.rearOverhang;
-    if (follower.v < 0.3 && q.lateral > 0.5 && front < d.rear) minGap = Math.min(minGap, d.rear - front);
+    if (follower.v < 0.3 && q.lateral > 0.5 && front < d.rear && crewInRoad(world, d)) {
+      minGap = Math.min(minGap, d.rear - front);
+      waited += 1 / 60;
+    }
     if (q.lateral < 0 && front > d.rear - 5 && front < d.front) {
       round = true;
       if (crewInRoad(world, d)) roundWithCrew = true;
     }
   }
-  assert.ok(minGap > TRUCK_WAIT_M - 1 && minGap < 30, `waited ${minGap} m back`);
+  assert.ok(waited > 0.5 && minGap > TRUCK_WAIT_M - 1 && minGap < 30, `waited ${waited} s, ${minGap} m back`);
   assert.ok(round, "went round");
   assert.equal(roundWithCrew, false);
 });
@@ -261,13 +222,9 @@ await test("the car senses the truck, waits for its crew, and models and the HUD
   const snap = buildSnapshot(world, null),
     dp = snap.double_parked;
   assert.ok(dp);
-  assert.equal(dp.kind, TRUCK_NAME);
-  assert.equal(dp.truck, true);
-  assert.equal(dp.crew_in_road, crosser.id);
-  assert.equal(dp.wait, true);
+  assertFields(dp, { kind: TRUCK_NAME, truck: true, crew_in_road: crosser.id, wait: true });
   const state = toJevState(snap, [], {});
-  assert.equal(state.double_parked.truck, true);
-  assert.equal(state.double_parked.way_round, "its crew is in the road");
+  assertFields(state.double_parked, { truck: true, way_round: "its crew is in the road" });
   assert.ok(
     situationClauses(snap).some((c) =>
       /garbage truck .* its crew empties the bins.* one of its crew, is out in the street/.test(c),
@@ -292,8 +249,7 @@ await test("passing a worker in the street within 1.5 m at speed counts once, in
       worker.held = true;
     }
     // (the car drives along the oncoming lane past where the worker stands, a metre from them)
-    const o = KITS.edges.get(E.id === SITE.edge ? truckSites(KITS).byEdge.get(SITE.edge).opposite : E.id),
-      ol = KITS.lane(o.id, 0);
+    const ol = KITS.lane(SITE.opposite, 0);
     let s = 60;
     if (worker) {
       const q = projectPoint(ol.pts, ol.cum, [worker.x, worker.y], null),
@@ -333,6 +289,7 @@ await test("passing a worker in the street within 1.5 m at speed counts once, in
 
 await test("with collection off there are no trucks and no crew, and nothing is reported", () => {
   const { world, fleet, ctx } = street({ collection: 0 });
+  assert.equal(fleet.collection.target, 0);
   const randomState = fleet.collection.random.getState();
   for (let i = 0; i < 60 * 20; i++) step(ctx);
   assert.equal(fleet.collection.random.getState(), randomState);
@@ -351,23 +308,21 @@ await test("in a free drive a truck turns up out of sight by day, works its roun
   world.visibility.setNight(0);
   const fleet = new NpcFleet(world, { count: 30, seed: 11, collection: 1 }),
     ctx = { world, fleet, autopilot: idle };
-  let stops = 0,
-    phase = null,
-    seenAtStart = false;
+  const placed = new Set(),
+    stops = new Set();
   for (let i = 0; i < 60 * 60 * 4; i++) {
     step(ctx);
-    const t = fleet.collection.trucks[0];
-    if (t && i < 5 && world.visibility.canSee(world.ego, t.x, t.y)) seenAtStart = true;
-    if (t && t.collect.phase === "work" && phase !== "work") stops++;
-    phase = t?.collect.phase ?? null;
-    assert.equal(
-      world.crowd.list.some((p) => p.crew && p.frozen > 0),
-      false,
-    );
+    for (const t of fleet.collection.trucks) {
+      if (!placed.has(t.id)) {
+        assert.equal(world.visibility.canSee(world.ego, t.x, t.y), false, `${t.id} spawned in sight at ${world.t} s`);
+        placed.add(t.id);
+      }
+      if (t.collect.phase === "work") stops.add(t.collect.record.id);
+    }
+    checkCrew(world);
   }
-  assert.equal(seenAtStart, false);
-  assert.ok(fleet.collection.made >= 1);
-  assert.ok(stops >= 1, `${stops} stops`);
+  assert.ok(placed.size > 0 && stops.size > 0, `${placed.size} trucks, ${stops.size} stops`);
+  assert.equal(placed.size, fleet.collection.made);
   // (and at night, none turns up)
   const dark = new World(KITS, { seed: 5 });
   dark.visibility.setNight(1);
@@ -426,8 +381,7 @@ await test("a truck is never retired to make room for a car pulling out, nor sen
   const truck = standing(fleet, SITE.lo + 5);
   assert.ok(isVan(truck), "standing truck uses the double-parked obstacle");
   const descriptor = featureObstacle(truck);
-  assert.equal(descriptor.label, TRUCK_NAME);
-  assert.equal(descriptor.long, true);
+  assertFields(descriptor, { label: TRUCK_NAME, long: true });
   assert.equal(descriptor.parkedClearance(truck), true);
   assert.equal(descriptor.noParking(truck), true);
   // (a car pulls out far from the truck: with no other traffic, the truck is the only one it could replace)
@@ -455,12 +409,9 @@ await test("Collection day: Rules and the cautious agent wait for the crew and t
   for (const brain of ["rules", "cautious"]) {
     const r = await evaluateChallenge(KITS, CH, { brain });
     assert.equal(r.pass, true, `${brain}: ${r.failures}`);
-    assert.equal(r.crew_close_passes, 0);
-    assert.equal(r.failed_to_yield, 0);
-    assert.equal(r.collisions, 0);
+    assertFields(r, { crew_close_passes: 0, failed_to_yield: 0, collisions: 0 });
     assert.ok(r.stopped_s > 3, `${brain} waited ${r.stopped_s} s`);
   }
 });
 
-console.log(`${checks} checks passed`);
 process.exit(0);

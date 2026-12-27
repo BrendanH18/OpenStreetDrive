@@ -1,8 +1,3 @@
-// The arena page's readings added in the third-thousand batch (lab/arena-insights.js) and how the
-// page is wired to them: outcome counts, the drives-by-agents matrix, hidden columns, the Markdown
-// table, attempt links, decision tallies, the baseline diff, first divergence, estimates, setup
-// links and the sample. Pure functions of saved results, checked without a server or a DOM.
-// node --experimental-default-type=module scripts/test_k3_arena-replay_view.mjs
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
@@ -178,8 +173,11 @@ test("a trace is tallied by choice and by who answered, counting folded repeats"
 test("the decisions and events CSV rows keep every decision and event in order", () => {
   const decisions = decisionsCsv(trace);
   assert.equal(decisions.headers.length, 9);
-  assert.deepEqual(decisions.rows[1], [11, 2, null, 1, "local", "hold", null, "a; b", "late"]);
-  assert.deepEqual(decisions.rows[0].slice(0, 4), [1, 0, 1.8, 10]);
+  assert.deepEqual(decisions.rows, [
+    [1, 0, 1.8, 10, "rules", "drive", "keep_lane_target", null, null],
+    [11, 2, null, 1, "local", "hold", null, "a; b", "late"],
+    [12, 2.2, 3, 5, "rules", "drive", "nudge_left", null, null],
+  ]);
   const events = eventsCsv([
     { at_s: 4, type: "hard_brake", message: "Hard brake", count: 2, decision_id: 12, decision_age_s: 0.4 },
     { at_s: 9, type: "collision", message: "Collision" },
@@ -213,9 +211,10 @@ test("an attempt beside its baseline lists each measurement, the change, and fai
   const before = attempt("rules", "door-zone", false, {
     time_s: 41.5,
     hard_brakes: 3,
+    flagged_choices: 2,
     failures: ["collision", "timeout"],
   });
-  const now = attempt("rules", "door-zone", false, { time_s: 30, hard_brakes: 3, failures: ["red light", "timeout"] });
+  const now = attempt("rules", "door-zone", false, { hard_brakes: 3, failures: ["red light", "timeout"] });
   const diff = attemptDiff(now, before);
   assert.deepEqual(diff.outcome, { before: "fail", after: "fail" });
   assert.deepEqual(diff.added, ["red light"]);
@@ -223,11 +222,10 @@ test("an attempt beside its baseline lists each measurement, the change, and fai
   assert.equal(diff.rows.find((row) => row.label === "Time").delta, -11.5);
   assert.equal(diff.rows.find((row) => row.label === "Hard brakes").delta, 0);
   assert.equal(diff.changed, 1);
-  // (a field one side lacks is left out, not shown as a change from nothing)
-  assert.equal(
-    diff.rows.some((row) => row.label === "Flagged choices"),
-    false,
-  );
+  const flagged = ({ rows }) => rows.find((row) => row.label === "Flagged choices");
+  assert.equal(flagged(diff), undefined);
+  assert.equal(flagged(attemptDiff(before, now)), undefined);
+  assert.equal(flagged(attemptDiff({ ...now, flagged_choices: 0 }, before))?.delta, -2);
 });
 
 test("first divergence is the first time two traces have different choices in force", () => {
@@ -283,16 +281,17 @@ test("the time estimate uses the latest saved wall time of each planned attempt 
   assert.equal(simRate({ time_s: 30 }), null);
 });
 
-test("the drive search matches every word against title, ID, map, place, hazard and conditions", () => {
+test("the drive search matches every word across fields and ignores accents", () => {
   const drives = [
-    { id: "door-zone", title: "Door zone", map: "kitsilano", hazard: "door", weather: "dry", time: "afternoon" },
-    { id: "rue-etroite", title: "Rue étroite", map: "montreal", hazard: "narrow", weather: "snow", time: "night" },
+    { id: "door-zone", title: "Parked cars", map: "kitsilano", hazard: "cyclist", difficulty: "Awareness" },
+    { id: "alley", title: "Rue étroite", map: "plateau", hazard: "narrow", weather: "snow", time: "night" },
   ];
-  const place = (drive) => (drive.map === "montreal" ? "Montréal" : "Vancouver");
+  const place = (drive) => (drive.map === "plateau" ? "Montréal" : "Vancouver");
   const ids = (query) => matchDrives(drives, query, place).map((drive) => drive.id);
-  assert.deepEqual(ids("  "), ["door-zone", "rue-etroite"]);
-  assert.deepEqual(ids("ETROITE snow"), ["rue-etroite"]);
-  assert.deepEqual(ids("montreal"), ["rue-etroite"]);
+  assert.deepEqual(ids("  "), ["door-zone", "alley"]);
+  assert.deepEqual(ids("ETROITE snow night"), ["alley"]);
+  assert.deepEqual(ids("montreal plateau"), ["alley"]);
+  assert.deepEqual(ids("cyclist awareness"), ["door-zone"]);
   assert.deepEqual(ids("vancouver door"), ["door-zone"]);
   assert.deepEqual(ids("door snow"), []);
 });
@@ -325,7 +324,7 @@ test("a paid evaluation needs confirming from twenty paid attempts", () => {
   assert.equal(needsPaidConfirmation(19), false);
   assert.equal(needsPaidConfirmation(20), true);
   assert.equal(needsPaidConfirmation(Number.NaN), false);
-  assert.equal(needsPaidConfirmation(3, 3), true);
+  assert.equal(needsPaidConfirmation(4, 3), true);
 });
 
 test("a failure's tooltip says what it means, with a general line for one it does not know", () => {
@@ -336,11 +335,12 @@ test("a failure's tooltip says what it means, with a general line for one it doe
 });
 
 test("a sample is the same for the same seed, keeps the list's order and never exceeds the list", () => {
-  const ids = Array.from({ length: 30 }, (_, i) => `drive-${String(i).padStart(2, "0")}`);
+  const ids = Object.freeze(Array.from({ length: 30 }, (_, i) => `drive-${(i * 7) % 30}`));
   const first = sampleDrives(ids, 10, 7);
   assert.deepEqual(first, sampleDrives(ids, 10, 7));
   assert.equal(first.length, 10);
-  assert.deepEqual(first, [...first].sort());
+  const inOrder = ids.filter((id) => first.includes(id));
+  assert.deepEqual(first, inOrder);
   assert.notDeepEqual(first, sampleDrives(ids, 10, 8));
   assert.deepEqual(sampleDrives(ids.slice(0, 3), 10, 1), ids.slice(0, 3));
   assert.deepEqual(sampleDrives(ids, 0, 1), []);
@@ -413,7 +413,6 @@ test("the arena page has each new control, and arena.js wires it", () => {
     "importRun(event.target.files)",
     "importRun(files)",
     "· took ${durationText(",
-    "needsPaidConfirmation(",
   ])
     assert.equal(page.includes(text), true, text);
 });

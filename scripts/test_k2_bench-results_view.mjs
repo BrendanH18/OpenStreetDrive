@@ -1,7 +1,4 @@
-// The /bench page's logic outside the page: route searches with comparisons and exclusions, the
-// per-route comparison with a saved run, the rerun option, the progress estimate, the conditions
-// line, download names, the shared CSV columns and the score explanations (bench/scores.js).
-import assert from "node:assert/strict";
+import assert, { near } from "./safe_assert.mjs";
 import { COLUMNS, CSV_EXTRA, csvTable, fmt, ROUTE_TAGS, routeLabel } from "../static/js/bench/columns.js";
 import {
   comfortParts,
@@ -9,7 +6,6 @@ import {
   driveScores,
   marginParts,
   marginScore,
-  ramp,
   scorePartsText,
   scoresText,
 } from "../static/js/bench/scores.js";
@@ -108,7 +104,6 @@ assert.equal(
   "jev-benchmark-kitsilano-rules-bare-dry-s1-traffic-0.md",
 );
 assert.equal(benchmarkDownloadName(config, "json"), "jev-benchmark-kitsilano-rules-bare-dry-s1.json");
-
 // The shared CSV: the route, its tags, progress and pace beside the page's columns.
 const { headers, rows } = csvTable([result]);
 assert.deepEqual(headers.slice(0, 11), ["id", "pass", "failures", "simulation_error", ...ROUTE_TAGS, ...CSV_EXTRA]);
@@ -125,26 +120,30 @@ assert.equal(fmt(null, 1), "–");
 assert.equal(fmt(0.5, "pct"), "50%");
 assert.equal(new Set(COLUMNS.map(([key]) => key)).size, COLUMNS.length);
 
-// Score explanations: the parts give the same scores, and unmeasured parts show as dashes.
-for (const r of [
-  result,
-  {
-    distance_m: 2000,
-    rms_jerk: 3,
-    hard_brakes: 2,
-    max_lat_accel: 4,
-    min_ttc_s: 2.5,
-    min_headway_s: 1,
-    safety_brakes: 1,
-  },
-  {},
-]) {
-  const c = comfortParts(r);
-  assert.equal(comfortScore(r), 100 * (0.4 * c.jerk + 0.3 * c.hard_brakes + 0.3 * c.lateral));
-  const m = marginParts(r);
-  if (!(r.collisions > 0)) assert.equal(marginScore(r), 100 * (0.4 * m.ttc + 0.3 * m.headway + 0.3 * m.safety_brakes));
-  assert.equal(c.jerk, ramp(Number.isFinite(r.rms_jerk) ? r.rms_jerk : 0, 1, 6));
-}
+// One hard brake and half a safety brake per kilometre each cost 10% of that part.
+const twoKm = {
+  distance_m: 2000,
+  rms_jerk: 3,
+  hard_brakes: 2,
+  max_lat_accel: 4,
+  min_ttc_s: 2.5,
+  min_headway_s: 1,
+  safety_brakes: 1,
+};
+const comfort = comfortParts(twoKm);
+const margin = marginParts(twoKm);
+near(comfort.jerk, 0.6);
+near(comfort.hard_brakes, 0.9);
+near(comfort.lateral, 0.6);
+near(margin.ttc, 0.5);
+near(margin.headway, 1 / 3);
+near(margin.safety_brakes, 0.9);
+near(comfortScore(twoKm), 69);
+near(marginScore(twoKm), 57);
+assert.equal(comfortScore({}), 100);
+assert.equal(marginScore({}), 100);
+assert.equal(comfortScore(result), 100);
+assert.equal(marginScore(result), 0);
 assert.match(
   scorePartsText(result),
   /^comfort: jerk 100%, hard brakes 100%, lateral 100% · margin: 0 after a collision$/,
@@ -168,4 +167,4 @@ assert.equal(
   "node --experimental-default-type=module scripts/bench_node.mjs --map kitsilano --brain cautious --seed 1 --count 12 --npcs 0 --park 1 --cover 3 --only s1-1",
 );
 assert.equal(rerunCommand({ ...config, heldout: true, seeds: [101] }, ["s101-1"]), null);
-console.log("k2 bench-results view: ok");
+for (const ids of [[], [result.id]]) assert.equal(rerunCommand({ ...config, mode: "realtime" }, ids), null);

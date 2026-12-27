@@ -10,7 +10,7 @@
 import { projectPoint } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { blockPlan, frontWithin, streetScenario, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "crossing-guard",
@@ -26,59 +26,35 @@ export const challenge = {
   street: "Rue Berri",
   description: "A guard and three children are waiting at the marked crosswalk on Rue Berri beside the school.",
   lesson:
-    "Slow on the approach, then stop before the crosswalk when the guard raises the STOP sign. Wait until the guard and every child reach the far sidewalk before moving.",
+    "Slow on the approach, then stop before the crosswalk when the guard raises the STOP paddle. Wait until every child and the guard are off the road and the guard lowers the paddle.",
 };
 
 const GUARD_AHEAD_M = 95,
   GUARD_TRIGGER_M = 50,
   GUARD_KIDS = 3,
   GUARD_PAST_M = 50;
-const guardSiteCache = new WeakMap();
-function guardChallengeSites(map, street) {
-  if (!guardSiteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang;
-    for (const c of map.crosswalks || []) {
-      const e = map.edges.get(c.edge);
-      if (!e || e.ring) continue;
-      const s = projectPoint(e.pts, e.cum, [c.x, c.y]).s;
-      if (s < GUARD_AHEAD_M + 5 || s + GUARD_PAST_M > (e.control?.s_line ?? e.length) - 10) continue;
-      if (
-        !(map.zoneSpans.get(e.id) || []).some((span) => span.zone.kind === "school" && s >= span.from && s <= span.to)
-      )
-        continue;
-      const lane = map.lane(e.id, e.lanes - 1),
-        k = lane.length / e.length;
-      sites.push({
-        lane,
-        startS: (s - GUARD_AHEAD_M - front) * k,
-        goalS: (s + GUARD_PAST_M) * k,
-        guard: { crosswalk: c.id },
-      });
-    }
-    sites.sort((a, b) => String(a.guard.crosswalk).localeCompare(String(b.guard.crosswalk)));
-    guardSiteCache.set(map, sites);
+function guardChallengeSites(map) {
+  const sites = [],
+    front = CAR.length - CAR.rearOverhang;
+  for (const c of map.crosswalks || []) {
+    const e = map.edges.get(c.edge);
+    if (!e || e.ring) continue;
+    const s = projectPoint(e.pts, e.cum, [c.x, c.y]).s;
+    if (s < GUARD_AHEAD_M + 5 || s + GUARD_PAST_M > (e.control?.s_line ?? e.length) - 10) continue;
+    if (!(map.zoneSpans.get(e.id) || []).some((span) => span.zone.kind === "school" && s >= span.from && s <= span.to))
+      continue;
+    sites.push(blockPlan(map, e, s - GUARD_AHEAD_M - front, s + GUARD_PAST_M, { crossingGuard: { crosswalk: c.id } }));
   }
-  const sites = guardSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  sites.sort((a, b) =>
+    String(a.fields.crossingGuard.crosswalk).localeCompare(String(b.fields.crossingGuard.crosswalk)),
+  );
+  return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const guard = pick(
-      guardChallengeSites(map, challenge.street),
-      random,
-      "This map has no marked crosswalk in a school zone with room to come up to it.",
-    );
-    return {
-      lane: guard.lane,
-      startS: guard.startS,
-      extend: 0,
-      goalS: guard.goalS,
-      fields: { crossingGuard: guard.guard },
-    };
-  });
+export const scenario = streetScenario(
+  guardChallengeSites,
+  "This map has no marked crosswalk in a school zone with room to come up to it.",
+);
 
 // The crossing guard's post at the crosswalk (see guardChallengeSites), with no children coming along on
 // their own, and GUARD_KIDS waiting at the curb with the guard, held until the trigger.

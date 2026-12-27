@@ -1,17 +1,5 @@
-// Procedural surface maps and facade atlases (static/js/render/textures.js): normal-map maths,
-// tiling, packing, the facade styles and their layouts, and sign and cover textures.
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
+import "./three_test_hooks.mjs";
 
 // A canvas stand-in that records the text drawn and the fonts used.
 const drawn = [];
@@ -20,11 +8,11 @@ globalThis.document = {
     const context = {
       font: "",
       fillText(text) {
-        drawn.push({ text, font: this.font });
+        drawn.push({ text, ...this.measureText(text) });
       },
       measureText(text) {
         const px = Number(/(\d+)px/.exec(this.font)?.[1] ?? 10);
-        return { width: String(text).length * px * 0.62 };
+        return { px, width: String(text).length * px * 0.62 };
       },
       createLinearGradient: () => ({ addColorStop() {} }),
       createRadialGradient: () => ({ addColorStop() {} }),
@@ -62,14 +50,7 @@ const T = await import("../static/js/render/textures.js");
 
 // --- normal maps from height ---
 const flat = T.normalMapData(new Float32Array(16), 4, 4, 1);
-assert.equal(
-  [...flat]
-    .join(",")
-    .replaceAll("128,128,255,255", "f")
-    .split(",")
-    .every((v) => v === "f"),
-  true,
-);
+assert.deepEqual([...flat], Array(16).fill([128, 128, 255, 255]).flat());
 assert.throws(() => T.normalMapData(new Float32Array(3), 2, 2), /size mismatch/);
 // a ramp rising to the right tilts the normal left (red below middle); rising up the texture
 // (toward canvas row 0) tilts it down (green below middle), in the OpenGL convention
@@ -156,7 +137,7 @@ for (const [kind, styles] of Object.entries(T.FACADE_STYLES))
       `${kind}/${style} windows stay inside the tile`,
     );
     assert.equal(
-      wins.every((v) => v.x < v.bay * 3 + 1.5 && v.x + v.w > v.bay * 3 + 1.5),
+      wins.every((v) => Math.abs(v.x + v.w / 2 - (v.bay * 3 + 1.5)) < 1e-6),
       true,
       "each window is centred in its bay",
     );
@@ -196,12 +177,13 @@ assert.equal(house.map.image.width, 5 * 512);
 assert.equal(house.map.image.height, 512, "the colour atlas is one row of tiles, matching the mask");
 assert.equal(T.facadeTextures("house"), house, "atlases are built once per kind");
 const block = T.facadeTextures("block");
-const maskAt = (atlas, col, xm, ym) => {
+const texel = ({ data, width }, col, xm, ym) => {
   const x = Math.floor(col * 512 + (xm / 12) * 512),
     y = Math.floor((ym / 12) * 512); // upload rows run up from the ground
-  const at = (y * atlas.mask.image.width + x) * 4;
-  return [...atlas.mask.image.data.subarray(at, at + 3)];
+  const at = (y * width + x) * 4;
+  return data.subarray(at, at + 4);
 };
+const maskAt = (atlas, ...at) => [...texel(atlas.mask.image, ...at).subarray(0, 3)];
 for (let col = 0; col < 3; col++) {
   const shopWin = T.facadeLayout("block", T.FACADE_STYLES.block[col]).find((v) => v.store);
   const upper = T.facadeLayout("block", T.FACADE_STYLES.block[col]).find((v) => v.floor === 2);
@@ -213,26 +195,19 @@ assert.deepEqual(wall, [255, 0, 0], "plain wall takes the building's tint");
 // (the foundation is the shader's: the tile's foot is plain wall, tinted)
 assert.equal(maskAt(house, 0, 0.6, 0.1)[0], 255, "the tile paints no foundation band");
 // the mask's alpha marks a window's casing and sill, which a house paints in its trim colour
-const trimAt = (atlas, col, xm, ym) => {
-  const x = Math.floor(col * 512 + (xm / 12) * 512),
-    y = Math.floor((ym / 12) * 512);
-  return atlas.mask.image.data[(y * atlas.mask.image.width + x) * 4 + 3];
-};
+const trimAt = (atlas, ...at) => texel(atlas.mask.image, ...at)[3];
+const sillAlpha = { siding: 255, shakes: 255, stucco: 255, brick: 0, stone: 0 };
 for (const [col, style] of T.FACADE_STYLES.house.entries()) {
   const w = T.facadeLayout("house", style).find((v) => v.floor === 1);
   const c = T.casingWidth(style);
   assert.equal(trimAt(house, col, w.x - c / 2, w.y + w.h / 2), 255, `${style}: the casing is trim`);
   // (a brick or stone house's sill is stone, which its paint leaves alone)
-  assert.equal(trimAt(house, col, w.x + w.w / 2, w.y - 1.7 * c), T.isMasonry(style) ? 0 : 255, `${style}: the sill`);
+  assert.equal(trimAt(house, col, w.x + w.w / 2, w.y - 1.7 * c), sillAlpha[style], `${style}: the sill`);
   assert.equal(trimAt(house, col, w.x + w.w / 2, w.y + w.h / 2), 0, `${style}: the glass is not`);
   assert.equal(trimAt(house, col, 0.2, 7.8), 0, `${style}: nor the wall`);
 }
 // the facade relief sets the glass back in its opening
-const relief = (atlas, col, xm, ym) => {
-  const x = Math.floor(col * 512 + (xm / 12) * 512),
-    y = Math.floor((ym / 12) * 512);
-  return atlas.normalMap.image.data[(y * atlas.normalMap.image.width + x) * 4];
-};
+const relief = (atlas, ...at) => texel(atlas.normalMap.image, ...at)[0];
 const win = T.facadeLayout("block", "brick").find((v) => v.floor === 2);
 assert.equal(relief(block, 1, win.x + 0.001, win.y + win.h / 2) > 140, true, "the reveal faces into the opening");
 
@@ -246,7 +221,7 @@ assert.equal(shadowBands(column(siding, 40)), 6, "six siding boards per 1.2 m");
 const mortar = column(brick, 10).filter((v) => v > 160).length;
 assert.equal(mortar > 20 && mortar < 70, true, `mortar joints are a fraction of the brick (${mortar})`);
 assert.equal(
-  curtain.every((v, i) => i % 4 !== 0 || v === 128),
+  curtain.every((v, i) => i % 4 >= 2 || v === 128),
   true,
   "curtain-wall spandrels are flat",
 );
@@ -256,9 +231,9 @@ T.stopSignTexture("ARRÊT");
 const arret = drawn.find((d) => d.text === "ARRÊT");
 T.stopSignTexture();
 const stop = drawn.find((d) => d.text === "STOP");
-assert.equal(Number(/(\d+)px/.exec(arret.font)[1]) <= Number(/(\d+)px/.exec(stop.font)[1]), true);
+assert.equal(stop.px, 78);
+assert.ok(arret.px < stop.px && arret.width <= 256 * 0.8, "ARRÊT shrinks to fit inside the border");
 assert.notEqual(T.stopSignTexture("ARRÊT"), T.stopSignTexture("STOP"), "each legend has its own face");
 const cover = T.utilityCoverTexture();
 assert.equal(cover.wrapS, THREE.ClampToEdgeWrapping);
 assert.equal(T.utilityCoverTexture(), cover);
-console.log("Surface maps, facade atlases and sign textures passed.");

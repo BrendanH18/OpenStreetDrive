@@ -1,6 +1,6 @@
 """Photograph and measure the two recorded views of each neighbourhood, from one or more servers.
 
-uv run --with playwright python scripts/street_views.py \\
+sfw uv run --with playwright==1.65.3 python scripts/street_views.py \\
     --url before=http://127.0.0.1:8323 --url after=http://127.0.0.1:8322 --out shots
 
 The poses come from docs/validation/graphics-2026-12-12/cities/<map>.json, so every server is seen
@@ -46,7 +46,6 @@ SHOOT = """async ([pose, camera]) => {
   overlays.setVisible(false);
   Object.assign(world.ego, { x: pose.x, y: pose.y, psi: pose.psi, v: 0, ax: 0, steer: 0 });
   view.setCamera(camera);
-  view.chase?.reset();
   view.snapCamera = true;
   // (the plainer versions of a large vehicle, which a drive builds one a frame: render/coachwork.js)
   const details = [];
@@ -179,8 +178,15 @@ def main():
     args = parser.parse_args()
     if args.only_at and not args.at:
         parser.error("--only-at needs at least one --at")
+    if args.only_at and args.view:
+        parser.error("--only-at cannot be combined with a recorded --view")
     servers = args.url or [("after", "http://127.0.0.1:8322")]
-    maps = args.map or ([name for name, _ in args.at] if args.only_at else MAPS)
+    custom = [name for name, _ in args.at]
+    maps = args.map or (custom if args.only_at else MAPS)
+    if set(custom).difference(maps):
+        parser.error("each --at must name a map selected by --map")
+    if args.only_at and set(maps).difference(custom):
+        parser.error("with --only-at, each --map needs a matching --at")
     suffix = [
         part
         for part, usual in (
@@ -210,6 +216,9 @@ def main():
     jobs = [(server, url, name, options) for name in dict.fromkeys(maps) for server, url in servers]
     with ProcessPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         records = [record for group in pool.map(shoot_map, jobs) for record in group]
+    if not records:
+        print("street_views: no views photographed", file=sys.stderr)
+        return 1
     stem = "-".join(["views", *suffix])
     (args.out / f"{stem}.json").write_text(json.dumps(records, indent=1) + "\n")
     print(table(records))

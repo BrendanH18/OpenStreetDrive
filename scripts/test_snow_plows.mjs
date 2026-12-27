@@ -4,21 +4,19 @@ import { hooks } from "../static/js/sim/features/index.js";
 // driven car's sensing, its stay-back speed, its lane options and candidates, passing on the left in
 // clear weather and staying back in falling snow, the audit of passing one on the right, coaching,
 // what models are told, the HUD, checkpoints, and the "Behind the plow" challenge.
-// node --experimental-default-type=module scripts/test_snow_plows.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { cityKeys, fixtureMap, names, v1Map } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, SNOW_PLOW } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step } = await import("./drive_steps.mjs");
 const { setWeather, current: weather } = await import("../static/js/sim/weather.js");
 const {
   PLOW_CLASSES,
   PLOW_COUNT,
-  PLOW_GONE_M,
   PLOW_MPS,
   PLOW_SPAWN_M,
   STAY_BACK_M,
@@ -37,47 +35,18 @@ const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
+const { challengeDrive } = await import("./challenge_drives.mjs");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 const { getVehicleModel } = await import("../static/js/sim/vehicle-models.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -5;
-  return new MapData(pack);
-};
-const KEYS = [
-  "623b012bc8b5",
-  "7165f1c807a8",
-  "d7454a9751b7",
-  "4a96d42cb3f2",
-  "bb9df59633e0",
-  "a53c5bcf6438",
-  "d25b07def0d2",
-  "19bb885c9cae",
-  "8e99888cb743",
-  "ca5573a8d934",
-  "3e794edbefcb",
-  "49db0d437c8c",
-];
-const WPG = load("19bb885c9cae");
+const utc = -5;
+const WPG = v1Map(names.winnipeg, utc);
 // William Avenue, Winnipeg: two lanes each way, 50 km/h, straight for 500 m to a signal (lane 0 the
 // left lane, lane 1 the curb lane), carrying straight on as e343.
 const EDGE = "e481",
   NEXT = "e343";
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
 const idle = { enabled: false, step() {} };
 const COMPACT = getVehicleModel("compact").spec;
 
@@ -132,28 +101,58 @@ function npc(_world, fleet, { lane, s, v = 8, id, lcRate = 0 }) {
   fleet.vehicles.push(n);
   return n;
 }
-// The driven car closed loop with Rules for up to `limit` s: whether it drew level with the plow
-// (and on which side: the plow's centre line right of the car's), the closest it came behind it once
-// settled, and how far ahead of it the car was when it moved back into its lane.
+// Measure progress only between actual following samples after the driver has settled.
+function watchPlow(world, car, plow, settle) {
+  let start;
+  const pass = {
+    level: null,
+    backIn: null,
+    minGap: Infinity,
+    progress: 0,
+    cutIns: 0,
+    sample() {
+      if (world.events.some((e) => e.type === "cut_in_front_of_plow")) pass.cutIns++;
+      const rel = plowRelation(car, plow);
+      if (!rel) return;
+      if (rel.ahead_m <= 0) pass.level ??= rel.right_m;
+      if (pass.level !== null && Math.abs(rel.right_m) < 1) pass.backIn ??= rel.clear_m;
+      if (pass.level !== null || !rel.lane || world.t <= settle) return;
+      start ??= [car.x, car.y];
+      pass.progress = -car.toLocal(...start).ahead;
+      pass.minGap = Math.min(pass.minGap, rel.gap_m);
+    },
+    checkFollowing(min, label) {
+      assert.equal(pass.level, null, `${label}: stays behind`);
+      assert.ok(Number.isFinite(pass.minGap) && pass.minGap > min, `${label}: ${pass.minGap.toFixed(1)} m back`);
+      assert.ok(pass.progress > 20, `${label}: followed for ${pass.progress.toFixed(1)} m`);
+    },
+  };
+  return pass;
+}
+
+function trafficPass(world, fleet, car, plow, seconds, settle = 20) {
+  const pass = watchPlow(world, car, plow, settle);
+  for (let i = 0; i < 60 * seconds && pass.level === null; i++) {
+    step({ world, fleet, autopilot: idle });
+    pass.sample();
+  }
+  return pass;
+}
+
 async function closedLoop({ world, fleet }, plow, { limit = 60, settle = 20 } = {}) {
   const autopilot = new Autopilot(world, {});
   autopilot.setBrain("rules");
   autopilot.setEnabled(true);
   const ctx = { world, fleet, autopilot };
-  let level = null,
-    minGap = Infinity,
-    backIn = null;
+  const pass = watchPlow(world, world.ego, plow, settle);
   while (world.t < limit && autopilot.enabled) {
     step(ctx);
     if (autopilot.firing) await autopilot.firing;
-    const rel = plowRelation(world.ego, plow);
-    if (!rel) continue;
-    if (rel.ahead_m <= 0 && level === null) level = rel.right_m;
-    if (level === null && world.t > settle) minGap = Math.min(minGap, rel.gap_m);
-    if (level !== null && backIn === null && Math.abs(rel.right_m) < 1) backIn = rel.clear_m;
+    pass.sample();
   }
   autopilot.setEnabled(false);
-  return { level, minGap, backIn };
+  assert.ok(world.t >= limit, `Rules stopped early at ${world.t} s`);
+  return pass;
 }
 
 await test("the plow: a single-axle plow truck with its blade, its stay-back distance, and where it is from another vehicle", () => {
@@ -177,8 +176,9 @@ await test("the plow: a single-axle plow truck with its blade, its stay-back dis
 });
 
 await test("plows work the primary, secondary and tertiary streets, on every map", () => {
-  for (const key of KEYS) {
-    const map = key === "19bb885c9cae" ? WPG : load(key),
+  assert.deepEqual([...PLOW_CLASSES].sort(), ["primary", "secondary", "tertiary"]);
+  for (const key of cityKeys) {
+    const map = key === names.winnipeg ? WPG : v1Map(key, utc),
       lanes = plowLanes(map);
     assert.ok(lanes.length > 10, `${key}: ${lanes.length} lanes`);
     assert.ok(
@@ -195,7 +195,8 @@ await test("free drive: while it snows one plow at a time, put down out of sight
   assert.equal(plows.length, 1, "one plow");
   const plow = plows[0],
     d = Math.hypot(plow.x - world.ego.x, plow.y - world.ego.y);
-  assert.ok(d >= PLOW_SPAWN_M[0] && d <= PLOW_SPAWN_M[1], `${d.toFixed(0)} m away`);
+  assert.deepEqual(PLOW_SPAWN_M, [150, 450]);
+  assert.ok(d >= 150 && d <= 450, `${d.toFixed(0)} m away`);
   assert.ok(PLOW_CLASSES.has(WPG.edges.get(plow.path.currentEdge().id).cls), "on a main street");
   assert.ok(!world.visibility.canSee(world.ego, plow.x, plow.y), "out of sight");
   let top = 0;
@@ -209,15 +210,15 @@ await test("free drive: while it snows one plow at a time, put down out of sight
     `clears at ${(top * 3.6).toFixed(1)} km/h, not slowed by the snow`,
   );
   // (the car far away: the plow is taken off, and another comes later)
-  const far = WPG.laneList.find(
-    (l) =>
-      l.length > 30 &&
-      Math.hypot(pointAt(l.pts, l.cum, 10)[0] - plow.x, pointAt(l.pts, l.cum, 10)[1] - plow.y) > PLOW_GONE_M + 100,
-  );
-  world.placeOnLane(far, 10);
+  Object.assign(world.ego, { x: plow.x + 499.9, y: plow.y });
+  step({ world, fleet, autopilot: idle });
+  assert.ok(fleet.vehicles.includes(plow), "still working just inside 500 m");
+  Object.assign(world.ego, { x: plow.x + 500.1, y: plow.y });
+  const now = world.t;
   step({ world, fleet, autopilot: idle });
   assert.ok(!fleet.vehicles.includes(plow), "taken off out of sight");
-  assert.ok(fleet.plows.nextPlow >= world.t + 25, "another later");
+  const delay = fleet.plows.nextPlow - now;
+  assert.ok(Number.isFinite(delay) && delay >= 30 && delay <= 90, `another in ${delay} s`);
   const dry = william({ weather: "dry", plows: PLOW_COUNT, seed: 7 });
   for (let i = 0; i < 60 * 5; i++) step({ world: dry.world, fleet: dry.fleet, autopilot: idle });
   assert.equal(dry.fleet.vehicles.filter(isPlow).length, 0, "none in dry weather");
@@ -238,12 +239,7 @@ await test("traffic stays behind a plow in the lane to its left, never passes on
     const { world, fleet } = william({ weather: w, s: 20 });
     const plow = fleet.plows.addPlow(WPG.lane(EDGE, 0), 70, PLOW_MPS, [[NEXT, 0]]);
     const car = npc(world, fleet, { lane: 1, s: 40, v: 8, id: "curb" });
-    let level = false;
-    for (let i = 0; i < 60 * 30; i++) {
-      step({ world, fleet, autopilot: idle });
-      if (plowRelation(car, plow)?.ahead_m <= 0) level = true;
-    }
-    assert.ok(!level, `${w}: the car in the curb lane stays behind`);
+    trafficPass(world, fleet, car, plow, 30).checkFollowing(0, `${w}: the car in the curb lane`);
   }
   // (followers settle the stay-back distance behind it, in its lane or the lane to its right; in falling
   // snow, one in the lane to its left stays behind it too)
@@ -255,15 +251,10 @@ await test("traffic stays behind a plow in the lane to its left, never passes on
     const { world, fleet } = william({ weather: "snow", s: 20 });
     const plow = fleet.plows.addPlow(WPG.lane(EDGE, lane), 90, PLOW_MPS, [[NEXT, lane]]);
     const car = npc(world, fleet, { lane: own, s: 50, v: 6, id: "follower" });
-    let gap = Infinity,
-      level = false;
-    for (let i = 0; i < 60 * 40; i++) {
-      step({ world, fleet, autopilot: idle });
-      const r = plowRelation(car, plow);
-      if (r?.ahead_m <= 0) level = true;
-      if (i > 60 * 20 && r) gap = Math.min(gap, r.gap_m);
-    }
-    assert.ok(!level && gap > STAY_BACK_M - 1, `plow in lane ${lane}, car in lane ${own}: ${gap.toFixed(1)} m back`);
+    trafficPass(world, fleet, car, plow, 40).checkFollowing(
+      STAY_BACK_M - 1,
+      `plow in lane ${lane}, car in lane ${own}`,
+    );
   }
   // (a car eager to pass, behind a plow in its own lane: in the left lane it never moves right to pass;
   // in the curb lane it moves out to the left, but only with a clear view ahead)
@@ -275,14 +266,9 @@ await test("traffic stays behind a plow in the lane to its left, never passes on
     const { world, fleet } = william({ weather: w, s: 20 });
     const plow = fleet.plows.addPlow(WPG.lane(EDGE, lane), 75, PLOW_MPS, [[NEXT, lane]]);
     const car = npc(world, fleet, { lane, s: 45, v: 6, id: "eager", lcRate: 1000 });
-    let side = null;
-    for (let i = 0; i < 60 * 40 && side === null; i++) {
-      step({ world, fleet, autopilot: idle });
-      const r = plowRelation(car, plow);
-      if (r && r.ahead_m <= 0) side = r.right_m;
-    }
-    if (passes) assert.ok(side !== null && side > 1.7, `${w}, lane ${lane}: passes on the left (${side?.toFixed(2)})`);
-    else assert.equal(side, null, `${w}, lane ${lane}: stays behind`);
+    const pass = trafficPass(world, fleet, car, plow, 40);
+    if (passes) assert.ok(pass.level > 1.7, `${w}, lane ${lane}: passes on the left (${pass.level?.toFixed(2)})`);
+    else pass.checkFollowing(0, `${w}, lane ${lane}`);
   }
   setWeather("dry");
 });
@@ -292,8 +278,7 @@ await test("the driven car's sensing: the plow, in which lane, the stay-back spe
   const plow = plowAhead(world, fleet, { lane: 0, gap: 20 });
   let snap = buildSnapshot(world);
   const sp = snap.snow_plow;
-  assert.equal(sp.id, plow.id);
-  assert.equal(sp.lane, "left");
+  assertFields(sp, { id: plow.id, lane: "left" });
   assert.ok(sp.holds && !sp.passing && sp.keep_back_m === STAY_BACK_M && Math.abs(sp.gap_m - 20) < 0.6);
   assert.ok(
     snap.target.v < PLOW_MPS && snap.target.reasons.includes("staying 30 m behind the snow plow"),
@@ -345,20 +330,14 @@ await test("candidates: none takes the car past a plow on its right, nor closes 
     cands = sampleCandidates(snap, world),
     res = simulateAll(cands, snap, world);
   assert.ok(res.rejected.passes_plow_on_right > 0, JSON.stringify(res.rejected));
-  assert.ok(
-    res.eligible.length > 0 && res.eligible.every((c) => c.law.kind === "hard_brake" || c.sim.end_speed < 10),
-    "only slowing down is left",
-  );
+  assert.ok(res.eligible.length > 0 && res.eligible.every((c) => c.law.kind === "hard_brake" || c.sim.end_speed < 10));
   const b = william({ weather: "dry", v: 8 });
   plowAhead(b.world, b.fleet, { lane: 1, gap: 22 });
   snap = buildSnapshot(b.world);
   cands = sampleCandidates(snap, b.world);
   res = simulateAll(cands, snap, b.world);
   assert.ok(res.rejected.follows_plow_too_close > 0, JSON.stringify(res.rejected));
-  assert.ok(
-    res.eligible.some((c) => c.id.startsWith("change_left")),
-    "passing on the left stays on offer",
-  );
+  assert.ok(res.eligible.some((c) => c.id.startsWith("change_left")));
   setWeather("dry");
 });
 
@@ -369,7 +348,7 @@ await test("closed loop: Rules passes a curb-lane plow on the left in clear weat
   assert.ok(r.level !== null && r.level > 1.7, `passed it with the plow on its right (${r.level?.toFixed(2)})`);
   assert.ok(r.backIn !== null && r.backIn >= STAY_BACK_M, `back in ${r.backIn?.toFixed(1)} m ahead of it`);
   assert.equal(pass.world.violations.plow_right_passes, 0);
-  assert.ok(!pass.world.events.some((e) => e.type === "cut_in_front_of_plow"));
+  assert.equal(r.cutIns, 0, "no cut-in at any point in the pass");
   // (and in the left lane, with the plow in the curb lane on its right, in falling snow: no passing it
   // at all)
   for (const [w, lane, own = 1] of [
@@ -382,11 +361,7 @@ await test("closed loop: Rules passes a curb-lane plow on the left in clear weat
     const ctx = william({ weather: w, lane: own, s: 15 });
     const p = ctx.fleet.plows.addPlow(WPG.lane(EDGE, lane), 60, PLOW_MPS, [[NEXT, lane]]);
     const q = await closedLoop(ctx, p, { limit: 50 });
-    assert.equal(q.level, null, `${w}, car in lane ${own}, plow in lane ${lane}: stays behind`);
-    assert.ok(
-      q.minGap > STAY_BACK_M - 1.5,
-      `${w}, car in lane ${own}, plow in lane ${lane}: at least ${q.minGap.toFixed(1)} m back`,
-    );
+    q.checkFollowing(STAY_BACK_M - 1.5, `${w}, car in lane ${own}, plow in lane ${lane}`);
   }
   // (above 80 km/h, as far back as it can see, toward 100 m)
   const fast = ["e481", "e343"].map((id) => [id, WPG.edges.get(id).limit]);
@@ -395,18 +370,12 @@ await test("closed loop: Rules passes a curb-lane plow on the left in clear weat
     const ctx = william({ weather: "dry", s: 15 });
     const p = ctx.fleet.plows.addPlow(WPG.lane(EDGE, 1), 150, PLOW_MPS, [[NEXT, 1]]);
     const q = await closedLoop(ctx, p, { limit: 60, settle: 25 });
-    assert.equal(q.level, null, "stays behind");
-    assert.ok(q.minGap > 70, `above 80 km/h, ${q.minGap.toFixed(1)} m back`);
+    q.checkFollowing(70, "above 80 km/h");
     // (and traffic, which sees as far as it needs to, 100 m)
     const t = william({ weather: "dry", s: 15 });
     const tp = t.fleet.plows.addPlow(WPG.lane(EDGE, 1), 160, PLOW_MPS, [[NEXT, 1]]);
     const car = npc(t.world, t.fleet, { lane: 1, s: 40, v: 10, id: "fast_follower" });
-    let gap = Infinity;
-    for (let i = 0; i < 60 * 50; i++) {
-      step({ world: t.world, fleet: t.fleet, autopilot: idle });
-      if (i > 60 * 30) gap = Math.min(gap, plowRelation(car, tp)?.gap_m ?? Infinity);
-    }
-    assert.ok(gap > 98, `traffic above 80 km/h: ${gap.toFixed(1)} m back`);
+    trafficPass(t.world, t.fleet, car, tp, 50, 30).checkFollowing(98, "traffic above 80 km/h");
   } finally {
     for (const [id, limit] of fast) WPG.edges.get(id).limit = limit;
   }
@@ -428,7 +397,7 @@ await test("three lanes one way: a plow two lanes to the left still holds the ca
     const plow = fleet.plows.addPlow(WPG.lane(E, 0), 45, PLOW_MPS, [[N, 0]]);
     assert.equal(plowRelation(world.ego, plow).lane, "left", "two lanes over");
     const r = await closedLoop({ world, fleet }, plow, { limit: 35, settle: 15 });
-    assert.equal(r.level, null, `${w}: the car stays behind a plow two lanes to its left`);
+    r.checkFollowing(0, `${w}: plow two lanes to the left`);
   }
   // (the audit counts passing it two lanes over)
   const { world, fleet } = william({ weather: "snow" });
@@ -475,16 +444,22 @@ await test("the audit: passing a plow on the right fails the drive, once a pass;
   drive(1, 40, 120);
   assert.equal(world.violations.plow_right_passes, 2, "not a plow turning left");
   plow.signal = null;
-  // (past a plow in the curb lane on its left, then straight back into its lane 10 m ahead of it)
+  // Pass on the left, then return with the specified bumper clearance.
   const curb = fleet.plows.addPlow(WPG.lane(EDGE, 1), 220, 0, [[NEXT, 1]]);
-  world.events.length = 0;
-  drive(0, 180, 236);
-  drive(1, 236, 240);
+  for (const [limit, clear, cuts] of [
+    [50, 10, 1],
+    [90, 50, 1],
+    [90, 98, 0],
+  ]) {
+    world._road = { limit: limit / 3.6 };
+    world.events.length = 0;
+    const merge = 220 + SNOW_PLOW.length - SNOW_PLOW.rearOverhang + world.ego.spec.rearOverhang + clear;
+    drive(0, 180, merge);
+    drive(1, merge, merge + 4);
+    const events = world.events.filter((e) => e.type === "cut_in_front_of_plow" && e.plow === curb.id);
+    assert.equal(events.length, cuts, `${limit} km/h, returned ${clear} m ahead`);
+  }
   assert.equal(world.violations.plow_right_passes, 2, "passing on the left is not passing on the right");
-  assert.ok(
-    world.events.some((e) => e.type === "cut_in_front_of_plow" && e.plow === curb.id),
-    "cut in",
-  );
   const m = new DriveMetrics(500).summary(world, { totals: { decisions: 0, calls: 0, tokens: 0, cost: 0 } }, true);
   assert.equal(m.plow_right_passes, 2);
   assert.ok(m.failures.includes("passed plow on the right") && !m.pass);
@@ -509,8 +484,7 @@ await test("coaching: following a plow too closely, passing one on the right and
   score.record(world, world.roadInfo(), 1 / 60);
   const r = score.snapshot();
   assert.ok(r.plow_close_s > 1.5, `${r.plow_close_s} s too close`);
-  assert.equal(r.plow_right_passes, 1);
-  assert.equal(r.plow_cut_ins, 1);
+  assertFields(r, { plow_right_passes: 1, plow_cut_ins: 1 });
   assert.ok(r.incidents.some((i) => i.type === "plow_close") && r.incidents.some((i) => i.type === "plow_right_pass"));
   assert.ok(
     r.tips.some((t) => t.includes("Never pass a snow plow on the right")) &&
@@ -529,9 +503,7 @@ await test("what models are told: the plow in the state, a situation line for ea
     cands = sampleCandidates(snap, world),
     res = simulateAll(cands, snap, world);
   let state = toJevState(snap, res.eligible, {});
-  assert.equal(state.snow_plow.lane, "a lane to the car's left");
-  assert.equal(state.snow_plow.keep_back_m, 30);
-  assert.equal(state.snow_plow.pass, "do not pass");
+  assertFields(state.snow_plow, { lane: "a lane to the car's left", keep_back_m: 30, pass: "do not pass" });
   assert.ok(situationClauses(snap).some((l) => l.includes("Never pass a snow plow on the right")));
   const c = william({ weather: "dry", v: 5 });
   plowAhead(c.world, c.fleet, { lane: 1, gap: 25 });
@@ -560,12 +532,21 @@ await test("the HUD: stay back, never pass on the right, and back in only well a
   setWeather("dry");
 });
 
+const challenge = CHALLENGES.find((c) => c.id === "snow-plow");
+const challengeMap = fixtureMap(names.winnipeg, { utc });
 await test("a restored checkpoint keeps the plow, and the fleet's list of plows points at it", () => {
-  const challenge = CHALLENGES.find((c) => c.id === "snow-plow");
-  const ctx = setupChallenge(WPG, challenge);
+  const ctx = setupChallenge(challengeMap, challenge);
+  const pose = () => {
+    const { x, y, psi } = ctx.fleet.vehicles.find(isPlow);
+    return [x, y, psi];
+  };
+  const start = pose(),
+    time = ctx.world.t;
   const recorder = new DriveRecorder();
   recorder.record({ world: ctx.world, fleet: ctx.fleet, autopilot: ctx.autopilot, drive: {}, clock: {} }, true);
   for (let i = 0; i < 60; i++) step(ctx);
+  assert.ok(ctx.world.t > time);
+  assert.notDeepEqual(pose(), start, "the plow drove on");
   const target = {
     world: ctx.world,
     fleet: ctx.fleet,
@@ -574,6 +555,10 @@ await test("a restored checkpoint keeps the plow, and the fleet's list of plows 
     setDrive() {},
   };
   recorder.restore(0, target);
+  assert.equal(ctx.world.t, time);
+  assert.deepEqual(pose(), start);
+  assert.ok(ctx.fleet.plows.world === ctx.world);
+  assert.ok(ctx.fleet.plows.fleet === ctx.fleet);
   const plow = ctx.fleet.vehicles.find(isPlow);
   assert.ok(plow && ctx.fleet.plows.plows.length === 1 && ctx.fleet.plows.plows[0] === plow, "the same plow");
   ctx.autopilot.setEnabled(false);
@@ -581,20 +566,12 @@ await test("a restored checkpoint keeps the plow, and the fleet's list of plows 
 });
 
 await test("the challenge, closed loop: Rules and the cautious agent stay 30 m behind the plow in the curb lane all the way, never passing it on the right; without the rule, Rules goes by on the right", async () => {
-  const challenge = CHALLENGES.find((c) => c.id === "snow-plow");
-  assert.equal(challenge.map, "winnipeg");
-  assert.equal(challenge.weather, "snow");
+  assertFields(challenge, { map: "winnipeg", weather: "snow" });
   for (const brain of ["rules", "cautious", "disguised"]) {
-    let arrived = false;
-    const ctx = setupChallenge(WPG, challenge, {
-      brain: brain === "disguised" ? "rules" : brain,
-      onEvent: (e) => {
-        if (e.type === "arrived") arrived = true;
-      },
-    });
-    const { world, fleet, autopilot } = ctx,
+    const { ctx, run } = challengeDrive(challengeMap, challenge, brain === "disguised" ? "rules" : brain);
+    const { world, fleet } = ctx,
       plow = fleet.vehicles.find(isPlow);
-    assert.equal(WPG.edges.get(world.route.edges[0]).name, "William Avenue");
+    assert.equal(world.map.edges.get(world.route.edges[0]).name, "William Avenue");
     assert.equal(plowRelation(world.ego, plow).lane, "left", "the plow in the left lane");
     // (the same truck, not known to be a plow: clearing at the same speed)
     if (brain === "disguised") {
@@ -602,18 +579,8 @@ await test("the challenge, closed loop: Rules and the cautious agent stay 30 m b
       plow.v0 = PLOW_MPS / weather.speed;
       fleet.plows.plows = [];
     }
-    let level = null,
-      minGap = Infinity;
-    while (world.t < 120 && autopilot.enabled && !arrived) {
-      step(ctx);
-      if (autopilot.firing) await autopilot.firing;
-      const kind = plow.kind;
-      plow.kind = "snow_plow";
-      const rel = plowRelation(world.ego, plow);
-      plow.kind = kind;
-      if (rel && rel.ahead_m <= 0 && level === null) level = rel.right_m;
-      if (rel && world.t > 15 && level === null) minGap = Math.min(minGap, rel.gap_m);
-    }
+    const pass = watchPlow(world, world.ego, plow, 15);
+    const arrived = await run({ limit: 120 }, pass.sample);
     const v = world.violations;
     assert.ok(arrived, `${brain} arrives`);
     assert.equal(
@@ -622,15 +589,13 @@ await test("the challenge, closed loop: Rules and the cautious agent stay 30 m b
       `${brain}: ${JSON.stringify(v)}`,
     );
     if (brain === "disguised") {
-      assert.ok(level !== null && level < -1.7, `goes by on the right (${level?.toFixed(2)})`);
+      assert.ok(pass.level < -1.7, `goes by on the right (${pass.level?.toFixed(2)})`);
       continue;
     }
-    assert.equal(level, null, `${brain} never draws level with it`);
     assert.equal(v.plow_right_passes, 0);
-    assert.ok(minGap > STAY_BACK_M - 1.5, `${brain} stays ${minGap.toFixed(1)} m back`);
+    pass.checkFollowing(STAY_BACK_M - 1.5, brain);
   }
   setWeather("dry");
 });
 
-console.log(`${checks} snow plow checks passed`);
 process.exit(0);

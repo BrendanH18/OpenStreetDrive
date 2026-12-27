@@ -29,7 +29,9 @@ export function pxoAhead(world, frontS) {
   if (!world.pxo) return null;
   for (const { cw, s } of crosswalksAlong(world.route, world.crowd)) {
     if (!cw.pxo || s < frontS - 1 || s > frontS + 65) continue;
-    const people = world.crowd.list.filter((p) => p.crossing?.marked === cw.id && pxoPedestrian(world.crowd, p));
+    const people = world.crowd.list.filter(
+      (p) => p.crossing?.marked === cw.id && pxoPedestrian(world.crowd, p) && world.sees(world.ego, p),
+    );
     if (people.length)
       return {
         id: cw.id,

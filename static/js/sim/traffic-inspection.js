@@ -173,6 +173,12 @@ const ACTOR_CHECKS = [
     "Missing road-path state while allowing track-only actors.",
     ({ actor }) => (!actor.path || typeof actor.path !== "object") && (!actor.rail || actor.path != null),
   ],
+  [
+    "actor_stop_memory",
+    "A road vehicle cannot update or reset its stop memory.",
+    ({ actor }) =>
+      actor.path && (typeof actor.stopMem?.update !== "function" || typeof actor.stopMem?.reset !== "function"),
+  ],
   ["actor_parked", "A parked vehicle that remains in the moving fleet.", ({ actor }) => actor.parked === true],
   [
     "actor_parking_conflict",

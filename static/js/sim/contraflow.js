@@ -18,6 +18,7 @@
 // `world.obstaclesNear` and traffic see nothing new.
 
 import { BIKE, comfort } from "./vehicle.js";
+import { pickSpawnLane } from "./traffic-geometry.js";
 import { ContraflowRider } from "./traffic-vehicle.js";
 import { cumulative, pointAt, headingAt, headingOf, joinLanes } from "../map/mapdata.js";
 import { polylineIndex, shorter } from "../map/polyline-index.js";
@@ -95,6 +96,10 @@ const wrap = (a) => {
   return a;
 };
 const facing = (a, b) => Math.abs(wrap(a - b)) > (Math.PI * 2) / 3;
+
+export function oncomingRider(rider, vehicle) {
+  return facing(rider.psi, vehicle.psi);
+}
 
 // The contraflow record of an edge (jev/osm/contraflow.py: { edge, kind, side }), or null.
 export function contraflowOf(map, edgeId) {
@@ -398,15 +403,7 @@ export class ContraflowRiders {
     if (!edges.length) return null;
     const total = edges.reduce((a, e) => a + e.length, 0);
     for (let attempt = 0; attempt < 20; attempt++) {
-      let pick = this.random() * total,
-        e = edges[0];
-      for (const x of edges) {
-        pick -= x.length;
-        if (pick <= 0) {
-          e = x;
-          break;
-        }
-      }
+      const e = pickSpawnLane(edges, total, this.random);
       const at = 3 + this.random() * Math.max(1, e.length * 0.7);
       const line = contraLine(e, contraflowOf(map, e.id).side),
         lc = cumulative(line),
@@ -507,12 +504,12 @@ export class ContraflowRiders {
     // what faces it at the next junction it reaches
     let stopAt = null,
       slow = Infinity;
-    n.stopS = null;
     const seg = path.segs.find((g) => g.control && g.line >= front - 1 && g.sEnd > path.s - 1);
     if (seg) {
       const c = seg.control,
         toLine = seg.line - front,
         key = `${seg.id}:${c.type}`;
+      const stoppingHere = n.stopS !== null && n.stopState?.key === key;
       if (n.stopState?.key !== key) n.stopState = { key, stopped: 0, done: false };
       const st = n.stopState,
         canStop = toLine > (n.v * n.v) / (2 * RIDER_BRAKE_MPS2) + 0.3;
@@ -538,22 +535,23 @@ export class ContraflowRiders {
       } else if (c.type === "major") {
         if (toLine < 6 && toLine > 0 && !this.clear(n, seg.node) && canStop) stopAt = toLine;
       }
-      // Even with priority, a rider already at its line waits for the crossing vehicle's rear.
+      // Braking can carry the front just past the line. Keep checking the crossing until
+      // the rider is released, without reinstating a stop after it has set off.
       if (
         stopAt === null &&
-        toLine >= 0 &&
+        (toLine >= 0 || stoppingHere) &&
         toLine < JUNCTION_R_M &&
         crossingOccupied(n, seg, [world.ego, ...world.npcs, ...this.riders], kerb)
       )
-        stopAt = toLine;
+        stopAt = Math.max(0, toLine);
       // (a full stop: still at the line for 0.7 s)
       if (stopAt !== null && Math.abs(n.v) < 0.2 && toLine < 3) {
         st.stopped += dt;
         if (st.stopped >= 0.7) st.done = true;
       }
-      // (what others see: where it will stop, while it means to)
-      if (stopAt !== null) n.stopS = path.s + Math.max(0, stopAt) + spec.length - spec.rearOverhang;
     }
+    // (what others see: where it will stop, while it means to)
+    n.stopS = stopAt === null ? null : path.s + Math.max(0, stopAt) + spec.length - spec.rearOverhang;
     // people on a crosswalk across its way
     const cw = crosswalkConflict(path.pts, path.cum, front - 2, front + 25, world.crowd, spec.width / 2 + 0.9);
     if (cw) stopAt = stopAt === null ? cw.s - front - 2 : Math.min(stopAt, cw.s - front - 2);
@@ -981,6 +979,25 @@ export function trafficYield(world, d, front) {
   return hold === null && shift === 0 ? null : { hold, shift };
 }
 
+// Predictions and the audit project the same two body centres onto the car's axes. Compare
+// centre separation directly: subtracting the widths first can round an exact 0.90 m gap down.
+const MEET_SLACK_M = 0.1;
+export function contraflowMeeting(car, bike, speed, min) {
+  const dx = bike.center[0] - car.center[0],
+    dy = bike.center[1] - car.center[1];
+  const c = Math.cos(car.heading),
+    s = Math.sin(car.heading);
+  const ahead = dx * c + dy * s,
+    side = Math.abs(dx * s - dy * c);
+  const length = car.halfLength + bike.halfLength,
+    width = car.halfWidth + bike.halfWidth;
+  return {
+    passed: ahead <= -length,
+    tooClose: speed > 1 && Math.abs(ahead) < length && side < width + (min - MEET_SLACK_M),
+    gap: side - width,
+  };
+}
+
 // The audit (World.audit): a contraflow rider near the car (`World.contraflowSeen`); meeting one with
 // less than the minimum passing distance while moving; cutting one off (a failure to yield, as in
 // World.auditCyclists: the car's front in its way ahead of it, within 2 s). Both are
@@ -988,7 +1005,6 @@ export function trafficYield(world, d, front) {
 const AUDIT_NEAR_M = 30;
 const AUDIT_YIELD_S = 2;
 const AUDIT_AGAIN_S = 10;
-const AUDIT_SLACK_M = 0.1;
 export function auditContraflow(world, frontOnPath) {
   const riders = world.contraflow?.riders;
   if (!riders?.length) return;
@@ -1002,34 +1018,27 @@ export function auditContraflow(world, frontOnPath) {
     v.contraflow_conflicts = (v.contraflow_conflicts || 0) + 1;
     world.events.push(ev);
   };
+  let box, min;
   for (const n of riders) {
     if (Math.abs(n.x - ego.x) > AUDIT_NEAR_M + 10 || Math.abs(n.y - ego.y) > AUDIT_NEAR_M + 10) continue;
     if (Math.hypot(n.x - ego.x, n.y - ego.y) < AUDIT_NEAR_M) world.contraflowSeen = true;
     const call = calls.get(n.id) || { cut: -Infinity, met: false };
     calls.set(n.id, call);
     // meeting: going the other way, side by side
-    const local = ego.toLocal(n.x, n.y),
-      rel = Math.abs(wrap(n.psi - ego.psi));
-    const centre =
-      local.ahead -
-      (ego.spec.length / 2 - ego.spec.rearOverhang) -
-      (n.spec.length / 2 - n.spec.rearOverhang) * Math.cos(n.psi - ego.psi);
-    const beside = Math.abs(centre) < (ego.spec.length + n.spec.length) / 2;
-    if (rel > (Math.PI * 2) / 3 && beside && n.v > 0.5 && ego.v > 1) {
-      const gap = Math.abs(local.right) - (ego.spec.width + n.spec.width) / 2,
-        min = minPassM(world._road?.limit ?? world.roadInfo().limit);
-      if (gap < min - AUDIT_SLACK_M && !call.met) {
-        call.met = true;
-        count({
-          type: "contraflow_conflict",
-          with: n.id,
-          meeting: true,
-          clearance_m: Math.round(gap * 100) / 100,
-          min_m: min,
-        });
-      }
+    box ??= ego.obb();
+    min ??= minPassM(world._road?.limit ?? world.roadInfo().limit);
+    const meeting = contraflowMeeting(box, n.obb(), ego.v, min);
+    if (meeting.passed) call.met = false;
+    if (!call.met && meeting.tooClose && n.v > 0.5 && oncomingRider(n, ego)) {
+      call.met = true;
+      count({
+        type: "contraflow_conflict",
+        with: n.id,
+        meeting: true,
+        clearance_m: Math.round(meeting.gap * 100) / 100,
+        min_m: min,
+      });
     }
-    if (!beside && centre < 0) call.met = false;
     // cutting it off
     if (n.v < 1 || ego.v < 0.5 || world.t - call.cut < AUDIT_AGAIN_S) continue;
     const p = frontOnPath(ego, n, fx, fy);

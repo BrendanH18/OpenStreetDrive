@@ -3,7 +3,7 @@
 // same-direction lanes beside the route for lane changes.
 
 import { cumulative, pointAt, headingAt, projectPoint, dist } from "./mapdata.js";
-import { polylineIndex } from "./polyline-index.js";
+import { polylineIndex, segIndex } from "./polyline-index.js";
 import { secondsToGreen as secondsToGreenFor } from "../sim/signals.js";
 import { hooks } from "../sim/features/index.js";
 import { CAR } from "../sim/vehicle.js";
@@ -48,6 +48,23 @@ function requireAhead(s, horizon, what) {
   if (!Number.isFinite(s)) throw new RangeError(`${what} lookup requires a finite route distance`);
   if (!Number.isFinite(horizon) || horizon < 0)
     throw new RangeError(`${what} lookahead must be finite and nonnegative`);
+}
+
+// Project only onto this visit, keeping the route's arc lengths even at a cut through a segment.
+function projectBetween(route, point, from, to) {
+  const lo = segIndex(route.cum, from),
+    hi = segIndex(route.cum, to) + 2;
+  const pts = route.pts.slice(lo, hi),
+    cum = route.cum.slice(lo, hi);
+  if (from > cum[0]) {
+    pts[0] = route.pointAt(from);
+    cum[0] = from;
+  }
+  if (to < cum.at(-1)) {
+    pts[pts.length - 1] = route.pointAt(to);
+    cum[cum.length - 1] = to;
+  }
+  return projectPoint(pts, cum, point);
 }
 
 // Read-only consistency checks on a built route (none of them changes it): the orders the planner and
@@ -138,11 +155,11 @@ export class Route {
       s += i === 0 ? e.length - (data.start_s || 0) : e.length;
     }
     this.edgeStarts.push(s);
+    const starts = this.laneEdgeStarts();
     // A U-turn where the route's own polyline turns (sim/turnaround.js stops short of it and turns round
     // there): the server gives it in summed edge lengths, which drift from the polyline (rounded corners)
     // by metres over a long route, and the car would come to the turn before the turnaround was offered.
     if (this.edges.length > 1 && this.turns.some((t) => t.dir === "uturn")) {
-      const starts = this.laneEdgeStarts();
       this.turns = this.turns.map((t) => {
         if (t.dir !== "uturn") return t;
         let best = 1;
@@ -163,12 +180,10 @@ export class Route {
     for (let i = 0; i < this.edges.length; i++) {
       const e = map.edges.get(this.edges[i]);
       // (and, past a stop sign standing well short of the junction, the junction itself: MapData.junctionPastStop)
-      for (const control of e
-        ? [e.control || (map.priorityOf ? map.priorityOf(e.id) : null), map.junctionPastStop?.(e.id)]
-        : []) {
+      for (const control of [e.control || map.priorityOf?.(e.id), map.junctionPastStop?.(e.id)]) {
         if (!control) continue;
         const lineOnEdge = pointAt(e.pts, e.cum, control.s_line);
-        const p = projectPoint(this.pts, this.cum, lineOnEdge);
+        const p = projectBetween(this, lineOnEdge, starts[i], starts[i + 1]);
         if (!p || p.distance > 12) continue;
         if (i === 0 && control.s_line < (data.start_s || 0) - 1) continue; // already behind the start
         // Include controls the selected car's front bumper reaches beyond its destination.
@@ -190,15 +205,17 @@ export class Route {
         const junctionNode = map.nodes.get(e.to);
         const inter = control.type === "signal" ? map.intersections.get(control.id) : null;
         // The turn the route makes at this junction, from the streets either side of it (across short
-        // links that go straight inside it), and where the junction's centre is along the route,
-        // searched forward from the line.
-        const { turn } = map.turnThrough(this.edges, i, map.junctionNodes(inter));
+        // links that go straight inside it), and where the junction's centre is on this pass
+        // from the approach through the outgoing street.
+        const { turn, at } = map.turnThrough(this.edges, i, map.junctionNodes(inter));
         if (control.rule === "major" && turn !== "left" && turn !== "uturn") continue;
         const centre = inter ? [inter.x, inter.y] : junctionNode ? [junctionNode.x, junctionNode.y] : null;
-        const cp = centre ? projectPoint(this.pts, this.cum, centre, p.index) : null;
+        const cp = centre ? projectBetween(this, centre, starts[i], starts[at + 1] ?? this.length) : null;
         const sJunction = cp && cp.distance < 15 && cp.s >= sRoute - 1 ? cp.s : null;
         this.controls.push({
           edge: e.id,
+          edgeIndex: i,
+          exitIndex: at,
           control,
           sRoute,
           junction: junctionNode ? [junctionNode.x, junctionNode.y] : null,
@@ -211,19 +228,17 @@ export class Route {
       }
     }
     this.controls.sort((a, b) => a.sRoute - b.sRoute);
-    // where each street's speed limit starts, located on the polyline like the controls
+    // Each street's speed limit starts at this visit to its first node.
     this.limitMarks = [];
     for (let i = 1; i < this.edges.length; i++) {
-      const e = map.edges.get(this.edges[i]);
-      if (!e?.limit) continue;
-      const p = projectPoint(this.pts, this.cum, e.pts[0]);
-      if (p && p.distance < 12) this.limitMarks.push({ at: p.s, limit: e.limit });
+      const e = map.edges.get(this.edges[i]),
+        at = starts[i];
+      if (e.limit && dist(this.pointAt(at), e.pts[0]) < 12) this.limitMarks.push({ at, limit: e.limit });
     }
     // the stretches of school and playground zone along it (sim/speed-zones.js), in route arc length,
     // whether or not they are in effect: [{ from, to, zone }]
     this.zoneMarks = [];
     if (map.zoneSpans?.size) {
-      const starts = this.laneEdgeStarts();
       for (let i = 0; i < this.edges.length; i++) {
         const back = i === 0 ? data.start_s || 0 : 0;
         for (const span of map.zoneSpans.get(this.edges[i]) || []) {
@@ -237,7 +252,6 @@ export class Route {
     // in order: [{ at (its centre), half (half its length), device }]
     this.calmingMarks = [];
     if (map.calmingSpans?.size) {
-      const starts = this.laneEdgeStarts();
       for (let i = 0; i < this.edges.length; i++) {
         const back = i === 0 ? data.start_s || 0 : 0;
         for (const span of map.calmingSpans.get(this.edges[i]) || []) {
@@ -368,7 +382,7 @@ export class Route {
     const out = [0];
     let lo = 0;
     for (let i = 1; i < this.edges.length; i++) {
-      const node = this.map.nodes.get(this.map.edges.get(this.edges[i])?.from);
+      const node = this.map.nodes?.get(this.map.edges.get(this.edges[i])?.from);
       const reach = this.cum[lo] + (this.map.edges.get(this.edges[i - 1])?.length || 0) + 30;
       let hi = lo + 1;
       while (hi < this.pts.length - 1 && this.cum[hi] < reach) hi++;

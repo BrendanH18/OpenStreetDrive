@@ -1,5 +1,6 @@
 // Ontario pedestrian crossovers (sim/pxo.js) as a feature record (sim/features/index.js,
 // docs/feature-interface.md).
+import { incidentCoach } from "../incident-coach.js";
 import { auditPxo, ontarioMap, pxoAhead } from "../pxo.js";
 
 export default {
@@ -11,29 +12,20 @@ export default {
   },
   key: "pxo",
   view: () => import("../../render/pxo.js"),
-  coach: {
-    init: () => ({
-      pxoUsed: false,
-      pxoEarlyGoes: 0,
-    }),
+  coach: incidentCoach({
     seen: "pxoUsed",
-    events: {
-      pxo_early_go(score) {
-        score.pxoEarlyGoes++;
-        score.incident("pxo_early_go", "Left a pedestrian crossover before everyone reached the far curb");
-      },
+    counter: "pxoEarlyGoes",
+    event: "pxo_early_go",
+    message: () => "Left a pedestrian crossover before everyone reached the far curb",
+    report: "pxo_early_goes",
+    reportOrder: 2,
+    deductions: [{ at: "safety", order: 1, weight: 20 }],
+    tip: {
+      at: "afterFollowing",
+      order: 2,
+      text: "At an Ontario pedestrian crossover, stay stopped until everyone has reached the far curb across the whole roadway.",
     },
-    reports: [{ at: "end", order: 2, read: (score) => (score.pxoUsed ? { pxo_early_goes: score.pxoEarlyGoes } : {}) }],
-    deductions: [{ at: "safety", order: 1, counter: "pxoEarlyGoes", weight: 20 }],
-    tips: [
-      {
-        at: "afterFollowing",
-        order: 2,
-        when: (score) => score.pxoEarlyGoes,
-        text: "At an Ontario pedestrian crossover, stay stopped until everyone has reached the far curb across the whole roadway.",
-      },
-    ],
-  },
+  }),
   buildAt: "early",
   seen: "pxoSeen",
   calls: "pxoLines",
@@ -84,7 +76,7 @@ export default {
         };
     },
   },
-  handlesPedestrian: (snap) => !!snap.pxo,
+  handlesPedestrian: (snap) => !!snap.pxo?.pedestrian_ids?.includes(snap.pedestrian?.id),
   clause: {
     at: "afterClosure",
     run: (snap) =>

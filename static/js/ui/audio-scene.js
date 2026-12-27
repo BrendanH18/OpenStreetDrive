@@ -98,14 +98,13 @@ class Heard {
 const crossed = (before, now) => (before > 0 && now <= 0) || (before < 0 && now >= 0);
 
 // One lasting sound with a place: a siren, a gong, a crossing's bell.
-const placed = () => ({ distance: Infinity, pan: 0, closing: 0, kind: "", x: 0, y: 0 });
+const placed = () => ({ distance: Infinity, pan: 0, kind: "", x: 0, y: 0 });
 
 export class SoundScene {
   constructor({ voices = VOICES, seed = 11 } = {}) {
     this.links = { camera: null, city: "", wiper: null };
     this.vehicles = Array.from({ length: voices }, () => new Heard());
     this.events = Array.from({ length: MAX_EVENTS }, () => ({ name: "", distance: 0, pan: 0, level: 0 }));
-    this.eventCount = 0;
     this.siren = placed();
     this.gong = placed();
     this.crossing = placed();
@@ -122,8 +121,6 @@ export class SoundScene {
     this.hour = 13;
     this.wiper = 0;
     this.bumps = [];
-    this.fronts = new Float32Array(MAX_BUMPS);
-    this.rears = new Float32Array(MAX_BUMPS);
     this.reset();
   }
 
@@ -137,6 +134,8 @@ export class SoundScene {
   // Forget what was in earshot: a new drive, a rewind or a jump.
   reset() {
     this.t = null;
+    this.eventCount = 0;
+    this.siren.distance = this.gong.distance = this.crossing.distance = Infinity;
     this.doors = new WeakMap();
     this.nextBike = this.nextTram = this.nextGoose = -Infinity;
     this.lastBike = null;
@@ -240,19 +239,18 @@ export class SoundScene {
       const dx = v.x + c * along - this.x,
         dy = v.y + s * along - this.y,
         distance = Math.sqrt(dx * dx + dy * dy);
-      const speed = Number.isFinite(v.v) ? v.v : 0,
-        closing = distance > 0.5 ? ((this.vx - speed * c) * dx + (this.vy - speed * s) * dy) / distance : 0;
-      if (v.siren === true && distance < this.siren.distance) this.place(this.siren, dx, dy, distance, closing, v.kind);
-      if (v.rail?.gong && distance < this.gong.distance) this.place(this.gong, dx, dy, distance, closing, v.kind);
+      if (v.siren === true && distance < this.siren.distance) this.place(this.siren, dx, dy, distance, v.kind);
+      if (v.rail?.gong && distance < this.gong.distance) this.place(this.gong, dx, dy, distance, v.kind);
       if (distance >= EARSHOT_M) continue;
-      const source = sourceOf(v),
+      const speed = Number.isFinite(v.v) ? v.v : 0,
+        source = sourceOf(v),
         level = source.level * falloff(distance) * (0.35 + 0.65 * Math.min(1, Math.abs(speed) / 12));
       const h = this.slotFor(v, source, level);
       if (!h) continue;
       h.seen = true;
       h.distance = distance;
       h.pan = this.panOf(dx, dy, distance);
-      h.closing = closing;
+      h.closing = distance > 0.5 ? ((this.vx - speed * c) * dx + (this.vy - speed * s) * dy) / distance : 0;
       h.speed = Math.abs(speed);
       h.level = level;
       this.follow(h, v, ego, t);
@@ -264,10 +262,9 @@ export class SoundScene {
       }
   }
 
-  place(sound, dx, dy, distance, closing, kind) {
+  place(sound, dx, dy, distance, kind) {
     sound.distance = distance;
     sound.pan = this.panOf(dx, dy, distance);
-    sound.closing = closing;
     sound.kind = kind;
     sound.x = this.x + dx;
     sound.y = this.y + dy;
@@ -295,7 +292,7 @@ export class SoundScene {
       if (h.moved && h.source.heavy && !h.source.blade) this.emit("air", v.x, v.y);
       h.moved = false;
       if (h.stoodAt === -Infinity) h.stoodAt = t;
-    } else if (h.speed > 0.6) {
+    } else if (h.speed > 0.6 && Number.isFinite(h.stoodAt)) {
       // (a streetcar rings its gong as it pulls away from a stop)
       if (v.kind === "streetcar" && t - h.stoodAt > 4 && t >= this.nextTram) {
         this.nextTram = t + TRAM_AGAIN_S;
@@ -325,8 +322,7 @@ export class SoundScene {
         distance = Math.hypot(dx, dy);
       if (distance >= Math.min(CROSSING_M, this.crossing.distance)) continue;
       if (Math.hypot(c.x - this.gong.x, c.y - this.gong.y) > GONG_M + 40) continue;
-      const closing = distance > 0.5 ? (this.vx * dx + this.vy * dy) / distance : 0;
-      this.place(this.crossing, dx, dy, distance, closing, "crossing");
+      this.place(this.crossing, dx, dy, distance, "crossing");
     }
   }
 

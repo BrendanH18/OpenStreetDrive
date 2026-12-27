@@ -34,6 +34,12 @@ const PROBE_M = 0.3; // a person is seen if any of their middle or sides is in v
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const frontOf = (v) => (v.spec || CAR).length - (v.spec || CAR).rearOverhang;
 
+// The crossings in use on this drive, before the crowd builds their sidewalk ends.
+export function markedCrossings({ map, pxo }) {
+  const crossings = map.crosswalks || [];
+  return pxo && map.pxos?.length ? crossings.concat(map.pxos) : crossings;
+}
+
 // Where the line from p in direction (ux, uy) crosses crosswalk `cw` (sidewalk end to sidewalk end):
 // the distance along that line, or null if it misses.
 export function distanceTo(cw, p, ux, uy) {
@@ -86,16 +92,18 @@ export function crosswalksAlong(route, crowd) {
   if (list && list.crowd === crowd.marked && list.count === crowd.marked.length) return list.items;
   const items = [];
   for (const cw of crowd.marked) {
+    let last = -Infinity;
     for (let i = 0; i < route.pts.length - 1; i++) {
       const p = route.pts[i],
         q = route.pts[i + 1];
       const len = route.cum[i + 1] - route.cum[i];
       if (len <= 0) continue;
       const t = distanceTo(cw, p, (q[0] - p[0]) / len, (q[1] - p[1]) / len);
-      if (t !== null && t >= 0 && t <= len) {
-        items.push({ cw, s: route.cum[i] + t });
-        break;
-      }
+      if (t === null || t < 0 || t > len) continue;
+      const s = route.cum[i] + t;
+      if (s - last < 1e-6) continue; // the two segments meeting at a vertex see the same visit
+      items.push({ cw, s });
+      last = s;
     }
   }
   items.sort((x, y) => x.s - y.s);

@@ -1,8 +1,5 @@
-// Gamepad, touch and pointer polish (static/js/ui/gamepad.js, touch.js, orbit-controls.js,
-// focus-nav.js): steering response, pad handover, rumble, dialog navigation, the right-stick camera,
-// the disconnect report, the touch slide and keys, and double taps.
-//   node --experimental-default-type=module scripts/test_500_input-a11y_devices.mjs
 import assert from "node:assert/strict";
+import { button, pad } from "./gamepad_fixtures.mjs";
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -10,6 +7,7 @@ document.querySelector = () => null;
 
 const {
   BUTTON,
+  BUTTON_ACTIONS,
   GamepadInput,
   NAVIGATION,
   STEER_RESPONSES,
@@ -25,25 +23,6 @@ const { TapTracker } = await import("../static/js/ui/orbit-controls.js");
 const { activate, adjust, stepIndex } = await import("../static/js/ui/focus-nav.js");
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
-const button = (value = 0) => ({ value, pressed: value >= 0.5 });
-function pad({
-  axes = [0, 0, 0, 0],
-  buttons = {},
-  id = "Pad (STANDARD GAMEPAD)",
-  index = 0,
-  mapping = "standard",
-  extra = {},
-} = {}) {
-  return {
-    id,
-    index,
-    mapping,
-    connected: true,
-    axes,
-    buttons: Array.from({ length: 17 }, (_, i) => buttons[i] ?? button(0)),
-    ...extra,
-  };
-}
 
 // Steering response: odd, monotonic, exact at the ends; "fine" is softer near the centre.
 assert.deepEqual([...STEER_RESPONSES], ["linear", "fine"]);
@@ -76,6 +55,12 @@ assert.equal(
 );
 assert.match(connectMessage(pad({ mapping: "" })), /unknown layout, buttons may differ/);
 assert.equal(connectMessage(null), "GAMEPAD CONNECTED · pad · unknown layout, buttons may differ");
+const movedPilot = { ...BUTTON_ACTIONS, [BUTTON.X]: "autopilot", [BUTTON.Y]: "camera" };
+assert.equal(
+  connectMessage(pad({ id: "DualSense" }), movedPilot),
+  "GAMEPAD CONNECTED · DualSense · R2 go, L2 brake, Square autopilot",
+);
+assert.equal(connectMessage(pad(), { ...movedPilot, [BUTTON.X]: "none" }), "GAMEPAD CONNECTED · Pad · RT go, LT brake");
 
 // Handover: a second pad takes over on a fresh button press, never on its first appearance.
 let clock = 0;
@@ -96,15 +81,15 @@ assert.equal(g.pad, "0:Pad (STANDARD GAMEPAD)");
 pads = [pads[0], pad({ index: 1, buttons: { [BUTTON.B]: button(1) } })];
 g.poll();
 assert.equal(g.pad.startsWith("0:"), true, "a pad appearing with a button down does not take over");
-pads = [pads[0], pad({ index: 1 })];
-g.poll();
+pads = [pad({ index: 0, buttons: { [BUTTON.A]: button(1) } }), pad({ index: 1 })];
+assert.equal(g.poll().hardBrake, true, "the first pad is braking before the handover");
 pads = [pads[0], pad({ index: 1, buttons: { [BUTTON.B]: button(1) } })];
 g.poll();
 assert.equal(g.pad.startsWith("1:"), true, "pressing a button on the other pad hands it the drive");
 assert.equal(connects.at(-1).join(), "1,true");
 assert.equal(horn, 0, "the press that claims the pad fires nothing");
 assert.equal(disconnects.length, 0, "the first pad is still connected, so no disconnect");
-pads = [pad({ index: 0, buttons: { [BUTTON.A]: button(1) } }), pad({ index: 1 })];
+pads = [pads[0], pad({ index: 1 })];
 g.poll();
 assert.equal(g.pad.startsWith("1:"), true, "a button held on the old pad through the handover does not claim it back");
 // A pad without the standard layout cannot claim the drive while a standard one is connected
@@ -139,19 +124,19 @@ assert.equal(disconnects.at(-1)[1], false, "an idle pad was not");
 const effects = [];
 const actuator = (list) => ({
   effects: list,
-  playEffect: (type, params) => {
-    effects.push([type, params.strongMagnitude, params.duration]);
+  playEffect: (type, { strongMagnitude, duration, leftTrigger, rightTrigger }) => {
+    effects.push([type, strongMagnitude, duration, leftTrigger, rightTrigger]);
     return Promise.resolve("complete");
   },
 });
 pads = [pad({ index: 3, extra: { vibrationActuator: actuator(["dual-rumble", "trigger-rumble"]) } })];
 g.poll();
 assert.equal(g.rumble(2, 5000), true);
-assert.equal(effects.at(-1).join(), "dual-rumble,1,1000", "strength and duration are clamped");
+assert.deepEqual(effects.at(-1), ["dual-rumble", 1, 1000, undefined, undefined], "strength and duration are clamped");
 assert.equal(g.rumble(0), false, "no strength, no rumble");
 pads = [pad({ index: 3, extra: { vibrationActuator: actuator(["trigger-rumble"]) } })];
 assert.equal(g.rumble(0.5, 100), true);
-assert.equal(effects.at(-1)[0], "trigger-rumble");
+assert.deepEqual(effects.at(-1), ["trigger-rumble", 0.5, 100, 0.5, 0.5]);
 pads = [pad({ index: 3, extra: { vibrationActuator: { playEffect: () => Promise.reject(new Error("busy")) } } })];
 assert.equal(g.rumble(0.5), true, "a refused effect does not throw");
 pads = [pad({ index: 3 })];
@@ -240,6 +225,24 @@ assert.equal(looks.length, count, "no camera turn while a dialog holds the drive
   assert.equal(moves.join(), "next,back", "the per-frame release while blocked does not swallow navigation");
   dialogOpen = false;
   document.querySelector = () => null;
+}
+
+// With character shortcuts off the number pad, including 0 for hard braking, is unavailable.
+{
+  const { keyboardCaps } = await import("../static/js/ui/help-view.js");
+  const { BINDING_PRESETS } = await import("../static/js/ui/key-bindings.js");
+  const { bindings } = BINDING_PRESETS.numpad;
+  const { rows, space, arrows } = keyboardCaps(bindings, false);
+  assert.equal(
+    rows.flat().some((cap) => cap.driving || cap.words),
+    false,
+  );
+  assert.equal(space.words, "Stop hard");
+  assert.equal(arrows.map((cap) => cap.words).join(), "Go,Left,Brake,Right");
+  const zero = keyboardCaps(bindings, true)
+    .rows.flat()
+    .find((cap) => cap.key === "0");
+  assert.equal(zero.words, "Stop hard");
 }
 
 // Touch steering: the anchor follows past full lock; keys hold half or full lock.
@@ -347,5 +350,3 @@ assert.equal(stepIndex(0, 1, 0), -1);
   assert.equal(activate(control({ tagName: "INPUT", type: "range", click: () => clicks++ })), false);
   assert.equal(clicks, 1, "A presses buttons, not sliders");
 }
-
-console.log("Gamepad response, handover, rumble, navigation and look, touch slide and keys, and double taps passed.");

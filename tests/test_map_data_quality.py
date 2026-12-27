@@ -22,7 +22,7 @@ from jev.osm.driveways import load_driveways
 from jev.osm.pack import pack_path
 from jev.osm.parks import is_water, load_parks
 from jev.osm.project import Projection
-from jev.osm.rail import MIN_ANGLE_DEG, load_rail
+from jev.osm.rail import MIN_ANGLE_DEG, load_rail, rail_path
 from jev.osm.restrictions import load_restrictions
 from jev.osm.scrambles import load_scrambles
 from jev.osm.transit import load_transit
@@ -36,7 +36,6 @@ LOADERS = (
     load_crossings,
     load_driveways,
     load_parks,
-    load_rail,
     load_scrambles,
     load_transit,
     load_zones,
@@ -51,6 +50,7 @@ class BundledPackQualityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.packs = {name: read_pack(bbox) for name, bbox in PRESET_BBOXES.items()}
+        cls.edges = {name: {e["id"]: e for e in pack["edges"]} for name, pack in cls.packs.items()}
 
     def test_map_keys_match_their_coordinates(self):
         seen = set()
@@ -87,7 +87,7 @@ class BundledPackQualityTests(unittest.TestCase):
             with self.subTest(map=name):
                 vertices = {n["id"] for n in pack["nodes"]}
                 self.assertEqual(len(vertices), len(pack["nodes"]))
-                self.assertEqual(len({e["id"] for e in pack["edges"]}), len(pack["edges"]))
+                self.assertEqual(len(self.edges[name]), len(pack["edges"]))
                 for edge in pack["edges"]:
                     self.assertIn(edge["from"], vertices)
                     self.assertIn(edge["to"], vertices)
@@ -127,7 +127,7 @@ class BundledPackQualityTests(unittest.TestCase):
                 for lane in pack["lanes"]:
                     self.assertGreater(len(lane["pts"]), 1, (name, lane["edge"]))
                     by_edge[lane["edge"]].append(lane["idx"])
-                self.assertEqual(set(by_edge), {e["id"] for e in pack["edges"]})
+                self.assertEqual(by_edge.keys(), self.edges[name].keys())
                 for edge in pack["edges"]:
                     self.assertEqual(by_edge[edge["id"]], list(range(edge["lanes"])))
                     self.assertEqual(len(edge["lane_offsets"]), edge["lanes"])
@@ -144,7 +144,7 @@ class BundledPackQualityTests(unittest.TestCase):
 
     def test_signals_cross_reference_their_external_approaches(self):
         for name, pack in self.packs.items():
-            edges = {e["id"]: e for e in pack["edges"]}
+            edges = self.edges[name]
             self.assertEqual(len({i["id"] for i in pack["intersections"]}), len(pack["intersections"]))
             for signal in pack["intersections"]:
                 vertices = signal["vertices"]
@@ -160,7 +160,7 @@ class BundledPackQualityTests(unittest.TestCase):
 
     def test_stop_and_yield_controls_agree_with_their_edges(self):
         for name, pack in self.packs.items():
-            edges = {e["id"]: e for e in pack["edges"]}
+            edges = self.edges[name]
             for kind in ("stop", "yield"):
                 for sign in pack[kind + "s"]:
                     edge = edges[sign["edge"]]
@@ -207,25 +207,13 @@ class BundledPackQualityTests(unittest.TestCase):
         documented = {tuple(map(float, box.split(","))): Path(path).name for box, path in rows}
         self.assertEqual(documented, {bbox: pack_path(MAPS_DIR, bbox).name for bbox in PRESET_BBOXES.values()})
 
-
-class BundledLayerQualityTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.edges = {}
-        cls.maps = {}
-        for name, bbox in PRESET_BBOXES.items():
-            cls.maps[name] = read_pack(bbox)
-            cls.edges[name] = {e["id"]: e for e in cls.maps[name]["edges"]}
-
     def test_named_layers_belong_to_the_pack_with_the_same_cache_key(self):
         for name, bbox in PRESET_BBOXES.items():
             for load in LOADERS:
                 with self.subTest(map=name, layer=load.__name__):
                     data = load(bbox, MAPS_DIR)
-                    if data is None and load is load_rail:
-                        continue  # prepared maps may omit rail altogether
                     self.assertIsNotNone(data)
-                    self.assertEqual(data["name"], self.maps[name]["name"])
+                    self.assertEqual(data["name"], self.packs[name]["name"])
 
     def test_bus_lanes_refer_to_real_lane_indices_and_permitted_modes(self):
         for name, bbox in PRESET_BBOXES.items():
@@ -273,11 +261,13 @@ class BundledLayerQualityTests(unittest.TestCase):
             for span in layer["spans"]:
                 self.assertEqual(span["water"], bool(water_areas & {span["left"], span["right"]}), (name, span))
 
-    def test_rail_track_end_states_and_stops_match_their_geometry(self):
+    def test_bundled_rail_tracks_stops_and_crossings_match_their_pack(self):
         for name, bbox in PRESET_BBOXES.items():
-            layer = load_rail(bbox, MAPS_DIR)
-            if layer is None:
+            if not rail_path(MAPS_DIR, bbox).exists():
                 continue
+            layer = load_rail(bbox, MAPS_DIR)
+            self.assertIsNotNone(layer, name)
+            self.assertEqual(layer["name"], self.packs[name]["name"])
             for track in layer["tracks"]:
                 self.assertEqual(len(track["ends"]), 2)
                 self.assertTrue(set(track["ends"]) <= {"edge", "terminus"})
@@ -286,11 +276,6 @@ class BundledLayerQualityTests(unittest.TestCase):
                 self.assertEqual(positions, sorted(positions))
                 self.assertTrue(all(0 <= pos <= track["length"] for pos in positions), (name, track["id"]))
 
-    def test_rail_crossing_references_have_valid_track_and_road_positions(self):
-        for name, bbox in PRESET_BBOXES.items():
-            layer = load_rail(bbox, MAPS_DIR)
-            if layer is None:
-                continue
             tracks = {t["id"]: t for t in layer["tracks"]}
             for crossing in layer["crossings"]:
                 self.assertTrue(0 <= crossing["s"] <= tracks[crossing["track"]]["length"])
@@ -302,7 +287,7 @@ class BundledLayerQualityTests(unittest.TestCase):
 
     def test_scrambles_use_signal_coordinates_and_distinguish_sources(self):
         for name, bbox in PRESET_BBOXES.items():
-            signals = {i["id"]: i for i in self.maps[name]["intersections"]}
+            signals = {i["id"]: i for i in self.packs[name]["intersections"]}
             for scramble in load_scrambles(bbox, MAPS_DIR)["scrambles"]:
                 signal = signals[scramble["signal"]]
                 self.assertEqual((scramble["x"], scramble["y"]), (signal["x"], signal["y"]))

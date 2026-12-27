@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { amberStoppingDistance, observeAmber } from "../static/js/sim/amber.js";
 import { auditBusLanes, busLaneActive, legalBusLane, routeBusLane } from "../static/js/sim/bus-lanes.js";
@@ -49,6 +49,11 @@ test("flashing decisions are scoped to the map and require complete phase inputs
   assert.equal(flashMain(inter, mapB), "B");
   assert.equal(flashMain(inter, mapA), "A");
   assert.equal(flashMain(inter, flashMap(residential, residential)), null);
+  const mixed = flashMap(primary, { cls: "tertiary" });
+  mixed.edges.set("low", residential);
+  const approaches = [...inter.approaches, { edge: "low", group: "A" }];
+  for (const order of [approaches, approaches.toReversed()])
+    assert.equal(flashMain({ approaches: order }, mixed), null, "group A straddles group B's rank");
   assert.equal(flashMain({ approaches: "A" }, mapA), null);
   assert.equal(flashMain({ approaches: [...inter.approaches, { edge: "major", group: "C" }] }, mapA), null);
   assert.equal(flashMain({ approaches: [null, ...inter.approaches] }, mapA), null);
@@ -105,9 +110,7 @@ test("the registered red turn supplies lane, yielding and question metadata", ()
   const move = { go: false };
   const extra = extraRedTurn({ left_on_red: move });
   assert.equal(extra.move === move, true);
-  assert.equal(extra.direction, "left");
-  assert.equal(extra.lane, 0);
-  assert.equal(extra.motionCriterion, null);
+  assertFields(extra, { direction: "left", lane: 0, motionCriterion: null });
   assert.equal(redTurnAllowed({ left_on_red: move }), false);
   const world = {};
   extra.observe(world);
@@ -143,9 +146,7 @@ test("the registered amber profile retains the candidate's controlled stop", () 
   assert.equal(signalDecision(snap.intersection) === amber, true);
   const [atLine] = hooks("lineStop", "beforeFollower");
   const law = atLine(snap);
-  assert.equal(law.stopDecel, 3);
-  assert.equal(law.stopReaction, 0.6);
-  assert.equal(law.stopFirm, true);
+  assertFields(law, { stopDecel: 3, stopReaction: 0.6, stopFirm: true });
   assert.equal(stopAtLineDrive(snap, { id: "stop_at_line" }), true);
   assert.equal(stopAtLineDrive(snap, { id: "yield_to_bus" }), false);
   snap.intersection.right_on_red = { go: true };
@@ -189,9 +190,10 @@ test("reserved-lane routing ignores bad lookups and restricts unknown exemptions
   assert.equal(legalBusLane(map, "a", 0, clock), false);
   assert.equal(legalBusLane(map, "a", 1, clock), true);
   assert.equal(legalBusLane(map, "a", 0, clock, "straight", 10, true), true);
-  assert.equal(routeBusLane({}, NaN, clock), null);
-  assert.equal(routeBusLane({}, 0, clock, false, -1), null);
-  assert.equal(routeBusLane({}, 0, clock, false, 1.5), null);
+  const noLookup = () => assert.fail("invalid route distance or index reached a lookup");
+  const guarded = { edges: ["a"], laneEdgeAt: noLookup, map: { edges: { get: noLookup } } };
+  assert.equal(routeBusLane(guarded, NaN, clock), null);
+  for (const index of [-1, 1.5]) assert.equal(routeBusLane(guarded, 0, clock, false, index), null);
   const route = {
     map: { ...map, edges: new Map([["a", { id: "a" }]]) },
     edges: ["a"],

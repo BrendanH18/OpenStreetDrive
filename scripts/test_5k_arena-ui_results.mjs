@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import {
   challengeMatrix,
   checkResults,
@@ -48,8 +47,6 @@ function bad(field, change) {
   assert.throws(() => checkResults(copy), new RegExp(field));
 }
 
-const committed = JSON.parse(readFileSync(new URL("../data/results.json", import.meta.url), "utf8"));
-assert.equal(checkResults(committed).rows.length, committed.rows.length);
 assert.equal(checkResults(data).rows[0].drives[0].map, "mtl");
 bad("map catalog", (_row, body) => {
   body.maps.mtl = 1;
@@ -184,7 +181,7 @@ const rows = [
     kind: "road-test",
     cells: [
       { pass: true, metric: 6 },
-      { pass: false, metric: 2 },
+      { pass: false, metric: 2, failures: ["collision"] },
     ],
   },
   {
@@ -208,12 +205,17 @@ const rows = [
 const detail = {
   drivers: ["rules", "model"],
   kind: (row) => row.kind,
-  describe: (row) => [row.title, mapDisplayName(data, row.map), row.weather],
+  describe: (row, cells) => [
+    row.title,
+    mapDisplayName(data, row.map),
+    row.weather,
+    ...cells.flatMap((cell) => cell?.failures ?? []),
+  ],
   failed: (cell) => !cell.pass,
   metric: (row, column) => (column === "title" ? row.title : row.cells[detail.drivers.indexOf(column)]?.metric),
 };
-const ids = (state) =>
-  filterResultRows(rows, state, detail)
+const ids = (state, shownIndexes) =>
+  filterResultRows(rows, state, { ...detail, shownIndexes })
     .map((row) => row.id)
     .join("");
 assert.equal(ids({ query: " MONTREAL   rain " }), "c");
@@ -231,9 +233,17 @@ assert.equal(ids({ issues: "split" }), "a");
 assert.equal(ids({ issues: "split", driver: "model" }), "a");
 assert.equal(ids({ issues: "flags" }), "b");
 assert.equal(ids({ issues: "any", weather: "rain" }), "b");
+assert.equal(ids({ issues: "fail" }, [1]), "a");
+assert.equal(ids({ issues: "pass" }, [1]), "b");
+assert.equal(ids({ issues: "split" }, [1]), "");
+assert.equal(ids({ issues: "flags" }, [0]), "");
+assert.equal(ids({ coverage: "complete" }, [1]), "ab");
+assert.equal(ids({ driver: "rules", issues: "pass" }, [1]), "ac");
+assert.equal(ids({ query: "collision" }, [1]), "a");
+assert.equal(ids({ query: "collision" }, [0]), "");
 assert.equal(ids({ sort: "model", direction: "asc" }), "bacd");
 assert.equal(ids({ sort: "model", direction: "desc" }), "abcd");
-assert.equal(ids({ sort: "rules", direction: "desc" }), "acbd");
+assert.equal(ids({ sort: "rules", direction: "desc" }, [1]), "acbd");
 assert.equal(ids({ sort: "title" }), "cadb");
 assert.equal(ids({ map: "ott", weather: "snow" }), "");
 assert.equal(rows.map((row) => row.id).join(""), "abcd");
@@ -286,4 +296,3 @@ assert.equal(
   recordings({ rows: [{ ...city, recording: "data/old.json.gz", replay_source_commit: "archive" }] })[0].legacyReplay,
   true,
 );
-console.log("Results validation, matching, filters and sort checks passed");

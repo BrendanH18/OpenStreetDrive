@@ -16,13 +16,14 @@ from the street behind them in CIE lightness (0 to 100), then with colour too. -
 import argparse
 import base64
 import json
+import math
 import statistics
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from screen_shots import ROOT, STILL, TIMEOUT_MS, serve
-from vehicle_shots import browse
+from screen_shots import ROOT, STILL, TIMEOUT_MS, positive_int, serve, shot_size, stop_server
+from vehicle_shots import browse, names
 
 LIGHTS = {
     "day": "time=13:30",
@@ -36,8 +37,6 @@ LIGHTS = {
     "snow-night": "time=22:30&weather=snow",
     "fog-night": "time=22:30&weather=fog",
 }
-# How far ahead the simulation lets a driver see a person (m): Visibility.lightRangeAt within the beam.
-SIGHT = {"night": 45, "rain-night": 45, "snow-night": 40, "fog-night": 28, "rain": 55, "snow": 40, "fog": 28}
 
 # The people of a sheet: metres to the right of its middle, heading from the way the driver looks (rad, 0 is
 # walking away), and what they are.
@@ -174,6 +173,9 @@ MEASURE = (
   const { sceneryFor } = await import('/js/map/scenery.js');
   const { pointAt, headingAt } = await import('/js/map/mapdata.js');
   const { sidewalkOffset } = await import('/js/map/streets.js');
+  const { ego } = world;
+  sight ??= world.visibility.lightRangeAt(ego, ego.x + Math.cos(ego.psi), ego.y + Math.sin(ego.psi));
+  if (!Number.isFinite(sight) || sight < 0) throw Error('Invalid sight distance');
   const lamps = sceneryFor(map).lamps;
   const dark = (x, y) => Math.min(...lamps.map((l) => Math.hypot(l.lx - x, l.ly - y)));
   let best = null;
@@ -189,12 +191,14 @@ MEASURE = (
       if (!best || far > best.far + 0.5) best = { e, s, psi, x, y, far };
     }
   }
-  const { e, s, psi, far } = best;
+  if (!best) throw Error(`No straight street for a measurement at ${sight} m`);
+  const { e, s, psi } = best;
   const across = (p, r) => [p[0] + Math.sin(psi) * r, p[1] - Math.cos(psi) * r];
   const lane = 1.7;
   const [x, y] = across([best.x, best.y], lane);
-  Object.assign(world.ego, { x, y, psi, v: 0 });
-  clear(x + Math.cos(psi) * 30, y + Math.sin(psi) * 30, 45);
+  Object.assign(ego, { x, y, psi, v: 0 });
+  const halfway = Math.max(30, sight / 2);
+  clear(x + Math.cos(psi) * halfway, y + Math.sin(psi) * halfway, halfway + 15);
   const cam = view.camera;
   const [back, height, lens] = camera === 'hood' ? [2.05, 1.32, 64] : [-6.5, 2.6, 58];
   cam.position.set(x + Math.cos(psi) * back, height, -(y + Math.sin(psi) * back));
@@ -229,13 +233,14 @@ MEASURE = (
     return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
   };
   const flat = new THREE.MeshBasicMaterial({ color: 0xff00ff, fog: false, toneMapped: false });
-  const out = [], strips = [];
+  const out = [], strips = [], nearest = {};
   // (the nose of the car to the person)
   const nose = (world.ego.spec?.length ?? 4.6) - (world.ego.spec?.rearOverhang ?? 0.9);
   const spot = pointAt(e.pts, e.cum, s + sight + nose);
   const kerb = Math.abs(sidewalkOffset(e, 1)) - 1.2;
   for (const [place, r, turn, v] of [['right kerb', kerb, 1.57, 0], ['left kerb', -kerb, -1.57, 0], ['in the lane', lane, 1.57, 1.3]]) {
     const [px, py] = across(spot, r);
+    nearest[place] = lamps.length ? Math.round(dark(px, py)) : null;
     // the pixels of a full 1440 x 900 frame round them
     cam.aspect = 1440 / 900;
     cam.clearViewOffset();
@@ -274,6 +279,7 @@ MEASURE = (
         colour += Math.hypot(delta, a[1] - b[1], a[2] - b[2]);
         if (Math.abs(delta) > 6) clearly++;
       }
+      if (!mesh.visible || !n) throw Error(`No visible pixels for look ${look} at ${place}, ${sight} m`);
       out.push({ place, look, pixels: n, contrast: sum / n, signed: signed / n, clearly, colour: colour / n });
     }
   }
@@ -283,7 +289,7 @@ MEASURE = (
   const ink = sheet.getContext('2d');
   ink.imageSmoothingEnabled = false;
   strips.forEach((c, i) => ink.drawImage(c, Math.floor(i / 2) * w * 3, (i % 2) * h * 3, w * 3, h * 3));
-  return { image: sheet.toDataURL('image/jpeg', 0.94), out, far: Math.round(far) };
+  return { image: sheet.toDataURL('image/jpeg', 0.94), out, sight, nearest };
 }"""
 )
 
@@ -318,40 +324,45 @@ def measure(url, light, sight, args):
 
 
 def main():
-    names = lambda text: [part for part in text.split(",") if part]  # noqa: E731
+    def distances(text):
+        return [float(n) for n in text.split(",")]
+
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", type=Path, default=Path(".shots/people"))
     parser.add_argument("--light", type=names, default=["day"], help=", ".join(LIGHTS))
     parser.add_argument("--cast", type=names, default=["street"], help=", ".join(CASTS))
-    parser.add_argument("--at", type=lambda s: [float(n) for n in s.split(",")], default=[5, 15, 30])
+    parser.add_argument("--at", type=distances, default=[5, 15, 30])
     parser.add_argument("--looks", type=int, default=0, help="added to every look, for other people")
     parser.add_argument("--quality", default="high")
-    parser.add_argument("--size", type=lambda s: [int(n) for n in s.split("x")], default=[1600, 520])
+    parser.add_argument("--size", type=shot_size, default=[1600, 520], metavar="WIDTHxHEIGHT")
     parser.add_argument("--measure", action="store_true", help="measure contrast instead of taking photos")
     parser.add_argument(
         "--sight",
-        type=lambda s: [float(n) for n in s.split(",")],
+        type=distances,
         help="how far ahead --measure stands them (m), instead of as far as the driver is meant to see",
     )
     parser.add_argument("--camera", default="hood", help="the view --measure looks through")
     parser.add_argument("--count", type=int, default=10, help="how many people --measure stands there")
     parser.add_argument("--root", type=Path, default=ROOT, help="the checkout to photograph")
-    parser.add_argument("--jobs", type=int, default=4, help="browsers to run at once")
+    parser.add_argument("--jobs", type=positive_int, default=4, help="browsers to run at once")
     parser.add_argument("--query", default="", help="more of the page's address, such as &contrast=high")
     parser.add_argument("--tag", default="", help="a word added to the file names")
     args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
     unknown = [name for name in args.light if name not in LIGHTS] + [name for name in args.cast if name not in CASTS]
     if unknown:
         parser.error(f"unknown {', '.join(unknown)}")
+    if args.measure and args.count < 1:
+        parser.error("--count must be positive")
+    if any(not math.isfinite(d) or d < 0 for d in args.sight or ()):
+        parser.error("--sight needs finite, nonnegative distances")
+    if any(not math.isfinite(d) or d <= 0 for d in args.at):
+        parser.error("--at needs finite, positive distances")
+    args.out.mkdir(parents=True, exist_ok=True)
     process, url = serve(args.root)
     failed = False
     # (a measurement has distances where a photograph has casts)
-    jobs = [
-        (light, cast)
-        for light in args.light
-        for cast in ((args.sight or [SIGHT.get(light, 45)]) if args.measure else args.cast)
-    ]
+    subjects = (args.sight or [None]) if args.measure else args.cast
+    jobs = [(light, cast) for light in args.light for cast in subjects]
 
     def run(job):
         light, cast = job
@@ -362,24 +373,41 @@ def main():
     try:
         with ThreadPoolExecutor(args.jobs) as pool:
             for (light, cast), (result, problems) in zip(jobs, pool.map(run, jobs), strict=True):
+                label = light if cast is None else f"{light} {cast}"
                 for problem in sorted(set(problems)):
-                    print(f"people_shots: {light} {cast}: {problem}", file=sys.stderr)
+                    print(f"people_shots: {label}: {problem}", file=sys.stderr)
                     failed = True
                 if not result:
                     failed = True
                     continue
-                name = f"measure-{cast:g}" if args.measure else cast
+                if args.measure:
+                    sight = str(result["sight"]).removesuffix(".0")
+                    name = f"measure-{sight}"
+                    try:
+                        data = json.dumps(result["out"], allow_nan=False)
+                    except ValueError as error:
+                        print(f"people_shots: {light} {sight} m: {error}", file=sys.stderr)
+                        failed = True
+                        continue
+                else:
+                    name = cast
                 path = args.out / f"{'-'.join(filter(None, [args.tag, name, light]))}.jpg"
-                path.write_bytes(base64.b64decode(result["image"].split(",")[1]))
+                image = base64.b64decode(result["image"].split(",")[1])
+                if not image:
+                    print(f"people_shots: {label}: empty image", file=sys.stderr)
+                    failed = True
+                    continue
+                path.write_bytes(image)
                 if not args.measure:
                     print(f"{path} {result['info']}", flush=True)
                     continue
-                path.with_suffix(".json").write_text(json.dumps(result["out"]))
-                for place in dict.fromkeys(row["place"] for row in result["out"]):
+                path.with_suffix(".json").write_text(data)
+                for place, distance in result["nearest"].items():
                     rows = [row for row in result["out"] if row["place"] == place]
                     values = sorted(row["contrast"] for row in rows)
+                    lamp = f"nearest lamp {distance} m" if distance is not None else "no lamps"
                     print(
-                        f"{light}, {cast:g} m, {place} (nearest lamp {result['far']} m): lightness"
+                        f"{light}, {sight} m, {place} ({lamp}): lightness"
                         f" difference median {statistics.median(values):.1f}, least {values[0]:.1f};"
                         f" pixels {statistics.median(row['pixels'] for row in rows):.0f},"
                         f" clearly different {statistics.median(row['clearly'] for row in rows):.0f};"
@@ -388,7 +416,7 @@ def main():
                         flush=True,
                     )
     finally:
-        process.terminate()
+        stop_server(process)
     return 1 if failed else 0
 
 

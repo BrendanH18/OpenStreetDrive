@@ -1,17 +1,18 @@
 import json
 import math
 import os
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
+import helpers
 import server
 from jev import geometry as g
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.drives import suggested_drives
 from jev.maps import MAP_CATALOG, catalog, map_identity
+from jev.osm.cache import write_json
 from jev.osm.pack import build_pack, pack_path, synthetic_pack
+from jev.osm.parks import parks_path
 from jev.routing import Router
 
 
@@ -33,6 +34,20 @@ class CanadianMapsTests(unittest.TestCase):
                 self.assertFalse(pack.get("synthetic", False))
                 self.assertEqual(pack["bbox"], item["bbox"])
 
+    def assert_suggested_drives(self, router, lane):
+        point = g.point_at(lane["pts"], lane["length"] / 2, lane["cum"])
+        start = dict(x=point[0], y=point[1], heading=g.heading_of(lane["pts"][0], lane["pts"][1]))
+        drives = suggested_drives(router, start)
+        self.assertEqual(len(drives), 3)
+        for drive in drives:
+            self.assertGreater(drive["length_m"], 250)
+            self.assertLess(drive["length_m"], 1900)
+            self.assertLess(g.dist(point, drive["route"]["polyline"][0]), 10)
+            edges = drive["route"]["edges"]
+            for a, b in zip(edges, edges[1:]):
+                self.assertEqual(router.edges[a]["to"], router.edges[b]["from"])
+        return drives
+
     def test_each_city_offers_three_distinct_drivable_routes(self):
         for item in MAP_CATALOG:
             with self.subTest(map=item["id"]):
@@ -41,17 +56,8 @@ class CanadianMapsTests(unittest.TestCase):
                 pack = build_pack(bbox, MAPS_DIR)
                 router = Router(pack)
                 lane = next(l for l in router.lanes.values() if l["length"] > 70)
-                point = g.point_at(lane["pts"], lane["length"] / 2, lane["cum"])
-                start = dict(x=point[0], y=point[1], heading=g.heading_of(lane["pts"][0], lane["pts"][1]))
-                drives = suggested_drives(router, start)
-                self.assertEqual(len(drives), 3)
+                drives = self.assert_suggested_drives(router, lane)
                 self.assertEqual(len({tuple(d["destination"]) for d in drives}), 3)
-                for d in drives:
-                    self.assertGreater(d["length_m"], 250)
-                    self.assertLess(d["length_m"], 1900)
-                    self.assertLess(g.dist(point, d["route"]["polyline"][0]), 10)
-                    for a, b in zip(d["route"]["edges"], d["route"]["edges"][1:]):
-                        self.assertEqual(router.edges[a]["to"], router.edges[b]["from"])
 
     def test_suggested_routes_are_reachable_across_each_neighbourhood(self):
         for item in MAP_CATALOG:
@@ -68,17 +74,7 @@ class CanadianMapsTests(unittest.TestCase):
             self.assertGreater(len(lanes), 10, item["id"])
             for index in (0, len(lanes) // 2, len(lanes) - 1):
                 with self.subTest(map=item["id"], start=index):
-                    lane = lanes[index]
-                    point = g.point_at(lane["pts"], lane["length"] / 2, lane["cum"])
-                    start = dict(x=point[0], y=point[1], heading=g.heading_of(lane["pts"][0], lane["pts"][1]))
-                    drives = suggested_drives(router, start)
-                    self.assertEqual(len(drives), 3)
-                    for drive in drives:
-                        self.assertLess(g.dist(point, drive["route"]["polyline"][0]), 10)
-                        self.assertGreater(drive["length_m"], 250)
-                        self.assertLess(drive["length_m"], 1900)
-                        for a, b in zip(drive["route"]["edges"], drive["route"]["edges"][1:]):
-                            self.assertEqual(router.edges[a]["to"], router.edges[b]["from"])
+                    self.assert_suggested_drives(router, lanes[index])
 
     def test_selected_city_status_and_map_use_the_same_bbox(self):
         for name in (item["id"] for item in MAP_CATALOG):
@@ -91,21 +87,17 @@ class CanadianMapsTests(unittest.TestCase):
                 self.assertEqual(pack["routing_bbox"], status["map"]["bbox"])
 
     def test_route_api_uses_selected_city_graph(self):
-        entry = server.load_map("victoria")
-        router = entry["router"]
+        router = Router(build_pack(PRESET_BBOXES["victoria"], MAPS_DIR))
         lane = next(l for l in router.lanes.values() if l["length"] > 70)
         p = g.point_at(lane["pts"], lane["length"] / 3, lane["cum"])
         q = g.point_at(lane["pts"], lane["length"] * 0.8, lane["cum"])
-        result = server.api_route(
-            {
-                "bbox": "victoria",
-                "from": {"x": p[0], "y": p[1], "heading": g.heading_of(lane["pts"][0], lane["pts"][1])},
-                "to": {"x": q[0], "y": q[1]},
-            },
-            {},
-        )
-        self.assertTrue(result["routes"])
-        self.assertTrue(all(e in router.edges for e in result["routes"][0]["edges"]))
+        start = {"x": p[0], "y": p[1], "heading": g.heading_of(lane["pts"][0], lane["pts"][1])}
+        goal = {"x": q[0], "y": q[1]}
+        expected = router.routes(start, goal)[0]
+        route = server.api_route({"bbox": "victoria", "from": start, "to": goal}, {})["routes"][0]
+        self.assertTrue(route["edges"])
+        self.assertEqual(route["edges"], expected["edges"])
+        self.assertEqual(route["polyline"], expected["polyline"])
 
     def test_route_api_avoids_listed_edges(self):
         # (static/js/sim/road-closures.js: a re-plan round a block closed for an event)
@@ -158,9 +150,7 @@ class CanadianMapsTests(unittest.TestCase):
 
 class CatalogPreviewTests(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.maps = Path(work.name)
+        self.maps = helpers.temp_dir(self)
         self.path = pack_path(self.maps, PRESET_BBOXES["kitsilano"])
 
     def entry(self):
@@ -204,6 +194,16 @@ class CatalogPreviewTests(unittest.TestCase):
             self.entry()["preview"],
             [{"pts": first["pts"], "major": False}, {"pts": parallel["pts"], "major": True}],
         )
+
+    def test_replacing_only_the_pack_reclips_the_park_outline(self):
+        ring = [[180, 10], [240, 10], [240, 60], [180, 60]]
+        park = {"kind": "park", "closed": True, "rings": [ring]}
+        path = parks_path(self.maps, PRESET_BBOXES["kitsilano"])
+        write_json(path, {"parks_version": "1", "areas": [park], "spans": []})
+        pack = synthetic_pack()
+        for east, expected in ((100, []), (200, [ring]), (100, [])):
+            write_json(self.path, {**pack, "extent": [0, 0, east, 100]})
+            self.assertEqual(self.entry()["parks"], expected)
 
     def test_non_regular_path_cannot_be_used_as_metadata(self):
         self.path.mkdir()

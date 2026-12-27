@@ -1,11 +1,6 @@
-// Reviewing a road test, third-thousand additions (you-vs-models): the category to work on first and
-// advice for it, the marks in the order they happened, repeats the sheet does not mark, the sheet as
-// CSV, your saved attempts and what recurs in them, and the route left while driving. The verdict stays
-// the examiner's. Pure functions and a minimal DOM; no browser.
-// node --experimental-default-type=module scripts/test_k3_you-vs-models_roadtest.mjs
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
-import { Element, blobs, copied } from "./k3_you-vs-models_dom.mjs";
+import { Element, copied, downloadCsv } from "./k3_you-vs-models_dom.mjs";
 
 const { MAX_REPEAT, examine } = await import("../static/js/lab/examiner.js");
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
@@ -124,6 +119,12 @@ test("The sheet exports as CSV rows, ending with the result", () => {
   assert.deepEqual(review.sheetCsvRows(clean), [
     ["Result", "pass", 0, `${clean.max_demerits} demerits allowed`, null, null],
   ]);
+  const minors = examine(road, arrived({ speeding_s: 7, incidents: [event("hard_brake", 5, 40)] }));
+  assert.deepEqual(review.sheetCsvRows(minors), [
+    ["Speed control", "demerit", 1, "Braked harshly", 5, 40],
+    ["Speed control", "demerit", 3, "Exceeded the speed limit briefly (7 s in all)", null, null],
+    ["Result", "pass", 4, "10 demerits allowed", null, null],
+  ]);
   assert.deepEqual(review.sheetCsvRows({ available: false }), []);
 });
 
@@ -193,10 +194,8 @@ test("The examiner's sheet draws the review, and exports and copies it", async (
   assert.equal(timeline.all((n) => n.tag === "li").length, 5);
   assert.equal(timeline.find((n) => n.tag === "summary").textContent, "The 5 timed marks in the order they happened");
   assert.equal(timeline.every("examiner-timeline-fail").length, 1);
-  const before = blobs.length;
-  node.button("Export CSV").listeners.click();
-  assert.equal(blobs.length, before + 1);
-  assert.match(await blobs.at(-1).text(), /Category,Mark,Points,Remark,At s,At m\r\n/);
+  const csv = await downloadCsv(node.button("Export CSV"), `jev-examiner-sheet-${road.id}.csv`);
+  assert.match(csv, /Category,Mark,Points,Remark,At s,At m\r\n/);
   await node.button("Copy sheet").listeners.click();
   const lines = copied.at(-1).split("\n");
   assert.equal(lines.at(-2), `${review.weakestCategoryText(review.weakestCategory(sheet))}.`);

@@ -3,12 +3,8 @@
 // loads no Three.js, so a worker can ask too (yard-worker.js).
 import { seaBodies, waterBodies, waterFinder, waterMask } from "../map/waters.js";
 import { harbourGround } from "../map/waterfront.js";
+import { smoothstep as smooth } from "../paint/noise.js";
 import { streetFringe } from "./street-fronts.js";
-
-const smooth = (a, b, x) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 const KITS = { lat: 49.265, lon: -123.16 };
 const M_PER_DEG_LAT = 110574,

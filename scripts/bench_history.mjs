@@ -2,10 +2,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { HELDOUT_SEEDS } from "../static/js/bench/heldout.js";
+import { isHeldoutRun } from "../static/js/bench/heldout.js";
 import { markdownCell, markdownTable } from "../static/js/bench/report.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { isMain, parseOptions, readJson } from "./cli_tools.mjs";
+import { isMain, parseOptions, readJson, runCliSync } from "./cli_tools.mjs";
 import { comparableDrive, reportKind, runConditions } from "./compare_runs.mjs";
 import { isFingerprint, isRecord } from "./recording_artifacts.mjs";
 import { checkoutGitEnvironment } from "./run_manifest.mjs";
@@ -33,13 +33,7 @@ function archiveAt(git, revision) {
 function evidence(report) {
   if (reportKind(report) !== "bench") throw new Error("Expected a saved benchmark report.");
   const { config, manifest, results } = report;
-  if (
-    config.heldout ||
-    HELDOUT_SEEDS.includes(config.seed) ||
-    (Array.isArray(config.seeds) && config.seeds.some((seed) => HELDOUT_SEEDS.includes(seed))) ||
-    results.some((row) => row.heldout === true || HELDOUT_SEEDS.some((seed) => row.id.startsWith(`s${seed}-`)))
-  )
-    return { status: "held-out" };
+  if (isHeldoutRun(report)) return { status: "held-out" };
   const suite = manifest?.suite;
   if (report.stopped || config.stopped || suite?.only || results.some((row) => row.stopped))
     return { status: "incomplete" };
@@ -340,11 +334,4 @@ function cli(argv) {
   return report.drives.some((drive) => drive.verdict_change === "regressed") ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = cli(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => cli(process.argv.slice(2)));

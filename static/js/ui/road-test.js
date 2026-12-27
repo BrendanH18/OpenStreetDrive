@@ -1,7 +1,8 @@
 // Road test UI (lab/road-tests.js): the card a test starts from, the examiner's directions while it is driven
 // (in the HUD, as subtitles over the road and, with voice guidance on, aloud), and the result slip in the
 // drive report (ui/drive-report.js), which reuses the report's incident rows and their rewind links.
-import { copyText, h } from "../common.js";
+import { plural } from "../spelling.js";
+import { actionButton, copyText, h, setText } from "../common.js";
 import { projectPoint } from "../map/mapdata.js";
 import { examine, examinerScript, instructionAt, instructionDistance } from "../lab/examiner.js";
 import { readRoadTests, roadTestRecord } from "../lab/practice.js";
@@ -28,19 +29,13 @@ import { downloadCsv } from "./export.js";
 const SAID_MS = 7000; // (how long a direction stays up as a subtitle)
 const DONE = "That's the end of the test. Select Finish & review, or wait for the report, to see the examiner's sheet.";
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
 // The card before a road test you drive yourself. The street waits, paused, until you press Start or simply
 // pull away. `best` is your recorded best sheet, or null; `onStart` lets the street go.
 export class RoadTestStart {
   constructor(test, route, { place, best = null, onStart }) {
     this.onStart = onStart;
     this.waiting = true;
-    this.button = h(
-      "button",
-      { type: "button", class: "button primary", onclick: () => this.begin() },
-      "Start the test",
-    );
+    this.button = actionButton("Start the test", () => this.begin(), "button primary");
     this.element = h(
       "section",
       { class: "road-test-start", "aria-labelledby": "road-test-start-title" },
@@ -142,7 +137,7 @@ export class ExaminerPrompt {
           ? "Return to the route: follow the highlighted line."
           : line?.text || "Follow the road ahead.";
     }
-    if (this.text.textContent !== text) this.text.textContent = text;
+    setText(this.text, text);
     if (this.said !== text && !quiet) {
       this.subtitleText.textContent = text;
       this.saidAt = now;
@@ -152,16 +147,16 @@ export class ExaminerPrompt {
     if (!quiet || drive?.finished) this.said = text;
     this.subtitle.hidden = quiet || this.saidAt === null || now - this.saidAt > SAID_MS;
     const distance = metres === null ? "" : `In ${metres} m`;
-    if (this.distance.textContent !== distance) this.distance.textContent = distance;
+    setText(this.distance, distance);
     this.distance.hidden = metres === null;
     const where = scriptProgress(this.script, shown);
     const progress = where ? `Direction ${where.position} of ${where.total}` : "";
-    if (this.progress.textContent !== progress) this.progress.textContent = progress;
+    setText(this.progress, progress);
     this.progress.hidden = !where;
     const then = where?.next ? `Then: ${where.next}` : "";
-    if (this.then.textContent !== then) this.then.textContent = then;
+    setText(this.then, then);
     this.then.hidden = !then;
-    if (this.remaining.textContent !== (left ?? "")) this.remaining.textContent = left ?? "";
+    setText(this.remaining, left ?? "");
     this.remaining.hidden = !left;
   }
 }
@@ -361,56 +356,32 @@ function examinerReview(test, report, sheet, { history, when }) {
     h(
       "div",
       { class: "examiner-actions" },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: async () => {
-            // (the sheet, then what to work on first and the repeats it does not mark)
-            const text = [
-              sheetText(test, sheet, when?.toLocaleString()),
-              weakest ? `${weakestCategoryText(weakest)}.` : null,
-              repeats,
-            ]
-              .filter(Boolean)
-              .join("\n");
-            copyStatus.textContent = (await copyText(text)) ? "Sheet copied." : "Could not copy the sheet.";
-          },
-        },
-        "Copy sheet",
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: () => {
-            // (lab.css prints the sheet alone while this class is set)
-            document.body.classList.add("print-examiner-sheet");
-            const done = () => {
-              document.body.classList.remove("print-examiner-sheet");
-              window.removeEventListener("afterprint", done);
-            };
-            window.addEventListener("afterprint", done);
-            window.print();
-            setTimeout(done, 1000);
-          },
-        },
-        "Print sheet",
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: () => {
-            downloadCsv(`jev-examiner-sheet-${test.id}.csv`, SHEET_CSV_HEADERS, sheetCsvRows(sheet));
-            copyStatus.textContent = "Sheet exported as CSV.";
-          },
-        },
-        "Export CSV",
-      ),
+      actionButton("Copy sheet", async () => {
+        // (the sheet, then what to work on first and the repeats it does not mark)
+        const text = [
+          sheetText(test, sheet, when?.toLocaleString()),
+          weakest ? `${weakestCategoryText(weakest)}.` : null,
+          repeats,
+        ]
+          .filter(Boolean)
+          .join("\n");
+        copyStatus.textContent = (await copyText(text)) ? "Sheet copied." : "Could not copy the sheet.";
+      }),
+      actionButton("Print sheet", () => {
+        // (lab.css prints the sheet alone while this class is set)
+        document.body.classList.add("print-examiner-sheet");
+        const done = () => {
+          document.body.classList.remove("print-examiner-sheet");
+          window.removeEventListener("afterprint", done);
+        };
+        window.addEventListener("afterprint", done);
+        window.print();
+        setTimeout(done, 1000);
+      }),
+      actionButton("Export CSV", () => {
+        downloadCsv(`jev-examiner-sheet-${test.id}.csv`, SHEET_CSV_HEADERS, sheetCsvRows(sheet));
+        copyStatus.textContent = "Sheet exported as CSV.";
+      }),
       copyStatus,
     ),
     report.config?.version !== (test.version || 1)

@@ -7,6 +7,7 @@ import { arenaReportDrive, parseArenaTape } from "./arena_tape.mjs";
 import { authoredDrive } from "./canonical_suite.mjs";
 import { isMain, parseOptions } from "./cli_tools.mjs";
 import {
+  checkRepeatMaps,
   checkRepeatModel,
   readPlan,
   repeatContentIdentity,
@@ -14,7 +15,7 @@ import {
   validateRepeatMeasurements,
   validateRepeatVerdict,
 } from "./compare_repeats.mjs";
-import { readArtifactJson, readRecordingJson } from "./recording_artifacts.mjs";
+import { isDateTime, manifestPackIssue, readArtifactJson, readRecordingJson } from "./recording_artifacts.mjs";
 import { runCost } from "./run_manifest.mjs";
 
 const node = ["node", "--experimental-default-type=module"];
@@ -75,11 +76,24 @@ function fileState(path) {
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 
-function checkProvenance(manifest, engine, plan) {
+function checkProvenance({ manifest, engine, suite_version }, plan, path) {
   if (manifest.source_commit !== plan.source_commit || manifest.source_dirty !== false)
     throw new Error("source differs from the pinned clean checkout");
   if (engine !== plan.engine || manifest.engine !== plan.engine || manifest.engine_version !== plan.engine_version)
     throw new Error("Node or V8 differs from the plan");
+  if (manifest.suite_version !== undefined && manifest.suite_version !== suite_version)
+    throw new Error("manifest suite version differs from the artifact");
+  const { suite } = manifest;
+  if (
+    suite !== undefined &&
+    (suite?.kind !== "arena" || suite.set !== "all" || !same(suite.drives, plan.suite.arena.drives))
+  )
+    throw new Error("manifest drives or Arena set differ from the plan");
+  checkRepeatMaps(manifest.maps, plan.suite.maps, path);
+}
+
+function matchesDrive(drive, expected, manifest) {
+  return !manifestPackIssue(manifest, [drive]) && same(authoredDrive(drive), expected[drive.challenge]);
 }
 
 function inspectTape(recording, path, plan, driver) {
@@ -88,14 +102,19 @@ function inspectTape(recording, path, plan, driver) {
   if (header.driver !== driver || manifest?.driver !== driver) throw new Error("driver differs from the repeat slot");
   if ((conditions.track ?? "guarded") !== plan.track || manifest.track !== plan.track)
     throw new Error("track differs from the plan");
-  checkProvenance(manifest, header.engine, plan);
+  checkProvenance(header, plan, path);
+  if (header.model !== undefined && manifest.model !== undefined && manifest.model !== header.model)
+    throw new Error("manifest model differs from the recording");
+  const prompt = header.versions?.llm_prompt;
+  if (prompt !== undefined && manifest.prompt_hash !== undefined && manifest.prompt_hash !== prompt)
+    throw new Error("manifest prompt differs from the recording");
   const drives = Object.values(results);
   const expected = plan.suite.arena.drives;
   if (
     conditions.set !== "all" ||
     !same([...conditions.ids].sort(), Object.keys(expected).sort()) ||
     !same(header.maps, plan.suite.maps) ||
-    drives.some((drive) => drive.mode !== "lockstep" || !same(authoredDrive(drive), expected[drive.challenge]))
+    drives.some((drive) => drive.mode !== "lockstep" || !matchesDrive(drive, expected, manifest))
   )
     throw new Error("drives or map fingerprints differ from the planned suite");
   const finished = drives.filter((drive) => !drive.stopped);
@@ -104,6 +123,7 @@ function inspectTape(recording, path, plan, driver) {
   const cost = runCost(drives);
   if (manifest.cost_usd !== cost) throw new Error("manifest cost differs from the recorded drives");
   if (complete) {
+    if (!isDateTime(header.recorded_at)) throw new Error("invalid recorded_at timestamp");
     validateRepeatMeasurements(drives, path);
     checkRepeatModel({ ...repeatModel(recording, path), path, driver }, plan.drivers[driver]);
   } else for (const drive of finished) validateRepeatVerdict(drive, path);
@@ -112,6 +132,7 @@ function inspectTape(recording, path, plan, driver) {
     finished: finished.length,
     cost,
     results,
+    manifest,
   };
 }
 
@@ -120,7 +141,11 @@ function inspectReport(path, plan, driver, tape) {
   if (summary?.brain !== driver || manifest?.driver !== driver) throw new Error("driver differs from the repeat slot");
   if ((summary.track ?? "guarded") !== plan.track || manifest.track !== plan.track || summary.set !== "all")
     throw new Error("track or Arena set differs from the plan");
-  checkProvenance(manifest, summary.engine, plan);
+  checkProvenance({ manifest, engine: summary.engine, suite_version }, plan, path);
+  if (tape)
+    for (const [field, value] of Object.entries(manifest))
+      if (Object.hasOwn(tape.manifest, field) && !same(value, tape.manifest[field]))
+        throw new Error(`manifest ${field} differs from the recording`);
   if (!Array.isArray(results)) throw new Error("report is missing its drive results");
   const expected = plan.suite.arena.drives;
   const ids = new Set();
@@ -131,7 +156,7 @@ function inspectReport(path, plan, driver, tape) {
     ids.add(row.challenge);
     if (row.suite_version !== suite_version)
       throw new Error(`suite version for ${row.challenge} differs from the report`);
-    if (!same(authoredDrive(row), expected[row.challenge]) || (row.track ?? "guarded") !== plan.track)
+    if (!matchesDrive(row, expected, manifest) || (row.track ?? "guarded") !== plan.track)
       throw new Error(`conditions for ${row.challenge} differ from the plan`);
     const recorded = tape?.results[row.challenge];
     if (tape && recorded?.pass !== row.pass) throw new Error(`verdict for ${row.challenge} differs from the recording`);
@@ -172,9 +197,10 @@ function inspectReport(path, plan, driver, tape) {
 function verify(file, inspect) {
   if (file.state !== "present") return;
   try {
-    const { complete, finished, cost, results } = inspect();
+    const inspected = inspect();
+    const { complete, finished, cost } = inspected;
     Object.assign(file, { state: complete ? "complete" : "partial", finished, cost_usd: cost });
-    return results ? { results, cost } : undefined;
+    return inspected;
   } catch (error) {
     Object.assign(file, { state: "invalid", detail: error.message });
   }

@@ -9,11 +9,8 @@ export function settingRow(control, name, help = "", { output = null, extra = nu
   control.setAttribute("aria-labelledby", `${id}-name`);
   if (help) control.setAttribute("aria-describedby", `${id}-help`);
   if (control.type === "range") control.classList.add("slider");
-  const held = output
-    ? h("span", { class: "range-row" }, control, output)
-    : extra
-      ? h("span", { class: "seed-row" }, control, extra)
-      : control;
+  const beside = output || extra;
+  const held = beside ? h("span", { class: output ? "range-row" : "seed-row" }, control, beside) : control;
   return h(
     extra ? "div" : "label",
     { class: `setting${check || control.type === "checkbox" ? " check" : ""}` },

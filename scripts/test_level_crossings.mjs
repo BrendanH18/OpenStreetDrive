@@ -1,53 +1,31 @@
-// Level crossings (Alberta AR 304/2002 s. 42): the High Level Bridge Streetcar's track in Old
-// Strathcona and its crossings, where drivers stop and how far back, the streetcar running its line
-// and braking for what is in its way, traffic stopping for it and never on the tracks, sensing,
-// candidates, what models are told, the audit and the score, the challenge with Rules, and the same
-// drive with a driver who follows the queue onto the tracks.
-// node --experimental-default-type=module scripts/test_level_crossings.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+// Stopping for the High Level Bridge Streetcar in Old Strathcona (Alberta AR 304/2002 s. 42).
+import { names, strictMap, v1Map } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
+import assert, { near, same } from "./safe_assert.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, HERITAGE_STREETCAR } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { stepWithInput: step } = await import("./drive_steps.mjs");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const rail = await import("../static/js/sim/rail.js");
 const { EMERGENCY_SPECS } = await import("../static/js/sim/emergency.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { contextCandidates: decide } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key, without = []) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url) && !without.includes(name)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const EDMONTON = load("3e794edbefcb");
-const step = (ctx, input = null) => stepWorld({ ...ctx, input }, 1 / 60, ctx.world.t * 1000);
+const EDMONTON = strictMap("edmonton");
 const idle = { enabled: false, step() {} };
 const index = rail.railIndex(EDMONTON),
   TRACK = [...index.tracks.values()][0];
 const at106 = index.crossings.find((c) => c.edges.some((on) => on.edge === "e228"));
 const lane228 = EDMONTON.lane("e228", 0);
+const crossingAt = (front) => rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, front, CAR)[0];
 const CHALLENGE = CHALLENGES.find((c) => c.id === "level-crossing");
-const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
 
 test("Old Strathcona has the High Level Bridge Streetcar's line, from the map's edge to its Whyte Avenue terminus, and its eight level crossings", () => {
   assert.equal(index.tracks.size, 1);
@@ -76,19 +54,25 @@ test("Old Strathcona has the High Level Bridge Streetcar's line, from the map's 
 });
 
 test("where a driver stops: 7 m back from the nearest rail along its street, short of the law's 5 m and of the train's envelope", () => {
-  const [x] = rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, 10, CAR);
-  assert.equal(x.c, at106);
+  const x = crossingAt(10);
+  same(x.c, at106);
   near((x.angle * 180) / Math.PI, 71.1, 0.5, "the street crosses the track at 71 deg");
-  const railAt = rail.alongStreet(rail.RAIL_HALF_M, x.angle, CAR.width),
-    env = rail.alongStreet(rail.ENVELOPE_M, x.angle, CAR.width);
-  near(x.stop_m, x.s - railAt - rail.STOP_M - 10, 1e-6, "stop");
-  near(x.hold_m, x.s - railAt - rail.HOLD_M - 10, 1e-6, "the law's line");
-  near(x.entry_m, x.s - env - 10, 1e-6, "into the envelope");
-  near(x.exit_m, x.s + env + CAR.length - 10, 1e-6, "its rear out of it");
+  // The mapped track meets this lane 56.61 m from its start. Project the nearest corner
+  // onto the track normal before converting the remaining clearance to lane distance.
+  const angle = (71.1 * Math.PI) / 180,
+    corner = (CAR.width / 2) * Math.cos(angle),
+    centre = 56.61 - 10,
+    nearestRail = centre - (0.79 + corner) / Math.sin(angle),
+    envelope = (2.5 + corner) / Math.sin(angle);
+  near(x.stop_m, nearestRail - 7, 0.02, "stop");
+  near(x.hold_m, nearestRail - 5, 0.02, "the law's line");
+  near(x.entry_m, centre - envelope, 0.02, "into the envelope");
+  near(x.exit_m, centre + envelope + CAR.length, 0.02, "its rear out of it");
   assert.ok(x.stop_m < x.hold_m && x.hold_m < x.entry_m && !x.fouling);
   // (on the tracks: fouling; once its rear is clear: none)
-  assert.ok(rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, x.s + 1, CAR)[0].fouling);
-  assert.equal(rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, x.s + env + CAR.length + 0.5, CAR).length, 0);
+  const clear = 10 + centre + envelope + CAR.length;
+  assert.ok(crossingAt(clear - 0.05).fouling);
+  assert.equal(crossingAt(clear + 0.05), undefined);
   // the waiting rule: short of where it stops; a little past it, barely moving and short of the
   // envelope, still; on the tracks, or rolling on past where it stops, no longer
   assert.ok(rail.waitsAt({ stop_m: 2, entry_m: 6, fouling: false }, 8));
@@ -127,24 +111,23 @@ test("a streetcar is approaching a crossing while it comes ringing within 150 m,
   assert.ok(rail.approach(trainAt(100, 6, 1), at106).coming, "from the other side");
 });
 
-test("the streetcar runs its line: in from the map's edge, at each stop, its terminus, back, and off the map again", () => {
-  const n = Object.assign(
-    new Vehicle(0, 0, 0, 0, HERITAGE_STREETCAR),
-    { id: "train_r", kind: "train" },
-    rail.trainState(TRACK, 1, 1, rail.LINE_MPS),
-  );
-  let random = 1,
-    rang = 0,
+test("the streetcar calls at each stop both ways, leaves the map and returns after 60 to 150 seconds", () => {
+  const world = new World(EDMONTON, { parked: 0, pedestrians: 0 }),
+    fleet = new NpcFleet(world, { count: 0, bikes: 0, trains: true }),
+    { trains } = fleet,
+    [n] = trains.list;
+  Object.assign(n, rail.trainState(TRACK, 1, 1, rail.LINE_MPS));
+  let rang = 0,
     rangFar = 0,
     top = 0;
   const stops = [];
-  const next = () => (random = (random * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 60 * 900 && !n.rail.gone; i++) {
     const was = n.rail.phase;
     const speedBefore = n.v;
-    rail.stepTrain(n, TRACK, 1 / 60, [], () => true, next);
+    rail.stepTrain(n, TRACK, 1 / 60, [], () => true, trains.random);
+    world.t += 1 / 60;
     near(n.ax, (n.v - speedBefore) * 60, 1e-8, "achieved acceleration through braking and dwell");
-    if (was === "run" && n.rail.phase === "dwell") stops.push(rail.trainSpan(n).front);
+    if (was === "run" && n.rail.phase === "dwell") stops.push(rail.trainSpan(n));
     top = Math.max(top, n.v);
     if (n.rail.gong) {
       rang++;
@@ -155,10 +138,29 @@ test("the streetcar runs its line: in from the map's edge, at each stop, its ter
   assert.ok(n.rail.gone, "off the map again");
   near(top, rail.LINE_MPS, 0.01, "at up to 25 km/h");
   // 107 Street, Old Strathcona, Whyte Avenue (where it turns back), Old Strathcona, 107 Street
-  const want = [TRACK.stops[0].s, TRACK.stops[1].s, TRACK.stops[2].s, null, TRACK.stops[0].s];
-  assert.equal(stops.length, 5, `stopped ${stops.length} times`);
-  for (const [i, s] of want.entries()) if (s !== null) near(stops[i], s, 1, `stop ${i}`);
+  const want = [0, 1, 2, 1, 0];
+  assert.equal(stops.length, want.length);
+  for (const [i, station] of want.entries()) {
+    near(stops[i].front, TRACK.stops[station].s, 1, TRACK.stops[station].name);
+    assert.equal(stops[i].dir, i < 3 ? 1 : -1);
+  }
   assert.ok(rang > 60 * 60 && rangFar === 0, "it rings on the way to its crossings, and only then");
+
+  fleet.manageTraffic(1 / 60);
+  assert.equal(trains.list.length, 0);
+  assert.equal(fleet.vehicles.length, 0);
+  const due = trains.next;
+  assert.ok(due - world.t >= 60 && due - world.t <= 150);
+  world.t = due - 1 / 60;
+  fleet.manageTraffic(1 / 60);
+  assert.equal(trains.list.length, 0, "still off the map one tick before its return");
+  world.t = due;
+  fleet.manageTraffic(1 / 60);
+  assert.equal(trains.list.length, 1);
+  const [back] = trains.list;
+  same(back, fleet.vehicles[0]);
+  assert.ok(back.id && back.id !== n.id);
+  assert.equal(rail.trainSpan(back).front, 1, "back at the map edge");
 });
 
 test("the streetcar brakes for a car standing on the tracks that its motorman can see, and stops short of it", () => {
@@ -174,87 +176,54 @@ test("the streetcar brakes for a car standing on the tracks that its motorman ca
   near(blind.v, rail.LINE_MPS, 0.01, "not seen");
 });
 
-test("past the tracks: a vehicle stopped there with too little room behind it for the car blocks it; one driving away, or far enough on, does not", () => {
-  const [x] = rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, 10, CAR);
+test("a driver waits for the nearest visible car stopped on the tracks or too close beyond them", () => {
+  const x = crossingAt(10);
   // (a car with its front `s` along the lane)
   const carAt = (s, v = 0) => {
     const s0 = s - (CAR.length - CAR.rearOverhang),
       p = pointAt(lane228.pts, lane228.cum, s0);
     return new Vehicle(p[0], p[1], headingAt(lane228.pts, lane228.cum, s0), v);
   };
-  const farSide = 10 + x.exit_m - CAR.length; // (the envelope's far side, along the lane)
-  const tail = (room, v = 0) => carAt(farSide + room + CAR.length, v); // its rear `room` past it
-  assert.ok(rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [tail(2.5)]), "2.5 m: no room");
-  assert.equal(
-    rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [tail(CAR.length + rail.ROOM_M + 0.5)]),
-    null,
-    "room for all of the car",
-  );
-  assert.equal(rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [tail(2.5, 5)]), null, "driving away");
-  assert.ok(rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [carAt(10 + x.s + 2)]), "on the tracks");
-});
+  const tail = (room, v) => carAt(10 + x.exit_m + room, v); // rear `room` beyond the envelope
+  const blocker = (vehicles, sees) => rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, vehicles, null, sees);
+  const onTracks = carAt(x.s + 2);
+  assert.ok(rail.fouling(onTracks, at106, EDMONTON));
+  same(blocker([onTracks])?.vehicle, onTracks);
+  assert.ok(blocker([tail(2.5)]), "2.5 m: no room");
+  assert.equal(blocker([tail(CAR.length + rail.ROOM_M + 0.5)]), null, "room for all of the car");
+  assert.equal(blocker([tail(2.5, 5)]), null, "driving away");
 
-test("the crossing room blocker checks sight only for a new best eligible vehicle", () => {
-  const [x] = rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, 10, CAR);
-  const carAt = (s, v = 0) => {
-    const s0 = s - (CAR.length - CAR.rearOverhang),
-      p = pointAt(lane228.pts, lane228.cum, s0);
-    return new Vehicle(p[0], p[1], headingAt(lane228.pts, lane228.cum, s0), v);
-  };
-  const farSide = 10 + x.exit_m - CAR.length,
-    tail = (room, v = 0) => carAt(farSide + room + CAR.length, v),
-    moving = tail(0.5, rail.QUEUE_MPS),
+  const moving = tail(0.5, rail.QUEUE_MPS),
     nearer = tail(1.5),
     farther = tail(3.5),
     vehicles = [moving, nearer, farther];
-  let calls = 0,
-    movingCalls = 0;
-  const blocker = rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, vehicles, null, (o) => {
-    calls++;
-    if (o === moving) movingCalls++;
+  const checked = [];
+  const visible = blocker(vehicles, (o) => {
+    checked.push(o);
     return true;
   });
-  assert.equal(calls, 1);
-  assert.equal(movingCalls, 0);
-  assert.equal(blocker?.vehicle === nearer, true);
-  const visibleFarther = rail.roomBlocker(
-    lane228.pts,
-    lane228.cum,
-    10,
-    CAR,
-    x,
-    [nearer, farther],
-    null,
-    (o) => o !== nearer,
-  );
-  assert.equal(visibleFarther?.vehicle === farther, true);
+  assert.equal(checked.length, 1, "check sight only for a new best eligible vehicle");
+  same(checked[0], nearer);
+  same(visible?.vehicle, nearer);
+  same(blocker(vehicles, (o) => o !== nearer)?.vehicle, farther);
   assert.equal(
-    rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [nearer, farther], null, () => false),
+    blocker(vehicles, () => false),
     null,
   );
-  const withoutSight = rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [nearer, farther]);
-  assert.equal(withoutSight?.vehicle === nearer, true);
+  same(blocker(vehicles)?.vehicle, nearer);
 });
 
 // A free drive in Old Strathcona with the streetcar on: what each driver does at each crossing.
 function soak(seconds, { seed = 3, count = 30, trains = true } = {}) {
-  const world = new World(EDMONTON, { seed }),
+  const map = v1Map(names.edmonton),
+    crossings = rail.railIndex(map).crossings,
+    world = new World(map, { seed }),
     fleet = new NpcFleet(world, { count, seed: seed + 6, trains });
-  const out = {
-    world,
-    fleet,
-    trains: new Set(),
-    hits: [],
-    standing: 0,
-    crossedOwed: 0,
-    rang: 0,
-    waits: new Map(),
-    maxWait: 0,
-  };
+  const out = { hits: [], standing: 0, rang: 0, maxWait: 0 };
+  const waits = new Map();
   for (let i = 0; i < seconds * 60; i++) {
     step({ world, fleet, autopilot: idle });
     for (const t of fleet.trains.list) {
-      out.trains.add(t.id);
       if (t.rail.gong) out.rang++;
       for (const o of [world.ego, ...fleet.vehicles, ...world.crowd.list]) {
         if (o === t || rail.isTrain(o) || Math.abs(o.x - t.x) > 25 || Math.abs(o.y - t.y) > 25) continue;
@@ -262,19 +231,19 @@ function soak(seconds, { seed = 3, count = 30, trains = true } = {}) {
       }
     }
     if (i % 15) continue;
-    for (const c of index.crossings) {
+    for (const c of crossings) {
       const at = rail.trainAt(fleet.trains.list, c);
       for (const n of fleet.vehicles) {
         if (rail.isTrain(n) || !n.path) continue;
         // (standing on the tracks while one is approaching)
-        if (at && Math.abs(n.v) < 1 && rail.fouling(n, c, EDMONTON)) out.standing++;
+        if (at && Math.abs(n.v) < 1 && rail.fouling(n, c, map)) out.standing++;
       }
     }
     // (how long each driver has waited at a crossing, stopped there)
     for (const n of fleet.vehicles) {
       if (rail.isTrain(n) || !n.path) continue;
       const x = rail.crossingsAhead(
-        EDMONTON,
+        map,
         n.path.pts,
         n.path.cum,
         n.path.s + n.spec.length - n.spec.rearOverhang,
@@ -282,8 +251,8 @@ function soak(seconds, { seed = 3, count = 30, trains = true } = {}) {
         12,
       )[0];
       const waiting = x && n.v < 0.2 && x.stop_m < 3 && x.stop_m > -2;
-      out.waits.set(n.id, waiting ? (out.waits.get(n.id) || 0) + 0.25 : 0);
-      out.maxWait = Math.max(out.maxWait, out.waits.get(n.id));
+      waits.set(n.id, waiting ? (waits.get(n.id) || 0) + 0.25 : 0);
+      out.maxWait = Math.max(out.maxWait, waits.get(n.id));
     }
   }
   return out;
@@ -291,8 +260,7 @@ function soak(seconds, { seed = 3, count = 30, trains = true } = {}) {
 const SOAK = process.env.SKIP_SOAK ? null : soak(420);
 const soakTest = (name, fn) => (SOAK ? test(name, fn) : console.log(`- ${name} (skipped)`));
 
-soakTest("in a free drive the streetcar runs, rings, hits nothing, and comes back after leaving the map", () => {
-  assert.ok(SOAK.trains.size >= 1);
+soakTest("in a free drive the streetcar rings and hits nothing", () => {
   assert.ok(SOAK.rang > 60 * 60, `rang ${(SOAK.rang / 60).toFixed(0)} s`);
   assert.deepEqual(SOAK.hits, []);
 });
@@ -307,7 +275,7 @@ soakTest(
 
 test("on a map without level crossings, traffic runs exactly as before", () => {
   const run = (trains) => {
-    const map = load("4a96d42cb3f2"),
+    const map = v1Map(names.toronto),
       world = new World(map, { seed: 5 }),
       fleet = new NpcFleet(world, { count: 25, seed: 11, trains });
     for (let i = 0; i < 60 * 40; i++) step({ world, fleet, autopilot: idle });
@@ -345,20 +313,8 @@ function at106Street({ toStop = 20, v = 8, train = false, queue = true } = {}) {
         () => 0.5,
       );
   }
-  world.ego.v = v;
   return { ...ctx, train: t };
 }
-const decide = (ctx) => {
-  const snap = buildSnapshot(ctx.world),
-    cands = sampleCandidates(snap, ctx.world);
-  simulateAll(cands, snap, ctx.world);
-  return {
-    snap,
-    cands,
-    by: (id) => cands.find((c) => c.id === id),
-    drives: cands.filter((c) => c.id === "keep_lane_limit" || c.id === "keep_lane_hold"),
-  };
-};
 
 test("challenge: 106 Street at the tracks, a queue back from 86 Avenue to just past them, and the streetcar out of sight", () => {
   const ctx = setupChallenge(EDMONTON, CHALLENGE),
@@ -366,7 +322,7 @@ test("challenge: 106 Street at the tracks, a queue back from 86 Avenue to just p
   assert.equal(scenario.start.edge, "e230");
   assert.ok(world.route.length > 200);
   assert.ok(world.challenge.queueIds.length >= 2);
-  const [x] = rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, 0, CAR);
+  const x = crossingAt(0);
   const tail = fleet.vehicles.find((n) => n.id === world.challenge.queueIds.at(-1));
   assert.ok(rail.roomBlocker(lane228.pts, lane228.cum, 0, CAR, x, [tail]), "no room past the tracks");
   const lead = fleet.vehicles.find((n) => n.id === world.challenge.queueIds[0]);
@@ -402,6 +358,18 @@ test("with the streetcar coming, ringing, the car stops 7 m back for it, though 
   );
 });
 
+test("2 m past the stop target, a train allows holding still and hard braking but no further advance", () => {
+  for (const v of [0, 0.4]) {
+    const { snap, by } = decide(at106Street({ toStop: -2, v, train: true, queue: false }));
+    assert.equal(snap.level_crossing.wait, "train");
+    assert.ok(!snap.level_crossing.on_tracks && snap.level_crossing.bumper_to_stop_m < -1.5);
+    assert.equal(by("keep_lane_stop").eligible, v === 0);
+    assert.equal(by("keep_lane_faster").reject, "crosses_in_front_of_train");
+    assert.equal(by("hard_brake").sim.progress_m > 0, v > 0);
+    assert.ok(by("hard_brake").eligible);
+  }
+});
+
 test("decision models and LLMs are told about the crossing, the streetcar and why to wait", () => {
   const { snap, cands } = decide(at106Street({ train: true }));
   const state = toJevState(snap, cands, {});
@@ -423,13 +391,13 @@ test("decision models and LLMs are told about the crossing, the streetcar and wh
 test("a car too close to stop when it first hears the streetcar goes on across; one already on the tracks clears them", () => {
   const close = decide(at106Street({ toStop: 3, v: 11, train: true, queue: false })).snap.level_crossing;
   assert.ok(close.train && close.wait === null, "not held");
-  const ctx = at106Street({ train: true, queue: false }),
-    [x] = rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, 0, CAR);
-  ctx.world.placeOnLane(lane228, x.s - 1);
+  const ctx = at106Street({ train: true, queue: false });
+  ctx.world.placeOnLane(lane228, crossingAt(0).s - 1);
   ctx.world.ego.v = 2;
-  const on = decide(ctx).snap.level_crossing;
+  const { snap } = decide(ctx);
+  const on = snap.level_crossing;
   assert.ok(on.on_tracks && on.wait === null);
-  assert.ok(situationClauses(decide(ctx).snap).join(" ").includes("Never stop on the tracks"));
+  assert.ok(situationClauses(snap).join(" ").includes("Never stop on the tracks"));
 });
 
 test("an ambulance with its siren on stops short of the tracks for the streetcar too", () => {
@@ -532,7 +500,6 @@ function drive({ follower = false } = {}) {
     out.events.push(...world.events.filter((e) => e.type === "failed_to_yield" || e.type === "collision"));
     const lx = autopilot.snap?.level_crossing;
     if (lx?.wait === "room") out.waitedRoom = true;
-    if (lx?.wait === "train") out.waitedTrain = true;
     const train = fleet.vehicles.find((n) => n.id === world.challenge.trainId),
       at = train && rail.approach(train, at106);
     const ego = world.ego,
@@ -543,7 +510,10 @@ function drive({ follower = false } = {}) {
         route.project(ego.x, ego.y).s + ego.spec.length - ego.spec.rearOverhang,
         ego.spec,
       )[0];
-    if (at && x?.c === at106 && !x.fouling) out.minRail = Math.min(out.minRail, x.hold_m + rail.HOLD_M);
+    if (at && x?.c === at106 && !x.fouling) {
+      out.minRail = Math.min(out.minRail, x.hold_m + rail.HOLD_M);
+      if (at.coming && lx?.wait === "train" && ego.v === 0) out.waitedTrain = true;
+    }
     if (at && rail.fouling(ego, at106, EDMONTON)) out.fouledComing = true;
     if (world.onTracks?.still > 1) out.standing++;
     if (!follower && !autopilot.enabled) {
@@ -557,8 +527,9 @@ function drive({ follower = false } = {}) {
 test("Rules waits short of the tracks for room, stops 5 m or more back while the streetcar passes, never stands on the tracks, and arrives", () => {
   const r = drive();
   assert.ok(r.arrived, "arrived");
-  assert.ok(r.waitedRoom && r.waitedTrain);
-  assert.ok(r.minRail >= rail.HOLD_M, `${r.minRail.toFixed(2)} m from the nearest rail`);
+  assert.ok(r.waitedRoom);
+  assert.ok(r.waitedTrain, "stopped short of the tracks while the streetcar was coming");
+  assert.ok(Number.isFinite(r.minRail) && r.minRail >= 5, `${r.minRail.toFixed(2)} m from the nearest rail`);
   assert.ok(!r.fouledComing);
   assert.equal(r.standing, 0);
   assert.deepEqual(r.events, []);
@@ -611,5 +582,4 @@ test("a checkpoint and restore brings back the streetcar where it was, on its tr
   assert.ok(rail.isTrain(back) && Number.isFinite(back.x));
 });
 
-console.log(`${checks} level crossing checks passed`);
 process.exit(0);

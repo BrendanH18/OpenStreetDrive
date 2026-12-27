@@ -1,11 +1,4 @@
-// The side and back yards a drive adds once its street is on screen (render/yards.js, userData.later), on the two
-// maps with the most of them, with and without WEBGL_multi_draw, planned on the page and by the worker:
-// - no step of them takes longer than STEP_MS, so the 4 ms slices main.js runs them in between frames stay
-//   about that long. The milliseconds are a quiet machine's: work that takes one YARDSTICK_MS is timed beside each
-//   build, and a machine that is slow or busy with something else then has as much longer for a step. (Each step is
-//   the shortest of up to RUNS builds, as a pause to collect garbage is not a step's own.)
-// - once they are done, the planner and the plan of the front yards are freed, although the steps themselves are
-//   still held, as main.js holds them for __jev.advance.
+// Measure individual deferred yard steps on the busiest maps, both on the page and in a worker.
 // node --experimental-default-type=module scripts/test_back_yard_slices.mjs [neighbourhood ... | all]
 import v8 from "node:v8";
 import vm from "node:vm";
@@ -83,11 +76,10 @@ for (const id of ids) {
         taken.push(performance.now() - t0);
       }
       const slower = Math.max(1, Math.max(before, yardstick()) / YARDSTICK_MS);
-      const k = taken.length;
+      if (run > 0) assert.equal(taken.length, shortest.length, `${what}: the same steps on every build`);
       taken.forEach((ms, i) => {
         shortest[i] = Math.min(shortest[i] ?? Number.POSITIVE_INFINITY, ms / slower);
       });
-      assert.equal(k, shortest.length, `${what}: the same steps on every build`);
       longest = Math.max(...shortest);
       if (run > 0 || worker) continue; // (the worker's planner goes with it: yards-ahead.js stop)
       assert.ok(root.userData.later === undefined, `${what}: the steps are dropped once done`);

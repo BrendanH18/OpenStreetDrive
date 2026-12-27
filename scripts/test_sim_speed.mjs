@@ -1,16 +1,12 @@
-// Node 22: node --experimental-default-type=module scripts/test_sim_speed.mjs
-// What a step of the simulation reads thousands of times stays quick for V8 to read. An object made with all its
-// fields has one compact layout, and code compiled for it goes straight to each field. An object that is given
-// fields later has a layout of its own for each order they came in, and one given a dozen, or that has one deleted,
-// becomes a table of names: every function that ever meets it is then slower for all the others too. One parking
-// car in Toronto cost its whole city a tenth of its speed that way. Nothing here measures time, which a shared
-// machine cannot promise.
+// Check V8 object layouts directly. Wall time on a shared runner is too noisy to catch hot-path shape
+// changes.
 import fs from "node:fs";
 import path from "node:path";
 import v8 from "node:v8";
 import assert from "./safe_assert.mjs";
 import { load } from "./drive_lab_maps.mjs";
 import { map as kitsilano } from "./k2_sim_brain_fixture.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 import { Autopilot } from "../static/js/brain/brain.js";
 import { browserRoute } from "../static/js/demo/routing.js";
 import { cloneState } from "../static/js/lab/recorder.js";
@@ -24,10 +20,6 @@ v8.setFlagsFromString("--allow-natives-syntax");
 const compact = new Function("o", "return %HasFastProperties(o)");
 v8.setFlagsFromString("--no-allow-natives-syntax");
 
-const test = async (name, fn) => {
-  await fn();
-  console.log(`✓ ${name}`);
-};
 const options = freeDriveOptions();
 function drive(map, seed, weather) {
   const world = new World(map, { seed, weather, ...options.world }),
@@ -62,7 +54,8 @@ await test("this check can tell a compact object from a table", () => {
 await test("a new World has every field that is ever set on one", () => {
   const world = new World(kitsilano, { seed: 1 }),
     missing = new Set(),
-    root = new URL("../static/js/", import.meta.url).pathname;
+    root = path.resolve(import.meta.dirname, "../static/js"),
+    worldFile = path.join(root, "sim", "world.js");
   const files = ["sim", "brain", "lab"].flatMap((directory) =>
     fs.readdirSync(path.join(root, directory), { recursive: true }).map((file) => path.join(root, directory, file)),
   );
@@ -70,7 +63,7 @@ await test("a new World has every field that is ever set on one", () => {
     if (!file.endsWith(".js")) continue;
     const text = fs.readFileSync(file, "utf8");
     const sets = [/\bworld\.([A-Za-z]\w*)\s*(?:\|\||\?\?|&&|[-+*])?=(?![=>])/g];
-    if (file.endsWith("sim/world.js")) sets.push(/\bthis\.([A-Za-z]\w*)\s*(?:\|\||\?\?|&&|[-+*])?=(?![=>])/g);
+    if (file === worldFile) sets.push(/\bthis\.([A-Za-z]\w*)\s*(?:\|\||\?\?|&&|[-+*])?=(?![=>])/g);
     for (const set of sets) for (const [, name] of text.matchAll(set)) if (!(name in world)) missing.add(name);
   }
   assert.deepEqual([...missing], []);

@@ -2,6 +2,7 @@
 // demerit allowance, this attempt against your recorded best, and where the driver is in the
 // examiner's directions. Pure functions of a sheet from lab/examiner.js `examine` and its script; the
 // verdict itself is only ever the examiner's (sheet.pass), never re-derived here.
+import { automaticFailures } from "./practice.js";
 
 // The categories with no fail and no demerit, by label.
 export const cleanCategories = (sheet) =>
@@ -21,8 +22,9 @@ export function bestComparison(sheet, best) {
   if (!sheet.pass && best.pass)
     return `Your best is a pass with ${best.demerits} demerit${best.demerits === 1 ? "" : "s"}.`;
   const diff = sheet.demerits - best.demerits;
-  if (!sheet.pass && fails !== best.fails)
-    return `${Math.abs(fails - best.fails)} ${fails < best.fails ? "fewer" : "more"} automatic failure${Math.abs(fails - best.fails) === 1 ? "" : "s"} than your best.`;
+  const failureDiff = fails - automaticFailures(best, sheet.max_demerits);
+  if (!sheet.pass && failureDiff)
+    return `${Math.abs(failureDiff)} ${failureDiff < 0 ? "fewer" : "more"} automatic failure${Math.abs(failureDiff) === 1 ? "" : "s"} than your best.`;
   if (diff === 0) return "Level with your best on demerits.";
   return `${Math.abs(diff)} ${diff < 0 ? "fewer" : "more"} demerit${Math.abs(diff) === 1 ? "" : "s"} than your best.`;
 }

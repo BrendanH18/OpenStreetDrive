@@ -1,11 +1,11 @@
 // Bootstrap: load the map, build the scene, wire the UI, run the loop.
 
-import { api, $, h } from "./common.js";
+import { actionButton, api, $, h } from "./common.js";
 import { atOnce, breathe, inSlices, shown } from "./slices.js";
 import { MapData } from "./map/mapdata.js";
 import { Route } from "./map/route.js";
 import { World } from "./sim/world.js";
-import { actorTime } from "./render/actor-motion.js";
+import { actorTime, flashPhase } from "./render/actor-motion.js";
 import { retireActor } from "./render/actor-resources.js";
 import { SceneView, presetName } from "./render/scene.js";
 import { tallRoofs } from "./render/camera-lens.js";
@@ -36,7 +36,7 @@ import { DriveStage } from "./render/drive-stage.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { LotCars, yardInputs, yardSteps } from "./render/yards.js";
 import { YardsAhead } from "./render/yards-ahead.js";
-import { paintAhead, paintedSoon, paintsDone } from "./render/paint-ahead.js";
+import { paintAhead, paintedSoon, paintsDone, shapesDone } from "./render/paint-ahead.js";
 import { carsAhead } from "./render/car-geometry.js";
 import { treesAhead } from "./render/tree-geometry.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
@@ -105,7 +105,7 @@ import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
 import { setWeather, weatherNamed } from "./sim/weather.js";
 import { advanceNotice, approachPhase, pedPhase } from "./sim/signals.js";
-import { atmosphereFor, parseHour, TIME_PRESETS, lighting } from "./render/atmosphere.js";
+import { atmosphereFor, lighting } from "./render/atmosphere.js";
 import { buildSurroundings, tintSurroundings, inVancouver } from "./render/surroundings.js";
 import { DriveScore, readHistory, saveDrive, SPEED_GRACE_MPS } from "./sim/drive-score.js";
 import { DriveReport } from "./ui/drive-report.js";
@@ -120,7 +120,7 @@ import { DriverSeat } from "./render/driver-seat.js";
 import { speedingLevel } from "./ui/guidance.js";
 import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
-import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
+import { WorldClock, formatClock, parseHour, TIME_PRESETS, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
 import { VEHICLE_MODELS, PAINT_COLORS } from "./sim/vehicle-models.js";
 import { OrbitControls } from "./ui/orbit-controls.js";
@@ -134,8 +134,7 @@ import { FirstDrive } from "./ui/first-drive.js";
 import { PHOTO_KEYS, PhotoMode } from "./ui/photo-mode.js";
 import { PhotoLens } from "./render/photo-lens.js";
 import { challengeConfig } from "./lab/challenges.js";
-import { practiceEligible, readRoadTests, roadTestRecord, savePractice } from "./lab/practice.js";
-import { saveRoadTest } from "./lab/practice.js";
+import { practiceEligible, readRoadTests, roadTestRecord, savePractice, saveRoadTest } from "./lab/practice.js";
 import { RoadTestObserver, examine } from "./lab/examiner.js";
 import { ExaminerPrompt, RoadTestStart } from "./ui/road-test.js";
 import { DriveRecorder } from "./lab/recorder.js";
@@ -157,6 +156,7 @@ import { sampleCandidates, simulateAll } from "./brain/candidates.js";
 import { mapFingerprint } from "./brain/recording.js";
 
 const FIXED_DT = 1 / 60;
+const FRAME_ROUNDOFF = 1e-9;
 // `?check=1`, the device check: it drives this whatever else the address says. Its code is imported by a name
 // the joined script does not follow (jev/bundle.py), so an ordinary visit never downloads it. A closed road
 // would send the car off the check's route.
@@ -167,6 +167,17 @@ const loadingPage = $("#loading");
 const loadingText = $("#loading-text");
 
 export async function boot() {
+  let yards;
+  try {
+    await buildStreet(() => (yards = new YardsAhead()));
+  } catch (error) {
+    yards?.clear();
+    shapesDone();
+    throw error;
+  }
+}
+
+async function buildStreet(startYards) {
   loadingText.textContent = "Checking simulator status…";
   let simulationError = null;
   let graphicsLost = false;
@@ -223,7 +234,6 @@ export async function boot() {
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
   startup?.endPhase("status");
-  // (the loading page names the neighbourhood on its way)
   for (const [line, text] of Object.entries(placeLines(status.map))) $(`#loading-${line}`).textContent = text;
   loadingText.textContent = "Loading streets and traffic controls…";
   // The three pillars: Rules, decision models (Jev plus decision:<name>) and LLMs (llm:<name>).
@@ -344,7 +354,7 @@ export async function boot() {
   loadingText.textContent = `Building ${pack.edges.length} road segments…`;
   await breathe();
   // (a worker plans the gardens and parking lots while the page builds the rest: render/yards-ahead.js)
-  const yardsAhead = new YardsAhead();
+  const yardsAhead = startYards();
   yardsAhead.send({ pack });
   const map = new MapData(pack);
   await breathe();
@@ -366,7 +376,6 @@ export async function boot() {
   bindCompactHud(hud.el.root, layout);
   const insights = new Insights(document, layout);
   $("#current-city").textContent = pack.synthetic ? "Practice grid" : status.map.label;
-  // (a tab says which drive it holds: the challenge, or the city)
   const nameTab = () => {
     document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
   };
@@ -740,7 +749,10 @@ export async function boot() {
   // they are ready or would be seen; otherwise they come after it, a few milliseconds at a time.
   let backSteps = null;
   const backYards = () => {
-    backSteps ??= yards.userData.later((object) => view.addScenery(object), yardsAhead.now("back"));
+    backSteps ??= yards.userData.later((object) => {
+      weatherView.applySurfaces(object);
+      view.addScenery(object);
+    }, yardsAhead.now("back"));
     return backSteps;
   };
   const homeLights = (function* () {
@@ -795,7 +807,6 @@ export async function boot() {
   // (the traffic and the seed here, the city life switches in ui/hud.js).
   let trafficCount, runningWorld;
   let ownTraffic = null; // (this drive's count, where the list does not have it)
-  // The page's own controls as this drive has them.
   function showWorld() {
     const fixed = Boolean(challenge || replay);
     nameTab();
@@ -879,17 +890,8 @@ export async function boot() {
       return false;
     }
     // A drive scored in one car does not continue in another (one barely begun is not saved).
-    if (drive && !drive.finished) {
-      const report = withDecidedBy(drive.finish("vehicle changed"));
-      if (drive.distance > 1) saveDrive(report);
-      driveReport.lastUpdate = -Infinity;
-      driveReport.update(drive);
-    }
-    if (autopilot.enabled) {
-      autopilot.setEnabled(false);
-      hud.setAutopilot(false);
-      overlays.setCandidates(null);
-    }
+    finishInterruptedDrive("vehicle changed");
+    stopAutopilot();
     // A route is built for one car's size (Route checks controls within its front bumper's reach), so
     // the new car starts without one rather than follow the old car's.
     // (a route still loading for the old car is dropped too)
@@ -993,7 +995,7 @@ export async function boot() {
     openOverview: () => minimap.setExpanded(true),
     fromCar: () => minimap.toPx(world.ego.x, world.ego.y),
     bounds: () => minimap.pxBounds(),
-    onSelect: (x, y) => minimap.pickKeyboard(x, y),
+    onSelect: (x, y) => minimap.pick(x, y),
     size: () => minimap.logicalSize(),
     onZoom: (step) => minimap.zoomBy(step),
     onMove: (x, y) => minimap.describe([x, y]),
@@ -1005,6 +1007,12 @@ export async function boot() {
     ? `Synthetic grid (map fetch failed: ${status.map.error})`
     : `ODbL · ${pack.edges.length} roads · ${pack.intersections.length} signals · ${pack.stops.length} stops`;
 
+  function stopAutopilot({ clearCandidates = true } = {}) {
+    if (!autopilot.enabled) return;
+    autopilot.setEnabled(false);
+    hud.setAutopilot(false);
+    if (clearCandidates) overlays.setCandidates(null);
+  }
   function toggleAutopilot() {
     if (simulationError || graphicsLost || photo?.active) return;
     if (lab?.reviewing) {
@@ -1084,15 +1092,10 @@ export async function boot() {
     agentsChanged();
   }
   async function modelsChanged(result) {
-    if (result.decision) status.decision = result.decision;
-    if (result.llm) status.llm = result.llm;
-    if (result.keys) status.keys = result.keys;
-    status.configured = !!status.decision?.jev?.configured;
+    if (Array.isArray(result.decision?.endpoints)) status.decision = result.decision;
+    if (Array.isArray(result.llm?.endpoints)) status.llm = result.llm;
     syncBrains([...registerDecisionAgents(status.decision), ...registerLlmAgents(status.llm)]);
     start.reset(); // (the same drive begun again chooses its driver anew: this one may have come or gone)
-    setup.setStatus("decision", status.decision);
-    setup.setStatus("llm", status.llm);
-    setup.setStatus("keys", status.keys);
     agentsChanged();
     await checkEndpoints();
   }
@@ -1153,13 +1156,13 @@ export async function boot() {
       remembered[pillar] = name;
       modelPreference[pillar].write(name);
     }
+    if (name !== autopilot.brainName) {
+      autopilot.setBrain(name);
+      hud.setBrain(name);
+      lab?.setAgent(name);
+      hud.badge(`brain: ${definition?.label || name}`, "", 800);
+    }
     showPillars();
-    if (name === autopilot.brainName) return;
-    autopilot.setBrain(name);
-    hud.setBrain(name);
-    lab?.setAgent(name);
-    const label = agentDefinitions().find((agent) => agent.id === name)?.label || name;
-    hud.badge(`brain: ${label}`, "", 800);
   }
   hud.onBrainChange(selectBrain);
   const audio = new DriveAudio($("#drive-sound"));
@@ -1181,7 +1184,6 @@ export async function boot() {
   const SEAT_AFTER_FRAMES = 60; // (once the street has opened and settled)
   function cameraChanged() {
     const orbit = view.mode === "orbit";
-    // (the button names the camera; its accessible name says what the name is)
     const camera = orbit ? "360°" : view.mode[0].toUpperCase() + view.mode.slice(1);
     $("#camera-view span").textContent = camera;
     $("#hud").dataset.view = view.mode; // (the notices keep off the driver's mirror: touch.css)
@@ -1233,19 +1235,11 @@ export async function boot() {
   });
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const motionPreference = preference("camera-motion", "", undefined, { valid: (v) => ["", "on", "off"].includes(v) });
-  const resetMotion = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      onclick: () => {
-        motionOverride = "";
-        motionPreference.reset();
-        applyMotion();
-      },
-    },
-    "Use system camera motion",
-  );
+  const resetMotion = actionButton("Use system camera motion", () => {
+    motionOverride = "";
+    motionPreference.reset();
+    applyMotion();
+  });
   const cameraMotion = $("#camera-motion");
   cameraMotion.closest("label").after(resetMotion);
   let motionOverride = motionPreference.read();
@@ -1386,8 +1380,7 @@ export async function boot() {
         }
         if (key.startsWith("arrow") || ["+", "=", "-", "_"].includes(key)) return photo.handleKey(key) || true;
         // Hold back driving and other shortcuts; Tab, Enter and other navigation keys reach the panel.
-        const shortcut = /^[a-z0-9/?]$/.test(key) || key.startsWith("arrow");
-        return shortcut && !["o", "m", "c"].includes(key);
+        return /^[a-z0-9/?]$/.test(key) && !["o", "m", "c"].includes(key);
       }
       if (key !== " " || !lab?.isReviewing()) return false;
       if (!repeat && !graphicsLost) lab.togglePlay();
@@ -1412,6 +1405,7 @@ export async function boot() {
       assists.speakStatus({
         speedMps: world.ego.v,
         limitMps: world._road?.limit,
+        units: hud.units,
         driver: $("#drive-mode")?.textContent,
         paused: world.paused,
         street: world._road?.name,
@@ -1517,8 +1511,10 @@ export async function boot() {
         else if (view.mode !== "orbit") photo.setCamera("orbit");
         view.orbit.rotate(dx, dy);
       },
-      onConnect: (pad, { switched } = {}) =>
-        hud.badge(switched ? connectMessage(pad).replace("CONNECTED", "SWITCHED") : connectMessage(pad), "", 3500),
+      onConnect: (pad, { switched } = {}) => {
+        const message = connectMessage(pad, assists.gamepad.buttonActions);
+        hud.badge(switched ? message.replace("CONNECTED", "SWITCHED") : message, "", 3500);
+      },
       onDisconnect: (_id, { driving } = {}) => deviceLost(driving, "GAMEPAD"),
     }),
   );
@@ -1533,7 +1529,6 @@ export async function boot() {
   // (the Trip tab, saved places, units, settings search and backup, voice guidance and manual aids)
   const extras = new HudExtras({
     hud,
-    insights,
     input,
     audio,
     minimap,
@@ -1686,6 +1681,13 @@ export async function boot() {
     }
     return report;
   }
+  function finishInterruptedDrive(reason) {
+    if (!drive || drive.finished) return;
+    const report = withDecidedBy(drive.finish(reason));
+    if (drive.distance > 1) saveDrive(report);
+    driveReport.lastUpdate = -Infinity;
+    driveReport.update(drive);
+  }
   function finishDrive(reason) {
     if (finishing.has(drive)) return finishing.get(drive);
     if (lab?.reviewing) return;
@@ -1700,19 +1702,15 @@ export async function boot() {
         reason = "arrived";
       }
     }
-    if (autopilot.enabled) {
-      autopilot.setEnabled(false);
-      hud.setAutopilot(false);
-      overlays.setCandidates(null);
-    }
+    stopAutopilot();
     const report = drive.finish(reason);
     report.config = challenge
       ? challengeConfig(challenge)
       : {
           map: status.map.id,
           ...(driveBookmark ? { showcase: driveBookmark } : {}),
-          seed: showcase ? replay.scenario.traffic_seed : options.seed,
-          traffic: showcase ? replay.npcs : options.traffic,
+          seed: world.seed,
+          traffic: fleet.target,
           weather: world.weather,
           time: formatClock(hour),
           clock: clock.rate,
@@ -1772,7 +1770,11 @@ export async function boot() {
           {
             ...routePayload(point, 3),
             from,
-            ...(streets !== map && { bbox: streets.routingBbox.join(","), avoid: [] }),
+            ...(streets !== map && {
+              bbox: streets.routingBbox.join(","),
+              synthetic: !!streets.pack.synthetic,
+              avoid: [],
+            }),
           },
           { signal, timeoutMs: ROUTE_TIMEOUT_MS },
         ),
@@ -1891,12 +1893,7 @@ export async function boot() {
     replaceDriveRoute(null, null);
     autopilot.setEnabled(false);
     hud.setAutopilot(false);
-    if (drive && !drive.finished) {
-      const report = withDecidedBy(drive.finish("route cleared"));
-      if (drive.distance > 1) saveDrive(report);
-      driveReport.lastUpdate = -Infinity;
-      driveReport.update(drive);
-    }
+    finishInterruptedDrive("route cleared");
     if (drive) recorder.record({ world, fleet, autopilot, drive, clock }, true);
     hud.badge("Route cleared", "", 1000);
   }
@@ -1905,12 +1902,8 @@ export async function boot() {
     if (challenge) challengeModified = true;
     replaceDriveRoute(route, pt);
     hud.badge(`route: ${world.route.summary}`, "", 2200);
-    if (!manual && !autopilot.enabled) toggleAutopilot();
-    if (manual && autopilot.enabled) {
-      autopilot.setEnabled(false);
-      hud.setAutopilot(false);
-      overlays.setCandidates(null);
-    }
+    if (manual) stopAutopilot({ clearCandidates: false });
+    else if (!autopilot.enabled) toggleAutopilot();
     startDrive(title || `Drive to ${map.nearestLane(...pt)?.lane.edgeRef.name || "your destination"}`, world.route);
   }
 
@@ -2095,7 +2088,6 @@ export async function boot() {
         selectBrain(driver);
         autopilot.setEnabled(!!world.route);
       }
-      if (!alternative) autopilot.executing = null;
       world.paused = false;
       hud.setAutopilot(autopilot.enabled);
     },
@@ -2364,7 +2356,9 @@ export async function boot() {
   const firstDrive = new FirstDrive({
     root: document.body, // (over the touch controls)
     bindings: () => input.bindings,
+    shortcutsEnabled: input.actions.shortcutsEnabled,
     padFamily: () => assists.padFamily,
+    padButtons: () => assists.gamepad.buttonActions,
     read: () => ({
       speed: world.ego.v,
       steer: world.ego.delta,
@@ -2589,7 +2583,8 @@ export async function boot() {
       hud.badge(`${ZONE_NAMES[zone.kind].toUpperCase()} · ${Math.round(world._road.limit * 3.6)} KM/H`, "", 2500);
     announcedZone = zone?.id ?? null;
   }
-  function frame(now) {
+  function frame(now, manualDt) {
+    const manual = manualDt !== undefined;
     studioClosed = false;
     // Consume this once. A failed frame must not get a later frame's timings.
     const first = startup;
@@ -2624,14 +2619,17 @@ export async function boot() {
     firstDrive.update(now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
     const sinceLast = now - last;
-    const dt = Math.max(0, Math.min(0.25, sinceLast / 1000));
+    const dt = manualDt ?? Math.max(0, Math.min(0.25, sinceLast / 1000));
     last = now;
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
     let steps = 0;
     if (!simulationError && !world.paused && !photo.active && !covered && !finishing.has(drive)) {
-      acc = Math.min(acc + dt, FIXED_DT * 5);
-      while (acc >= FIXED_DT && steps < 5) {
+      // Only live frames drop time to catch up. Allow for roundoff at a scripted tick boundary.
+      acc = manual ? acc + dt : Math.min(acc + dt, FIXED_DT * 5);
+      const due = Math.floor(acc / FIXED_DT + (manual && dt > 0 ? FRAME_ROUNDOFF : 0));
+      acc = Math.max(0, acc - due * FIXED_DT);
+      while (steps < due) {
         if (input.anyDriving && (!drive || drive.finished)) startDrive("Free drive");
         if (autopilot.enabled && input.anyDriving) {
           toggleAutopilot();
@@ -2643,6 +2641,7 @@ export async function boot() {
         check?.step();
         capturePose(world.ego, previousEgo);
         actors.capture();
+        const piloting = autopilot.enabled;
         let road;
         try {
           road = stepWorld(
@@ -2672,6 +2671,7 @@ export async function boot() {
           );
           break;
         }
+        extras.sampleTrip(world, FIXED_DT, piloting);
         if (
           drive?.metrics &&
           !drive.finished &&
@@ -2707,10 +2707,10 @@ export async function boot() {
           recorder.mark(world.t, ev.type);
           if (ev.type === "collision") {
             hud.flash();
-            hud.badge(`COLLISION · ${(ev.kind || "object").replace(/_/g, " ").toUpperCase()}`, "alert", 1500);
-          } else if (ev.type === "red_light") hud.badge("RAN A RED LIGHT", "alert", 1500);
-          else if (ev.type === "stop_sign") hud.badge(featureEventBadge(ev) ?? "RAN A STOP SIGN", "alert", 1500);
-          else if (ev.type === "failed_to_yield") hud.badge(`FAILED TO YIELD TO ${ev.to.toUpperCase()}`, "alert", 1500);
+            hud.incident(`COLLISION · ${(ev.kind || "object").replace(/_/g, " ").toUpperCase()}`);
+          } else if (ev.type === "red_light") hud.incident("RAN A RED LIGHT");
+          else if (ev.type === "stop_sign") hud.incident(featureEventBadge(ev) ?? "RAN A STOP SIGN");
+          else if (ev.type === "failed_to_yield") hud.incident(`FAILED TO YIELD TO ${ev.to.toUpperCase()}`);
           else if (ev.type === "close_pass") hud.badge("PASSED A CYCLIST TOO CLOSE", "alert", 1500);
           else if (ev.type === "kerb_strike") hud.badge("KERB STRIKE", "alert", 1200);
           else {
@@ -2719,7 +2719,6 @@ export async function boot() {
           }
         }
         if (drive && !drive.finished) recorder.record({ world, fleet, autopilot, drive, clock });
-        acc -= FIXED_DT;
         steps++;
         if (world.paused || finishing.has(drive)) {
           acc = 0;
@@ -2792,8 +2791,10 @@ export async function boot() {
     }
     const lightsOn = shineCars();
     const renderTime = actorTime(world.t, replayNext?.world.t, replayAlpha);
+    const blink = !!world.ego.signal && flashPhase(renderTime, 0.8) < 0.45 / 0.8;
     // A frame step starts with a fresh pose. While playing, animate wheels
     // and springs by time travelled on the recording, even at half speed.
+    const replaySeek = lab.reviewing && lastReplayTime === null;
     const actorDt = lab.reviewing
       ? Math.max(0, Math.min(0.25, renderTime - (lastReplayTime ?? renderTime)))
       : world.paused || photo.active
@@ -2809,7 +2810,7 @@ export async function boot() {
         unit: unitLabel(hud.units),
         limit: limitIn(limit, hud.units),
         over: speedingLevel(world.ego.v, limit, SPEED_GRACE_MPS) !== "",
-        blink: world.t % 0.8 < 0.45 ? world.ego.signal : null,
+        blink: blink ? world.ego.signal : null,
         clock: formatClockIn(hour, hud.clockStyle),
         night: lighting.night.value,
       };
@@ -2828,7 +2829,7 @@ export async function boot() {
     featureViews.updateSignals();
     roads.streetLights.setOutage?.(!!world.streetLightsOut);
     titleView.update(world.ego.spec);
-    view.updateCamera(renderEgo, cameraDt);
+    view.updateCamera(renderEgo, cameraDt, photo.active);
     // (lamps are chosen from where the camera is this frame, not where it was the last)
     const drawDt = studio ? actorDt : dt;
     if (roads.streetLights.lights) {
@@ -2852,7 +2853,12 @@ export async function boot() {
     overlays.tick(world.t, view.camera, renderEgo, view.cameraMotion !== false);
     lab.showPerception(perception.update(world, now, autopilot.lastDecision, autopilot.executing));
     weatherView.update(drawDt);
-    featureViews.update(fleet, actors.people, actorDt, lightsOn);
+    featureViews.update(fleet, actors.people, actorDt, lightsOn, {
+      t: renderTime,
+      seek: replaySeek,
+      drawDt: lab.reviewing && !photo.active ? actorDt : drawDt,
+      cut: studio ? studio.cut : view.cameraCut,
+    });
     if (!graphicsLost) {
       // (before the street is drawn: a new size clears the canvas)
       adaptive.hold(photo.active || lab.reviewing);
@@ -2899,6 +2905,7 @@ export async function boot() {
     assists.frame({
       speed: world.ego.v,
       limit: world._road?.limit,
+      units: hud.units,
       manual: !autopilot.enabled && !lab.reviewing,
       paused: world.paused || photo.active,
       ego: world.ego,
@@ -2909,11 +2916,10 @@ export async function boot() {
       clean: drive?.finished === "arrived" && !drive.incidents.length,
       reversing: world.ego.v < -0.3,
     });
-    const blink = !!world.ego.signal && world.t % 0.8 < 0.45;
     if (blink !== indicatorLit && !world.paused) assists.blink(blink, world.ego.signal);
     indicatorLit = blink;
-    leftIndicator.classList.toggle("active", !!blink && world.ego.signal === "left");
-    rightIndicator.classList.toggle("active", !!blink && world.ego.signal === "right");
+    leftIndicator.classList.toggle("active", blink && world.ego.signal === "left");
+    rightIndicator.classList.toggle("active", blink && world.ego.signal === "right");
     const snap = autopilot.enabled ? autopilot.snap : null;
     const nav = snap?.nav || routeNav(now);
     // (the minimap fades the route already driven and rings the next turn)
@@ -2988,25 +2994,21 @@ export async function boot() {
     } else if (first) timing.startupUnavailable();
     frameStats?.finishFrame();
   }
-  // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
-  // frames by hand through window.__jev.advance(seconds), which finishes the back yards and the home
-  // lights first.
-  let manual = false;
-  let byHand = false; // (whether they ever have)
+  // Hidden pages may never get an animation frame. Spread the requested time over whole frames at
+  // the requested cadence, rounding the frame count up. Zero seconds draws one still.
+  let byHand = false;
   const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
-    manual = byHand = true;
+    const frames = Math.max(1, Math.ceil(seconds * fps - FRAME_ROUNDOFF));
+    if (!Number.isSafeInteger(frames) || seconds < 0 || fps <= 0) throw new RangeError("Invalid frame interval.");
+    byHand = true;
     showStreet({ fade: false });
-    if (seconds * fps > 1) testStart?.begin(); // (one frame only draws the street it waits on)
-    try {
-      atOnce(backYards());
-      atOnce(homeLights);
-      lawnField.finish();
-      if (seconds === 0) frame(last); // Populate the actors and HUD for an initial still.
-      for (let t = 0; t < seconds; t += 1 / fps) frame(last + 1000 / fps);
-    } finally {
-      manual = false;
-    }
+    if (frames > 1) testStart?.begin(); // (one frame only draws the street it waits on)
+    atOnce(backYards());
+    atOnce(homeLights);
+    lawnField.finish();
+    const from = last;
+    for (let i = 1; i <= frames; i++) frame(from + (i * seconds * 1000) / frames, seconds / frames);
   };
   const drawFirst = (now) => {
     try {

@@ -103,19 +103,22 @@ strip on `LAYER.patch` (above the asphalt; it is transparent, so drawn after the
 which show through it), a dark, near-mirror glaze (roughness 0.04) whose vertex alpha feathers out
 over 1.6 m at its sides and its ragged ends and thins in streaks, so that it shows mostly as a sheen
 where it catches the headlights or a low sun. It is hidden while no patch lies on the road and
-rebuilt when the patches change. The HUD says BRIDGES FREEZE FIRST · 40 KM/H, BLACK ICE AHEAD · EASE
-OFF TO 27 KM/H BEFORE IT and ON BLACK ICE · HOLD 27 KM/H · NO BRAKING OR SHARP STEERING, and AI eyes
-lists the patch or the bridge.
+rebuilt when the patches change. The HUD warns BRIDGES FREEZE FIRST · 40 KM/H. It shows the applicable speed limit
+for the patch, for example BLACK ICE AHEAD · EASE OFF TO 27 KM/H OR LESS BEFORE IT and
+ON BLACK ICE · 27 KM/H MAX · NO BRAKING OR SHARP STEERING. AI eyes lists the patch or the bridge.
 
-**Bridges freeze first** (`bridges-freeze-first`, seed 55042, Saskatoon, Traffic Bridge, dry, dawn):
+**Bridges freeze first** (`bridges-freeze-first`, version 2, seed 55042, Saskatoon, Traffic Bridge, dry, dawn):
 northbound from Nutana over the South Saskatchewan River: `e577` (the south approach), `e579`, the
 deck `e572` (226 m, one lane each way, 50 km/h, on the bridges layer) and `e475` (3rd Avenue South)
 to 9 m along it, short of the roundabout at Spadina Crescent. `lab/challenges/bridges-freeze-first.js` puts one
 patch on the deck from 125 m to 212 m (grip 0.11), a local driver 30 m ahead of the car, both moving
-at 11 m/s, and a car waiting at the roundabout's yield line (on `e473`) until the driven car has
-stood still for 2 s or 45 s have passed. Rules and the cautious agent keep well back of the car
-ahead, go onto the ice at about 20 km/h (safe 28 km/h), cross without braking and arrive; a car
-holding 50 km/h goes onto it too fast.
+at 11 m/s, and a car waiting at the roundabout's yield line (on `e473`). The waiting car pulls away
+once the local driver has stopped behind it on `e473` and the driven car has stopped on `e475` for
+2 continuous seconds. If either moves, the wait starts over. The car at the yield line is released
+45 s into the drive at the latest. This timer controls traffic only.
+
+Rules and the cautious agent keep well back of the car ahead, go onto the ice at about 20 km/h
+(safe 28 km/h), cross without braking and arrive. A car holding 50 km/h goes onto it too fast.
 Checks: `scripts/test_black_ice.mjs` (its `--write-snapshot` writes the live-model case
 `data/snapshots/bridges_freeze_first.json`) and `tests/test_bridges.py`.
 

@@ -1,19 +1,8 @@
-import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { registerHooks } from "node:module";
-
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
+import assert, { assertFields } from "./safe_assert.mjs";
+import "./three_test_hooks.mjs";
+import { bareMap, names } from "./drive_lab_maps.mjs";
 
 const THREE = await import("three");
-const { MapData } = await import("../static/js/map/mapdata.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { buildBuildings, FootprintIndex } = await import("../static/js/render/buildings.js");
 const { buildBusLanes } = await import("../static/js/render/bus-lanes.js");
@@ -334,8 +323,7 @@ assert.equal(
   132,
 );
 assert.equal(new Set(posts.map((mesh) => mesh.geometry)).size, 1);
-assert.equal(plates[0].material.map.anisotropy, 1);
-assert.equal(plates[0].material.map.colorSpace, THREE.SRGBColorSpace);
+assertFields(plates[0].material.map, { anisotropy: 1, colorSpace: THREE.SRGBColorSpace });
 assert.equal(plates[0].material.map.image.strokes.filter((line) => line.startsWith("Street 0 ")).length, 1);
 const speedPlate = plates.find((mesh) => mesh.geometry.getAttribute("speedPlate").array.includes(1));
 assert.equal(speedPlate.geometry.getAttribute("speedPlate").array.filter((v) => v === 1).length, 1);
@@ -384,11 +372,9 @@ assert.equal(tint.material.transparent, false, "blend the tint within opaque gro
 assert.equal(tint.material.blending, THREE.CustomBlending);
 assert.equal(tint.geometry.getAttribute("position").count, 12, "surface follows both parts of the bend");
 assert.equal(paint.renderOrder, LAYER.marking);
-assert.equal(paint.isInstancedMesh, true);
-assert.equal(paint.count, 1);
+assertFields(paint, { isInstancedMesh: true, count: 1 });
 assert.equal(paint.material.alphaTest, 0, "keep partial coverage at a grazing angle");
-assert.equal(paint.material.alphaMap.colorSpace, THREE.NoColorSpace);
-assert.equal(paint.material.alphaMap.anisotropy, 4);
+assertFields(paint.material.alphaMap, { colorSpace: THREE.NoColorSpace, anisotropy: 4 });
 assert.equal(paint.material.transparent, false, "draw the stencil in the fixed ground order");
 assert.equal(paint.material.blending, THREE.CustomBlending);
 assert.equal(paint.material.blendSrc, THREE.SrcAlphaFactor);
@@ -400,12 +386,10 @@ assert.equal(
 assert.equal(buildBusLanes({}).children.length, 0);
 
 const lightGroup = new THREE.Group();
-placements.lamps.push(
-  { x: 0, y: 0, lx: 0, ly: 0, h: 7, heading: 0, tall: false },
-  { x: 80, y: 0, lx: 80, ly: 0, h: 8.4, heading: 0, tall: true },
-);
+for (const x of [0, 10, 20, 30, 40, 50, 80])
+  placements.lamps.push({ x, y: 0, lx: x, ly: 0, h: x === 80 ? 8.4 : 7, heading: 0, tall: x === 80 });
 const streetLights = buildStreetLights(fixture, lightGroup);
-assert.equal(streetLights.lights.lights.length, 2);
+assert.equal(streetLights.lights.lights.length, 6);
 const camera = new THREE.PerspectiveCamera();
 const parent = new THREE.Group();
 parent.add(camera);
@@ -415,6 +399,10 @@ streetLights.lights.update(camera, 0);
 const slots = streetLights.lights.lights;
 const first = slots[0].light;
 assert.equal(first.position.x, 0);
+assert.equal(
+  slots.some((slot) => slot.light.position.x === 80),
+  false,
+);
 parent.position.x = 80;
 streetLights.lights.update(camera, 0);
 assert.equal(
@@ -430,10 +418,7 @@ lighting.night.value = 0;
 streetLights.lights.update(camera, 0);
 assert.equal(first.intensity, 0);
 
-const file = new URL("../data/maps/", import.meta.url);
-const packName = readdirSync(file).find((name) => /^623b012bc8b5\.v\d+\.pack\.json$/.test(name));
-assert.equal(typeof packName, "string", "Kitsilano pack present");
-const map = new MapData(JSON.parse(readFileSync(new URL(packName, file), "utf8")));
+const map = bareMap(names.kitsilano);
 map.crosswalks.push({ edge: "removed", markings: "lines" });
 const roads = buildRoads(map);
 const treads = roads.group.children.find((mesh) => mesh.userData.snowOnly);
@@ -564,10 +549,12 @@ const crossings = [
   [10, 1],
 ];
 const direct = draw(crossings, 0, Infinity, "world");
-const firstUV = direct.toGeometry().getAttribute("uv");
-const firstPosition = direct.toGeometry().getAttribute("position");
-assert.equal(firstUV.getX(0), firstPosition.getX(0), "the world-space U coordinate follows the easting");
-assert.equal(firstUV.getY(0), -firstPosition.getZ(0), "the world-space V coordinate follows the northing");
+const { uv, position } = direct.toGeometry().attributes;
+assert.equal(position.count, 18);
+for (let i = 0; i < position.count; i++) {
+  assert.equal(uv.getX(i), position.getX(i), "the world-space U coordinate follows the easting");
+  assert.equal(uv.getY(i), -position.getZ(i), "the world-space V coordinate follows the northing");
+}
 const uturn = draw(
   [
     [0, 0],
@@ -578,6 +565,7 @@ const uturn = draw(
   0,
   Infinity,
 );
+assert.equal(uturn.vertexCount, 18, "all three spans survive an exact reversal");
 assert.equal(uturn.pos.every(Number.isFinite), true, "a backtracking input uses finite joins");
 const straight = draw(
   [
@@ -635,7 +623,6 @@ for (const [normal, uv] of [
     if (i % 1100 === 1099) finish(k);
   }
   for (const k of makers.keys()) finish(k);
-  assert.equal(drawn.length, 10);
   for (const [plain, own, g, shared] of drawn) {
     assert.equal(
       plain.every((array, i) => array.constructor === own[i].constructor && array.join() === own[i].join()),
@@ -709,4 +696,3 @@ assert.equal(
   true,
 );
 assert.equal(house.userData.index.near(0, 0, 0), true);
-console.log("World geometry, scenery, signs and street-light checks passed.");

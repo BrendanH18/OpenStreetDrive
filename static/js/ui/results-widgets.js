@@ -2,8 +2,9 @@
 // head-to-head comparison, your practice beside the models, the driver card, the source inventory
 // with its data checks, and the page footer. Each takes plain data from lab/results-*.js and builds DOM.
 
+import { textSetting } from "./preferences.js";
 import { stackTable } from "./stacked-table.js";
-import { h, copyText } from "../common.js";
+import { tableHead, actionButton, h, copyText } from "../common.js";
 import { downloadBlob, downloadCsv, downloadJson } from "./export.js";
 import {
   consensus,
@@ -26,7 +27,18 @@ import { decisionsText, driverCard, driverRunsCsv, neighbourDriver } from "../la
 import { nextToTry, youVersus, youVersusText } from "../lab/results-you.js";
 import { queryMatches } from "../lab/results-filters.js";
 
-const COMPACT_KEY = "jev-results-compact";
+const compact = textSetting("jev-results-compact");
+
+// Keep the controls usable even when the browser throttles address updates.
+export function replaceResultsUrl(url) {
+  if (url.href === location.href) return false;
+  try {
+    history.replaceState(history.state, "", url);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // A date as a <time> whose title says how long ago it was.
 export function timeEl(date, now = Date.now()) {
@@ -46,26 +58,18 @@ export function copyButton(label, text, done = "Copied.") {
     rows: 4,
     "aria-label": label,
   });
-  const button = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      onclick: async () => {
-        const value = text();
-        const copied = await copyText(value);
-        if (!button.isConnected) return;
-        fallback.hidden = copied;
-        status.textContent = copied ? done : "Copy the selected text.";
-        if (!copied) {
-          fallback.value = value;
-          fallback.focus();
-          fallback.select();
-        }
-      },
-    },
-    label,
-  );
+  const button = actionButton(label, async () => {
+    const value = text();
+    const copied = await copyText(value);
+    if (!button.isConnected) return;
+    fallback.hidden = copied;
+    status.textContent = copied ? done : "Copy the selected text.";
+    if (!copied) {
+      fallback.value = value;
+      fallback.focus();
+      fallback.select();
+    }
+  });
   return [button, status, fallback];
 }
 
@@ -76,7 +80,7 @@ function miniTable(caption, headers, rows) {
     "table",
     { class: "results-mini" },
     h("caption", {}, caption),
-    h("thead", {}, h("tr", {}, ...headers.map((label) => h("th", { scope: "col" }, label)))),
+    tableHead(headers),
     ...rows.map((cells) =>
       h("tr", {}, ...cells.map((value, i) => (i ? h("td", {}, value) : h("th", { scope: "row" }, value)))),
     ),
@@ -85,13 +89,13 @@ function miniTable(caption, headers, rows) {
 }
 
 const textButton = (label, onclick, title = null) =>
-  h("button", { type: "button", class: "text-button results-hardest-link", title, onclick }, label);
+  actionButton(label, onclick, { class: "text-button results-hardest-link", title });
 
 const listed = (items) => items.flatMap((item, index) => [index ? ", " : "", item]);
 
-// Breakdowns of the challenge rows shown: agreement, lone passes and failures, failure reasons, time,
-// maps, drive types and incidents. `update(rows, drivers)` redraws for the rows and driver ids shown.
-export function matrixInsights({ title, name, rowTitle, mapName, kindOf, onSearch, onOutcome }) {
+const fractionCell = (cell) => (cell.total ? `${cell.passed}/${cell.total}` : "–");
+
+function breakdownPanel(title) {
   const body = h("div", { class: "results-insights-body" });
   const node = h(
     "details",
@@ -99,7 +103,16 @@ export function matrixInsights({ title, name, rowTitle, mapName, kindOf, onSearc
     h("summary", {}, `Breakdowns of the ${title} rows shown`),
     body,
   );
-  const fractionCell = (cell) => (cell.total ? `${cell.passed}/${cell.total}` : "–");
+  function display(parts) {
+    body.replaceChildren(...(parts.length ? parts : [h("p", { class: "results-note" }, "Nothing to break down.")]));
+  }
+  return { node, display };
+}
+
+// Breakdowns of the challenge rows shown: agreement, lone passes and failures, failure reasons, time,
+// maps, drive types and incidents. `update(rows, drivers)` redraws for the rows and driver ids shown.
+export function matrixInsights({ title, name, rowTitle, mapName, kindOf, onSearch, onOutcome }) {
+  const { node, display } = breakdownPanel(title);
   function update(rows, drivers) {
     const names = drivers.map(name);
     const agreement = consensus(rows);
@@ -199,21 +212,14 @@ export function matrixInsights({ title, name, rowTitle, mapName, kindOf, onSearc
           ]),
         ),
       );
-    body.replaceChildren(...(parts.length ? parts : [h("p", { class: "results-note" }, "Nothing to break down.")]));
+    display(parts);
   }
   return { node, update };
 }
 
 // The city grid by weather and by map.
 export function cityInsights({ name, mapName }) {
-  const body = h("div", { class: "results-insights-body" });
-  const node = h(
-    "details",
-    { class: "panel results-insights" },
-    h("summary", {}, "Breakdowns of the city rows shown"),
-    body,
-  );
-  const cellText = (cell) => (cell.total ? `${cell.passed}/${cell.total}` : "–");
+  const { node, display } = breakdownPanel("city");
   function update(rows, drivers) {
     const names = drivers.map(name);
     const tables = [
@@ -225,10 +231,10 @@ export function cityInsights({ name, mapName }) {
         miniTable(
           caption,
           [label, "Rows", ...names],
-          groups.map((group) => [show(group.key), group.rows, ...group.cells.map(cellText)]),
+          groups.map((group) => [show(group.key), group.rows, ...group.cells.map(fractionCell)]),
         ),
       );
-    body.replaceChildren(...(tables.length ? tables : [h("p", { class: "results-note" }, "Nothing to break down.")]));
+    display(tables);
   }
   return { node, update };
 }
@@ -284,11 +290,7 @@ export function comparePanel({ section, drivers, name, score, rowTitle, onSearch
     const value = pairParam(first.value, second.value);
     if (value) url.searchParams.set(param, value);
     else url.searchParams.delete(param);
-    try {
-      history.replaceState(history.state, "", url);
-    } catch {
-      // The comparison still shows when the browser throttles URL updates.
-    }
+    replaceResultsUrl(url);
     draw();
   }
   const node = h(
@@ -375,22 +377,12 @@ export function columnsControl({ drivers, name, hidden, onchange }) {
 
 // "Compact rows" for the whole page, remembered on this browser.
 export function compactToggle(target = document.body) {
-  let stored = false;
-  try {
-    stored = localStorage.getItem(COMPACT_KEY) === "1";
-  } catch {
-    // Storage is blocked: the toggle still works for this visit.
-  }
+  const stored = compact.read() === "1";
   const box = h("input", {
     type: "checkbox",
     onchange: () => {
       target.classList.toggle("results-compact", box.checked);
-      try {
-        if (box.checked) localStorage.setItem(COMPACT_KEY, "1");
-        else localStorage.removeItem(COMPACT_KEY);
-      } catch {
-        // (as above)
-      }
+      compact.write(box.checked ? "1" : null);
     },
   });
   box.checked = stored;
@@ -412,13 +404,7 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
   const steps = [
     [-1, "← Previous driver"],
     [1, "Next driver →"],
-  ].map(([step, label]) =>
-    h(
-      "button",
-      { type: "button", class: "chip-button", onclick: () => open(neighbourDriver(data, shown, step)) },
-      label,
-    ),
-  );
+  ].map(([step, label]) => actionButton(label, () => open(neighbourDriver(data, shown, step))));
   const dialog = h(
     "dialog",
     { class: "panel driver-card", "aria-labelledby": "driver-card-title" },
@@ -434,11 +420,7 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
     const url = new URL(location.href);
     if (id) url.searchParams.set("driver", id);
     else url.searchParams.delete("driver");
-    try {
-      history.replaceState(history.state, "", url);
-    } catch {
-      // The card still opens when the browser throttles URL updates.
-    }
+    replaceResultsUrl(url);
   };
   dialog.addEventListener("close", () => setParam(null));
   document.body.append(dialog);
@@ -463,14 +445,12 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
         fact("Published runs", totals.runs),
         fact("Drives passed", `${totals.passed}/${totals.drives}`),
         fact("Simulated driving", durationText(totals.driving_s)),
-        fact("Distance", totals.km ? `${totals.km.toFixed(1)} km` : "n/a"),
+        fact("Reported distance", totals.km ? `${totals.km.toFixed(1)} km` : "n/a"),
         fact("Billed cost", smallMoneyText(totals.cost_usd)),
-        fact(
-          "Hard brakes",
-          totals.hard_brakes_per_km === null
-            ? totals.hard_brakes
-            : `${totals.hard_brakes} (${totals.hard_brakes_per_km.toFixed(2)} per km)`,
-        ),
+        fact("Hard brakes", totals.hard_brakes),
+        totals.hard_brakes_per_km === null
+          ? null
+          : fact("Hard brakes per km (runs reporting both)", totals.hard_brakes_per_km.toFixed(2)),
         fact("Emergency brakes", totals.safety_brakes),
         fact(
           "Runs dated",
@@ -489,17 +469,7 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
           "table",
           { class: "results-mini driver-card-runs" },
           h("caption", {}, "Every published run"),
-          h(
-            "thead",
-            {},
-            h(
-              "tr",
-              {},
-              ...["Suite", "Version", "Where", "Passed", "Date", "Cost", "Source"].map((label) =>
-                h("th", { scope: "col" }, label),
-              ),
-            ),
-          ),
+          tableHead(["Suite", "Version", "Where", "Passed", "Date", "Cost", "Source"]),
           h(
             "tbody",
             {},
@@ -547,18 +517,10 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
         "p",
         { class: "results-card-actions" },
         ...copyButton("Copy link to this card", () => location.href, "Link copied."),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button",
-            onclick: () => {
-              const { headers, rows } = driverRunsCsv(card);
-              downloadCsv(`jev-driver-${id.replace(/[^\w-]+/g, "-")}-runs.csv`, headers, rows);
-            },
-          },
-          "Export runs CSV",
-        ),
+        actionButton("Export runs CSV", () => {
+          const { headers, rows } = driverRunsCsv(card);
+          downloadCsv(`jev-driver-${id.replace(/[^\w-]+/g, "-")}-runs.csv`, headers, rows);
+        }),
       ),
     );
     setParam(id);
@@ -617,11 +579,7 @@ export function sourcesPanel(data, source) {
     "Paths copied.",
   );
   // (the file as published, for scripts/practice_versus.mjs --results or an analysis of your own)
-  const whole = h(
-    "button",
-    { type: "button", class: "chip-button", onclick: () => downloadJson("results.json", data) },
-    "Download the results file",
-  );
+  const whole = actionButton("Download the results file", () => downloadJson("results.json", data));
   return h(
     "div",
     {},

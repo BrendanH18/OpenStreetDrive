@@ -8,7 +8,8 @@ and conservatively treated as always active by the sim rather than silently open
 from __future__ import annotations
 import re
 from . import fetch
-from .cache import read_layer, write_json
+from .cache import layer_input, read_layer, write_json
+from .graph import parse_digits
 
 DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
 
@@ -16,23 +17,76 @@ DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
 def parse_hours(value):
     windows = []
     for clause in value.split(";"):
-        match = re.search(r"@\s*\(([^)]+)\)", clause)
+        match = re.fullmatch(r"[^@]+@\s*\(([^\d()]*)(\d[^()]*)\)\s*", clause)
         if not match:
             return None
-        text = match[1]
+        weekdays = match[1].strip()
         days = set()
-        for a, b in re.findall(r"(Mo|Tu|We|Th|Fr|Sa|Su)(?:-(Mo|Tu|We|Th|Fr|Sa|Su))?", text):
-            i, j = DAYS.index(a), DAYS.index(b or a)
+        for span in weekdays.split(",") if weekdays else []:
+            bounds = [day.strip() for day in span.split("-")]
+            if len(bounds) > 2 or any(day not in DAYS for day in bounds):
+                return None
+            i, j = DAYS.index(bounds[0]), DAYS.index(bounds[-1])
             days.update((i + k) % 7 for k in range((j - i) % 7 + 1))
-        times = re.findall(r"(\d\d?):(\d\d)-(\d\d?):(\d\d)", text)
-        if not times or re.sub(r"(Mo|Tu|We|Th|Fr|Sa|Su)|\d|[\s,:-]", "", text):
-            return None
-        for h, m, eh, em in times:
-            start, end = int(h) * 60 + int(m), int(eh) * 60 + int(em)
-            if start >= 1440 or end > 1440 or int(m) > 59 or int(em) > 59:
+        for span in match[2].split(","):
+            time = re.fullmatch(r"(\d\d?):(\d\d)\s*-\s*(\d\d?):(\d\d)", span.strip())
+            if not time:
+                return None
+            h, m, eh, em = map(int, time.groups())
+            start, end = h * 60 + m, eh * 60 + em
+            if start >= 1440 or end > 1440 or m > 59 or em > 59:
                 return None
             windows.append({"days": sorted(days or range(7)), "start": start, "end": end})
     return windows or None
+
+
+def _lane_cells(value, edge, forward, directional):
+    cells = [cell.strip() for cell in value.split("|")]
+    n = edge["lanes"]
+    if directional or edge.get("oneway"):
+        return cells[:n]
+    # A two-way list runs left to right in the OSM way's direction.
+    return cells[-n:] if forward else cells[:n][::-1]
+
+
+def _reservation_tags(tags, direction):
+    chosen = {}
+    for keys in (("bus:lanes", "psv:lanes"), ("lanes:bus", "lanes:psv")):
+        for base in keys:
+            for key in (base + ":" + direction, base):
+                value = tags.get(key + ":conditional") or tags.get(key, "")
+                if not value.strip():
+                    continue
+                chosen[key] = value
+                break
+        if chosen:
+            break  # Explicit lists take precedence over counts, even when all cells are open.
+    for key in ("busway:right", "busway:left", "busway"):
+        value = tags.get(key + ":conditional") or tags.get(key)
+        if value:
+            chosen[key] = value
+    return chosen
+
+
+def _reserved_indexes(key, base, edge, forward):
+    directional = key.endswith((":forward", ":backward"))
+    if key.startswith(("bus:lanes", "psv:lanes")):
+        cells = _lane_cells(base, edge, forward, directional)
+        return [i for i, cell in enumerate(cells) if cell in ("designated", "exclusive")]
+    n = edge["lanes"]
+    oneway = edge.get("oneway")
+    if key.startswith("lanes:"):
+        count = parse_digits(base) if base.isdecimal() else None
+        if count is None:
+            return []
+        if not oneway and not directional:
+            count //= 2  # an undirected count on a two-way street is both ways together
+        return range(max(0, n - count), n)
+    side = key.partition(":")[2]
+    applies = oneway or not side or side == ("right" if forward else "left")
+    if (base in ("lane", "designated") and applies) or (base == "opposite_lane" and not forward):
+        return [0 if oneway and side == "left" else n - 1]
+    return []
 
 
 def buslanes_path(maps_dir, bbox):
@@ -45,13 +99,9 @@ def load_buslanes(bbox, maps_dir, *, log=lambda _msg: None):
 
 def build_buslanes(bbox, maps_dir, pack, force=False, log=lambda m: None, *, load_osm=None):
     path = buslanes_path(maps_dir, bbox)
-    if not force:
-        cached = load_buslanes(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_buslanes, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     layer = buslanes_from_osm(osm, pack)
     write_json(path, layer)
     log("map: built %s (%d reserved lanes)" % (path.name, len(layer["lanes"])))
@@ -92,66 +142,25 @@ def buslanes_from_osm(osm, pack):
                     break
         tags = way["tags"] if way else {}
         direction = "forward" if forward else "backward"
-        n = edge["lanes"]
         reserved = {}
-        for mode in ("bus", "psv"):
-            key = mode + ":lanes"
-            directional = key + ":" + direction
-            for k in (directional, key):
-                if k == key and not edge.get("oneway"):
-                    continue  # undirected lane lists describe both carriageways; handled below
-                val = tags.get(k + ":conditional") or tags.get(k)
-                if not val:
-                    continue
-                cells = val.split("@")[0].strip().split("|")
-                for i, cell in enumerate(cells[:n]):
-                    if cell.strip() in ("designated", "exclusive"):
-                        reserved[i] = (k, val)
-                if val:
-                    break
-            # non-directional two-way lists are left-to-right in OSM way direction
-            if not edge.get("oneway") and (key in tags or key + ":conditional" in tags):
-                value = tags.get(key + ":conditional", tags.get(key, ""))
-                cells = value.split("@")[0].strip().split("|")
-                cells = cells[-n:] if direction == "forward" else list(reversed(cells[:n]))
-                for i, cell in enumerate(cells):
-                    if cell in ("designated", "exclusive"):
-                        reserved[i] = (key, value)
-        for key in ("lanes:bus", "lanes:psv"):
-            chosen = (
-                key + ":" + direction
-                if key + ":" + direction in tags or key + ":" + direction + ":conditional" in tags
-                else key
-            )
-            val = tags.get(chosen + ":conditional", tags.get(chosen, ""))
-            val = val.split("@")[0].strip()
-            if any(k.startswith(("bus:lanes", "psv:lanes")) for k, _ in reserved.values()):
-                val = ""  # an explicit lane list says which lanes; a bare count does not
-            if val and val.isdigit():
-                count = int(val)
-                if not edge.get("oneway") and chosen == key:
-                    count //= 2  # an undirected count on a two-way street is both ways together
-                for i in range(max(0, n - count), n):
-                    reserved[i] = (chosen, tags.get(chosen + ":conditional", val))
-        for side in ("right", "left", ""):
-            key = "busway" + (":" + side if side else "")
-            val = tags.get(key + ":conditional") or tags.get(key, "")
-            base = val.split("@")[0].strip()
-            applies = edge.get("oneway") or (
-                True if not side else direction == ("forward" if side == "right" else "backward")
-            )
-            if base in ("lane", "designated") and applies:
-                reserved[0 if edge.get("oneway") and side == "left" else n - 1] = (key, val)
-            elif base == "opposite_lane" and not forward:
-                reserved[0 if edge.get("oneway") and side == "left" else n - 1] = (key, val)
-        for lane, (key, value) in sorted(reserved.items()):
-            conditional = tags.get(key + ":conditional") or (value if "@" in value else None)
+        for key, value in _reservation_tags(tags, direction).items():
+            conditional = value if tags.get(key + ":conditional") or "@" in value else None
+            by_lane = {}
+            for clause in value.split(";") if conditional else [value]:
+                base = clause.partition("@")[0].strip()
+                for lane in _reserved_indexes(key, base, edge, forward):
+                    by_lane.setdefault(lane, []).append(clause)
+            for lane, clauses in by_lane.items():
+                hours = parse_hours(";".join(clauses)) if conditional else None
+                reserved[lane] = (key, conditional, hours)
+        for lane, (key, conditional, hours) in sorted(reserved.items()):
             allowed = ["bus"]
             if "psv" in key:
                 allowed.append("taxi")
             for mode in ("taxi", "bicycle"):
-                val = tags.get(mode + ":lanes:" + direction, tags.get(mode + ":lanes", ""))
-                cells = val.split("|")
+                local = mode + ":lanes:" + direction
+                val = tags.get(local, tags.get(mode + ":lanes", ""))
+                cells = _lane_cells(val, edge, forward, local in tags)
                 if (
                     (
                         mode == "bicycle"
@@ -175,7 +184,7 @@ def buslanes_from_osm(osm, pack):
                     "edge": edge["id"],
                     "lane": lane,
                     "allowed": allowed,
-                    "hours": parse_hours(conditional) if conditional else None,
+                    "hours": hours,
                     **({"conditional": conditional} if conditional else {}),
                 }
             )

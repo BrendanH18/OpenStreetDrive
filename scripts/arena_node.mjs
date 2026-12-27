@@ -26,6 +26,7 @@
 // (`header.maps`), and each drive's recorded result leaves out the decision trace and timeline,
 // which are large, keeping `result_sha`, the hash of the whole comparable result, so a replay is
 // still compared field for field (timings and optional comparison measurements aside).
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { CUSTOM_SUITE, replaySuiteVersion, setRecordingSuiteVersion } from "../static/js/bench/suite-version.js";
 import {
@@ -36,15 +37,18 @@ import {
   jsonDifferences,
   parseOptions,
   readJson,
+  reserveStop,
   wholeNumber,
   writeArtifact,
 } from "./cli_tools.mjs";
 
 import { MAX_RECORDING_BYTES, readRecordingJson, writeJsonArtifact, writeNewJson } from "./recording_artifacts.mjs";
 import { progressText } from "../static/js/bench/progress.js";
+import { replayDrifted } from "../static/js/bench/report.js";
 import { arenaConditions, rerunSelection } from "./rerun_selection.mjs";
 import {
   annotationLines,
+  arenaTotals,
   driveCsv,
   evaluationExport,
   explainDrive,
@@ -56,6 +60,7 @@ import {
   parseShard,
   positiveNumber,
   resumeState,
+  savedDrives,
   setsOverview,
   shardSelection,
   slowestDrives,
@@ -153,12 +158,12 @@ const USAGE = [
   "  --about                     print the evaluation engine, active suite and runtime (no server)",
   "  --shard <i/n>                run every n-th selected drive, starting at the i-th",
   "  --order <set|reverse|shuffle:SEED>  run order of the selected drives (default: set)",
-  "  --resume <path[.gz]>         continue a run from its --checkpoint file, keeping the drives it finished",
-  "  --max-failures <N>          stop once N drives have failed (the report is marked stopped)",
-  "  --wall-limit <seconds>       start no further drive after this much wall time",
-  "  --max-cost <usd>             start no further drive once the run has cost this much",
+  "  --resume <path[.gz]>         continue --checkpoint, keeping finished drives in JSON and totals. Other exports cover new drives",
+  "  --max-failures <N>          stop once N drives have failed, including drives kept by --resume",
+  "  --wall-limit <seconds>       start no further attempt after this much wall time in this invocation",
+  "  --max-cost <usd>             cap spend across repeats and resumed drives, checked between attempts",
   "  --min-pass <N>              exit 1 when fewer than N drives pass",
-  "  --repeat <N>                drive each drive N times and exit 1 when a repeat differs",
+  "  --repeat <N>                drive each drive N times and exit 1 on a difference (no --checkpoint or --resume)",
   "  --csv <path>                 write one CSV row per drive",
   "  --junit <path>               write a JUnit XML report, one test case per drive",
   "  --evaluation <path[.gz]>     write an export the arena page imports, decision traces included",
@@ -177,12 +182,7 @@ const BULKY = ["decisions_trace", "events", "report"];
 
 function replayResultDiffs(recorded, actual, rec, actualSha = null, maxDiffs = 12) {
   const stripMeta = (entry) => {
-    const {
-      result_sha: _sha,
-      suite_version: _version,
-      comparison_score_inputs: _comparison,
-      ...rest
-    } = rec.comparableResult(entry);
+    const { result_sha: _sha, comparison_score_inputs: _comparison, ...rest } = rec.comparableResult(entry);
     return Object.fromEntries(Object.entries(rest).filter(([k]) => !BULKY.includes(k)));
   };
   const diffs = jsonDifferences(stripMeta(recorded), stripMeta(actual), rec.canonicalJson, { limit: maxDiffs });
@@ -198,6 +198,7 @@ const fail = (message) => {
   console.error(message);
   process.exit(1);
 };
+const print = (text) => new Promise((resolve) => process.stdout.write(text, resolve));
 let parsed;
 try {
   parsed = parseOptions(process.argv.slice(2), OPTIONS, [
@@ -219,12 +220,12 @@ try {
   fail(error.message);
 }
 if (parsed.help) {
-  console.log(USAGE);
+  await print(`${USAGE}\n`);
   process.exit(0);
 }
 const args = parsed.args;
 const say = args.quiet ? () => {} : console.log;
-const FILTERS = ["map", "region", "weather", "hazard", "difficulty"];
+const FIELDS = ["map", "region", "weather", "hazard", "difficulty"];
 let only, skip, limit, filters, expected;
 let shard = null,
   maxFailures = null,
@@ -235,7 +236,23 @@ let shard = null,
   slowest = null,
   jobs = 1;
 const order = args.order ?? "set";
-const GROUPS = ["map", "region", "weather", "hazard", "difficulty"];
+const inputFiles = {
+  replay: args.replay,
+  baseline: args.baseline,
+  "only-failed": args["only-failed"],
+  resume: args.resume,
+};
+const outputFiles = {
+  record: args.record,
+  json: args.json,
+  csv: args.csv,
+  junit: args.junit,
+  evaluation: args.evaluation,
+  "browser-replay": args["browser-replay"],
+  "comparison-json": args["comparison-json"],
+  summary: args.summary,
+  checkpoint: args.checkpoint,
+};
 try {
   if (args.shard !== undefined) shard = parseShard(args.shard);
   orderDrives([], order);
@@ -247,35 +264,21 @@ try {
   if (args.repeat !== undefined) repeat = wholeNumber("repeat", args.repeat, undefined, { min: 2, max: 10 });
   if (args.slowest !== undefined) slowest = wholeNumber("slowest", args.slowest, undefined, { min: 1, max: 100 });
   jobs = wholeNumber("jobs", args.jobs, 1, { min: 1 });
-  if (args["group-by"] !== undefined && !GROUPS.includes(args["group-by"]))
-    throw new Error(`--group-by needs one of ${GROUPS.join(", ")}.`);
+  if (args["group-by"] !== undefined && !FIELDS.includes(args["group-by"]))
+    throw new Error(`--group-by needs one of ${FIELDS.join(", ")}.`);
   checkMode(args.check, ["0", "1", "replay", "submission", "baseline"]);
   only = commaList("only", args.only);
   skip = commaList("skip", args.skip);
   limit = wholeNumber("limit", args.limit, Number.MAX_SAFE_INTEGER, { min: 1 });
   if (args["expect-drives"] !== undefined)
     expected = wholeNumber("expect-drives", args["expect-drives"], undefined, { min: args.list ? 0 : 1 });
-  filters = FILTERS.flatMap((name) => (args[name] ? [[name, commaList(name, args[name])]] : []));
-  checkFiles(
-    {
-      replay: args.replay,
-      agent: args.agent,
-      baseline: args.baseline,
-      "only-failed": args["only-failed"],
-      resume: args.resume,
-    },
-    {
-      record: args.record,
-      json: args.json,
-      csv: args.csv,
-      junit: args.junit,
-      evaluation: args.evaluation,
-      "browser-replay": args["browser-replay"],
-      "comparison-json": args["comparison-json"],
-      summary: args.summary,
-      checkpoint: args.checkpoint,
-    },
-  );
+  filters = FIELDS.flatMap((name) => (args[name] ? [[name, commaList(name, args[name])]] : []));
+  if (args.agent) {
+    if (!statSync(args.agent, { throwIfNoEntry: false })?.isFile())
+      throw new Error(`--agent must name a readable module file: ${args.agent}`);
+    inputFiles.agent = realpathSync.native(args.agent);
+  }
+  checkFiles(inputFiles, outputFiles);
   if (args["start-at"] !== undefined && !args["start-at"].trim()) throw new Error("--start-at needs a drive ID.");
   if (args.query !== undefined && !args.query.trim()) throw new Error("--query needs search text.");
 } catch (error) {
@@ -294,8 +297,8 @@ if (args.resume && (startAt || only || args["only-failed"] || args.replay || arg
   );
 if (order !== "set" && (startAt || args.checkpoint))
   fail("--order changes the run order: drop --start-at and --checkpoint, which go by the set's order.");
-if (repeat > 1 && (args.record || args.replay || args.reserve !== undefined))
-  fail("--repeat drives each drive again: drop --record, --replay and --reserve.");
+if (repeat > 1 && (args.record || args.replay || args.reserve !== undefined || args.checkpoint || args.resume))
+  fail("--repeat drives each drive again: drop --record, --replay, --reserve, --checkpoint and --resume.");
 // (a thread has only the drivers of this checkout, and the rest follow one drive after another)
 const serialGiven = [
   "agent",
@@ -377,15 +380,15 @@ if (args["tape-info"]) {
   try {
     const { parseArenaTape, tapeCounts } = await import("./arena_tape.mjs");
     const tape = parseArenaTape(readRecordingJson(args.replay));
-    console.log(
-      JSON.stringify({
+    await print(
+      `${JSON.stringify({
         driver: tape.header.driver,
         planned: tape.header.arena.ids.length,
         remaining_ids: tape.header.arena.ids.filter((id) => !Object.hasOwn(tape.results, id)),
         track: tape.header.arena.track ?? "guarded",
         ...tapeCounts(tape),
         ...(args["tape-drives"] ? { per_drive: tapeDriveRows(tape) } : {}),
-      }),
+      })}\n`,
     );
     process.exit(0);
   } catch (error) {
@@ -409,14 +412,11 @@ if (checkSubmission && (partial || args["browser-replay"] || args["comparison-js
   fail("--check submission verifies the entire recording without replay exports.");
 if (args["browser-replay"] && (!args.replay || only?.length !== 1))
   fail("--browser-replay needs --replay and exactly one drive selected with --only.");
-const { lstatSync, statSync } = await import("node:fs");
 const browserOutput = args["browser-replay"];
 const comparisonOutput = args["comparison-json"];
 if (comparisonOutput && !args.replay) fail("--comparison-json requires --replay.");
 if (comparisonOutput && lstatSync(comparisonOutput, { throwIfNoEntry: false }))
   fail("--comparison-json must name a new file.");
-if (args.agent && !statSync(args.agent, { throwIfNoEntry: false })?.isFile())
-  fail(`--agent must name a readable module file: ${args.agent}`);
 let replayJson = null;
 if (args.replay) {
   try {
@@ -477,7 +477,6 @@ const { activeSuite, arenaSuiteVersion, authoredDrive, definitionFor, submission
 );
 const { driverScores, driveScores } = await import("../static/js/bench/scores.js");
 const capture = args["browser-replay"] ? (await import("./browser_replay.mjs")).captureBrowserReplay() : null;
-const print = (text) => new Promise((resolve) => process.stdout.write(text, resolve));
 
 // The modes that answer from the tree alone: what can be run, and what this checkout would run it with.
 if (args.sets) {
@@ -532,7 +531,7 @@ if (replayJson) {
 if (args.agent) {
   await connect();
   try {
-    const { default: definition } = await import(pathToFileURL(args.agent).href);
+    const { default: definition } = await import(pathToFileURL(inputFiles.agent).href);
     registerAgent(checkedLocalDefinition(definition));
     brain = definition.id;
   } catch (error) {
@@ -625,25 +624,25 @@ if (args.list && args["list-format"] === "count") {
   await print(`${drives.length}\n`);
   process.exit(0);
 }
+const listRow = (drive) => ({
+  id: drive.id,
+  title: drive.title,
+  map: drive.map,
+  region: challengeProvince(drive),
+  weather: drive.weather,
+  hazard: drive.hazard,
+  difficulty: drive.difficulty,
+  park: Boolean(drive.park),
+  ...(args.details
+    ? { seed: drive.seed, time: drive.time, version: drive.version, limit_s: drive.limit_s ?? 180 }
+    : {}),
+});
 if (args.list && args["list-format"] === "csv") {
-  await print(
-    listCsv(
-      drives.map((drive) => ({
-        id: drive.id,
-        title: drive.title,
-        map: drive.map,
-        region: challengeProvince(drive),
-        weather: drive.weather,
-        hazard: drive.hazard,
-        difficulty: drive.difficulty,
-        park: Boolean(drive.park),
-      })),
-    ),
-  );
+  await print(listCsv(drives.map(listRow)));
   process.exit(0);
 }
 if (args.list && args["list-format"] === "ids") {
-  await new Promise((resolve) => process.stdout.write(drives.map((drive) => `${drive.id}\n`).join(""), resolve));
+  await print(drives.map((drive) => `${drive.id}\n`).join(""));
   process.exit(0);
 }
 if (args.list && args["list-format"] === "markdown") {
@@ -661,39 +660,29 @@ if (args.list && args["list-format"] === "markdown") {
     drive.park ? "yes" : "no",
     ...(args.details ? [drive.seed, drive.time, drive.version, drive.limit_s ?? 180] : []),
   ]);
-  await new Promise((resolve) =>
-    process.stdout.write(markdownTable(headers, rows, { numeric: ["Seed", "Version", "Limit s"] }), resolve),
-  );
+  await print(markdownTable(headers, rows, { numeric: ["Seed", "Version", "Limit s"] }));
   process.exit(0);
 }
 if (args.list) {
-  await new Promise((resolve) =>
-    process.stdout.write(
-      `${JSON.stringify({
-        set,
-        drives: drives.map((drive) => {
-          const { id, title, map, weather, hazard, difficulty, park } = drive;
-          return {
-            id,
-            title,
-            map,
-            region: challengeProvince(drive),
-            weather,
-            hazard,
-            difficulty,
-            park: Boolean(park),
-            ...(args.details
-              ? { seed: drive.seed, time: drive.time, version: drive.version, limit_s: drive.limit_s ?? 180 }
-              : {}),
-          };
-        }),
-      })}\n`,
-      resolve,
-    ),
-  );
+  await print(`${JSON.stringify({ set, drives: drives.map(listRow) })}\n`);
   process.exit(0);
 }
 if (!drives.length) fail(replayJson ? "The recording has no matching drives." : "The selection leaves no drives.");
+// Compare on the fields each baseline drive saved, including reports with fewer measurements.
+let baseline = null;
+if (args.baseline) {
+  try {
+    const report = readJson(args.baseline);
+    if (!Array.isArray(report?.results)) fail(`${args.baseline} is not a saved arena report.`);
+    baseline = savedDrives(report.results, args.baseline);
+    if (report.summary?.brain !== brain || (report.summary?.track ?? "guarded") !== track)
+      fail(
+        `${args.baseline} was driven by ${report.summary?.brain ?? "an unknown driver"} on the ${report.summary?.track ?? "guarded"} track, not ${brain} on the ${track} track.`,
+      );
+  } catch (error) {
+    fail(error.message);
+  }
+}
 // (a model driver's calls share one rate limit and budget, so its drives stay one at a time)
 if (jobs > 1 && rec.driverKind(brain)) fail(`--jobs drives offline drivers only, not the model driver "${brain}".`);
 const page = args.agent ? null : await connect();
@@ -715,23 +704,6 @@ if (reserve !== null && localTape) fail("--reserve applies to model recordings."
 if ((args.record || args.replay) && !localTape && !rec.driverKind(brain))
   fail(`--record and --replay need a model or custom driver, not "${brain}".`);
 
-// (read before driving: a saved --json report by this driver on this track, compared drive by drive)
-let baseline = null;
-if (args.baseline) {
-  const { readJson } = await import("./cli_tools.mjs");
-  try {
-    baseline = readJson(args.baseline);
-  } catch (error) {
-    fail(error.message);
-  }
-  if (!Array.isArray(baseline?.results) || baseline.results.some((drive) => typeof drive?.challenge !== "string"))
-    fail(`${args.baseline} is not a saved arena report.`);
-  if (baseline.summary?.brain !== brain || (baseline.summary?.track ?? "guarded") !== track)
-    fail(
-      `${args.baseline} was driven by ${baseline.summary?.brain ?? "an unknown driver"} on the ${baseline.summary?.track ?? "guarded"} track, not ${brain} on the ${track} track.`,
-    );
-}
-
 const { evaluateChallenge } = await import("../static/js/lab/evaluation.js");
 
 // The challenge maps, with every layer, as the app loads them.
@@ -747,8 +719,9 @@ const shas = Object.fromEntries(Object.entries(maps).map(([id, map]) => [id, rec
 
 let recording = null;
 const suite = { kind: "arena", set, drives: Object.fromEntries(drives.map((c) => [c.id, authoredDrive(c)])) };
+// Checkpoints have no source or map fingerprints for the carried drives.
 const manifestModule =
-  checkSubmission || (!replayJson && (args.record || (!args.agent && args.json)))
+  checkSubmission || (!replayJson && (args.record || (!args.agent && args.json && !carried.length)))
     ? await import("./run_manifest.mjs")
     : null;
 let manifest = null;
@@ -778,8 +751,7 @@ if (replayJson) {
     }
   }
 } else if (manifestModule) {
-  const definition = agentDefinitions().find((d) => d.id === brain);
-  const endpoint = definition?.llm || definition?.decision;
+  const endpoint = selectedAgent.llm || selectedAgent.decision;
   const model = localTape ? null : brain === "jev" ? (await api("/api/status")).decision?.jev?.model : endpoint?.model;
   manifest = manifestModule.runManifest({
     driver: brain,
@@ -806,6 +778,18 @@ if (replayJson) {
   }
 }
 
+const traceDir = args["trace-dir"];
+const tracePath = (id) => `${traceDir}/${id}.json`;
+if (traceDir && (!args["dry-run"] || lstatSync(traceDir, { throwIfNoEntry: false }))) {
+  const { mkdirSync } = await import("node:fs");
+  try {
+    if (!args["dry-run"]) mkdirSync(traceDir, { recursive: true });
+    const traces = Object.fromEntries(drives.map(({ id }) => [`trace-dir (${id})`, tracePath(id)]));
+    checkFiles(inputFiles, { ...outputFiles, ...traces });
+  } catch (error) {
+    fail(`Cannot use --trace-dir ${traceDir}: ${error.message}`);
+  }
+}
 // (--dry-run: the selection, the driver, the maps and any recording have all been checked by here)
 if (args["dry-run"]) {
   await print(
@@ -821,14 +805,6 @@ if (args["dry-run"]) {
     })}\n`,
   );
   process.exit(0);
-}
-if (args["trace-dir"]) {
-  const { mkdirSync } = await import("node:fs");
-  try {
-    mkdirSync(args["trace-dir"], { recursive: true });
-  } catch (error) {
-    fail(`Cannot create --trace-dir ${args["trace-dir"]}: ${error.message}`);
-  }
 }
 // (Ctrl-C stops the run and writes the reports for the drives already finished: at once when the
 // driver is waiting on a model, otherwise before the next drive; a second Ctrl-C quits at once)
@@ -847,8 +823,8 @@ const results = [],
   drifted = [],
   unstable = [],
   comparisons = {};
-let budgetStop = null;
-// (wall time, for the --progress estimate only)
+let budgetStop = null,
+  extraCost = 0;
 const drivingSince = Date.now();
 const startingLine = (challenge, started, finished) =>
   `[${started}/${drives.length}] Starting ${challenge.id} on ${challenge.map} · ${progressText(finished, drives.length, Date.now() - drivingSince)}`;
@@ -889,35 +865,27 @@ async function driveOnThreads() {
 }
 const threads = jobs > 1 && drives.length > 1 ? await driveOnThreads() : null;
 
-for (const [index, challenge] of drives.entries()) {
+async function beforeAttempt(next) {
   // (a turn of the event loop, so a Ctrl-C that arrived during a drive that never waited is heard)
   await new Promise((resolve) => setImmediate(resolve));
-  // (too many failures, the wall-time limit, the cost cap or Ctrl-C: the report keeps the drives so far)
-  const reason =
-    interrupt.signal.aborted && !threads
-      ? `interrupted before ${challenge.id}`
-      : stopReason(results, challenge.id, {
-          maxFailures,
-          wallLimit,
-          maxCost,
-          elapsedS: (Date.now() - drivingSince) / 1000,
-        });
-  if (reason) {
-    budgetStop = reason;
+  if (interrupt.signal.aborted && !threads) return `interrupted before ${next}`;
+  return stopReason(results, next, {
+    carried,
+    extraCost,
+    failFast: args["fail-fast"],
+    maxFailures,
+    wallLimit,
+    maxCost,
+    elapsedS: (Date.now() - drivingSince) / 1000,
+  });
+}
+
+for (const [index, challenge] of drives.entries()) {
+  budgetStop = await beforeAttempt(challenge.id);
+  if (!budgetStop && reserve !== null) budgetStop = await reserveStop(api, fail, reserve, challenge.id);
+  if (budgetStop) {
     console.error(budgetStop);
     break;
-  }
-  if (reserve !== null) {
-    const { budget_usd: budget, spent_usd: spent } = (await api("/api/status")).spend || {};
-    // A zero budget disables the spend limit. Refuse to start a reserved run without a limit.
-    if (!Number.isFinite(budget) || budget <= 0 || !Number.isFinite(spent) || spent < 0)
-      fail("--reserve needs a finite server spend limit.");
-    const remaining = budget - spent;
-    if (remaining < reserve) {
-      budgetStop = `stopped before ${challenge.id}: $${remaining.toFixed(2)} of the budget left`;
-      console.error(budgetStop);
-      break;
-    }
   }
   if (args.progress && !threads)
     console.error(
@@ -948,15 +916,15 @@ for (const [index, challenge] of drives.entries()) {
           }
         : null,
     });
-  // (a drive cut short by Ctrl-C has no verdict: it is left out of every report and recording)
+  // A drive cut short by Ctrl-C has no verdict, but can already have incurred costs.
   if (interrupt.signal.aborted && r.stopped) {
+    extraCost += r.cost_usd ?? 0;
     budgetStop = `interrupted during ${challenge.id}`;
     console.error(budgetStop);
     break;
   }
   if ((!recorded || checkSubmission) && scoreInputs) r.comparison_score_inputs = scoreInputs;
-  if (args["trace-dir"])
-    writeJsonArtifact(`${args["trace-dir"]}/${challenge.id}.json`, `${JSON.stringify(r, null, 1)}\n`);
+  if (traceDir) writeJsonArtifact(tracePath(challenge.id), `${JSON.stringify(r, null, 1)}\n`);
   // (saved after every drive, so a run stopped part way keeps the drives it finished)
   results.push(r);
   if (args.record) {
@@ -986,7 +954,7 @@ for (const [index, challenge] of drives.entries()) {
         `  tape ${challenge.id}: calls=${calls} served=${served} missing=${missing} cancellation_drift=${drift} unused=${remaining}`,
       );
     }
-    if (!r.model_recording.same_result || !r.model_recording.exact) drifted.push(challenge.id);
+    if (replayDrifted(r)) drifted.push(challenge.id);
     else if (recorded.comparison_score_inputs) r.comparison_score_inputs = recorded.comparison_score_inputs;
     else if (scoreInputs) comparisons[challenge.id] = { result_sha: recorded.result_sha, score_inputs: scoreInputs };
     if (capture) {
@@ -998,7 +966,7 @@ for (const [index, challenge] of drives.entries()) {
   if (args.checkpoint) {
     // (an explicitly partial report of the drives finished so far, so a stopped run keeps them;
     // resume with --start-at and the next drive's ID)
-    const done = results.filter((result) => !result.stopped);
+    const done = [...carried, ...results.map(arenaReportDrive)];
     writeJsonArtifact(
       args.checkpoint,
       JSON.stringify(
@@ -1009,14 +977,13 @@ for (const [index, challenge] of drives.entries()) {
             brain,
             set,
             ...(track === "open" ? { track } : {}),
-            drives: carried.length + results.length,
-            passed: [...carried, ...done].filter((result) => result.pass).length,
+            ...arenaTotals(done),
             planned: carried.length + drives.length,
             next: drives[index + 1]?.id ?? null,
             remaining: drives.slice(index + 1).map((drive) => drive.id),
             engine: `node ${process.version}`,
           },
-          results: [...carried, ...results.map(arenaReportDrive)],
+          results: done,
         },
         null,
         1,
@@ -1032,8 +999,15 @@ for (const [index, challenge] of drives.entries()) {
   );
   // (--repeat: the same drive again; a repeat whose result differs is nondeterminism, and fails the run)
   for (let again = 2; again <= repeat && !r.stopped; again++) {
+    const attempt = `${challenge.id} repeat ${again}`;
+    budgetStop = await beforeAttempt(attempt);
+    if (budgetStop) break;
     const twin = await evaluateChallenge(maps[challenge.map], challenge, { brain, track, signal: interrupt.signal });
-    if (twin.stopped) break;
+    extraCost += twin.cost_usd ?? 0;
+    if (twin.stopped) {
+      budgetStop = `interrupted during ${attempt}`;
+      break;
+    }
     if (resultSha(twin) === resultSha(r)) continue;
     unstable.push(challenge.id);
     const lines = replayResultDiffs(r, twin, rec);
@@ -1041,9 +1015,7 @@ for (const [index, challenge] of drives.entries()) {
       console.error(`  repeat ${challenge.id} run ${again}: ${line}`);
     break;
   }
-  // (--fail-fast: the report keeps the drives so far and says why it stopped, as a budget stop does)
-  if (args["fail-fast"] && !r.pass && index < drives.length - 1) {
-    budgetStop = `stopped after ${challenge.id} failed (--fail-fast)`;
+  if (budgetStop) {
     console.error(budgetStop);
     break;
   }
@@ -1055,25 +1027,22 @@ if (threads && results.length < drives.length) {
 }
 // (progress, pace, comfort, margin and time lost, computed for display only: bench/scores.js)
 say(`scores ${JSON.stringify(driverScores(results.filter((r) => !r.stopped)))}`);
-const passed = [...carried, ...results].filter((r) => r.pass).length;
-const cost = [...carried, ...results].reduce((sum, r) => sum + (r.cost_usd || 0), 0);
+const allResults = [...carried, ...results];
 const summary = {
   brain,
   set,
   ...(track === "open"
-    ? { track, flagged_choices: [...carried, ...results].reduce((sum, r) => sum + (r.flagged_choices || 0), 0) }
+    ? { track, flagged_choices: allResults.reduce((sum, r) => sum + (r.flagged_choices || 0), 0) }
     : {}),
-  drives: carried.length + results.length,
-  passed,
-  cost_usd: Math.round(cost * 1e6) / 1e6,
+  ...arenaTotals(allResults, extraCost),
   engine: `node ${process.version}`,
   ...(carried.length ? { resumed: carried.length } : {}),
   ...(repeat > 1 ? { repeat, unstable } : {}),
 };
 if (unstable.length)
   console.error(`${unstable.length} of ${results.length} drives differed when repeated: ${unstable.join(", ")}`);
-const failedMinimum = minPass !== null && passed < minPass;
-if (failedMinimum) console.error(`${passed} drives passed: --min-pass needs ${minPass}.`);
+const failedMinimum = minPass !== null && summary.passed < minPass;
+if (failedMinimum) console.error(`${summary.passed} drives passed: --min-pass needs ${minPass}.`);
 const failureText = args.breakdown ? failureLine(results) : "";
 if (args.breakdown) console.error(`failures: ${failureText || "none"}`);
 if (slowest)
@@ -1164,41 +1133,39 @@ if (replayJson)
 let baselineNote = null;
 let baselineDiffers = false;
 if (baseline) {
-  const saved = new Map(baseline.results.map((drive) => [drive.challenge, drive]));
   const moved = [];
-  for (const r of results) {
-    if (!saved.has(r.challenge)) {
+  for (const r of allResults) {
+    const saved = baseline.get(r.challenge);
+    if (!saved) {
       moved.push(r.challenge);
       console.error(`  baseline ${r.challenge} new`);
       continue;
     }
-    const keys = Object.keys(saved.get(r.challenge)).filter(
-      (key) => !["suite_version", "comparison_score_inputs"].includes(key),
-    );
+    const keys = Object.keys(saved).filter((key) => !["suite_version", "comparison_score_inputs"].includes(key));
     const pick = (drive) => Object.fromEntries(keys.map((key) => [key, drive[key] ?? null]));
-    const differences = jsonDifferences(pick(saved.get(r.challenge)), pick(r), rec.canonicalJson, { limit: 12 });
+    const differences = jsonDifferences(pick(saved), pick(r), rec.canonicalJson, { limit: 12 });
     if (!differences.length) continue;
     moved.push(r.challenge);
     console.error(`  baseline ${r.challenge} changed`);
     for (const line of differences) console.error(`    ${line}`);
   }
   // A baseline drive this run left out: every one in a full run, the selected ones in a partial run.
-  const driven = new Set(results.map((r) => r.challenge));
+  const driven = new Set(allResults.map((r) => r.challenge));
   const selectedIds = new Set(drives.map((drive) => drive.id));
-  const missing = [...saved.keys()].filter((id) => !driven.has(id) && (!partial || selectedIds.has(id)));
+  const missing = [...baseline.keys()].filter((id) => !driven.has(id) && (!partial || selectedIds.has(id)));
   for (const id of missing) console.error(`  baseline ${id} missing`);
   baselineDiffers = moved.length + missing.length > 0;
-  baselineNote = `Baseline ${args.baseline.split(/[\\/]/).pop()}: ${results.length - moved.length} of ${results.length} drives identical${moved.length ? ` (${moved.join(", ")} differ)` : ""}${missing.length ? `; ${missing.length} baseline drives not driven (${missing.join(", ")})` : ""}`;
+  baselineNote = `Baseline ${args.baseline.split(/[\\/]/).pop()}: ${allResults.length - moved.length} of ${allResults.length} drives identical${moved.length ? ` (${moved.join(", ")} differ)` : ""}${missing.length ? `; ${missing.length} baseline drives not driven (${missing.join(", ")})` : ""}`;
   console.error(baselineNote);
 }
 // (a resumed run's check covers the drives its checkpoint finished too)
 const failed =
   args.check && !["0", "baseline"].includes(args.check) && !checkReplay
-    ? [...new Set([...[...carried, ...results].filter((r) => !r.pass).map((r) => r.challenge), ...drifted])]
+    ? [...new Set([...allResults.filter((r) => !r.pass).map((r) => r.challenge), ...drifted])]
     : [];
 if (failed.length)
   console.error(
-    `${failed.length} of ${carried.length + results.length} drives failed${drifted.length ? " or did not replay as recorded" : ""}: ${failed.join(", ")}`,
+    `${failed.length} of ${allResults.length} drives failed${drifted.length ? " or did not replay as recorded" : ""}: ${failed.join(", ")}`,
   );
 const failedReplay = checkReplay && drifted.length > 0;
 if (args.summary) {
@@ -1218,6 +1185,7 @@ if (args.summary) {
           ...(partial ? ["partial selection"] : []),
         ],
         results,
+        summary,
         kind: "drive",
         idOf: (result) => result.challenge,
         drifted,
@@ -1228,12 +1196,10 @@ if (args.summary) {
           ...(baselineNote ? [baselineNote] : []),
           ...(failureText ? [`Failures: ${failureText}`] : []),
           ...(carried.length ? [`Resumed from a checkpoint with ${carried.length} finished drives`] : []),
-          ...(repeat > 1
-            ? [
-                unstable.length
-                  ? `Repeated ${repeat} times: ${unstable.join(", ")} differed`
-                  : `Repeated ${repeat} times: every drive came out the same`,
-              ]
+          ...(unstable.length ? [`Repeat results differed for ${unstable.join(", ")}`] : []),
+          ...(repeat > 1 && budgetStop ? [`Repeat check incomplete (${repeat} attempts requested per drive)`] : []),
+          ...(repeat > 1 && !budgetStop && !unstable.length
+            ? [`Repeated ${repeat} times: every drive came out the same`]
             : []),
         ],
       }),

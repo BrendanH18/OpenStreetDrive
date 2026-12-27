@@ -70,7 +70,7 @@
         "max_lateral_accel": 0.1,
         "progress_m": 23.1,
         "lane": "centered",
-        "outcome": "clear, stops 1.9 m short of the geese's way across"
+        "outcome": "clear, planned stop in 24.4 m, ends 3.9 m short of the geese's way across at 5.1 m/s"
       },
       {
         "id": "keep_lane_target",
@@ -217,7 +217,7 @@
       "type": "choice",
       "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The junction 0 m ahead has no sign or signal, so the car gives way to traffic coming from the right and to anything already in the junction, and nothing it can see would reach the junction before the car can cross it: go when the junction is clear. A gaggle of 8 Canada geese, 5 of them goslings, 27 m ahead, coming from the left, is crossing the road in single file (2 on the road). Stop short of their way across and wait until the last goose is off the road, on the far side, however long they take: never drive through a gap between geese, and never creep toward the file. Slow down and stop 25 m ahead (`wait_for_geese`). Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "wait_for_geese": "hold lane, stop and wait until the last goose is off the road, +23.1 m, clear, stops 1.9 m short of the geese's way across",
+        "wait_for_geese": "hold lane, stop and wait until the last goose is off the road, +23.1 m, clear, planned stop in 24.4 m, ends 3.9 m short of the geese's way across at 5.1 m/s",
         "keep_lane_target": "hold lane, limit 8.5, +25 m, clear",
         "keep_lane_hold": "hold lane, keep 7.3, +22.2 m, clear",
         "keep_lane_cautious": "hold lane, slow to 6.4, +20 m, clear",

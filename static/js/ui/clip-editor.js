@@ -1,6 +1,6 @@
 // Edit the recording in source seconds. Only playback and the length of the finished film
 // depend on the speed choice. No edits are written to a checkpoint.
-import { h, clamp } from "../common.js";
+import { selectInput, actionButton, h, clamp, setText } from "../common.js";
 import { choiceGroup } from "./choice-group.js";
 import { CLIP_CAMERAS } from "./clip-camera.js";
 import {
@@ -19,7 +19,7 @@ import {
   trimEdit,
 } from "./clip-edit.js";
 import { clipIcon } from "./clip-icons.js";
-import { CAPTION_MAX } from "./clip-picture.js";
+import { CAPTION_MAX, captionLetters } from "./clip-picture.js";
 import { ClipTimeline, clipTime } from "./clip-timeline.js";
 import { momentAt } from "./replay-moments.js";
 
@@ -27,13 +27,9 @@ const seconds = (t) => `${Number(t.toFixed(2))} s`;
 const button = (icon, name, onclick, style = "") =>
   h("button", { type: "button", class: `button ${style}`, onclick }, clipIcon(icon), name);
 const iconButton = (icon, name, onclick) =>
-  h("button", { type: "button", class: "icon-button", "aria-label": name, "data-tip": true, onclick }, clipIcon(icon));
+  actionButton(clipIcon(icon), onclick, { class: "icon-button", "aria-label": name, "data-tip": true });
 function choices(name, options, onchange) {
-  return h(
-    "select",
-    { "aria-label": name, onchange: (e) => onchange(e.target.value) },
-    Object.entries(options).map(([value, label]) => h("option", { value }, label)),
-  );
+  return selectInput({ "aria-label": name, onchange: (e) => onchange(e.target.value) }, Object.entries(options));
 }
 
 export class ClipEditor {
@@ -92,12 +88,26 @@ export class ClipEditor {
       { original: "Original", wide: "16∶9", square: "1∶1", portrait: "9∶16" },
       (aspect) => this.change({ ...this.edit, aspect }),
     );
+    const editCaption = ({ target, isComposing }) => {
+      if (isComposing) return;
+      const { value, selectionEnd } = target;
+      const letters = captionLetters(value);
+      if (letters.length > CAPTION_MAX) {
+        // Keep text after the insertion and put the caret at the end of the accepted part.
+        const suffix = value.slice(selectionEnd);
+        const end = this.edit.caption.endsWith(suffix) ? selectionEnd : value.length;
+        const keep = CAPTION_MAX - captionLetters(value.slice(end)).length;
+        target.setRangeText("", letters.slice(0, keep).join("").length, end, "end");
+      }
+      if (target.value !== this.edit.caption) this.change({ ...this.edit, caption: target.value }, this.time, target);
+    };
     this.caption = h("input", {
       type: "text",
-      maxlength: CAPTION_MAX,
       placeholder: "Add a caption",
       autocomplete: "off",
-      oninput: () => this.change({ ...this.edit, caption: this.caption.value }, this.time, this.caption),
+      oninput: editCaption,
+      oncompositionstart: () => this.seek(this.time),
+      oncompositionend: editCaption,
       onblur: () => {
         this.group = null;
       },
@@ -223,7 +233,7 @@ export class ClipEditor {
   // A drag is one edit. Recompute it against the starting cuts so reversing the drag also
   // restores any shots that briefly fell outside the selection.
   trim(edge, t, group = null) {
-    const source = group && group === this.group ? this.past.at(-1).edit : this.edit;
+    const source = group && group === this.group?.key ? this.past.at(-1).edit : this.edit;
     const next = trimEdit(source, edge, t, this.first, this.last);
     this.change(next, edgeTime(next, edge), group);
   }
@@ -235,18 +245,17 @@ export class ClipEditor {
   change(edit, time = this.time, group = null) {
     if (this.timeline.drag && group !== this.timeline.drag) this.timeline.release();
     if (edit !== this.edit) {
-      if (group && this.group === group && this.past.at(-1).edit === edit) {
-        this.past.pop();
-        this.group = null;
-        this.edit = edit;
-        return this.seek(time);
-      }
-      if (!group || this.group !== group) {
+      if (!group || this.group?.key !== group) {
         this.past.push(this.snapshot());
-        if (this.past.length > 50) this.past.shift();
+        const oldest = this.past.length > 50 ? this.past.shift() : null;
+        this.group = group && { key: group, oldest, future: this.future };
+        this.future = [];
+      } else if (this.past.at(-1).edit === edit) {
+        this.past.pop();
+        if (this.group.oldest) this.past.unshift(this.group.oldest);
+        this.future = this.group.future;
+        this.group = null;
       }
-      this.group = group;
-      this.future.length = 0;
       this.edit = edit;
     }
     this.seek(time);
@@ -346,7 +355,7 @@ export class ClipEditor {
     this.timeline.update(edit, time);
     this.timeLabel.textContent = clipTime(time - this.zero);
     const moment = momentAt(this.moments, time)?.label ?? "";
-    if (this.detail.textContent !== moment) this.detail.textContent = moment;
+    setText(this.detail, moment);
     const split = canSplit(edit, time);
     const state = `${index}/${outside}/${split}/${!!this.playing}`;
     this.undo.disabled = !this.past.length;

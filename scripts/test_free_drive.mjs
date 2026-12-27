@@ -1,16 +1,12 @@
-// One definition of a free drive (sim/free-drive.js): the app builds its world from it, and the
-// benchmark's `city` preset is the same options apart from parking at the destination, while `bare`
-// leaves every opt-in feature off as the seeded benchmark always has.
+// City shares free-drive options except for destination parking. Bare leaves all opt-in features off.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { freeDriveOptions } = await import("../static/js/sim/free-drive.js");
-const { presetOptions, suiteOptions, setupScenario, FEATURE_PRESETS, CITY_HOUR } = await import(
-  "../static/js/bench/runner.js"
-);
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
-const { FEATURES, FEATURE_OPTIONS, FLEET_FEATURES } = await import("../static/js/sim/features/index.js");
+import { runInNewContext } from "node:vm";
+import { strictMap } from "./drive_lab_maps.mjs";
+import { freeDriveOptions } from "../static/js/sim/free-drive.js";
+import { presetOptions, suiteOptions, setupScenario, FEATURE_PRESETS, CITY_HOUR } from "../static/js/bench/runner.js";
+import { CHALLENGES, challengeScenario } from "../static/js/lab/challenges.js";
+import { FEATURES, FEATURE_OPTIONS, FLEET_FEATURES } from "../static/js/sim/features/index.js";
 
 const free = freeDriveOptions();
 const worldKeys = Object.keys(free.world).sort(),
@@ -72,30 +68,48 @@ assert.equal(freeDriveOptions(new URLSearchParams("plows=0")).fleet.plows, 0);
 assert.equal(freeDriveOptions(new URLSearchParams("hazards=0")).world.stepOuts, 0);
 assert.equal(freeDriveOptions(new URLSearchParams(), { hour: 23 }).world.pedestrians, 18);
 assert.equal(freeDriveOptions(new URLSearchParams(), { hour: 18 }).fleet.schoolBuses, 0);
-console.log("✓ free drives turn every feature on unless its query parameter is 0");
 
 // The app builds its free-drive world from this one function, with nothing set inline beside it. A trip planned
 // in Explore only moves the car to its start, which has to come before any traffic is placed.
 const main = fs.readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8");
-const freeWorld = main.match(
-  /world = new World\(map, \{([^}]*)\}\);\n(?:\s*if \(trip\) startAt\(world, map, trip\);[^\n]*\n)?\s*fleet = new NpcFleet\(world, \{([^}]*)\}\);/,
-);
-assert.ok(freeWorld, "main.js builds the free drive's world and fleet together");
-assert.deepEqual(
-  freeWorld[1]
-    .split(",")
-    .map((s) => s.trim().split(":")[0])
-    .filter(Boolean),
-  ["seed", "weather", "vehicleSpec", "...free.world"],
-);
-assert.deepEqual(
-  freeWorld[2]
-    .split(",")
-    .map((s) => s.trim().split(":")[0])
-    .filter(Boolean),
-  ["count", "seed", "...free.fleet"],
-);
-console.log("✓ the app's free drive takes its features from freeDriveOptions alone");
+const init = main.match(/const\s+free\s*=\s*freeDriveOptions\b[\s\S]*?(?=autopilot\s*=\s*new\s+Autopilot\b)/)?.[0];
+assert.ok(init, "main.js free-drive initialization");
+for (const trip of [null, { from: { x: 50, y: 0, heading: 0 } }]) {
+  const params = new URLSearchParams(trip ? "buses=0&weather=rain" : "");
+  const hour = trip ? 23 : 15.5;
+  const expected = freeDriveOptions(params, { hour });
+  const calls = [];
+  runInNewContext(init, {
+    params,
+    hour,
+    freeDriveOptions,
+    trip,
+    map: "street",
+    options: { seed: 7, traffic: 4 },
+    garage: { vehicle: { spec: "car" } },
+    World: class {
+      constructor(map, options) {
+        this.map = map;
+        calls.push({ ...options });
+      }
+    },
+    startAt(world, map, plan) {
+      assert.equal(world.map, map);
+      calls.push(plan);
+    },
+    NpcFleet: class {
+      constructor(world, options) {
+        assert.equal(world.map, "street");
+        calls.push({ ...options });
+      }
+    },
+  });
+  assert.deepEqual(calls, [
+    { seed: 7, weather: trip ? "rain" : "dry", vehicleSpec: "car", ...expected.world },
+    ...(trip ? [trip] : []),
+    { count: 4, seed: 13, ...expected.fleet },
+  ]);
+}
 
 assert.deepEqual(FEATURE_PRESETS, ["bare", "city"]);
 assert.deepEqual(presetOptions("bare"), { world: {}, fleet: {} });
@@ -107,30 +121,8 @@ assert.deepEqual({ ...city.world, park: true }, cityFree.world);
 assert.deepEqual(city.fleet, cityFree.fleet);
 assert.equal(suiteOptions("city").restrictions.hour, CITY_HOUR);
 assert.throws(() => presetOptions("everything"), /Unknown feature preset/);
-console.log("✓ the city preset is the free drive without parking; bare is unchanged");
 
-const key = "623b012bc8b5",
-  base = new URL("../data/maps/", import.meta.url);
-const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, base)));
-for (const layer of [
-  "transit",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-  "bridges",
-]) {
-  const path = new URL(`${key}.${layer}.v1.json`, base);
-  if (fs.existsSync(path)) pack[layer] = JSON.parse(fs.readFileSync(path));
-}
-const crossings = [2, 1].map((v) => new URL(`${key}.crossings.v${v}.json`, base)).find((path) => fs.existsSync(path));
-if (crossings) pack.crossings = JSON.parse(fs.readFileSync(crossings));
-const map = new MapData(pack),
+const map = strictMap("kitsilano"),
   challenge = CHALLENGES.find((c) => c.id === "door-zone");
 const scenario = { ...challengeScenario(map, challenge), id: "free-drive", traffic_seed: 7, tags: { length_m: 400 } };
 const bare = setupScenario(map, scenario, { npcs: 4 }).world;
@@ -144,5 +136,4 @@ assert.equal(!!cityWorld.restrictions, true);
 assert.equal(cityWorld.parkAtGoal, false);
 assert.equal(!!cityWorld.roadClosures?.enabled, true);
 assert.equal(!!cityWorld.geese?.enabled, true);
-console.log("✓ a city scenario builds the free drive's world on the afternoon clock");
 process.exit(0);

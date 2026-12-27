@@ -1,37 +1,28 @@
 """Exercise the local HTTP contract with real sockets and stub routes."""
 
-from __future__ import annotations
-
-import http.client
 import io
 import json
 import socket
 import unittest
-from contextlib import closing
+from http.client import parse_headers
 from pathlib import Path
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 from jev import security
 from test_backend_hardening import _start_test_server
 
 
-class HttpTests(unittest.TestCase):
+class HttpTests(helpers.LoopbackClient, unittest.TestCase):
     def setUp(self):
         self.httpd = _start_test_server(self)
         self.port = self.httpd.server_port
         self.action = Mock(return_value={"ok": True})
         self.enterContext(patch.dict(server.ROUTES, {("POST", "/api/example"): self.action}))
-
-    def request(self, method, path, body=None, headers=None):
-        with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)) as conn:
-            conn.request(method, path, body=body, headers=headers or {})
-            response = conn.getresponse()
-            return response.status, dict(response.getheaders()), response.read()
 
     def post(self, body, **headers):
         return self.request(
@@ -47,28 +38,28 @@ class HttpTests(unittest.TestCase):
                 conn.sendall(request)
                 return response.read()
 
+    def bodyless(self, method, path, expected, *headers):
+        # HTTPResponse.read() discards any stray bytes after HEAD, 204 and 304 headers.
+        lines = (f"{method} {path} HTTP/1.1", f"Host: 127.0.0.1:{self.port}", "Connection: close", *headers, "", "")
+        head, body = self.raw("\r\n".join(lines).encode()).split(b"\r\n\r\n", 1)
+        status, fields = head.split(b"\r\n", 1)
+        self.assertEqual(int(status.split()[1]), expected)
+        self.assertEqual(body, b"")
+        return parse_headers(io.BytesIO(fields))
+
     def test_head_api_matches_get_headers_without_body(self):
         status, headers, body = self.request("GET", "/api/health")
-        head_status, head_headers, head_body = self.request("HEAD", "/api/health")
-        self.assertEqual((status, head_status), (200, 200))
+        self.assertEqual(status, 200)
+        head_headers = self.bodyless("HEAD", "/api/health", 200)
         self.assertEqual(headers["Content-Length"], head_headers["Content-Length"])
         self.assertEqual(headers["Content-Type"], head_headers["Content-Type"])
         self.assertEqual(int(headers["Content-Length"]), len(body))
-        self.assertEqual(head_body, b"")
 
-    def test_head_asset_and_page_send_no_entity(self):
-        for path in ("/js/common.js", "/"):
+    def test_head_asset_page_and_error_send_no_entity(self):
+        for path, expected in (("/js/common.js", 200), ("/", 200), ("/api/unknown", 404)):
             with self.subTest(path=path):
-                status, headers, body = self.request("HEAD", path)
-                self.assertEqual(status, 200)
+                headers = self.bodyless("HEAD", path, expected)
                 self.assertGreater(int(headers["Content-Length"]), 0)
-                self.assertEqual(body, b"")
-
-    def test_head_error_omits_body(self):
-        status, headers, body = self.request("HEAD", "/api/unknown")
-        self.assertEqual(status, 404)
-        self.assertGreater(int(headers["Content-Length"]), 0)
-        self.assertEqual(body, b"")
 
     def test_options_lists_only_available_methods(self):
         for path, allow in (
@@ -77,8 +68,7 @@ class HttpTests(unittest.TestCase):
             ("/", "GET, HEAD, OPTIONS"),
         ):
             with self.subTest(path=path):
-                status, headers, body = self.request("OPTIONS", path)
-                self.assertEqual((status, body), (204, b""))
+                headers = self.bodyless("OPTIONS", path, 204)
                 self.assertEqual(headers["Allow"], allow)
                 self.assertNotIn("Content-Length", headers)
                 self.assertNotIn("Content-Type", headers)
@@ -397,11 +387,19 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.request("GET", "/loop.js")[0], 404)
 
     def test_static_assets_stream_in_chunks_and_report_complete_length(self):
-        root = Path(self.enterContext(TemporaryDirectory()))
-        (root / "small.bin").write_bytes(b"hello world!")
-        with patch.object(server, "STATIC", root), patch.object(server, "ASSET_CHUNK_BYTES", 2):
+        asset = helpers.temp_dir(self) / "small.bin"
+        asset.write_bytes(b"hello world!")
+        with (
+            asset.open("rb") as handle,
+            patch.object(Path, "open", return_value=handle),
+            patch.object(handle, "read", wraps=handle.read) as read,
+            patch.multiple(server, STATIC=asset.parent, ASSET_CHUNK_BYTES=2),
+        ):
             status, headers, data = self.request("GET", "/small.bin")
         self.assertEqual((status, int(headers["Content-Length"]), data), (200, 12, b"hello world!"))
+        self.assertGreater(read.call_count, 1)
+        for call in read.call_args_list:
+            self.assertTrue(0 < call.args[0] <= 2, call)
 
     def test_static_cache_policy_is_private_and_session_pages_are_uncached(self):
         status, headers, _ = self.request("GET", "/js/common.js")
@@ -416,8 +414,7 @@ class HttpTests(unittest.TestCase):
     def test_etag_revalidation_returns_no_entity(self):
         path = "/js/common.js"
         _, original, _ = self.request("GET", path)
-        status, headers, data = self.request("GET", path, headers={"If-None-Match": original["ETag"]})
-        self.assertEqual((status, data), (304, b""))
+        headers = self.bodyless("GET", path, 304, f"If-None-Match: {original['ETag']}")
         self.assertEqual(headers["ETag"], original["ETag"])
         self.assertEqual(headers["Last-Modified"], original["Last-Modified"])
         self.assertNotIn("Content-Length", headers)
@@ -426,8 +423,7 @@ class HttpTests(unittest.TestCase):
         path = "/js/common.js"
         _, original, _ = self.request("GET", path)
         matching = original["ETag"].removeprefix("W/")
-        status, _, _ = self.request("HEAD", path, headers={"If-None-Match": f'"different", {matching}'})
-        self.assertEqual(status, 304)
+        self.bodyless("HEAD", path, 304, f'If-None-Match: "different", {matching}')
 
     def test_etag_wildcard_revalidates_only_existing_file(self):
         self.assertEqual(self.request("GET", "/js/common.js", headers={"If-None-Match": "*"})[0], 304)

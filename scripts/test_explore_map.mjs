@@ -1,8 +1,4 @@
-// Explore without a browser: the names and the route on its map (render/street-map.js), moving from corner
-// to corner (ui/atlas-map.js), finding a corner by name (ui/place-field.js), what a route asks of its driver
-// (ui/route-brief.js), where a trip starts and the address that carries it (ui/trip-link.js), and a note
-// for every neighbourhood there is (ui/neighbourhoods.js).
-// node --experimental-default-type=module scripts/test_explore_map.mjs
+import { test } from "./named_checks.mjs";
 import assert from "./safe_assert.mjs";
 
 const { load, names } = await import("./drive_lab_maps.mjs");
@@ -20,12 +16,6 @@ const { keepRoute, keptRoute, plannedTrip, startAt, startSpot, tripText } = awai
 );
 const { World } = await import("../static/js/sim/world.js");
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 const near = (a, b, within = 1e-6) => Math.abs(a - b) <= within;
 
 test("a view fits the whole neighbourhood into the clear part of the window, and zooms about a point", () => {
@@ -185,8 +175,15 @@ test("the route picked for a trip goes along with it, and with no other trip", (
 test("a route's difficulty follows what it asks, and says why", () => {
   const quiet = { metres: 300, turns: 0, lights: 0, stops: 0, allWay: 0, yields: 0, giveWay: 0, leftsAcross: 0 };
   Object.assign(quiet, { zones: 0, railway: 0 });
-  assert.equal(routeDifficulty(quiet).level, "easy");
-  assert.equal(routeDifficulty(quiet).reasons.length, 1);
+  for (const [turns, reason] of [
+    [0, "Straight along quiet streets"],
+    [1, "1 turn"],
+  ]) {
+    const brief = routeDifficulty({ ...quiet, turns });
+    assert.equal(brief.level, "easy");
+    assert.deepEqual(brief.reasons, [reason]);
+    assert.ok(near(brief.score, 300 / 900 + turns * 0.2));
+  }
   const lefts = routeDifficulty({ ...quiet, turns: 3, leftsAcross: 3, stops: 1 });
   assert.equal(lefts.level, "medium");
   assert.equal(lefts.reasons[0], "3 left turns across traffic without a light");
@@ -264,5 +261,4 @@ test("a trip puts the car down where it starts, facing its way, and nowhere when
   assert.ok(world.ego.x === x && world.ego.y === y);
 });
 
-console.log(`${passed} passed`);
 process.exit(0);

@@ -3,11 +3,10 @@
 // Whyte Avenue NW, coming from its left in the near lanes, runs its fresh red across the junction
 // (sim/red-light-runner.js). The runner is ordinary traffic committed to running the light: it holds
 // its speed, and still stops for anything already in its path.
+import { routeScenario, placeTrafficCar } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
-import { CAR, Vehicle } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory, approachPhase } from "../../sim/signals.js";
+import { CAR } from "../../sim/vehicle.js";
+import { approachPhase } from "../../sim/signals.js";
 import { getVehicleModel } from "../../sim/vehicle-models.js";
 import { commitRunner } from "../../sim/red-light-runner.js";
 
@@ -60,20 +59,20 @@ export function freshGreenScenario(map, challenge) {
     front = spec.length - spec.rearOverhang;
   const s = (edge.control.s_line * lane.length) / edge.length - 1.5 - front;
   const route = routeFromLanes(map, [lane, onward], s, 100);
-  const p = pointAt(lane.pts, lane.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: edge.id, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
+  return routeScenario(
+    challenge,
+    lane,
+    s,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    freshGreen: {
-      signal: SIGNAL,
-      edge: edge.id,
-      runner: { edge: cross.id, exit: RUNNER_EXIT, lane: cross.lanes - 1, speed: RUNNER_MPS },
+    {
+      freshGreen: {
+        signal: SIGNAL,
+        edge: edge.id,
+        runner: { edge: cross.id, exit: RUNNER_EXIT, lane: cross.lanes - 1, speed: RUNNER_MPS },
+      },
     },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 1, stops: 0, lefts: 0, rights: 0 },
-  };
+    { signals: 1 },
+  );
 }
 
 export function installFreshGreen(world, fleet, scenario) {
@@ -97,21 +96,16 @@ export function installFreshGreen(world, fleet, scenario) {
   const spec = CAR,
     front = spec.length - spec.rearOverhang;
   const s = (cross.control.s_line * lane.length) / cross.length - front - r.speed * (GREEN_IN_S + RUN_AFTER_S);
-  const p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), r.speed, spec);
-  Object.assign(car, {
+  const car = placeTrafficCar(map, fleet, lane, s, {
     id: "challenge_runner",
     color: 0xb91c1c,
     v0: r.speed,
     driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    spec,
+    v: r.speed,
+    plan: [[r.exit, Math.min(r.lane, map.edges.get(r.exit).lanes - 1)]],
     lcCooldown: 1e6,
   });
-  car.path.start(r.edge, r.lane, s, [[r.exit, Math.min(r.lane, map.edges.get(r.exit).lanes - 1)]]);
-  fleet.vehicles.push(car);
   commitRunner(world, car, r.edge, setup.signal);
   world.ego.v = 0;
   Object.assign(world.challenge, {
@@ -126,10 +120,8 @@ export function stepFreshGreen(world) {
   if (!state.triggered && world.t >= state.freshGreen.greenAt) state.triggered = true;
 }
 
-export const scenario = freshGreenScenario;
+export { freshGreenScenario as scenario, stepFreshGreen as step };
 
 export function install(world, fleet, _challenge, scenario) {
   installFreshGreen(world, fleet, scenario);
 }
-
-export const step = (world) => stepFreshGreen(world);

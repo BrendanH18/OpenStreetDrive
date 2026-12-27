@@ -1,23 +1,15 @@
-// node --experimental-default-type=module scripts/test_batch_lists.mjs
-// What a frame lists before it draws (static/js/render/batch-lists.js): every batch draws the instances it
-// would have listed for itself, all the lists go to the GPU before a pass begins, and a batch with nothing in
-// view costs no draw. And who is placed at all (static/js/render/reach.js): nobody a camera could show is
-// left out. Then the shader programs primed ahead of their first use (precompile.js ProgramPrimer).
+// Compare shared batch lists with the lists each batch computes for itself.
 import "./render_actor_test_support.mjs";
 import { readFileSync } from "node:fs";
 import assert from "./safe_assert.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 const THREE = await import("three");
 const { FrameScene, unseen } = await import("../static/js/render/frame-scene.js");
+const { estimateGPUMemory } = await import("../static/js/render/gpu-memory.js");
 const { SceneBatch } = await import("../static/js/render/scene-batch.js");
 const { Reach } = await import("../static/js/render/reach.js");
 const { ProgramPrimer } = await import("../static/js/render/precompile.js");
 
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 let seed = 23;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const between = (a, b) => a + random() * (b - a);
@@ -107,6 +99,15 @@ await test("each batch draws what it would have listed for itself, from one text
   }
   assert.ok(drew > 40, `${drew} draws compared`);
   assert.ok(frames.lists.ring.length <= 6, "a few textures in turn");
+
+  const slots = frames.lists.ring.filter(Boolean);
+  assert.ok(slots.length > 1, "closed passes retain multiple textures");
+  assert.equal(new Set(slots.map((texture) => texture.image.data)).size, 1, "one shared CPU array");
+  const sceneOnly = estimateGPUMemory(scene);
+  const retained = estimateGPUMemory(scene, { view: { frameScene: frames } });
+  const texels = slots.reduce((sum, { image }) => sum + image.width * image.height, 0);
+  assert.equal(retained.textures - sceneOnly.textures, slots.length);
+  assert.equal(retained.texture_bytes - sceneOnly.texture_bytes, texels * 4, "one uint32 per texel in each slot");
 });
 
 await test("the first lists go without a question to the GPU process, which would wait for every program", () => {
@@ -309,13 +310,15 @@ await test("the vendored renderer still has the patches this relies on (vendor/t
   const notes = readFileSync(new URL("README.md", at), "utf8");
   for (const [patch, note] of [
     ["p_uniforms.setOptional( _gl, object, 'batchingIdStart' )", "batchingIdStart"],
-    ["getDepthMaterialOfKind( object )", "depth material for each kind"],
+    [
+      "result = ( light.isPointLight === true ) ? _distanceMaterial : getDepthMaterialOfKind( object )",
+      "depth material for each kind",
+    ],
     ["new WebGLRenderTarget( _shadowMapSize.x, _shadowMapSize.y, { format: RedFormat } )", "one byte"],
     ["result.colorWrite = type === VSMShadowMap", "no colour"],
+    ["gl.invalidateFramebuffer( gl.FRAMEBUFFER, _colorAttachment )", "discarded after a pass"],
   ]) {
     assert.equal(three.includes(patch), true, patch);
     assert.equal(notes.includes(note), true, note);
   }
 });
-
-console.log(`${checks} batch list checks passed`);

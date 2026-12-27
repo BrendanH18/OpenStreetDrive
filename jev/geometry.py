@@ -13,6 +13,15 @@ Point = Tuple[float, float]
 Polyline = List[Point]
 
 
+def is_finite_number(value) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def dist(a: Point, b: Point) -> float:
     return math.hypot(b[0] - a[0], b[1] - a[1])
 
@@ -98,7 +107,6 @@ def heading_at(pts: Sequence[Point], s: float, cum: Optional[Sequence[float]] = 
         return 0.0  # the same neutral heading as a zero-length segment
     cum = _arc_lengths(pts, cum)
     i = _segment_index(cum, min(max(s, 0.0), cum[-1]))
-    i = min(i, len(pts) - 2)
     return heading_of(pts[i], pts[i + 1])
 
 
@@ -154,13 +162,16 @@ def douglas_peucker(pts: Sequence[Point], epsilon: float) -> Polyline:
         worst, index = epsilon, -1
         ax, ay = pts[a]
         bx, by = pts[b]
-        seg = math.hypot(bx - ax, by - ay)
+        dx, dy = bx - ax, by - ay
+        seg = math.hypot(dx, dy)
         for i in range(a + 1, b):
             px, py = pts[i]
-            if seg == 0:
+            if (px - ax) * dx + (py - ay) * dy <= 0:
                 d = math.hypot(px - ax, py - ay)
+            elif (px - bx) * dx + (py - by) * dy >= 0:
+                d = math.hypot(px - bx, py - by)
             else:
-                d = abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / seg
+                d = abs(dx * (ay - py) - (ax - px) * dy) / seg
             if d > worst:
                 worst, index = d, i
         if index != -1:

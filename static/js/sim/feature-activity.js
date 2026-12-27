@@ -6,21 +6,24 @@
 //   const a = await import(new URL("js/sim/feature-activity.js", document.baseURI));
 //   console.table(a.featureActivity(window.__jev.world, window.__jev.fleet))
 
-import { FEATURES, featureMetricEnabled } from "./features/index.js";
+import { editDistance } from "../spelling.js";
+import { FEATURES, featureMetricEnabled, worldFeatureEnabled } from "./features/index.js";
+import { FLEET_CORE_OPTIONS, WORLD_CORE_OPTIONS } from "./feature-schema.js";
 import { WEATHER } from "./weather.js";
 
-// The options the World and the fleet take themselves, beside the registered features' (sim/world.js,
-// sim/npc.js).
-export const WORLD_CORE_OPTIONS = Object.freeze(["seed", "parked", "pedestrians", "weather", "vehicleSpec"]);
-export const FLEET_CORE_OPTIONS = Object.freeze(["count", "bikes", "seed"]);
+export { FLEET_CORE_OPTIONS, WORLD_CORE_OPTIONS };
 
 function requireWorld(world, what) {
   if (!world || typeof world !== "object" || !world.ego || !world.violations)
     throw new TypeError(`${what} requires a World`);
 }
-// As the registry decides whether a feature is on (sim/features/index.js `enabled`): a true option, or
-// state that says it is enabled or holds something.
-const isOn = (state) => state === true || Boolean(state?.enabled ?? state?.count > 0);
+
+// A fleet can be waiting to spawn or running an actor placed by a challenge. Its count is a serial number.
+function fleetFeatureActive(state) {
+  const actors = state?.list ?? state?.trucks ?? state?.plows ?? state?.evs;
+  return state === true || !!state?.enabled || (state?.target ?? state?.plowTarget) > 0 || actors?.length > 0;
+}
+
 const flagOf = (f) => f.flag ?? f.key.toLowerCase();
 
 // One row per registered feature, in registration order: whether it is on in the World and in the fleet,
@@ -29,8 +32,8 @@ export function featureActivity(world, fleet = null) {
   requireWorld(world, "featureActivity");
   return FEATURES.map((f) => {
     const worldSide = !f.buildFleet || !!f.worldOption;
-    const worldOn = worldSide ? isOn(world[f.property ?? f.key]) : null;
-    const fleetOn = f.buildFleet ? (fleet ? isOn(fleet[f.key]) : null) : null;
+    const worldOn = worldSide ? worldFeatureEnabled(world, f) : null;
+    const fleetOn = f.buildFleet && fleet ? fleetFeatureActive(fleet[f.key]) : null;
     const calls = f.calls ? world[f.calls] : null;
     return {
       key: f.key,
@@ -146,19 +149,6 @@ export class FeatureWatch {
   }
 }
 
-function editDistance(a, b) {
-  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const above = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
-      diagonal = above;
-    }
-  }
-  return row[b.length];
-}
 function nearest(word, names) {
   let best = null,
     bestDistance = Infinity;

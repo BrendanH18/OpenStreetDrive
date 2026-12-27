@@ -1,5 +1,4 @@
 // Make room: a car merges into the gap ahead (shared/following.js, shared with Brakes ahead).
-import { followingScenario, installFollowing, stepFollowing } from "./shared/following.js";
 
 export const challenge = {
   id: "make-room",
@@ -19,10 +18,4 @@ export const challenge = {
     "Ease off as soon as the car moves in. If coasting leaves too little room, brake gently until you have a usable gap again.",
 };
 
-export const scenario = followingScenario;
-
-export function install(world, fleet, _challenge, scenario) {
-  installFollowing(world, fleet, scenario);
-}
-
-export const step = (world, fleet) => stepFollowing(world, fleet);
+export { followingScenario as scenario, install, stepFollowing as step } from "./shared/following.js";

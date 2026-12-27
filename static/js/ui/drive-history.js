@@ -1,8 +1,8 @@
 // Your drives: the reports this browser keeps (at most twenty), as a line of scores and a list with each
 // drive's picture, verdict and score. Its rows open the report (ui/drive-report.js), which this is drawn into.
 // Filtering, sorting and figures are pure functions in lab/drive-history.js and lab/history-tools.js.
-import { h } from "../common.js";
-import { HISTORY_KEY, HISTORY_LIMIT, readHistory, readHistoryState } from "../sim/drive-score.js";
+import { actionButton, h, svgNode as svg } from "../common.js";
+import { HISTORY_KEY, HISTORY_LIMIT, isDriveReport, readHistoryState } from "../sim/drive-score.js";
 import {
   HISTORY_FILTER_KEYS,
   activeHistoryFilters,
@@ -41,14 +41,6 @@ import { challengeArtUrl } from "./challenge-art.js";
 import { driveIcon } from "./drive-icons.js";
 import { downloadCsv, downloadJson } from "./export.js";
 
-// SVG elements need their namespace (common.js h() makes HTML elements).
-const svg = (tag, attrs = {}, ...children) => {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  node.append(...children);
-  return node;
-};
-
 function writeHistory(list) {
   try {
     globalThis.localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_LIMIT)));
@@ -60,7 +52,7 @@ function writeHistory(list) {
 
 // `report` is the DriveReport, `verdictOf` a saved report's challenge verdict (null for a free drive).
 export function showDriveHistory(report, verdictOf) {
-  let history = readHistory();
+  let { reports: history, available } = readHistoryState();
   const state = (report.historyState ||= {
     query: "",
     type: "",
@@ -89,17 +81,54 @@ export function showDriveHistory(report, verdictOf) {
       state.sort,
     );
   const capacity = h("p", { class: "muted history-capacity" });
-  let undo = null;
   const trendEl = h("div", { class: "history-trend" });
   const listWrap = h("div", { class: "history-list" });
   const statusEl = h("p", { class: "muted history-dialog-status", role: "status", "aria-live": "polite" });
 
-  // (the cities and drivers saved: an import or an undo can bring a new one)
-  const fillOptions = (select, key, all) => {
-    const values = [...new Set(history.map((r) => r[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    const chosen = select.value;
+  const historySelect = (key, label, ...options) =>
+    h(
+      "select",
+      {
+        "aria-label": label,
+        onchange: (event) => {
+          state[key] = event.currentTarget.value;
+          renderList();
+        },
+      },
+      options,
+    );
+  const citySelect = historySelect("city", "Filter by city");
+  const driverSelect = historySelect("driver", "Filter by driver");
+  const fillOptions = (select, field, key, all) => {
+    const values = [...new Set(history.map((r) => r[field]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    if (!values.includes(state[key])) state[key] = "";
     select.replaceChildren(h("option", { value: "" }, all), ...values.map((value) => h("option", { value }, value)));
-    select.value = values.includes(chosen) ? chosen : "";
+    select.value = state[key];
+  };
+  const showReports = (reports) => {
+    history = reports;
+    fillOptions(citySelect, "map", "city", "All cities");
+    fillOptions(driverSelect, "driver", "driver", "All drivers");
+    renderList();
+  };
+  // A report must render before it can displace a saved drive. A failed write also leaves the old view intact.
+  const updateHistory = (reports, save = false) => {
+    const previous = history,
+      wasAvailable = available,
+      { city, driver } = state;
+    let applied = false;
+    try {
+      if (save) available = true;
+      showReports(reports);
+      applied = !save || writeHistory(reports);
+      return applied;
+    } finally {
+      if (!applied) {
+        available = wasAvailable;
+        Object.assign(state, { city, driver });
+        showReports(previous);
+      }
+    }
   };
 
   const searchInput = h("input", {
@@ -112,95 +141,57 @@ export function showDriveHistory(report, verdictOf) {
       renderList();
     },
   });
-  const typeSelect = h(
-    "select",
-    {
-      "aria-label": "Filter by drive type",
-      onchange: () => {
-        state.type = typeSelect.value;
-        renderList();
-      },
-    },
+  const typeSelect = historySelect(
+    "type",
+    "Filter by drive type",
     h("option", { value: "" }, "All types"),
     h("option", { value: "challenge" }, "Challenges and road tests"),
     h("option", { value: "road-test" }, "Road tests"),
     h("option", { value: "free" }, "Free drives"),
   );
-  const sortSelect = h(
-    "select",
-    {
-      "aria-label": "Sort drive history",
-      onchange: () => {
-        state.sort = sortSelect.value;
-        renderList();
-      },
-    },
+  const sortSelect = historySelect(
+    "sort",
+    "Sort drive history",
     Object.entries(HISTORY_SORTS).map(([value, label]) => h("option", { value }, label)),
   );
-  const exportCsv = h(
-    "button",
-    {
-      type: "button",
-      class: "button",
-      onclick: () => {
-        const shown = shownHistory();
-        downloadCsv(
-          `jev-drive-history-${new Date().toISOString().slice(0, 10)}.csv`,
-          HISTORY_CSV_HEADERS,
-          historyCsvRows(shown, challengeById, verdictOf),
-        );
-        statusEl.textContent = `Exported ${shown.length} drive${shown.length === 1 ? "" : "s"} as CSV.`;
-      },
-    },
+  const exportCsv = actionButton(
     "Export CSV",
-  );
-  const exportJson = h(
+    () => {
+      const shown = shownHistory();
+      downloadCsv(
+        `jev-drive-history-${new Date().toISOString().slice(0, 10)}.csv`,
+        HISTORY_CSV_HEADERS,
+        historyCsvRows(shown, challengeById, verdictOf),
+      );
+      statusEl.textContent = `Exported ${shown.length} drive${shown.length === 1 ? "" : "s"} as CSV.`;
+    },
     "button",
-    {
-      type: "button",
-      class: "button",
-      onclick: () => {
-        const shown = shownHistory();
-        downloadJson(`jev-drive-history-${new Date().toISOString().slice(0, 10)}.json`, shown);
-        statusEl.textContent = `Exported ${shown.length} drive report${shown.length === 1 ? "" : "s"} as JSON.`;
-      },
-    },
-    "Export JSON",
   );
-  const verdictSelect = h(
-    "select",
-    {
-      "aria-label": "Filter by challenge verdict",
-      onchange: () => {
-        state.verdict = verdictSelect.value;
-        renderList();
-      },
+  const exportJson = actionButton(
+    "Export JSON",
+    () => {
+      const shown = shownHistory();
+      downloadJson(`jev-drive-history-${new Date().toISOString().slice(0, 10)}.json`, shown);
+      statusEl.textContent = `Exported ${shown.length} drive report${shown.length === 1 ? "" : "s"} as JSON.`;
     },
+    "button",
+  );
+  const verdictSelect = historySelect(
+    "verdict",
+    "Filter by challenge verdict",
     h("option", { value: "" }, "Any verdict"),
     h("option", { value: "pass" }, "Challenges passed"),
     h("option", { value: "fail" }, "Challenges failed"),
   );
-  const whenSelect = h(
-    "select",
-    {
-      "aria-label": "Filter by when the drive started",
-      onchange: () => {
-        state.when = whenSelect.value;
-        renderList();
-      },
-    },
+  const whenSelect = historySelect(
+    "when",
+    "Filter by when the drive started",
     h("option", { value: "" }, "Any time"),
     Object.entries(HISTORY_WHEN).map(([value, label]) => h("option", { value }, label)),
   );
-  const practiceSelect = h(
-    "select",
-    {
-      "aria-label": "Filter by whether the drive counts as practice",
-      onchange: () => {
-        state.practice = practiceSelect.value;
-        renderList();
-      },
-    },
+  const practiceSelect = historySelect(
+    "practice",
+    "Filter by whether the drive counts as practice",
     h("option", { value: "" }, "Practice or not"),
     h("option", { value: "counts" }, "Counts as your practice"),
     h("option", { value: "other" }, "Does not count"),
@@ -217,87 +208,71 @@ export function showDriveHistory(report, verdictOf) {
       try {
         const parsed = JSON.parse(await file.text());
         const incoming = Array.isArray(parsed) ? parsed : [parsed];
-        const readable = (r) => readHistoryState({ getItem: () => JSON.stringify([r]) }).reports.length === 1;
-        const merged = mergeHistory(readHistory(), incoming, readable, HISTORY_LIMIT);
-        if (merged.added && !writeHistory(merged.reports)) throw new Error("browser storage is unavailable");
-        history = readHistory();
-        fillOptions(citySelect, "map", "All cities");
-        fillOptions(driverSelect, "driver", "All drivers");
+        const saved = readHistoryState();
+        if (!saved.available) throw new Error("saved drive history could not be read");
+        const merged = mergeHistory(saved.reports, incoming, isDriveReport, HISTORY_LIMIT);
+        if (!updateHistory(merged.added ? merged.reports : saved.reports, merged.added > 0))
+          throw new Error("browser storage is unavailable");
         statusEl.textContent = mergeHistoryText(merged);
-        renderList();
       } catch (error) {
         statusEl.textContent = `Import failed: ${error.message}.`;
       }
     },
   });
-  const citySelect = h("select", {
-    "aria-label": "Filter by city",
-    onchange: () => {
-      state.city = citySelect.value;
-      renderList();
-    },
-  });
-  fillOptions(citySelect, "map", "All cities");
-  const driverSelect = h("select", {
-    "aria-label": "Filter by driver",
-    onchange: () => {
-      state.driver = driverSelect.value;
-      renderList();
-    },
-  });
-  fillOptions(driverSelect, "driver", "All drivers");
 
   // (every filter off at once; the sort order stays)
-  const clearFiltersBtn = h(
-    "button",
-    {
-      type: "button",
-      class: "button history-clear-filters",
-      onclick: () => {
-        for (const key of HISTORY_FILTER_KEYS) state[key] = "";
-        searchInput.value = "";
-        for (const select of [typeSelect, citySelect, driverSelect, verdictSelect, whenSelect, practiceSelect])
-          select.value = "";
-        renderList();
-        searchInput.focus();
-      },
-    },
+  const clearFiltersBtn = actionButton(
     "Clear filters",
-  );
-  let clearArmed = false,
-    clearTimer = null;
-  const clearBtn = h(
-    "button",
-    {
-      type: "button",
-      class: "button history-clear",
-      disabled: !history.length,
-      onclick: () => {
-        if (!clearArmed) {
-          clearArmed = true;
-          clearBtn.textContent = "Confirm clear?";
-          clearBtn.classList.add("confirming");
-          clearTimer = setTimeout(() => {
-            clearArmed = false;
-            clearBtn.textContent = "Clear history";
-            clearBtn.classList.remove("confirming");
-          }, 4000);
-          return;
-        }
-        clearTimeout(clearTimer);
-        clearArmed = false;
-        clearBtn.textContent = "Clear history";
-        clearBtn.classList.remove("confirming");
-        if (!writeHistory([])) {
-          statusEl.textContent = "Could not clear drive history.";
-          return;
-        }
-        history = [];
-        statusEl.textContent = "Drive history cleared.";
-        renderList();
-      },
+    () => {
+      for (const key of HISTORY_FILTER_KEYS) state[key] = "";
+      searchInput.value = "";
+      for (const select of [typeSelect, citySelect, driverSelect, verdictSelect, whenSelect, practiceSelect])
+        select.value = "";
+      renderList();
+      searchInput.focus();
     },
+    "button history-clear-filters",
+  );
+  let clearSnapshot, clearTimer;
+  const armClear = (raw) => {
+    clearTimeout(clearTimer);
+    clearSnapshot = raw;
+    const armed = raw !== undefined;
+    clearBtn.textContent = armed ? "Confirm clear?" : "Clear history";
+    clearBtn.classList.toggle("confirming", armed);
+    if (armed) clearTimer = setTimeout(() => armClear(), 4000);
+  };
+  const clearBtn = actionButton(
     "Clear history",
+    () => {
+      const saved = readHistoryState();
+      const expected = clearSnapshot;
+      armClear();
+      if (saved.blocked) {
+        statusEl.textContent = "Could not read drive history to clear it.";
+        return;
+      }
+      // Include unreadable entries in the confirmation, even when only part of the list is shown.
+      if (
+        expected !== undefined
+          ? saved.raw !== expected
+          : saved.available !== available || JSON.stringify(saved.reports) !== JSON.stringify(history)
+      ) {
+        available = saved.available;
+        showReports(saved.reports);
+        statusEl.textContent = available
+          ? "Drive history changed. Review the updated list before clearing."
+          : "Drive history changed. Export any readable drives before clearing history.";
+        return;
+      }
+      if (expected === undefined) return armClear(saved.raw);
+      if (!updateHistory([], true)) {
+        statusEl.textContent = "Could not clear drive history.";
+        return;
+      }
+      statusEl.textContent = "Drive history cleared.";
+    },
+    "button history-clear",
   );
 
   // (search and sort stay out; the filters, files and clearing wait behind one button)
@@ -332,6 +307,27 @@ export function showDriveHistory(report, verdictOf) {
     "Filters and files",
   );
   const toolbar = h("div", { class: "history-filters" }, searchInput, sortSelect, moreButton, more);
+  const restoreDrive = (drive) => {
+    const saved = readHistoryState();
+    if (!saved.available) {
+      statusEl.textContent = "Could not read drive history to restore the drive.";
+      return;
+    }
+    const { reports, duplicates, unreadable } = mergeHistory(saved.reports, [drive], isDriveReport, HISTORY_LIMIT);
+    // Older saved drives can be undated. Keep them after dated reports, if there is room.
+    const duplicate = duplicates || (unreadable && reports.some((r) => JSON.stringify(r) === JSON.stringify(drive)));
+    if (unreadable && !duplicate && reports.length < HISTORY_LIMIT) reports.push(drive);
+    const restored = reports.includes(drive);
+    if (!updateHistory(restored ? reports : saved.reports, restored)) {
+      statusEl.textContent = "Could not restore the drive.";
+      return;
+    }
+    statusEl.textContent = restored
+      ? `Restored "${drive.title}".`
+      : duplicate
+        ? "That drive is already saved."
+        : `Could not restore "${drive.title}". The newest ${HISTORY_LIMIT} drives fill the history.`;
+  };
   const renderList = () => {
     const filtered = shownHistory();
     const bests = personalBests(history);
@@ -373,8 +369,8 @@ export function showDriveHistory(report, verdictOf) {
         clean > 1 ? figure("Clean in a row", String(clean), { class: "history-run" }) : null,
       ),
     );
-    clearBtn.disabled = !history.length;
-    toolbar.hidden = !history.length;
+    clearBtn.disabled = available && !history.length;
+    toolbar.hidden = available && !history.length;
     capacity.textContent = capacityText(history.length, HISTORY_LIMIT);
     const inUse = activeHistoryFilters(state);
     clearFiltersBtn.disabled = !inUse;
@@ -465,57 +461,35 @@ export function showDriveHistory(report, verdictOf) {
               "Drive again",
             )
           : null,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "icon-button history-delete",
-            "aria-label": `Delete ${r.title}`,
-            title: "Delete drive",
-            onclick: () => {
-              const latest = readHistory();
-              const record = JSON.stringify(r);
-              const index = latest.findIndex((drive) => JSON.stringify(drive) === record);
-              if (index !== -1) {
-                latest.splice(index, 1);
-                if (!writeHistory(latest)) {
-                  statusEl.textContent = "Could not save the updated history.";
-                  return;
-                }
-              }
-              history = latest;
-              undo = index === -1 ? null : { record: r, index };
-              statusEl.replaceChildren(
-                index === -1 ? "That drive is already gone." : `Deleted "${r.title}". `,
-                undo
-                  ? h(
-                      "button",
-                      {
-                        type: "button",
-                        class: "text-button history-undo",
-                        onclick: () => {
-                          if (!undo) return;
-                          // (back where it was, in the newest-first list of at most twenty)
-                          const restored = readHistory();
-                          restored.splice(Math.min(undo.index, restored.length), 0, undo.record);
-                          if (!writeHistory(restored)) {
-                            statusEl.textContent = "Could not restore the drive.";
-                            return;
-                          }
-                          history = readHistory();
-                          statusEl.textContent = `Restored "${undo.record.title}".`;
-                          undo = null;
-                          renderList();
-                        },
-                      },
-                      "Undo",
-                    )
-                  : null,
-              );
-              renderList();
-            },
-          },
+        actionButton(
           driveIcon("close"),
+          () => {
+            const { reports: latest, available } = readHistoryState();
+            if (!available) {
+              statusEl.textContent = "Could not read drive history to delete the drive.";
+              return;
+            }
+            const record = JSON.stringify(r);
+            const index = latest.findIndex((drive) => JSON.stringify(drive) === record);
+            if (index !== -1) latest.splice(index, 1);
+            if (!updateHistory(latest, index !== -1)) {
+              statusEl.textContent = "Could not save the updated history.";
+              return;
+            }
+            if (index === -1) {
+              statusEl.textContent = "That drive is already gone.";
+              return;
+            }
+            statusEl.replaceChildren(
+              `Deleted "${r.title}". `,
+              h(
+                "button",
+                { type: "button", class: "text-button history-undo", onclick: () => restoreDrive(r) },
+                "Undo",
+              ),
+            );
+          },
+          { class: "icon-button history-delete", "aria-label": `Delete ${r.title}`, title: "Delete drive" },
         ),
       );
     };
@@ -535,16 +509,10 @@ export function showDriveHistory(report, verdictOf) {
       "div",
       { class: "dialog-header report-bar" },
       h("h2", {}, "Your drives"),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "icon-button report-close",
-          "aria-label": "Close history",
-          onclick: () => report.dialog.close(),
-        },
-        driveIcon("close"),
-      ),
+      actionButton(driveIcon("close"), () => report.dialog.close(), {
+        class: "icon-button report-close",
+        "aria-label": "Close history",
+      }),
     ),
     trendEl,
     toolbar,
@@ -560,8 +528,6 @@ export function showDriveHistory(report, verdictOf) {
   );
   for (const [select, key] of [
     [typeSelect, "type"],
-    [citySelect, "city"],
-    [driverSelect, "driver"],
     [verdictSelect, "verdict"],
     [whenSelect, "when"],
     [practiceSelect, "practice"],
@@ -570,5 +536,7 @@ export function showDriveHistory(report, verdictOf) {
     if ([...select.options].some((option) => option.value === state[key])) select.value = state[key];
     else state[key] = key === "sort" ? "newest" : "";
   }
-  renderList();
+  if (!available)
+    statusEl.textContent = "Some drives could not be read. Export any readable drives before clearing history.";
+  showReports(history);
 }

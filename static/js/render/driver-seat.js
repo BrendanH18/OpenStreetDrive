@@ -1,8 +1,7 @@
 // The inside of the driven car as its driver sees it: the dashboard and doors, the windshield pillars, a
 // steering wheel that turns with the front wheels, lit instruments and two mirrors that show the road
-// behind (rear-mirrors.js). Render-only, and drawn only from the driver's seat. Until the camera first sits
-// there none of it exists; while it does, the plain cabin other views see through the glass (car-body.js)
-// steps aside, with the driver and the windows.
+// behind (rear-mirrors.js). The cabin builds in the background or as the camera moves to the seat.
+// Only the seated view shows it, hiding the exterior model's plain cabin, driver and windows.
 //
 // Everything is placed from the driver's eye, so the instruments and the road keep the same places in the
 // picture in a coupe and in a pickup, and is fitted to the car's own windshield, sills and roof. In the
@@ -72,7 +71,6 @@ function sheet(rows, shades, out) {
     g.setIndex(index);
     g.computeVertexNormals();
   }
-  g.userData.shaded = true;
   return g;
 }
 
@@ -92,8 +90,7 @@ function block(sx, sy, sz, [x, y, z], { turn = 0, tilt = 0, round = 0.3 } = {}) 
     .rotateY(-Math.PI / 2)
     .rotateZ(tilt)
     .rotateY(turn)
-    .translate(x, y, z)
-    .toNonIndexed();
+    .translate(x, y, z);
 }
 
 function roundedRect(w, h, r) {
@@ -369,8 +366,6 @@ const INK = Object.freeze({
   glass: "#0b0e13",
   good: "#57d27f",
   warn: "#f2b84b",
-  bad: "#ff6b6b",
-  ring: "#d8352a",
 });
 const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 

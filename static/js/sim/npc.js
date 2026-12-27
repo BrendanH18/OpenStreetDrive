@@ -1,6 +1,7 @@
 import { crossingGap, laneChangeBodyGap, laneChangeGap, pathLine, pickSpawnLane } from "./traffic-geometry.js";
 import { inspectTraffic } from "./traffic-inspection.js";
-import { reserveSlot } from "./parking.js";
+import { releaseSlot, reserveSlot } from "./parking.js";
+import { rightKerbBays } from "./placement.js";
 // Traffic: NPC cars that follow lanes, pick turns at junctions, keep gaps with the Intelligent
 // Driver Model, and obey lights and stop signs. They also react to the ego car. Now and then a car
 // parked up ahead of the ego signals, waits for a gap, and pulls out into the lane. Nobody enters a
@@ -12,19 +13,19 @@ import { reserveSlot } from "./parking.js";
 import { TrafficVehicle } from "./traffic-vehicle.js";
 import { CAR, BIKE, comfort } from "./vehicle.js";
 import { lookahead, purePursuit, speedControl } from "./controller.js";
-import { cumulative, pointAt, headingAt, projectPoint, joinLanes } from "../map/mapdata.js";
+import { cumulative, pointAt, headingAt, projectPoint, joinLanes, JUNCTION_LINK_M as LINK_M } from "../map/mapdata.js";
 import { lengthOver, polylineIndex } from "../map/polyline-index.js";
 import { CLOSE_M, LOOK_M, WIDEST_M, closeBeside, parkedBeside } from "./parked-beside.js";
-import { advanceHolds, approachPhase, movementSignal, StopMemory } from "./signals.js";
+import { advanceHolds, approachPhase, movementSignal, STOP_ZONE_M, StopMemory } from "./signals.js";
 import { rng } from "../common.js";
 import { wrap } from "./world.js";
-import { obbOverlap } from "./collision.js";
+import { obbOverlap, pointBoxDist } from "./collision.js";
 import { ringBusy } from "./roundabout.js";
 import { crossersOf, crosswalkConflict, kerbConflict } from "./pedestrians.js";
 import { current as weather } from "./weather.js";
 import { approachTo, outranks } from "./priority.js";
 import { ZONE_LIMIT_MPS, zoneAt } from "./speed-zones.js";
-import { boxHold } from "./junction-box.js";
+import { boxHold, boxStart } from "./junction-box.js";
 import { wayOf } from "./path-way.js";
 import {
   anyHook,
@@ -149,6 +150,7 @@ class DriverStep {
     this.around = 0;
     this.beside = null;
     this.gap = Infinity;
+    this.vehicleGap = Infinity;
     this.leadV = 0;
     this.leader = null;
     // controlAhead and stopLines
@@ -200,7 +202,6 @@ export const BIKES = 12;
 const BIKE_COLORS = [0x2b6cb0, 0xc53030, 0x2f855a, 0xd69e2e, 0x553c9a, 0x1a202c, 0xdd6b20];
 // Mirrors SHARP_TURN in jev/routing.py: a turn of exactly this much is still allowed.
 const SHARP_TURN = (130 * Math.PI) / 180;
-const LINK_M = 20; // a street this short going straight on is a link inside a junction
 // A driver starts a lane change no later than LC_END_M before its street ends, nor within LC_END_M
 // before a control line (maybeChangeLane), so a turn from the wrong lane needs this much stretch
 // before that, per lane to cross, to find a gap in (NpcPath.reachesTurnLane).
@@ -244,6 +245,8 @@ const STRIP_HOLD_M = 6;
 const SHUFFLE_GAP_M = 6;
 const SHUFFLE_MPS = 0.3;
 const SHUFFLE_TURN = 0.5;
+const SHUFFLE_TOLERANCE_M = 0.05;
+const riderLeftOfLine = (n, line) => n.side < line - ROUNDING_M;
 const MERGE_GAP_M = 4;
 const MERGE_GAP_S = 2.5;
 // Turning right, from 50 m before the junction, a driver waits short of the corner for a cyclist on
@@ -322,6 +325,8 @@ const apart = (o, x, y, far) => Math.abs(o.x - x) > far || Math.abs(o.y - y) > f
 
 // (a long one is looked for all along its body)
 const isLong = (o) => !!featureObstacle(o)?.long;
+const ordinaryCar = (n) => (n.kind ?? n.spec.kind) === CAR.kind && !featureObstacle(n)?.noParking?.(n);
+const extraTrafficFor = (world) => TRAFFIC_ACTORS.flatMap((actors) => actors(world) ?? []);
 
 // Where a cyclist is about to ride: its own body, and the points every half metre along the next 8 m of
 // its path, where it is `from` metres right of its path now and heads for `side` metres right of it over
@@ -366,10 +371,10 @@ function rideAhead(n, front, from, side) {
   return ride;
 }
 
-// Driver `n` has `o` in its way, `gap` metres ahead: that is what it follows (`t`: NpcFleet.stepVehicle).
-function followBody(n, t, o, gap) {
+// An oncoming leader has negative speed along the driver's heading, so both speeds close the gap.
+function followBody(n, t, o, gap, alignment = Math.cos(o.psi - n.psi)) {
   t.gap = gap;
-  t.leadV = Math.max(0, o.v * Math.cos(o.psi - n.psi));
+  t.leadV = o.v * alignment;
   t.leader = o;
 }
 
@@ -406,17 +411,35 @@ function bodyOnPath(ride, o) {
 // with the same steering and vehicle model it drives with, rather than laying it on the lane's
 // tangent. Look far enough to brake, including actuator response, even on a slippery road.
 export const bodySweepLook = (n, least) => Math.max(least, n.v * 0.8 + (n.v * n.v) / (2 * comfort().decel));
-export function sweptBodyGap(n, obstacle, offset, least, margin = 0.1) {
-  const look = bodySweepLook(n, least);
-  if (lengthOver(obstacle.x - n.x, obstacle.y - n.y, n.spec.length + look + 6) >= 0) return null;
+function sweepObstacle(n, obstacle, reach) {
+  if (lengthOver(obstacle.x - n.x, obstacle.y - n.y, reach) >= 0) return null;
   const body = obstacle.obb();
-  if (obbOverlap(n.obb(), body, 0.05)) return null;
+  return obbOverlap(n.obb(), body, 0.05) ? null : body;
+}
+
+// One obstacle or a group. All share the same predicted trajectory, so test their
+// boxes together and return the first gap without driving the model once per box.
+export function sweptBodyGap(n, obstacle, offset, least, margin = 0.1) {
+  const look = bodySweepLook(n, least),
+    reach = n.spec.length + look + 6;
+  let bodies;
+  if (Array.isArray(obstacle)) {
+    bodies = obstacle.map((o) => sweepObstacle(n, o, reach)).filter(Boolean);
+    if (!bodies.length) return null;
+  } else {
+    const body = sweepObstacle(n, obstacle, reach);
+    if (!body) return null;
+    bodies = [body];
+  }
   const index = polylineIndex(n.path.pts, n.path.cum);
   const car = n.clone(),
     speed = Math.max(1, n.v),
     dt = Math.min(0.1, 0.5 / speed);
   for (let d = 0; d <= look; d += speed * dt) {
-    if (d > 0 && obbOverlap(car.obb(), body, margin)) return Math.max(0, d - speed * dt);
+    if (d > 0) {
+      const box = car.obb();
+      for (const body of bodies) if (obbOverlap(box, body, margin)) return Math.max(0, d - speed * dt);
+    }
     index.find(car.x, car.y, 0, index.segments, index.own);
     // Hold the observation speed: braking must not shorten the path we check for a reason to brake.
     car.v = speed;
@@ -444,6 +467,7 @@ export class NpcPath {
   s;
   closures;
   busLanePolicy;
+  blockedTurn = false;
 
   // A path is a chain of lane polylines; we keep the current lane and the next one joined.
   // (`classes`: preferred street classes, when available)
@@ -481,16 +505,12 @@ export class NpcPath {
     const i = this.edges.indexOf(this.currentEdge());
     const cur = this.edges[i];
     if (!cur || !this.map.lane(cur.id, laneIdx)) return;
-    let prev = { id: cur.id, lane: laneIdx };
-    const planned = this.edges
-      .slice(i + 1)
-      .map((e) => (prev = { id: e.id, lane: this.laneInto(prev.id, prev.lane, e.id) }));
-    this.start(
-      cur.id,
-      laneIdx,
-      s,
-      planned.map((e) => [e.id, e.lane]),
-    );
+    let prev = [cur.id, laneIdx];
+    const planned = this.edges.slice(i + 1).map(({ id }) => {
+      prev = [id, this.laneInto(prev[0], prev[1], id)];
+      return prev;
+    });
+    this.start(cur.id, laneIdx, s, planned);
   }
   // The lane taken onto edge `next` from lane `lane` of edge `from`: turns into the nearest lane (left
   // turns into the leftmost, right into the rightmost), going straight keeps the same lane, and a
@@ -527,21 +547,38 @@ export class NpcPath {
       limit: edge.limit,
     });
   }
-  extend() {
+  // Look beyond the plan without choosing a turn for the driver or consuming the fleet's next draw.
+  // append replaces pts and cum, but pushes onto the existing list of edges.
+  previewTo(s) {
+    if (this.length >= s || !this.random) return this;
+    const preview = Object.assign(Object.create(NpcPath.prototype), this);
+    preview.edges = this.edges.slice();
+    preview.random = this.random.clone?.() ?? (() => 0);
+    preview.extend(s - this.s);
+    return preview;
+  }
+  extend(ahead = LOOK_M * 2.5) {
+    this.blockedTurn = false;
     if (!this.edges.length) return false;
     // bounded: joining a very short lane after a rounded corner can add almost no length
-    for (let guard = 0; guard < 24 && this.length - this.s < LOOK_M * 2.5; guard++) {
-      const last = this.edges[this.edges.length - 1];
-      const succ = this.map
-        .successors(last.id)
+    for (let guard = 0; guard < 24 && this.length - this.s < ahead; guard++) {
+      const last = this.edges[this.edges.length - 1],
+        exits = this.map.successors(last.id);
+      if (!exits.length) return false;
+      const succ = exits
         .filter((id) => !TRAFFIC_TURN_BLOCKED.some((blocked) => blocked(this.constraintsWorld, last.id, id, this.bike)))
         // (never into a block closed for an event: sim/road-closures.js)
         .filter((id) => !this.closures?.closed.has(id));
-      if (!succ.length) return false;
       // no U-turns, nor turns so sharp they double back (the tip of a traffic island)
       const noU = succ.filter((e) => Math.abs(this.map.turnAngle(last.id, e)) <= SHARP_TURN);
       let pool = noU.length ? noU : succ;
       for (const filter of TRAFFIC_SUCCESSOR_POOL) pool = filter(this, pool);
+      // No turn across a lane it cannot reach. Wait short of the junction until a way opens.
+      pool = pool.filter((id) => this.reachesTurnLane(last, id));
+      if (!pool.length) {
+        this.blockedTurn = true;
+        return false;
+      }
       if (this.classes) {
         const kept = pool.filter((id) => this.classes.has(this.map.edges.get(id).cls));
         if (kept.length) pool = kept;
@@ -551,10 +588,6 @@ export class NpcPath {
         const routes = pool.filter((id) => this.map.edges.get(id).bike);
         if (routes.length && this.random() < 0.85) pool = routes;
       }
-      // no turn from a lane it has no room to leave for the turn's lane: it would turn across the next
-      // lane, into whoever is in it (Bloor Street West after two short blocks)
-      const reached = pool.filter((id) => this.reachesTurnLane(last, id));
-      if (reached.length) pool = reached;
       const next = pool[Math.floor(this.random() * pool.length)];
       this.append(next, this.laneInto(last.id, last.lane, next));
     }
@@ -711,13 +744,10 @@ class PathAhead {
     if (this.meets(o.x, o.y, reach)) {
       // rear axle to rear axle, less our axle-to-front-bumper and its near end: its rear overhang, or,
       // facing us (coming the other way in our lane, say), its axle-to-front-bumper
-      const near = Math.cos(o.psi - n.psi) < 0 ? os.length - os.rearOverhang : os.rearOverhang;
+      const alignment = Math.cos(o.psi - n.psi);
+      const near = alignment < 0 ? os.length - os.rearOverhang : os.rearOverhang;
       const g = index.s - t.path.s - (spec.length - spec.rearOverhang) - near;
-      if (g < this.gap) {
-        this.gap = g;
-        this.leadV = o.v;
-        this.leader = o;
-      }
+      if (g < this.gap) followBody(n, this, o, g, alignment);
     }
     // a long vehicle (a bus, say) is in the way wherever along its body it crosses the path: its middle
     // and front are looked for too
@@ -725,11 +755,7 @@ class PathAhead {
       for (const d of [os.length / 2 - os.rearOverhang, os.length - os.rearOverhang - 1]) {
         if (!this.meets(o.x + Math.cos(o.psi) * d, o.y + Math.sin(o.psi) * d, reach)) continue;
         const g = index.s - t.path.s - (spec.length - spec.rearOverhang) - os.width / 2;
-        if (g < this.gap) {
-          this.gap = g;
-          this.leadV = o.v * Math.cos(o.psi - n.psi);
-          this.leader = o;
-        }
+        if (g < this.gap) followBody(n, this, o, g);
       }
   }
 }
@@ -774,19 +800,36 @@ export function curveSpeed(path, s) {
   return best;
 }
 
-// Where driver `n` is on its path now, the nearest point of all of it (PolylineIndex.spot); and `path.s` put there.
-// (The answer is kept with the path's index: a driver standing still is where it was.)
-function locate(n, path) {
+// A detour can put the driver nearer the return leg of a future U-turn. Search the segments
+// around the last station first. path.s survives both a fresh index after extend and a rewind.
+const RECOVER_M = 6;
+export function locate(n, path) {
   const index = polylineIndex(path.pts, path.cum),
     { x, y } = n;
   let { stood } = index;
-  if (!stood || stood.x !== x || stood.y !== y) {
-    index.find(x, y, 0, index.segments, index.own);
+  if (!stood || stood.x !== x || stood.y !== y || stood.found.s !== path.s) {
+    const first = index.segmentNear(path.s - RECOVER_M, index.own),
+      last = index.segmentAt(path.s + RECOVER_M, first) + 1;
+    index.find(x, y, first, last, index.own);
+    // A long segment can reach far beyond the search window. Reacquire on the whole path
+    // if the driver has moved well along it or away from it.
+    if (Math.abs(index.s - path.s) > RECOVER_M || lengthOver(index.ex, index.ey, RECOVER_M) > 0)
+      index.find(x, y, 0, index.segments, index.at);
     index.own = index.at;
     stood = index.stood = { x, y, found: index.spot() };
   }
   path.s = stood.found.s;
   return stood.found;
+}
+
+// The sampled position is the rear axle. Keep a valid draw, but if the nose would already
+// cross the line or enter the junction, start at the usual standstill gap instead.
+function spawnStation(map, lane, spec, sampled) {
+  const edge = lane.edgeRef;
+  if (!edge.control) return sampled;
+  const line = pathLine({ sStart: 0, sEnd: lane.length }, edge.length, edge.control.s_line);
+  const last = Math.min(line, boxStart(map, lane.edge, lane.length)) - (spec.length - spec.rearOverhang);
+  return sampled <= last ? sampled : last - IDM.s0;
 }
 
 export class NpcFleet {
@@ -830,7 +873,9 @@ export class NpcFleet {
       attempts = 0;
     while (made < count && attempts++ < count * 20) {
       const lane = pickSpawnLane(lanes, totalLen, this.random);
-      const s = 5 + this.random() * (lane.length - 10);
+      const sampled = 5 + this.random() * (lane.length - 10);
+      const s = spawnStation(this.map, lane, BIKE, sampled);
+      if (s < 5) continue;
       const p = pointAt(lane.pts, lane.cum, s);
       if (Math.hypot(p[0] - this.world.ego.x, p[1] - this.world.ego.y) < 30) continue;
       if (this.vehicles.some((v) => Math.hypot(v.x - p[0], v.y - p[1]) < 10)) continue;
@@ -840,7 +885,9 @@ export class NpcFleet {
       v.color = BIKE_COLORS[made % BIKE_COLORS.length];
       v.path = new NpcPath(this.map, this.random, { bike: true });
       applyTrafficPathPolicy(this.world, v.path);
-      v.path.start(lane.edge, lane.idx, s);
+      // Plan from the original draw so moving back cannot shorten the path and skip a random turn.
+      v.path.start(lane.edge, lane.idx, sampled);
+      v.path.s = s;
       v.v0 = 4.2 + this.random() * 2.3;
       v.driver = driverProfile(this.drivers, true);
       v.stopMem = new StopMemory();
@@ -857,19 +904,31 @@ export class NpcFleet {
     if (!lanes.length) return;
     const totalLen = lanes.reduce((a, l) => a + l.length, 0);
     let attempts = 0;
+    let random = this.random;
     while (this.vehicles.length < count && attempts++ < count * 20) {
-      const lane = pickSpawnLane(lanes, totalLen, this.random);
-      const s = 5 + this.random() * (lane.length - 10);
+      const lane = pickSpawnLane(lanes, totalLen, random);
+      const sampled = 5 + random() * (lane.length - 10);
+      const s = spawnStation(this.map, lane, CAR, sampled);
+      if (s < 5) continue;
       const p = pointAt(lane.pts, lane.cum, s);
       if (Math.hypot(p[0] - this.world.ego.x, p[1] - this.world.ego.y) < 30) continue;
       if (this.vehicles.some((v) => Math.hypot(v.x - p[0], v.y - p[1]) < 14)) continue;
       const v = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
       v.id = `car_${this.vehicles.length + 1}`;
       v.color = PALETTE[this.vehicles.length % PALETTE.length];
-      v.path = new NpcPath(this.map, this.random, { world: this.world });
+      v.path = new NpcPath(this.map, random, { world: this.world });
       applyTrafficPathPolicy(this.world, v.path);
-      v.path.start(lane.edge, lane.idx, s);
-      v.v0 = lane.edgeRef.limit * (0.85 + this.random() * 0.2);
+      v.path.start(lane.edge, lane.idx, sampled);
+      const speedDraw = random();
+      // Use the blocked car's speed draw to seed its retries, leaving the next car's draws alone.
+      if (v.path.blockedTurn) {
+        random = rng(speedDraw * 2 ** 32);
+        continue;
+      }
+      v.path.s = s;
+      v.v0 = lane.edgeRef.limit * (0.85 + speedDraw * 0.2);
+      random = this.random;
+      v.path.random = this.random;
       v.driver = driverProfile(this.drivers);
       v.stopMem = new StopMemory();
       v.frozen = 0;
@@ -908,7 +967,7 @@ export class NpcFleet {
     this.manageTraffic(dt);
     const drivers = [...this.vehicles],
       all = [world.ego, ...drivers];
-    const extraTraffic = TRAFFIC_ACTORS.flatMap((actors) => actors(world) ?? []);
+    const extraTraffic = extraTrafficFor(world);
     // (what stands at the kerb that drivers ease past: buses at their stops, say)
     const standing = TRAFFIC_STANDING.flatMap((list) => list(world, this) ?? []);
     // (nobody steps onto a crosswalk, or off one, while the drivers move: sim/pedestrians.js Crowd.step)
@@ -929,6 +988,8 @@ export class NpcFleet {
   // of each one's registered feature (or null), `extraTraffic` the actors outside the fleet, `standing` what
   // stands at the kerb. `kind`: this driver's own obstacle record.
   stepVehicle(n, dt, scene, kind = featureObstacle(n)) {
+    // A shuffle lasts one step. Even a rider held in place can have moved on the last step.
+    if (n.kind === "bike") n.shuffleMps = undefined;
     // (with road closures on, say, every driver's way keeps out of a closed block)
     for (let i = 0; i < TRAFFIC_START.length; i++) TRAFFIC_START[i](this.world, n);
     if (this.heldInPlace(n, dt, scene)) return;
@@ -958,7 +1019,7 @@ export class NpcFleet {
     if (anyHook(TRAFFIC_SPECIAL, world, this, n, dt, all, extraTraffic)) return true;
     if (n.pull && n.pull.wait > 0) {
       n.signal = n.pull.lat > 0 ? "left" : "right";
-      if (this.pullClear(n)) n.pull.wait -= dt;
+      if (this.pullClear(n, extraTraffic)) n.pull.wait -= dt;
       n.v = 0;
       return true;
     }
@@ -966,7 +1027,7 @@ export class NpcFleet {
     // until the car is actually moving, and go back to waiting if someone is coming now.
     if (n.pull && !n.pull.moving) {
       if (n.v > 0.3) n.pull.moving = true;
-      else if (!this.pullClear(n)) {
+      else if (!this.pullClear(n, extraTraffic)) {
         n.pull.t = 0;
         n.pull.wait = 0.5;
         n.v = 0;
@@ -1007,7 +1068,7 @@ export class NpcFleet {
       n.lcCooldown = 6;
     }
     let proj = locate(n, path);
-    if (proj.beyond(6)) {
+    if (proj.beyond(RECOVER_M)) {
       this.recoverPath(n);
       proj = locate(n, path);
     }
@@ -1049,19 +1110,18 @@ export class NpcFleet {
       n.lcCooldown = Math.max(0, (n.lcCooldown || 0) - dt);
       // (a registered feature's vehicle can change lanes its own way: a bus moves across to the curb lane
       // for its next stop, and otherwise only for a turn; a streetcar, on its track, never does)
-      if (anyHook(TRAFFIC_LANE_CHANGE, world, this, n, edge, front)) {
-        /* its own way */
-      } else if (laneControl) {
-        /* keeping its lane through the temporary restriction */
-      } else if (!giveWay) this.maybeChangeLane(n, edge, front);
-      else if (giveWay.yielding && n.kind !== "bike") this.maybeChangeLane(n, edge, front, true);
+      if (!anyHook(TRAFFIC_LANE_CHANGE, world, this, n, edge, front) && !laneControl) {
+        if (!giveWay) this.maybeChangeLane(n, edge, front);
+        else if (giveWay.yielding && n.kind !== "bike") this.maybeChangeLane(n, edge, front, true);
+      }
     }
     let featureStop = Infinity;
+    if (path.blockedTurn) featureStop = path.length - front - this.map.crossingHalfWidth(path.edges.at(-1).id);
     for (let i = 0; i < TRAFFIC_STOP.length; i++)
       featureStop = Math.min(featureStop, TRAFFIC_STOP[i](world, this, n, front, dt, proj) ?? Infinity);
     // a cyclist rides the right-hand side of the lane, clear of the car doors, or the empty parking
     // lane beside it: `keepRight` is where it is heading, `n.side` where it is now
-    const keepRight = n.kind === "bike" ? this.curbside(n, edge, front, dt) : 0;
+    const keepRight = n.kind === "bike" ? this.curbside(n, edge, front, dt, proj) : 0;
     // pulling over to give way
     let pullShift = 0;
     for (let i = 0; i < TRAFFIC_PULL_OVER.length; i++)
@@ -1141,14 +1201,8 @@ export class NpcFleet {
     }
     const driverOverride = firstHookResult(TRAFFIC_DRIVER, world, n);
     if (driverOverride?.offset) offset += driverOverride.offset;
-    let parkingPlan = null;
-    for (let i = 0; i < TRAFFIC_PARKING_PLAN.length; i++) {
-      parkingPlan = TRAFFIC_PARKING_PLAN[i](n, (n.driver || IDM).s0);
-      if (parkingPlan) {
-        offset += parkingPlan.shift;
-        break;
-      }
-    }
+    const parkingPlan = firstHookResult(TRAFFIC_PARKING_PLAN, n, (n.driver || IDM).s0);
+    if (parkingPlan) offset += parkingPlan.shift;
     // the line a registered feature has it keep to in its lane, over toward the middle between snowbanks
     // that push the parked cars out from the kerb, say: where it stops (`hold`), the move along its way
     // (`lineAt`) and the line it keeps to (`kept`) for what is in its way, and what it has moved so far
@@ -1361,7 +1415,11 @@ export class NpcFleet {
     const leadPolicy = firstHookResult(TRAFFIC_LEAD_POLICY, n, leader, edge.limit, (n.driver || IDM).s0);
     if (leadPolicy?.extraGap !== undefined) gap = Math.max(0.05, gap - leadPolicy.extraGap);
     if (driverOverride?.leadSpeed) leadV = driverOverride.leadSpeed(leader, leadV);
-    n.lead = gap < Infinity ? { gap, v: leadV, ...leadPolicy?.fields } : null;
+    // Back off only for the same physical leader, at its actual gap before any virtual hold.
+    const id = leader?.id ?? null;
+    if (n.standoff && n.lead?.id !== id) n.standoff = 0;
+    t.vehicleGap = leader === t.leader ? t.gap : Infinity;
+    n.lead = gap < Infinity ? { id, gap, v: leadV, ...leadPolicy?.fields } : null;
     t.gap = gap;
     t.leadV = leadV;
     t.leader = leader;
@@ -1377,7 +1435,8 @@ export class NpcFleet {
       controlCap = Infinity;
     const approachSpeed = featureTrafficSpeed(world, n, front, APPROACH_TRAFFIC_SPEED);
     let signalCap = featureTrafficSpeed(world, n, front, CLEARING_TRAFFIC_SPEED);
-    let heldAtControl = false;
+    let heldAtControl = false,
+      approach = null;
     for (let i = 0; i < TRAFFIC_CONTROL_START.length; i++) TRAFFIC_CONTROL_START[i](world, n);
     const way = wayOf(path),
       controls = way.controls();
@@ -1390,6 +1449,9 @@ export class NpcFleet {
       const bumperToLine = lineS - front;
       if (bumperToLine < -1) continue;
       if (bumperToLine > 70) break;
+      approach = ctl.id;
+      // A short loop can put the same control back in view as soon as its line is behind us.
+      if (bumperToLine >= STOP_ZONE_M && n.stopMem.state !== "approaching") n.stopMem.reset();
       const direction = ctl.type === "signal" ? firstHookResult(TRAFFIC_CONTROL, world, n, e.id) : null;
       if (direction) {
         heldAtControl = direction === "stop";
@@ -1440,6 +1502,7 @@ export class NpcFleet {
       }
       break;
     }
+    if (n.stopMem.controlId !== null && n.stopMem.controlId !== approach) n.stopMem.reset();
     t.stopAt = stopAt;
     t.controlCap = controlCap;
     t.signalCap = signalCap;
@@ -1531,12 +1594,12 @@ export class NpcFleet {
       gap = Math.min(gap, Math.max(0.05, toNode - 5));
       leadV = 0;
     }
-    // turning right: wait short of the corner for a cyclist coming up on the right, unless the car
-    // can no longer stop before it
-    if (n.kind !== "bike" && turn === "right" && toNode < HOOK_LOOK_M) {
+    // Yield to a cyclist on the right when crossing its line or turning left into the same lane.
+    if (n.kind !== "bike" && (turn === "right" || turn === "left") && toNode < HOOK_LOOK_M) {
       const half = this.map.crossingHalfWidth(cur.id),
-        hold = toNode - half - 1;
-      if (hold > (n.v * n.v) / (2 * comfort().decel) - 0.5 && this.cyclistOnRight(n, cur.to, toNode, half)) {
+        hold = toNode - half - 1,
+        leftExit = turn === "left" ? edges[ji + 1] : null;
+      if (hold > (n.v * n.v) / (2 * comfort().decel) - 0.5 && this.cyclistOnRight(n, cur.to, toNode, half, leftExit)) {
         gap = Math.min(gap, Math.max(0.05, hold));
         leadV = 0;
       }
@@ -1594,7 +1657,7 @@ export class NpcFleet {
       leader &&
       !leader.parked &&
       n.v < 0.2 &&
-      gap < 5 &&
+      t.vehicleGap < 5 &&
       Math.abs(leader.v) < 0.3 &&
       Math.abs(wrap(leader.psi - n.psi)) > 2.2
     ) {
@@ -1611,6 +1674,7 @@ export class NpcFleet {
       n.waiting > 15 &&
       stopAt !== null &&
       stopAt < 1 &&
+      n.stripHold == null &&
       leadV === 0 &&
       !heldAtControl &&
       !this.blockedByVehicle(n) &&
@@ -1780,7 +1844,7 @@ export class NpcFleet {
     // shuffles the bicycle across rather than rolling forward into it
     if (n.kind === "bike" && n.v < 0.3 && gap < SHUFFLE_GAP_M) {
       const turn = wrap(path.headingAt(path.s) - n.psi);
-      if (Math.abs(offset - proj.lateral) > 0.05 || Math.abs(turn) > 0.02)
+      if (Math.abs(offset - proj.lateral) > SHUFFLE_TOLERANCE_M || Math.abs(turn) > 0.02)
         this.shuffle(n, offset - proj.lateral, turn, dt);
     }
     const steer = purePursuit(n, path, path.s, offset);
@@ -1791,19 +1855,24 @@ export class NpcFleet {
     if (n.v < 0) n.v = 0;
   }
 
-  // How far left of its lane's path (negative) a driver eases to pass a vehicle standing at the kerb
+  // How far left of its usual line (negative) a driver eases to pass a vehicle standing at the kerb
   // just ahead or beside it (`standing`: a bus at its stop, say; see NUDGE_MPS), or around a car parked
   // inside its usual leader margin.
-  standingNudge(n, pe, standing, parkedClearance) {
+  standingNudge(n, pe, standing, parkedClearance, line = 0) {
     const e = this.map.edges.get(pe.id),
       path = n.path,
       spec = n.spec;
-    const room = e.lane_width / 2 - spec.width / 2 - 0.1,
+    const rider = n.kind === "bike",
+      room = rider ? line : e.lane_width / 2 - spec.width / 2 - 0.1,
       index = polylineIndex(path.pts, path.cum);
     let nudge = 0;
-    const reach = NUDGE_LOOK_M + 15;
+    const look = rider ? SHUFFLE_GAP_M : NUDGE_LOOK_M,
+      reach = look + 15;
     for (const o of parkedClearance ? standing.concat(this.world.parked.near(n.x, n.y, reach)) : standing) {
       if (Math.abs(o.x - n.x) > reach || Math.abs(o.y - n.y) > reach) continue;
+      if (rider && (!o.parked || o.edge !== pe.id || o.curb !== "right")) continue;
+      // A rider starts only for its own blocker. Once clear of its line the blocker stops being a leader.
+      if (rider && !riderLeftOfLine(n, line) && o.id !== n.lead?.id) continue;
       if (!o.parked && !featureObstacle(o)?.standing?.(o)) continue;
       const [cx, cy] = o.center,
         bs = o.spec;
@@ -1811,7 +1880,7 @@ export class NpcFleet {
       // (until the car's rear is past its front)
       if (
         index.s - path.s < -(bs.length / 2 + spec.rearOverhang) ||
-        index.s - path.s > NUDGE_LOOK_M + bs.length ||
+        index.s - path.s > look + bs.length ||
         index.lateral <= 0
       )
         continue;
@@ -1826,8 +1895,12 @@ export class NpcFleet {
       lateral = Math.min(lateral, index.lateral);
       index.find(o.x + ux * nose, o.y + uy * nose);
       lateral = Math.min(lateral, index.lateral);
-      const need = (spec.width + bs.width) / 2 + LEADER_MARGIN_M + 0.01 - lateral;
-      if (need > 0 && need <= room) nudge = Math.min(nudge, -need);
+      const need = (spec.width + bs.width) / 2 + LEADER_MARGIN_M + 0.01 - (lateral - line);
+      if (need > 0 && need <= room) {
+        // A stopped rider can finish its shuffle this far short of the line it steers for.
+        const shift = rider ? Math.min(room, need + SHUFFLE_TOLERANCE_M) : need;
+        nudge = Math.min(nudge, -shift);
+      }
     }
     return nudge;
   }
@@ -1906,16 +1979,7 @@ export class NpcFleet {
   // smoothly into the bay and stops; it becomes a persistent parked obstacle at its actual pose.
   maybePark() {
     for (const n of this.vehicles) {
-      if (
-        n.kind === "bike" ||
-        featureObstacle(n)?.noParking?.(n) ||
-        n.pull ||
-        isParkingTraffic(n) ||
-        n.lc ||
-        n.backoff ||
-        n.frozen > 0
-      )
-        continue;
+      if (!ordinaryCar(n) || n.pull || isParkingTraffic(n) || n.lc || n.backoff || n.frozen > 0) continue;
       const edge = n.path.currentEdge(),
         lane = this.map.lane(edge.id, edge.lane);
       const e = this.map.edges.get(edge.id);
@@ -1930,6 +1994,7 @@ export class NpcFleet {
           Math.abs(p.lateral) < 4.5 &&
           this.world
             .obstaclesNear(slot.x, slot.y, 14)
+            .concat(this.world.ego)
             .every((o) => o === n || Math.hypot(o.x - slot.x, o.y - slot.y) > 13)
         );
       });
@@ -1946,6 +2011,11 @@ export class NpcFleet {
 
   parkStep(n, dt) {
     const park = n.parking;
+    if (park.slot.reserved?.owner !== n) {
+      n.parking = null;
+      n.signal = null;
+      return;
+    }
     park.t += dt;
     const p = projectPoint(n.path.pts, n.path.cum, [n.x, n.y]);
     n.path.s = p.s;
@@ -1977,7 +2047,7 @@ export class NpcFleet {
       this.vehicles.splice(this.vehicles.indexOf(n), 1);
       this.world.parked.add(n);
     } else if (park.t > 35 || room < -2) {
-      park.slot.reserved = null;
+      releaseSlot(park.slot, n);
       n.parking = null;
       n.signal = null;
     }
@@ -2011,13 +2081,17 @@ export class NpcFleet {
     if (!lane) return null;
     const proj = projectPoint(lane.pts, lane.cum, [car.x, car.y], null);
     if (!proj || proj.s < 6 || proj.s > lane.length - 20 || Math.abs(proj.lateral) > 4.5) return null;
-    if (!world.parked.remove(car)) return null;
     const v = new TrafficVehicle(car.x, car.y, car.psi, 0);
+    v.path = new NpcPath(map, this.random, { world });
+    // The kerb may be inside the barricades. Check the starting edge before giving up the bay.
+    for (const start of TRAFFIC_START) start(world, v);
+    if (v.path.closures?.closed.has(e.id)) return null;
+    applyTrafficPathPolicy(world, v.path);
+    v.path.start(e.id, laneIdx, proj.s);
+    if (v.path.blockedTurn || !world.parked.remove(car)) return null;
     v.id = `car_p${++this.pulled}`;
     v.color = car.color;
     v.style = car.style;
-    v.path = new NpcPath(map, this.random, { world: this.world });
-    v.path.start(e.id, laneIdx, proj.s);
     v.v0 = e.limit * (0.85 + this.events() * 0.2);
     v.driver = driverProfile(this.events);
     v.stopMem = new StopMemory();
@@ -2026,7 +2100,7 @@ export class NpcFleet {
     v.parked = false;
     v.pull = { lat: proj.lateral, t: 0, T: 3.5, wait: 1.5 + this.events() * 2.5 };
     this.vehicles.push(v);
-    const cars = this.vehicles.filter((k) => k.kind !== "bike" && !isLong(k));
+    const cars = this.vehicles.filter(ordinaryCar);
     if (cars.length > this.target) {
       let far = null;
       for (const k of cars) {
@@ -2041,13 +2115,14 @@ export class NpcFleet {
 
   // Nothing in the lane coming up behind within a few seconds (less for an assertive driver), and
   // nothing stopped right in front.
-  pullClear(n) {
+  pullClear(n, extraTraffic = extraTrafficFor(this.world)) {
     // (unless a registered feature has it wait: traffic in a one-car stretch between snowbanks, say)
     for (const may of TRAFFIC_PULL_OUT) if (!may(this.world, n)) return false;
     const path = n.path;
     const gap = Math.max(n.pull?.T || 3.5, n.driver && n.driver.T < 1.05 ? 3.5 : 5) + 1.5;
-    for (let i = -1; i < this.vehicles.length; i++) {
-      const o = i < 0 ? this.world.ego : this.vehicles[i];
+    const traffic = extraTraffic.length ? this.vehicles.concat(extraTraffic) : this.vehicles;
+    for (let i = -1; i < traffic.length; i++) {
+      const o = i < 0 ? this.world.ego : traffic[i];
       if (o === n || Math.abs(o.x - n.x) > 70 || Math.abs(o.y - n.y) > 70) continue;
       const dx = n.x - o.x,
         dy = n.y - o.y,
@@ -2067,7 +2142,7 @@ export class NpcFleet {
   // Where a cyclist rides across its lane (see STRIP_MIN_M): it takes the parking lane or moves back
   // into the traffic lane, eases `n.side` toward it and returns it. `n.stripHold` is where it must
   // stop, in the parking lane, while it waits to move back.
-  curbside(n, pe, front, dt) {
+  curbside(n, pe, front, dt, proj) {
     const e = this.map.edges.get(pe.id);
     const inLane = Math.max(0, e.lane_width / 2 - 0.75),
       strip = stripOffset(e, pe.lane);
@@ -2079,17 +2154,42 @@ export class NpcFleet {
     // passed like one on this street)
     const across = end > pe.sEnd && this.isJunction(pe.to) && front < pe.sEnd - this.map.crossingHalfWidth(pe.id);
     const leave = strip === null || (end - front < STRIP_LEAVE_M + STRIP_LEAVE_S * n.v && !across);
+    // A wide parked body can still block the rider's in-lane line. From rest, shuffle only
+    // toward the lane centre and hold that line until the bicycle's rear has passed.
+    const nudge =
+      !n.strip && (riderLeftOfLine(n, inLane) || (n.v < 0.3 && n.lead?.gap < SHUFFLE_GAP_M))
+        ? this.standingNudge(n, pe, NO_MOVES, true, inLane)
+        : 0;
     if (n.strip) {
       if (leave) {
         if (this.laneClear(n, e)) n.strip = false;
-        else if (strip !== null) n.stripHold = end - STRIP_HOLD_M;
+        else if (strip === null) {
+          n.stripHold = front;
+          return n.side;
+        } else n.stripHold = end - STRIP_HOLD_M;
       }
-    } else if (!leave && (across || end - front > STRIP_ENTER_M)) n.strip = true;
-    const target = n.strip ? strip : inLane;
+    } else if (!nudge && !leave && (across || end - front > STRIP_ENTER_M)) n.strip = true;
+    const target = n.strip ? strip : inLane + nudge;
+    if (nudge && target < proj.lateral) {
+      // Check the whole sideways move, including anyone on foot alongside the rider.
+      const box = n.obb(),
+        half = (target - proj.lateral) / 2;
+      box.center[0] += Math.sin(n.psi) * half;
+      box.center[1] -= Math.cos(n.psi) * half;
+      box.halfWidth -= half;
+      if (
+        !this.laneClear(n, e) ||
+        this.world.obstaclesNear(n.x, n.y, BODY_LOOK_M).some((o) => o !== n && o.obb && obbOverlap(box, o.obb(), 0.1))
+      ) {
+        n.side = proj.lateral;
+        return n.side;
+      }
+    }
     // (a bicycle moves across only as it rolls forward)
     const rate = Math.min(SIDE_MPS, SIDE_PER_MPS * Math.max(0, n.v) + SHUFFLE_MPS) * dt;
     n.side += Math.max(-rate, Math.min(rate, target - n.side));
-    return target;
+    // The parked vehicle remains a leader until the rider has actually moved clear.
+    return nudge ? Math.max(target, proj.lateral) : target;
   }
 
   // Where the parking lane a cyclist rides in ends ahead of it, as arc length along its path: at the
@@ -2146,19 +2246,7 @@ export class NpcFleet {
   // The bays along a street's right-hand kerb, in order, each with where a car in it starts: `slot` is the
   // bay's place in world.parked.slots. The lists never change, so replay checkpoints share them.
   baysAlong(e) {
-    const parked = this.world.parked;
-    if (!this.bays) {
-      this.bays = new Map();
-      for (const [i, slot] of parked.slots.entries()) {
-        if (slot.curb !== "right") continue;
-        const edge = this.map.edges.get(slot.edge);
-        if (!edge) continue;
-        const s = projectPoint(edge.pts, edge.cum, [slot.x, slot.y], null).s - CAR.rearOverhang;
-        if (!this.bays.has(slot.edge)) this.bays.set(slot.edge, []);
-        this.bays.get(slot.edge).push({ slot: i, s });
-      }
-      for (const list of this.bays.values()) list.sort((a, b) => a.s - b.s);
-    }
+    this.bays ||= rightKerbBays(this.map, this.world.parked.slots);
     return this.bays.get(e.id) ?? NO_BAYS;
   }
 
@@ -2205,12 +2293,13 @@ export class NpcFleet {
     n.x = x;
     n.y = y;
     n.psi = psi;
+    if (d) n.shuffleMps = d / dt;
   }
 
-  // Turning right at node `nodeId`, `toNode` metres ahead: a cyclist on the right (clear of the car's
+  // Turning at node `nodeId`, `toNode` metres ahead: a cyclist on the right (clear of the car's
   // line, so not one following it) going the car's way would reach the corner (the near side of the
   // crossing street, `half` metres short of the junction's centre) before the car is round it.
-  cyclistOnRight(n, nodeId, toNode, half) {
+  cyclistOnRight(n, nodeId, toNode, half, leftExit) {
     const node = this.map.nodes.get(nodeId);
     if (!node) return false;
     const mine = (toNode + n.spec.length) / Math.max(2.5, Math.min(HOOK_TURN_MPS, n.v)) + HOOK_MARGIN_S;
@@ -2224,6 +2313,10 @@ export class NpcFleet {
         local.ahead < -HOOK_LOOK_M
       )
         continue;
+      if (leftExit) {
+        const exit = o.path?.edges.find((e) => e.sStart > o.path.s);
+        if (exit?.id !== leftExit.id || exit.lane !== leftExit.lane) continue;
+      }
       const along = (node.x - o.x) * Math.cos(o.psi) + (node.y - o.y) * Math.sin(o.psi);
       if (along < -1) continue; // past the corner
       if (Math.max(0, along - half - (o.spec.length - o.spec.rearOverhang)) / Math.max(0.5, o.v) < mine) return true;
@@ -2300,29 +2393,35 @@ export class NpcFleet {
       i = path.edges.indexOf(e),
       next = path.edges[i + 1];
     const edge = this.map.edges.get(e.id);
-    if (!e.control || !edge) return false;
-    const extraTurn = next && firstHookResult(RED_TURN_LANE, this.world, e.id, next.id);
-    if (next && RED_TURN_BLOCKED.some((blocked) => blocked(this.world, e.id, next.id))) return false;
-    if (
-      !next ||
-      (extraTurn
-        ? e.lane !== extraTurn.lane
-        : !this.map.rightOnRed ||
-          e.lane !== edge.lanes - 1 ||
-          this.map.classifyTurn(this.map.turnAngle(e.id, next.id)) !== "right")
-    )
+    if (!e.control || !edge || i < 0 || !next) return false;
+    const inter = this.map.intersections.get(e.control.id);
+    let at = i + 1,
+      turn = this.map.classifyTurn(this.map.turnAngle(e.id, next.id)),
+      links;
+    if (turn === "straight" && path.edges[i + 2] && this.map.edges.get(next.id).length < LINK_M) {
+      const ids = path.edges.map((entry) => entry.id);
+      ({ turn, at } = this.map.turnThrough(ids, i, this.map.junctionNodes(inter)));
+      links = ids.slice(i + 1, at);
+    }
+    const extraTurn = firstHookResult(RED_TURN_LANE, this.world, e.id, path.edges[at].id, links);
+    if (extraTurn ? e.lane !== extraTurn.lane : !this.map.rightOnRed || e.lane !== edge.lanes - 1 || turn !== "right")
       return false;
+    for (let k = i; k < at; k++)
+      if (anyHook(RED_TURN_BLOCKED, this.world, path.edges[k].id, path.edges[k + 1].id)) return false;
     if (n.stopMem.update(e.control, bumperToLine, n.v, dt) !== "completed") return false;
     // Do not enter across protected oncoming turns or under a phase that forbids turns on red.
-    const inter = this.map.intersections.get(e.control.id);
     if (inter && (advanceHolds(inter, e.id, this.world.t) || phaseBansRedTurns(inter))) return false;
-    if (this.boxBusy(n, e) || this.crossComing(n, e.to, RTOR_EXTRA_GAP_S)) return false;
+    for (let k = i; k < at; k++) {
+      const approach = path.edges[k];
+      if (this.boxBusy(n, approach) || this.crossComing(n, approach.to, RTOR_EXTRA_GAP_S)) return false;
+    }
     const crowd = this.world.crowd;
-    return !kerbConflict(path.pts, path.cum, front - 2, front + 30, crowd, crowd.list, this.world.t, RTOR_WALK_S);
+    const lookTo = front + 30 + (path.edges[at - 1].sEnd - e.sEnd);
+    return !kerbConflict(path.pts, path.cum, front - 2, lookTo, crowd, crowd.list, this.world.t, RTOR_WALK_S);
   }
 
-  // Someone coming the other way who will reach this node within 6 s (a slow left turn needs
-  // about that long to clear the oncoming lane).
+  // A slow left turn needs a six-second gap. On a long vehicle's approach to this junction
+  // the nose can arrive several seconds ahead of the rear axle.
   oncoming(n, nodeId) {
     const node = this.map.nodes.get(nodeId);
     if (!node) return false;
@@ -2333,9 +2432,9 @@ export class NpcFleet {
       const dx = node.x - o.x,
         dy = node.y - o.y;
       if (lengthOver(dx, dy, 80) > 0) continue;
-      const d = Math.hypot(dx, dy);
       if (dx * Math.cos(o.psi) + dy * Math.sin(o.psi) < 0) continue;
-      if (d / o.v < 6) return true;
+      const approach = isLong(o) && approachTo(this.map, o, nodeId);
+      if ((approach ? approach.to_node_m : Math.hypot(dx, dy)) < 6 * o.v) return true;
     }
     return false;
   }
@@ -2445,31 +2544,31 @@ export class NpcFleet {
     return this.junctions.get(nodeId);
   }
 
-  // Whether traffic across stands in the junction at the end of `e`; `onRoad`: only where its body lies
-  // across the approach's asphalt.
+  // Crossing traffic outside the axle radius counts if its body reaches the junction and overlaps
+  // the approach's asphalt. With `onRoad`, even a nearby vehicle is clear once its tail leaves the road.
   boxBusy(n, e, onRoad = false) {
     const junction = firstHookResult(PRIORITY_JUNCTION, this.world, e.control, true);
     const node = junction ?? this.map.nodes.get(e.to);
     if (!node) return false;
     for (let i = -1; i < this.vehicles.length; i++) {
       const o = i < 0 ? this.world.ego : this.vehicles[i];
-      if (o === n || Math.abs(o.x - node.x) > BOX_M || lengthOver(o.x - node.x, o.y - node.y, BOX_M) > 0) continue;
+      if (o === n || apart(o, node.x, node.y, BOX_M + o.spec.length)) continue;
       if (anyHook(PRIORITY_TRAFFIC_OUTSIDE, this.world, e.control, o, null, true, junction)) continue;
       const diff = Math.abs(wrap(o.psi - n.psi));
-      if (diff > Math.PI / 6 && diff < (Math.PI * 5) / 6) {
-        // The radius includes cars whose tail has already left the crossing street.
-        // Giving way can stop one there, but it no longer occupies this junction.
-        const edge = this.map.edges.get(e.id);
-        if (onRoad && edge?.asphalt) {
-          const box = o.obb(),
-            h = this.map.headingIn(e.id),
-            angle = box.heading - h;
-          const right = (box.center[0] - node.x) * Math.sin(h) - (box.center[1] - node.y) * Math.cos(h);
-          const half = Math.abs(Math.sin(angle)) * box.halfLength + Math.abs(Math.cos(angle)) * box.halfWidth;
-          if (right + half < edge.asphalt[0] - 0.1 || right - half > edge.asphalt[1] + 0.1) continue;
-        }
-        return true;
+      if (diff <= Math.PI / 6 || diff >= (Math.PI * 5) / 6) continue;
+      const outside = lengthOver(o.x - node.x, o.y - node.y, BOX_M) > 0;
+      if (!onRoad && !outside) return true;
+      const box = o.obb();
+      if (outside && pointBoxDist([node.x, node.y], box) > BOX_M) continue;
+      const edge = this.map.edges.get(e.id);
+      if (edge?.asphalt) {
+        const h = this.map.headingIn(e.id),
+          angle = box.heading - h;
+        const right = (box.center[0] - node.x) * Math.sin(h) - (box.center[1] - node.y) * Math.cos(h);
+        const half = Math.abs(Math.sin(angle)) * box.halfLength + Math.abs(Math.cos(angle)) * box.halfWidth;
+        if (right + half < edge.asphalt[0] - 0.1 || right - half > edge.asphalt[1] + 0.1) continue;
       }
+      return true;
     }
     return false;
   }

@@ -1,6 +1,6 @@
 // Only mounted with ?stats=1. The renderer records startup and timed drives.
 // No progress timer or extra overlay competes with the drive being measured.
-import { copyText, h, ms as elapsed } from "../common.js";
+import { selectInput, actionButton, copyText, h, ms as elapsed } from "../common.js";
 import { downloadJson } from "./export.js";
 
 export function describeStartup(timing) {
@@ -100,12 +100,10 @@ export function driveTiming({ readout, context, paused, start, notify }) {
     startup: readout.startup ? { ...readout.startup, notes: notes.value.trim() } : null,
     runs: [...results.values()],
   });
-  const duration = h(
-    "select",
-    { "aria-label": "Drive timing duration" },
-    h("option", { value: "60" }, "1 minute"),
-    h("option", { value: "600" }, "10 minutes"),
-  );
+  const duration = selectInput({ "aria-label": "Drive timing duration" }, [
+    ["60", "1 minute"],
+    ["600", "10 minutes"],
+  ]);
   const notes = h("input", {
     type: "text",
     maxlength: 240,
@@ -126,28 +124,12 @@ export function driveTiming({ readout, context, paused, start, notify }) {
     h(
       "div",
       { class: "timing-actions" },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: () => downloadJson("openstreetdrive-timing.json", payload()),
-        },
-        "Save JSON",
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          onclick: async () => {
-            status.textContent = (await copyText(JSON.stringify(payload(), null, 2)))
-              ? "Timing results copied."
-              : "Clipboard unavailable. Use Save JSON.";
-          },
-        },
-        "Copy JSON",
-      ),
+      actionButton("Save JSON", () => downloadJson("openstreetdrive-timing.json", payload())),
+      actionButton("Copy JSON", async () => {
+        status.textContent = (await copyText(JSON.stringify(payload(), null, 2)))
+          ? "Timing results copied."
+          : "Clipboard unavailable. Use Save JSON.";
+      }),
     ),
   );
   let controller;
@@ -202,7 +184,7 @@ export function driveTiming({ readout, context, paused, start, notify }) {
     h(
       "p",
       {},
-      "Warm up before timing a drive. Timing hides the readout. Pausing, switching views or locking the screen stops the run. On phones, try Keep the screen awake in Controls.",
+      "Warm up before timing a drive. Timing hides the readout. Pausing, switching views or locking the screen stops the run. On phones, try Keep the screen awake in Driving.",
     ),
     notes,
     h("div", { class: "timing-actions" }, duration, button),

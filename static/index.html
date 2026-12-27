@@ -107,7 +107,7 @@
             <button id="drive-sound" class="tool" data-drive-icon="sound sound-off" aria-pressed="false" data-tip data-drive-shortcut="M"><span class="tool-label">Sound off</span></button>
             <button id="photo-mode" aria-controls="photo-panel" class="tool" data-drive-icon="photo" aria-label="Photo mode" data-tip data-drive-shortcut="O"><span class="tool-label">Photo</span></button>
             <button id="insights-toggle" class="tool" data-drive-icon="insights" aria-expanded="false" aria-controls="insights-body" data-tip data-drive-shortcut="T"><span class="tool-label">Insights</span></button>
-            <button id="settings-toggle" class="tool" data-drive-icon="settings" aria-expanded="false" aria-controls="settings" aria-haspopup="dialog" data-tip aria-keyshortcuts="G"><span class="tool-label">Settings</span></button>
+            <button id="settings-toggle" class="tool" data-drive-icon="settings" aria-expanded="false" aria-controls="settings" aria-haspopup="dialog" data-tip data-drive-shortcut="G"><span class="tool-label">Settings</span></button>
             <button id="drive-lab" type="button" class="tool" data-drive-icon="lab" aria-haspopup="dialog" data-tip data-drive-shortcut="L"><span class="tool-label">Drive Lab</span></button>
             <button id="keys-toggle" class="tool keys-toggle" data-drive-icon="help" aria-expanded="false" aria-controls="keys-help" aria-label="Keyboard shortcuts" data-tip data-drive-shortcut="? /" aria-haspopup="dialog"><span class="tool-label">Keys</span></button>
             <button id="trip-more-toggle" class="tool trip-more-toggle" data-drive-icon="more" aria-expanded="false" aria-controls="trip-more" data-tip><span class="tool-label">More</span></button>
@@ -179,7 +179,7 @@
           <span class="insights-title" id="insights-title">Insights</span>
           <span id="insights-summary" class="insights-summary" aria-live="off">No incidents</span>
           <button id="insights-finish" type="button" class="chip-button" hidden aria-description="Ends the drive and opens its report.">Finish</button>
-          <button id="insights-close" type="button" class="icon-button" data-drive-icon="down close" aria-controls="insights-body" aria-expanded="false" aria-label="Show insights" data-tip data-tip-key="T"><span class="tool-label">Show</span></button>
+          <button id="insights-close" type="button" class="icon-button" data-drive-icon="down close" aria-controls="insights-body" aria-expanded="false" aria-label="Show insights" data-tip data-drive-shortcut="T"><span class="tool-label">Show</span></button>
         </div>
         <div id="insights-body" class="insights-body" hidden>
           <div class="insights-tabs tab-strip" role="tablist" aria-label="Insights">
@@ -600,7 +600,7 @@
         <dt><kbd>U</kbd></dt><dd>Read out the distance and time left</dd>
         <dt><kbd>I</kbd></dt><dd>Toggle inspector drawer</dd>
         <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom the driving minimap while it has focus</dd>
-        <dt><kbd>N</kbd></dt><dd>Keep north up on the focused driving minimap, or turn it with the car</dd>
+        <dt data-local-keys=""><kbd>N</kbd></dt><dd>Keep north up on the focused driving minimap, or turn it with the car</dd>
         <dt><kbd>X</kbd></dt><dd>Explore cities</dd>
         <dt><kbd>L</kbd></dt><dd>Open Drive Lab</dd>
         <dt><kbd>M</kbd></dt><dd>Sound on / mute</dd>

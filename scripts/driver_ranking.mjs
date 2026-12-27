@@ -7,9 +7,9 @@
 // would still come first on another draw of drives like these. driver_margin.mjs compares two drivers
 // in detail.
 import { markdownCell, markdownTable } from "../static/js/bench/report.js";
-import { driveScores } from "../static/js/bench/scores.js";
+import { unroundedScores } from "../static/js/bench/scores.js";
 import { seededRandom } from "../static/js/bench/stats.js";
-import { isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
+import { isMain, parseOptions, runCliSync, wholeNumber } from "./cli_tools.mjs";
 import { driveKey } from "./compare_runs.mjs";
 import {
   appendText,
@@ -33,7 +33,7 @@ const round = (x, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
 const total = (values) => values.reduce((a, b) => a + b, 0);
 const mean = (values) => total(values) / values.length;
 
-// One driver over `ids`: its mean passes and score parts on each drive, and the mean cost of one run.
+// Weight each part by the progress of its own repeat before averaging across repeats.
 function driverRow(driver, entries, ids) {
   const key = driveKey(entries[0].kind);
   const runs = entries.map((entry) => {
@@ -42,16 +42,17 @@ function driverRow(driver, entries, ids) {
   });
   const costs = runs.map((results) => recordedTotal(results, "cost_usd"));
   const drives = ids.map((_, at) => {
-    const scores = runs.map((results) => driveScores(results[at]));
+    const scores = runs.map((results) => unroundedScores(results[at]));
     return {
-      passed: mean(runs.map((results) => Number(Boolean(results[at].pass)))),
-      ...Object.fromEntries(["score", "progress", ...PARTS].map((part) => [part, mean(scores.map((s) => s[part]))])),
+      passed: runs.filter((results) => results[at].pass).length,
+      score: mean(scores.map((s) => s.score)),
+      ...Object.fromEntries(PARTS.map((part) => [part, mean(scores.map((s) => s.progress * s[part]))])),
     };
   });
   return {
     driver,
     runs: runs.length,
-    passed: total(drives.map((drive) => drive.passed)),
+    passed: total(drives.map((drive) => drive.passed)) / runs.length,
     score: mean(drives.map((drive) => drive.score)),
     cost: costs.includes(null) ? null : mean(costs),
     drives,
@@ -67,8 +68,8 @@ function firstShares(rows, seed) {
   const n = rows[0].drives.length;
   for (let i = 0; i < RESAMPLES; i++) {
     const drawn = Array.from({ length: n }, () => Math.floor(random() * n));
-    const sums = rows.map(({ drives }) => ({
-      passed: total(drawn.map((at) => drives[at].passed)),
+    const sums = rows.map(({ drives, runs }) => ({
+      passed: total(drawn.map((at) => drives[at].passed)) / runs,
       score: total(drawn.map((at) => drives[at].score)),
     }));
     const [top] = [...sums].sort(best);
@@ -80,8 +81,7 @@ function firstShares(rows, seed) {
 
 // The drivers by mean score when `part` counts twice as much as each of the other two.
 function scoreOrder(rows, part) {
-  const weight = (name) => (name === part ? 2 : 1);
-  const score = (drive) => drive.progress * total(PARTS.map((name) => weight(name) * drive[name]));
+  const score = (drive) => (part ? (3 * drive.score + drive[part]) / 4 : drive.score);
   return rows
     .map(({ driver, drives }) => ({ driver, score: mean(drives.map(score)) }))
     .sort((a, b) => b.score - a.score || a.driver.localeCompare(b.driver))
@@ -119,24 +119,24 @@ export function driverRanking(entries, { anyConditions = false, seed = 1 } = {})
     );
   const ids = matchedDrives(entries);
   if (!ids.length) throw new Error("The reports share no drive.");
-  const rows = [...groups].map(([driver, own]) => driverRow(driver, own, ids));
+  const rows = [...groups]
+    .map(([driver, own]) => driverRow(driver, own, ids))
+    .sort((a, b) => best(a, b) || a.driver.localeCompare(b.driver));
   const firsts = firstShares(rows, seed);
   const scoreOrders = [null, ...PARTS].map((part) => ({ part, order: scoreOrder(rows, part) }));
   const [published, ...reweighted] = scoreOrders;
   return {
     format: RANKING_FORMAT,
     drives: ids.length,
-    drivers: rows
-      .map((row, i) => ({
-        driver: row.driver,
-        runs: row.runs,
-        passed: round(row.passed, 2),
-        score: round(row.score),
-        cost_usd: row.cost === null ? null : round(row.cost, 4),
-        first_share: firsts[i],
-        beaten_by: beatenBy(row, rows),
-      }))
-      .sort((a, b) => best(a, b) || a.driver.localeCompare(b.driver)),
+    drivers: rows.map((row, i) => ({
+      driver: row.driver,
+      runs: row.runs,
+      passed: round(row.passed, 2),
+      score: round(row.score),
+      cost_usd: row.cost === null ? null : round(row.cost, 4),
+      first_share: firsts[i],
+      beaten_by: beatenBy(row, rows),
+    })),
     score_order: published.order,
     // (the parts of the score that would change that order if they counted twice)
     reordered_by: reweighted.filter(({ order }) => order.join("\n") !== published.order.join("\n")),
@@ -191,7 +191,7 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
     return 0;
   }
   if (!paths.length) throw new Error("Name the saved reports of at least two drivers. Use --help for usage.");
-  const ranking = driverRanking(filterReports(loadReports(paths), args), {
+  const ranking = driverRanking(filterReports(loadReports(paths, args), args), {
     anyConditions: Boolean(args["any-conditions"]),
     seed: wholeNumber("seed", args.seed, 1),
   });
@@ -201,11 +201,4 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
   return 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

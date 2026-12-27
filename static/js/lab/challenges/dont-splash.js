@@ -10,8 +10,9 @@
 //     splash speed (about 16 km/h) to go through it;
 //   - and further on, a long shallow one with nobody near: just water, no reason to slow.
 // The car starts moving, in the kerb lane, and its drive ends along the second block.
+import { routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
+import { pointAt, headingAt } from "../../map/mapdata.js";
 import { sidewalkOffset, GUTTER, CURB } from "../../map/streets.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { puddleOnLane } from "../../sim/puddles.js";
@@ -63,17 +64,7 @@ export function puddleScenario(map, challenge) {
     throw new Error("Don't splash needs Vancouver's Main Street in Mount Pleasant.");
   const lanes = CHAIN.map((id) => map.lane(id, KERB_LANE)),
     route = routeFromLanes(map, lanes, START_S, GOAL_S);
-  const l = lanes[0],
-    p = pointAt(l.pts, l.cum, START_S);
-  return {
-    id: challenge.id,
-    start: { edge: CHAIN[0], lane: KERB_LANE, s: START_S, x: p[0], y: p[1], psi: headingAt(l.pts, l.cum, START_S) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    puddles: { lane: KERB_LANE, list: SPLASH_PUDDLES },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, lanes[0], START_S, route, { puddles: { lane: KERB_LANE, list: SPLASH_PUDDLES } });
 }
 
 // A point `out` metres right of edge `e`'s centreline, `s` along it.
@@ -149,10 +140,8 @@ export function stepPuddles(world) {
   if (!world.challenge.triggered && world.puddlesSeen) world.challenge.triggered = true;
 }
 
-export const scenario = puddleScenario;
+export { puddleScenario as scenario, stepPuddles as step };
 
 export function install(world, _fleet, _challenge, scenario) {
   installPuddles(world, scenario);
 }
-
-export const step = (world) => stepPuddles(world);

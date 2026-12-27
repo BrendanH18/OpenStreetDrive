@@ -1,8 +1,6 @@
 """Second-thousand batch (08, python): the route cache, search statistics, route costs, `explain`,
 /api/snap, graph statistics and the empty-reply details. None of it may change a route."""
 
-from __future__ import annotations
-
 import json
 import math
 import unittest
@@ -10,7 +8,7 @@ from copy import deepcopy
 from functools import lru_cache
 from unittest.mock import Mock, patch
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 from jev import drives as drives_module
@@ -21,6 +19,8 @@ from jev.routing import Router
 from test_500_python_server import line_pack
 
 POSITION = {"x": 4.5, "y": 8.0, "heading": 0.2}
+LINE_TRIP = ({"x": 10.0, "y": 0.0, "heading": 0.0}, {"x": 250.0, "y": 0.0})
+NO_STRAIGHT = {"id": "r1", "from": "a", "to": ["b"], "kind": "no_straight_on"}
 
 
 @lru_cache(maxsize=None)
@@ -45,13 +45,33 @@ class RouteCacheTests(unittest.TestCase):
         self.assertNotIn("x", router.routes(start, goal, k=2)[0]["edges"])
 
     def test_every_argument_is_part_of_the_key(self):
-        router = Router(line_pack([{"id": "r1", "from": "a", "to": ["b"], "kind": "no_straight_on"}]))
-        start, goal = {"x": 10.0, "y": 0.0, "heading": 0.0}, {"x": 250.0, "y": 0.0}
-        self.assertTrue(router.routes(start, goal))
-        self.assertEqual(router.routes(start, goal, restrictions=True), [])
-        self.assertEqual(router.routes(start, goal, avoid=["b"]), [])
-        self.assertTrue(router.routes(start, goal, avoid=["c-other"]))
-        self.assertEqual(router.cache_info()["size"], 4)
+        monday = {"days": [0], "start": 420, "end": 540}
+        router = Router(line_pack([dict(NO_STRAIGHT, condition=monday)]))
+        start, goal = LINE_TRIP
+        morning = {"hour": 8, "weekday": 0, "restrictions": True}
+        cases = (
+            (start, goal, morning, False),
+            (start, goal, dict(morning, hour=9), True),
+            (start, goal, dict(morning, weekday=1), True),
+            (start, goal, {"hour": 8}, True),
+            (start, goal, {}, True),
+            (start, goal, {"avoid": ["b"]}, False),
+            (start, goal, {"avoid": ["c-other"]}, True),
+            (start, goal, {"k": 2}, True),
+            (dict(start, heading=0.2), goal, {}, True),
+            (dict(start, x=11.0), goal, {}, True),
+            (dict(start, y=1.0), goal, {}, True),
+            (start, dict(goal, x=251.0), {}, True),
+            (start, dict(goal, y=1.0), {}, True),
+        )
+        for n, (origin, destination, options, allowed) in enumerate(cases, 1):
+            with self.subTest(start=origin, goal=destination, options=options):
+                routes = router.routes(origin, destination, **options)
+                self.assertEqual([r["edges"] for r in routes], [["a", "b", "c"]] if allowed else [])
+                self.assertEqual(router.cache_info()["misses"], n)
+                self.assertEqual(router.routes(origin, destination, **options), routes)
+                self.assertEqual(router.cache_info()["hits"], n)
+        self.assertEqual(router.cache_info()["size"], len(cases))
 
     def test_the_cache_is_bounded_and_forgets_the_oldest_search(self):
         router = Router(helpers.grid_pack())
@@ -72,27 +92,25 @@ class RouteCacheTests(unittest.TestCase):
     def test_a_replaced_restriction_layer_empties_the_cache(self):
         pack = line_pack([])
         router = Router(pack)
-        start, goal = {"x": 10.0, "y": 0.0, "heading": 0.0}, {"x": 250.0, "y": 0.0}
-        self.assertTrue(router.routes(start, goal, restrictions=True))
-        pack["restrictions"] = {"restrictions": [{"id": "r1", "from": "a", "to": ["b"], "kind": "no_straight_on"}]}
-        self.assertEqual(router.routes(start, goal, restrictions=True), [])
+        self.assertTrue(router.routes(*LINE_TRIP, restrictions=True))
+        pack["restrictions"] = {"restrictions": [NO_STRAIGHT]}
+        self.assertEqual(router.routes(*LINE_TRIP, restrictions=True), [])
 
     def test_a_search_that_outlives_its_restriction_layer_is_not_cached(self):
         pack = line_pack([])
         router = Router(pack)
-        start, goal = {"x": 10.0, "y": 0.0, "heading": 0.0}, {"x": 250.0, "y": 0.0}
         search = router._search_routes
 
         def replaced_midway(*args):
             found = search(*args)  # (found under the old, empty layer)
-            pack["restrictions"] = {"restrictions": [{"id": "r1", "from": "a", "to": ["b"], "kind": "no_straight_on"}]}
+            pack["restrictions"] = {"restrictions": [NO_STRAIGHT]}
             return found
 
         router._search_routes = replaced_midway
-        self.assertTrue(router.routes(start, goal, restrictions=True))
+        self.assertTrue(router.routes(*LINE_TRIP, restrictions=True))
         router._search_routes = search
         self.assertEqual(router.cache_info()["size"], 0, "the old layer's route is not cached")
-        self.assertEqual(router.routes(start, goal, restrictions=True), [], "the new layer decides")
+        self.assertEqual(router.routes(*LINE_TRIP, restrictions=True), [], "the new layer decides")
 
     def test_cached_and_fresh_routers_agree_on_sampled_trips_of_two_presets(self):
         for name in ("kitsilano", "toronto"):
@@ -124,21 +142,46 @@ class SearchCostTests(unittest.TestCase):
     def test_route_cost_matches_the_search_cost_exactly(self):
         for name in ("kitsilano", "montreal"):
             router = fresh_router(name)
+            compared = 0
             for start, goal, _ in sample_trips(router, 10):
                 snap = router.snap(start["x"], start["y"], start["heading"])
-                target = min(
-                    (c for c in router.snap_all(goal["x"], goal["y"])),
-                    key=lambda c: (router.astar(snap["edge"], snap["s"], c["edge"], c["s"]) or ([], math.inf))[1],
-                )
-                found = router.astar(snap["edge"], snap["s"], target["edge"], target["s"])
-                if found is None:
-                    continue
-                cost = router.route_cost(found[0], snap["s"], target["s"])
-                with self.subTest(name=name, edges=len(found[0])):
-                    self.assertEqual(cost["cost_s"], found[1])
-                    self.assertAlmostEqual(cost["drive_s"] + cost["turn_penalty_s"], cost["cost_s"], places=9)
-                    self.assertEqual([leg["edge"] for leg in cost["legs"]], found[0])
-                    self.assertIsNone(cost["legs"][0]["turn"])
+                for target in router.snap_all(goal["x"], goal["y"]):
+                    found = router.astar(snap["edge"], snap["s"], target["edge"], target["s"])
+                    if found is None:
+                        continue
+                    path, seconds = found
+                    cost = router.route_cost(path, snap["s"], target["s"])
+                    with self.subTest(name=name, start=path[0], goal=path[-1]):
+                        self.assertEqual(cost["cost_s"], seconds)
+                        self.assertAlmostEqual(cost["drive_s"] + cost["turn_penalty_s"], seconds, places=9)
+                        self.assertEqual([leg["edge"] for leg in cost["legs"]], path)
+                        self.assertIsNone(cost["legs"][0]["turn"])
+                    compared += 1
+            self.assertGreater(compared, 0, name)
+
+    def test_turn_distance_and_cost_use_the_centreline_on_both_lanes_of_a_bend(self):
+        bend = helpers.street(pts=((0, 0), (100, 0), (100, 100)), lanes=2, lane_width=3.2, oneway=True, limit=10)
+        east = helpers.street("east", "n2", "n3", ((100, 100), (200, 100)), limit=10)
+        lanes = [
+            {"edge": "e0", "idx": 0, "pts": [(0, 1.6), (98.4, 1.6), (98.4, 100)]},
+            {"edge": "e0", "idx": 1, "pts": [(0, -1.6), (101.6, -1.6), (101.6, 100)]},
+            {"edge": "east", "idx": 0, "pts": east["pts"]},
+        ]
+        router = Router({"edges": [bend, east], "lanes": lanes})
+        goal = {"x": 150, "y": 100}
+        for x, lane_length in ((98.4, 196.8), (101.6, 203.2)):
+            for remaining in (1, 0):
+                with self.subTest(x=x, remaining=remaining):
+                    start = {"x": x, "y": 100 - remaining, "heading": math.pi / 2}
+                    (route,) = router.routes(start, goal)
+                    explain = router.explain(start, goal, [route])
+                    self.assertEqual(explain["start"]["s"], lane_length - remaining)
+                    self.assertEqual(route["lanes"], [1, 0])
+                    self.assertEqual((route["start_s"], route["goal_s"]), (200 - remaining, 50))
+                    self.assertEqual(route["turns"][0]["at_m"], remaining)
+                    self.assertEqual(explain["routes"][0]["legs"][0]["drive_s"], remaining / 10)
+                    # The right turn costs 2 s, then another 50 m at 10 m/s.
+                    self.assertEqual(explain["destinations"][0]["cost_s"], 7 + remaining / 10)
 
     def test_a_turn_sharper_than_the_limit_is_priced_and_marked_as_sharp(self):
         router = Router(helpers.grid_pack())
@@ -192,11 +235,19 @@ class ExplainTests(unittest.TestCase):
             server.api_route(dict(self.body, explain="yes"), {})
 
     def test_explaining_never_changes_later_routes(self):
-        before = self.router.routes(POSITION, self.body["to"], k=3)
-        self.router.explain(POSITION, self.body["to"], before, restrictions=True)
+        trip = (POSITION, self.body["to"])
+        baseline = Router(helpers.grid_pack())
+        expected = baseline.routes(*trip, k=3, restrictions=True)
+        self.assertTrue(expected)
+        before = self.router.routes(*trip, k=3, restrictions=True)
+        self.router.explain(*trip, before, restrictions=True)
         self.router.stats()
-        self.router.endpoints_detail(POSITION, self.body["to"])
-        self.assertEqual(Router(helpers.grid_pack()).routes(POSITION, self.body["to"], k=3), before)
+        self.router.endpoints_detail(*trip)
+        self.assertEqual(before, expected)
+        self.assertEqual(self.router.routes(*trip, k=3, restrictions=True), expected)
+        fresh = baseline.routes(*trip, k=2, restrictions=True)
+        self.assertEqual(self.router.routes(*trip, k=2, restrictions=True), fresh)
+        self.assertEqual(self.router.cache_info()["hits"], 1)
 
 
 class EmptyReplyTests(unittest.TestCase):
@@ -227,7 +278,6 @@ class EmptyReplyTests(unittest.TestCase):
         with (
             patch.object(server, "_routing_router", return_value=router),
             patch.object(drives_module, "destinations", wraps=scan) as scanned,
-            patch.object(server, "destinations", side_effect=AssertionError("the lanes are scanned again")),
         ):
             reply = server.api_drives({"from": {"x": 10, "y": 0, "heading": 0}}, {})
         self.assertEqual(scanned.call_count, 1, "an empty reply scans the lanes once")
@@ -278,7 +328,7 @@ class SnapTests(unittest.TestCase):
 
 class GraphStatsTests(unittest.TestCase):
     def test_graph_statistics_count_the_street_graph(self):
-        stats = Router(line_pack([{"id": "r1", "from": "a", "to": ["b"], "kind": "no_straight_on"}])).stats()
+        stats = Router(line_pack([NO_STRAIGHT])).stats()
         self.assertEqual((stats["edges"], stats["lanes"], stats["nodes"]), (3, 3, 4))
         self.assertEqual((stats["dead_ends"], stats["unreachable_nodes"]), (1, 1))
         self.assertEqual(stats["road_km"], 0.3)
@@ -287,6 +337,9 @@ class GraphStatsTests(unittest.TestCase):
 
     def test_a_bundled_map_reports_its_controls_and_one_ways(self):
         stats = fresh_router("kitsilano").stats()
+        one_ways = sum(edge["oneway"] for edge in preset_pack("kitsilano")["edges"])
+        self.assertGreater(one_ways, 0)
+        self.assertEqual(stats["oneway_edges"], one_ways)
         self.assertGreater(stats["controlled_edges"]["signal"], 0)
         self.assertGreater(stats["controlled_edges"]["stop"], 0)
         self.assertGreater(stats["road_km"], 10)

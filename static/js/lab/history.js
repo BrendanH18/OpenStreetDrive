@@ -30,20 +30,18 @@ const CONDITIONS = {
 };
 const COUNTERS = ["collisions", "red_lights", "stop_signs", "failed_to_yield", "hard_brakes"];
 const MEASUREMENTS = ["time_s", "off_road_s", "cost_usd"];
-const AUDITS = [
-  "deadlocks",
-  "amber_lights_run",
-  "plow_right_passes",
-  "merge_cut_ins",
-  "close_passes",
-  "bus_lane_driving",
-  ...FEATURE_METRICS.map(({ name }) => name),
-];
+const DECISION_SHARES = ["model_share", "local_share", "fallback_share"];
+const DECISION_FIELDS = [...DECIDED_BY, ...DECISION_SHARES];
 const text = (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 240;
 const finite = (value) => Number.isFinite(value) && value >= 0;
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const optional = (value, valid) => value === undefined || valid(value);
+// The thresholded audits measure metres or seconds. The others count individual violations.
+const AUDITS = new Map([
+  ["deadlocks", count],
+  ...FEATURE_METRICS.map(({ name, threshold }) => [name, threshold === undefined ? count : finite]),
+]);
 
 // A recorded decision's flags, error and snapshots. Up to v2 every decision has them all (`state` and
 // `candidates` null only when no event links to it). From v3 one no event links to may instead be a
@@ -55,6 +53,7 @@ function validDecision(d, compactAllowed) {
     return (
       d.state === undefined &&
       d.candidates === undefined &&
+      (d.chosen_check === undefined || (d.motion !== "stop" && d.chosen_id !== null && text(d.chosen_check))) &&
       (d.error === undefined || text(d.error)) &&
       (d.flags === undefined ||
         (Array.isArray(d.flags) && d.flags.length > 0 && d.flags.length <= 20 && d.flags.every(text))) &&
@@ -64,6 +63,7 @@ function validDecision(d, compactAllowed) {
     );
   }
   return (
+    d.chosen_check === undefined &&
     d.repeats === undefined &&
     d.until_s === undefined &&
     Array.isArray(d.flags) &&
@@ -87,6 +87,18 @@ function validDecision(d, compactAllowed) {
   );
 }
 
+const lastDecisionId = (d) => d.id - 1 + (d.repeats ?? 1);
+
+function validEventLink(e, contextTimes, schema) {
+  if (e.decision_id === null)
+    return e.decision_age_s === null || (schema !== EVALUATION_SCHEMA && finite(e.decision_age_s));
+  const at = contextTimes.get(e.decision_id);
+  if (at === undefined || at > e.at_s) return false;
+  if (e.decision_age_s === null) return schema !== EVALUATION_SCHEMA;
+  // The writer rounds the event time and decision age separately to milliseconds.
+  return finite(e.decision_age_s) && Math.abs(e.at_s - at - e.decision_age_s) <= 0.001 + 1e-9;
+}
+
 // A name a person gave a saved evaluation: one line of at most 80 characters.
 export const MAX_LABEL_LENGTH = 80;
 export function cleanLabel(label) {
@@ -100,7 +112,7 @@ export function cleanLabel(label) {
 
 // The first thing wrong with one result, for the import error: the field's name, so a hand-edited or
 // truncated export can be repaired. Null when the simple per-field rules find nothing (the result
-// then fails a rule that spans fields, such as its report's status).
+// may still fail a rule such as its trace's ordering).
 export function resultProblem(r) {
   if (!record(r)) return "not an object";
   for (const k of ["challenge", "map", "brain", "weather", "time", "car"]) if (!text(r[k])) return k;
@@ -110,7 +122,7 @@ export function resultProblem(r) {
   if (!(Number.isSafeInteger(r.pack) && r.pack >= 0) && !text(r.pack)) return "pack";
   for (const k of COUNTERS) if (!count(r[k])) return k;
   for (const k of MEASUREMENTS) if (!finite(r[k])) return k;
-  for (const k of AUDITS) if (!optional(r[k], finite)) return k;
+  for (const [k, valid] of AUDITS) if (!optional(r[k], valid)) return k;
   for (const k of ["arrived", "stopped"]) if (typeof r[k] !== "boolean") return k;
   if (r.latency_p50_ms !== null && !finite(r.latency_p50_ms)) return "latency_p50_ms";
   if (!record(r.report)) return "report";
@@ -147,33 +159,18 @@ export function validateEvaluation(value) {
     throw new Error("The evaluation has an unknown suite version.");
   const results = value.results.map((r, index) => {
     if (r?.suite_version !== value.suite_version) throw new Error("The evaluation disagrees on suite version.");
+    const problem = resultProblem(r);
     if (
-      !record(r) ||
-      !["challenge", "map", "brain", "weather", "time", "car"].every((k) => text(r[k])) ||
-      !["lockstep", "realtime"].includes(r.mode) ||
-      !Number.isSafeInteger(r.version) ||
-      r.version < 1 ||
-      !Number.isSafeInteger(r.seed) ||
-      (!(Number.isSafeInteger(r.pack) && r.pack >= 0) && !text(r.pack)) ||
-      !COUNTERS.every((k) => count(r[k])) ||
-      !MEASUREMENTS.every((k) => finite(r[k])) ||
-      !AUDITS.every((k) => optional(r[k], finite)) ||
+      problem ||
       !optional(r.parked, (parked) => typeof parked === "boolean") ||
       !optional(r.trace_truncated, (truncated) => typeof truncated === "boolean") ||
-      typeof r.arrived !== "boolean" ||
-      typeof r.stopped !== "boolean" ||
-      (r.latency_p50_ms !== null && !finite(r.latency_p50_ms)) ||
       // (who decided, reported for every driver but Rules: bench/metrics.js)
-      (DECIDED_BY.some((k) => r[k] !== undefined) &&
+      (DECISION_FIELDS.some((k) => r[k] !== undefined) &&
         !(
           DECIDED_BY.every((k) => count(r[k])) &&
           r.partial_decisions <= r.model_decisions &&
-          ["model_share", "local_share", "fallback_share"].every((k) => r[k] === null || (finite(r[k]) && r[k] <= 1))
+          DECISION_SHARES.every((k) => r[k] === null || (finite(r[k]) && r[k] <= 1))
         )) ||
-      !record(r.report) ||
-      !finite(r.report.score) ||
-      r.report.score > 100 ||
-      typeof r.report.qualified !== "boolean" ||
       (r.simulation_error !== undefined && !text(r.simulation_error)) ||
       // (an open-track drive, brain/tracks.js: bench/metrics.js trackFields)
       (r.track === undefined
@@ -186,14 +183,9 @@ export function validateEvaluation(value) {
             Object.values(r.flagged_by_check).every(count) &&
             Object.values(r.flagged_by_check).reduce((a, n) => a + n, 0) === r.flagged_choices
           )) ||
-      r.report.status !== (r.simulation_error ? "error" : r.stopped ? "stopped" : r.arrived ? "arrived" : "timeout") ||
-      !Number.isSafeInteger(r.report.model_version) ||
-      r.report.model_version < 1 ||
-      !Array.isArray(r.report.incidents) ||
       r.report.incidents.length > 100 ||
       r.report.incidents.some((e) => !record(e) || !finite(e.at_s) || !text(e.type) || !text(e.message))
     ) {
-      const problem = resultProblem(r);
       throw new Error(
         `The export contains an invalid evaluation result at attempt ${index + 1}${problem ? ` (${problem})` : ""}.`,
       );
@@ -210,13 +202,14 @@ export function validateEvaluation(value) {
             !finite(d.at_s) ||
             (i > 0 && d.at_s < (trace[i - 1].until_s ?? trace[i - 1].at_s)) ||
             !Number.isSafeInteger(d.id) ||
-            (i > 0 && d.id <= trace[i - 1].id) ||
+            (i > 0 && d.id <= lastDecisionId(trace[i - 1])) ||
             d.id < 1 ||
             !text(d.source) ||
             !["drive", "stop", "reverse"].includes(d.motion) ||
             !(d.chosen_id === null || text(d.chosen_id)) ||
             !optional(d.headlights, text) ||
-            !validDecision(d, value.schema === EVALUATION_SCHEMA),
+            !validDecision(d, value.schema === EVALUATION_SCHEMA) ||
+            !Number.isSafeInteger(lastDecisionId(d)),
         ))
     )
       throw new Error(`The export contains an invalid decision trace at attempt ${index + 1}.`);
@@ -234,12 +227,7 @@ export function validateEvaluation(value) {
             (i > 0 && e.at_s < events[i - 1].at_s) ||
             !text(e.type) ||
             !text(e.message) ||
-            !(e.decision_id === null || contextTimes.get(e.decision_id) <= e.at_s) ||
-            !(value.schema === EVALUATION_SCHEMA
-              ? e.decision_id === null
-                ? e.decision_age_s === null
-                : finite(e.decision_age_s)
-              : e.decision_age_s === null || finite(e.decision_age_s)) ||
+            !validEventLink(e, contextTimes, value.schema) ||
             !optional(e.count, (n) => count(n) && n > 0),
         ))
     )
@@ -270,16 +258,20 @@ export function validateEvaluation(value) {
 }
 
 // Which run an evaluation is, as a hash: all of it but its name, which can change after it is saved, and its
-// verdicts, which are worked out from the rest. An outline (below) carries the hash of its whole run.
-export const runDigest = (run) =>
-  run.digest ??
-  hashText(
+// verdicts, which are worked out from the rest. Before suite labels, legacy runs omitted the label
+// on the run and every attempt. An outline (below) carries the hash of its whole run.
+export function runDigest(run) {
+  if (run.digest) return run.digest;
+  const suite_version = run.suite_version === LEGACY_SUITE ? undefined : run.suite_version;
+  return hashText(
     JSON.stringify({
       ...run,
+      suite_version,
       label: undefined,
-      results: run.results.map((r) => ({ ...r, failures: undefined, pass: undefined })),
+      results: run.results.map((r) => ({ ...r, suite_version, failures: undefined, pass: undefined })),
     }),
   );
+}
 
 // A saved run without its recordings and measurements, some 2% of it: what the arena's saved list, pickers,
 // trend, estimate and baseline suggestion use. It is kept as text in the run's index entry, so the page
@@ -287,13 +279,14 @@ export const runDigest = (run) =>
 // run's, so it keeps every field failures() reads (scripts/test_arena_storage.mjs checks that). Raise the
 // version when an outline must keep more: an entry with another version is outlined again from its run.
 // Version 1 could outlive a same-size rename by a tab that wrote only the byte count.
-const OUTLINE_VERSION = 2;
+// Version 2 hashed an explicitly labelled legacy export differently from its pre-label original.
+const OUTLINE_VERSION = 3;
 const OUTLINE_FIELDS = [
   ...Object.keys(CONDITIONS),
   ...["challenge", "brain", "track", "suite_version", "engine_version", "wall_ms"],
   ...["arrived", "stopped", "simulation_error", "parked", "flagged_choices"],
 ];
-const OUTLINE_COUNTS = [...COUNTERS, ...AUDITS, "off_road_s"]; // (left out when 0)
+const OUTLINE_COUNTS = [...COUNTERS, ...AUDITS.keys(), "off_road_s"]; // (left out when 0)
 function outlineOf(run, bytes) {
   const pick = (r, keys) => Object.fromEntries(keys.map((k) => [k, r[k]]));
   const results = run.results.map((r) => ({
@@ -334,6 +327,10 @@ function evaluationKey(value) {
 }
 
 const LOCAL_RUNS = 10;
+const fallbackBytes = (json) => Math.max(json.length * 2, new Blob([json]).size);
+const RENAME_TOO_LARGE = "This name would exceed the browser history limit. Choose a shorter name or free up space.";
+const HISTORY_CHANGED = "Saved evaluations changed. Review the list and confirm again.";
+
 function parseFallback(raw) {
   let parsed;
   try {
@@ -378,12 +375,11 @@ export function saveEvaluation(run, storage, keep = null) {
   };
   if (runs.length > LOCAL_RUNS) drop();
   let json = JSON.stringify(runs);
-  const bytes = () => Math.max(json.length * 2, new Blob([json]).size); // localStorage can account for UTF-16 strings.
-  while (runs.length > 1 && bytes() > MAX_HISTORY_BYTES) {
+  while (runs.length > 1 && fallbackBytes(json) > MAX_HISTORY_BYTES) {
     drop();
     json = JSON.stringify(runs);
   }
-  if (bytes() > MAX_HISTORY_BYTES)
+  if (fallbackBytes(json) > MAX_HISTORY_BYTES)
     throw new Error("This evaluation is too large for browser history. Export it to keep a copy.");
   for (;;) {
     try {
@@ -491,6 +487,7 @@ function localHistory(storage) {
   return {
     kind: "localStorage",
     limit: LOCAL_RUNS,
+    sameRun: (a, b) => a.created_at === b.created_at && runDigest(a) === runDigest(b),
     async list() {
       return readEvaluations(storage);
     },
@@ -513,13 +510,17 @@ function localHistory(storage) {
       });
     },
     // Removes every saved run.
-    async clear() {
+    async clear(confirmed = null) {
       return withFallbackLock(() => {
+        if (confirmed) {
+          const current = parseFallback(local().getItem(EVALUATION_HISTORY_KEY));
+          if (JSON.stringify(current) !== JSON.stringify(confirmed)) throw new Error(HISTORY_CHANGED);
+        }
         local().removeItem(EVALUATION_HISTORY_KEY);
         return [];
       });
     },
-    // How much is saved against the limits (localStorage counts two bytes a character).
+    // How much is saved against the limits, counting both UTF-16 and encoded bytes as on save.
     async usage() {
       let raw = null;
       try {
@@ -530,7 +531,7 @@ function localHistory(storage) {
       return {
         kind: "localStorage",
         runs: parseFallback(raw).length,
-        bytes: (raw?.length ?? 0) * 2,
+        bytes: raw ? fallbackBytes(raw) : 0,
         limit_runs: LOCAL_RUNS,
         limit_bytes: MAX_HISTORY_BYTES,
       };
@@ -543,7 +544,9 @@ function localHistory(storage) {
           at = json === null ? -1 : runs.findIndex((r) => JSON.stringify(r) === json);
         if (at === -1) throw new Error("That evaluation is no longer saved.");
         runs[at] = validateEvaluation({ ...runs[at], label: cleanLabel(label) ?? undefined });
-        local().setItem(EVALUATION_HISTORY_KEY, JSON.stringify(runs));
+        const updated = JSON.stringify(runs);
+        if (fallbackBytes(updated) > MAX_HISTORY_BYTES) throw new Error(RENAME_TOO_LARGE);
+        local().setItem(EVALUATION_HISTORY_KEY, updated);
         return runs;
       });
     },
@@ -561,6 +564,7 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
     index
       .filter((entry) => Number.isSafeInteger(entry?.id) && entry.id > 0)
       .sort((a, b) => position(b) - position(a) || b.id - a.id);
+  const usedBytes = (index) => index.reduce((sum, entry) => sum + (finite(entry.bytes) ? entry.bytes : 0), 0);
 
   async function list() {
     const sequence = ++started;
@@ -641,6 +645,7 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
   return {
     kind: "indexedDB",
     limit: maxRuns,
+    sameRun: (a, b) => ids.has(a) && ids.get(a) === ids.get(b),
     list,
     // The whole run behind a listed one. Null when it is no longer saved, or its record is damaged: it then
     // leaves the list too.
@@ -744,7 +749,8 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
       return list();
     },
     // Removes every saved run in one transaction. The id counter stays, so no id is ever reused.
-    async clear() {
+    async clear(confirmed = null) {
+      const expected = confirmed && new Set(confirmed.map((run) => ids.get(run)));
       const tx = db.transaction([RUNS, INDEX, META], "readwrite"),
         store = tx.objectStore(RUNS),
         index = tx.objectStore(INDEX),
@@ -752,6 +758,8 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
         done = finished(tx);
       await Promise.all([
         Promise.all([request(index.getAll()), request(metadata.get(LAST_ID))]).then(([stored, lastId]) => {
+          if (expected && (stored.length !== expected.size || stored.some(({ id }) => !expected.has(id))))
+            throw new Error(HISTORY_CHANGED);
           let last = count(lastId) ? lastId : 0;
           for (const entry of stored) {
             if (Number.isSafeInteger(entry?.id)) last = Math.max(last, entry.id);
@@ -774,7 +782,7 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
       return {
         kind: "indexedDB",
         runs: index.length,
-        bytes: index.reduce((sum, entry) => sum + (finite(entry.bytes) ? entry.bytes : 0), 0),
+        bytes: usedBytes(index),
         limit_runs: maxRuns,
         limit_bytes: maxBytes,
       };
@@ -792,11 +800,13 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
       });
       let renamed;
       try {
-        const [saved, old] = await Promise.all([request(store.get(id)), request(index.get(id))]);
+        const [saved, stored] = await Promise.all([request(store.get(id)), request(index.getAll())]);
+        const old = stored.find((entry) => entry.id === id);
         if (!saved || !old) throw new Error("That evaluation is no longer saved.");
         const whole = validateEvaluation({ ...saved, label: cleanLabel(label) ?? undefined }),
           digest = listedRun(old)?.digest, // (a name does not change which run it is)
           entry = { ...old, ...summary({ ...whole, digest }, new Blob([JSON.stringify(whole)]).size) };
+        if (usedBytes(stored) - old.bytes + entry.bytes > maxBytes) throw new Error(RENAME_TOO_LARGE);
         store.put(whole, id);
         index.put(entry);
         renamed = listedRun(entry);
@@ -965,6 +975,18 @@ export async function openEvaluationHistory({
     return localHistory(storage);
   }
 }
+
+// Local history accepts the mutually compatible legacy and custom suites. The comparison
+// still checks suite compatibility and rejects missing conditions even on matching keys.
+export const observationKey = (r) =>
+  JSON.stringify([
+    r.brain,
+    r.challenge,
+    ...Object.keys(CONDITIONS).map((key) => r[key]),
+    r.engine_version,
+    r.track ?? "guarded",
+    r.report?.model_version,
+  ]);
 
 export function conditionDifferences(a, b) {
   const differences = Object.entries(CONDITIONS)

@@ -15,7 +15,7 @@ import { pxoPedestrian } from "./pxo.js";
 // crosswalks in school zones; the crowd leaves them to their post until a child is across
 // (sim/crossing-guard.js).
 
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { pointAt, headingAt, offsetPoint, projectPoint, dist } from "../map/mapdata.js";
 import { polylineIndex } from "../map/polyline-index.js";
 import { sidewalkOffset } from "../map/streets.js";
 import { pedPhase } from "./signals.js";
@@ -25,7 +25,8 @@ import { rng } from "../common.js";
 import { CROSS_AHEAD_M, redsOn } from "./school-bus.js";
 import { doorPoints, doorsOpen } from "./streetcar.js";
 import { obbOverlap } from "./collision.js";
-import { segmentHitsBox } from "./crosswalk.js";
+import { markedCrossings, segmentHitsBox } from "./crosswalk.js";
+import { CAR } from "./vehicle.js";
 
 export const PEDESTRIANS = 60;
 const DIAGONAL_CROSSINGS = hooks("diagonalCrossing");
@@ -131,6 +132,56 @@ function crossingPoint(p) {
   return Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]);
 }
 
+// Signed distance from the leading bumper in the direction of travel, given a rear-axle projection.
+function bumperGap(ahead, v, spec) {
+  return v < 0 ? -ahead - spec.rearOverhang : ahead - (spec.length - spec.rearOverhang);
+}
+
+// Index the moving fleet once per tick so each walker only checks the strip around them.
+// Positions are rear axles, so allow for the longest vehicle, including streetcars.
+function sidewalkTraffic({ ego, npcs = [] }) {
+  const vehicles = [ego, ...npcs].filter((o) => typeof o?.obb === "function").sort((a, b) => a.x - b.x);
+  let reach = 0;
+  for (const o of vehicles) {
+    const spec = o.spec ?? CAR;
+    reach = Math.max(reach, spec.length + spec.width / 2);
+  }
+  return { vehicles, reach };
+}
+
+// A sidewalk can cut across a vehicle at a tight corner. Look one walking step ahead, capped at
+// the waypoint, and wait only for a body in that strip. A car starting up still occupies it until
+// its tail clears. Someone already caught in a body must be able to walk out.
+function sidewalkBlocked({ vehicles, reach }, ped, dx, dy, d, stride) {
+  const look = Math.min(d, Math.max(PED.length, stride)),
+    range = reach + PED.width + look;
+  let lo = 0,
+    hi = vehicles.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (vehicles[mid].x < ped.x - range) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < vehicles.length; i++) {
+    const o = vehicles[i];
+    if (o.x > ped.x + range) break;
+    if (Math.abs(o.y - ped.y) > range || (ped.boarding && ped.streetcar === o.id)) continue;
+    const box = o.obb(),
+      body = ped.obb();
+    if (obbOverlap(body, box)) continue;
+    const sweep = {
+      center: [ped.x + (dx / d) * (look / 2), ped.y + (dy / d) * (look / 2)],
+      heading: Math.atan2(dy, dx),
+      halfLength: body.halfLength + look / 2,
+      halfWidth: body.halfWidth,
+    };
+    if (obbOverlap(sweep, box)) return true;
+    // Snapping to a waypoint keeps the previous heading.
+    if (d <= stride && obbOverlap({ ...body, center: ped.path[0].p }, box)) return true;
+  }
+  return false;
+}
+
 export class Crowd {
   standing; // the vehicle standing in the way of whoever `threat` was asked about
 
@@ -163,7 +214,7 @@ export class Crowd {
     // marked crosswalks between junctions, on the street they cross (`s` along its base edge)
     this.marked = [];
     this.pxo = !!this.world.pxo;
-    for (const c of [...(map.crosswalks || []), ...(this.pxo ? map.pxos || [] : [])]) {
+    for (const c of markedCrossings(this.world)) {
       if (c.pxo && !this.pxo) continue;
       const e0 = map.edges.get(c.edge);
       const st = e0 && streets.get(streetKey(e0));
@@ -458,16 +509,12 @@ export class Crowd {
       return;
     }
     const { node, st, side } = ped.at;
-    if (ped.at.turnBack) {
+    const here = this.leg(node, st);
+    if (ped.at.turnBack || !here) {
       this.walkAlong(ped, st, side, ped.at.s, -ped.at.dir);
       return;
     }
     const info = this.legsAt.get(node);
-    const here = this.leg(node, st);
-    if (!here) {
-      this.walkAlong(ped, st, side, ped.at.s, -ped.at.dir);
-      return;
-    }
     const from = here.ends[side];
     const others = info.list.filter((l) => l !== here);
     // the corner shares a block with the nearest sidewalk end of another leg
@@ -479,12 +526,7 @@ export class Crowd {
       }
     // at a scramble crossing, now and then straight across the junction to the farthest corner, on the
     // all-walk (only there is anything drawn for it)
-    if (
-      info.junction &&
-      DIAGONAL_CROSSINGS.some((allows) => allows(info.inter)) &&
-      others.length >= 2 &&
-      this.random() < DIAGONAL_P
-    ) {
+    if (info.junction && DIAGONAL_CROSSINGS.some((allows) => allows(info.inter)) && this.random() < DIAGONAL_P) {
       let far = null;
       for (const l of others)
         for (const sd of [1, -1]) {
@@ -527,7 +569,8 @@ export class Crowd {
     if (!Number.isFinite(dt) || dt < 0) throw new RangeError("Invalid pedestrian step duration");
     if (dt === 0) return;
     const t = this.world.t;
-    let home = false;
+    let home = false,
+      traffic;
     for (const ped of this.list) {
       if (ped.frozen > 0) {
         ped.frozen -= dt;
@@ -576,6 +619,8 @@ export class Crowd {
         }
         ped.crossing = wp.cross;
         ped.waiting = 0;
+        // If the first step needs a detour around a stopped bumper, the curb wait already counts.
+        ped.roundWait = ped.occupiedWait ?? 0;
         ped.occupiedWait = 0;
       }
       const dx = wp.p[0] - ped.x,
@@ -608,6 +653,12 @@ export class Crowd {
         }
         ped.roundWait = ped.acrossWait = 0;
         if (react === "hurry") v = Math.max(v, 2.4);
+      } else if (!ped.dart && d > 0 && v > 0) {
+        traffic ??= sidewalkTraffic(this.world);
+        if (sidewalkBlocked(traffic, ped, dx, dy, d, v * dt)) {
+          ped.v = 0;
+          continue;
+        }
       }
       if (d <= v * dt) {
         ped.x = wp.p[0];
@@ -657,16 +708,13 @@ export class Crowd {
     this.standing = null;
     const { ego, npcs } = this.world;
     for (let i = -1; i < npcs.length; i++) {
-      const o = i < 0 ? ego : npcs[i];
+      const o = i < 0 ? ego : npcs[i],
+        speed = Math.abs(o.v);
       // A stopped car has no arrival time, but still occupies the crosswalk. Wait short of its
       // body; someone already caught beside/in it can continue out instead of being trapped.
       // A boarding rider deliberately enters their own streetcar through its open door.
-      if (
-        !(ped.boarding && ped.streetcar === o.id) &&
-        Math.abs(o.v) < (o.kind === "bike" ? 2 : 0.5) &&
-        Math.abs(o.x - ped.x) < 15 &&
-        Math.abs(o.y - ped.y) < 15
-      ) {
+      if (ped.boarding && ped.streetcar === o.id) continue;
+      if (speed < (o.kind === "bike" ? 2 : 0.5) && Math.abs(o.x - ped.x) < 15 && Math.abs(o.y - ped.y) < 15) {
         const body = ped.obb(),
           ahead = { ...body, heading: Math.atan2(uy, ux), center: [ped.x + ux * 0.4, ped.y + uy * 0.4] };
         if (obbOverlap(ahead, o.obb(), 0.1) && !obbOverlap(body, o.obb())) {
@@ -674,21 +722,43 @@ export class Crowd {
           return "wait";
         }
       }
-      if (o.v < 2 || Math.abs(o.x - ped.x) > 40 || Math.abs(o.y - ped.y) > 40) continue;
-      const local = o.toLocal(ped.x, ped.y);
-      const front = o.spec ? o.spec.length - o.spec.rearOverhang : 3.6;
-      const ahead = local.ahead - front;
-      if (ahead < -0.5 || ahead > 30) continue;
-      const stopDist = (o.v * o.v) / (2 * 4) + o.v * 0.5; // what a driver braking now would need
-      if (ahead > stopDist + 2 && (o.a || 0) < -1) continue; // it is braking in time
-      if (ahead / o.v > 3) continue;
-      const half = (o.spec ? o.spec.width : 1.9) / 2 + 0.6;
-      if (Math.abs(local.right) < half) return "hurry";
-      // beside its path: step in only if walking away from it
+      if (!speed || Math.abs(o.x - ped.x) > 40 || Math.abs(o.y - ped.y) > 40) continue;
+      const local = o.toLocal(ped.x, ped.y),
+        spec = o.spec || CAR,
+        ahead = bumperGap(local.ahead, o.v, spec);
+      // The leading bumper gives the arrival time, but only the trailing bumper clears the way.
+      if (ahead + spec.length < -0.5 || ahead > 30) continue;
+      const accel = Math.sign(o.v) * (o.a ?? 0),
+        stopDist = (speed * speed) / (2 * 4) + speed * 0.5; // what a driver braking now would need
+      if (speed < 0.5 && ahead <= 0) continue; // the standing-body check handles it
+      if (ahead > stopDist + 2 && accel < -1) continue; // it is braking in time
+      const horizon = 3;
+      if (speed >= 2 && ahead > speed * horizon) continue;
+      const half = spec.width / 2 + 0.6,
+        side = Math.abs(local.right);
+      if (side >= half + 2.5) continue;
       const c = Math.cos(o.psi),
-        s = Math.sin(o.psi);
-      const towardRight = ux * s - uy * c; // + means walking to the car's right
-      if (Math.abs(local.right) < half + 2.5 && Math.sign(towardRight) === -Math.sign(local.right)) return "wait";
+        s = Math.sin(o.psi),
+        along = ux * c + uy * s,
+        towardRight = ux * s - uy * c; // + means walking to the car's right
+      // Account for acceleration from a crawl up to the normal approach speed above.
+      // Keep walking if the car will stop before they reach its lane or they will be
+      // clear at their ordinary walking pace before it reaches their nearer side.
+      if (speed < 2 && ahead > 0) {
+        const approach = Math.min(2, speed + Math.max(0, accel) * horizon),
+          across = Math.abs(towardRight) * ped.speed,
+          gap = ahead - (Math.abs(towardRight) * PED.width + Math.abs(along) * PED.length) / 2 - 0.1,
+          remaining = half - Math.sign(towardRight) * local.right,
+          closing = approach - Math.sign(o.v) * along * ped.speed;
+        if (accel < -1 && (side - half) * -accel > across * speed) continue;
+        if (gap > approach * horizon || (gap > 0 && (closing <= 0 || across * gap > remaining * closing))) continue;
+      }
+      // Someone still outside the swept body waits before stepping in, even inside the
+      // caution margin. Only hurry out when already in the lane or moving away from it.
+      const entering = local.right * towardRight < 0,
+        foot = (Math.abs(towardRight) * PED.length + Math.abs(along) * PED.width) / 2;
+      if (entering && side > spec.width / 2 + foot) return "wait";
+      if (side < half) return "hurry";
     }
     return null;
   }
@@ -706,7 +776,12 @@ export class Crowd {
     const side = ux * s - uy * c >= 0 ? 1 : -1,
       far = side * (spec.width / 2 + clear);
     const at = (ahead, right) => [o.x + c * ahead + s * right, o.y + s * ahead - c * right];
-    ped.path.unshift({ p: at(end, local.right), round: true }, { p: at(end, far), round: true });
+    // The walker is wider across the shoulders than front to back. If turning in
+    // place would put a shoulder into the car, take a step back before turning.
+    const tight = Math.abs(local.right) > spec.width / 2 && obbOverlap({ ...ped.obb(), heading: o.psi }, o.obb(), 0.1),
+      near = tight ? Math.sign(local.right) * Math.abs(far) : local.right;
+    ped.path.unshift({ p: at(end, near), round: true }, { p: at(end, far), round: true });
+    if (tight) ped.path.unshift({ p: at(local.ahead, near), round: true });
   }
 
   mayCross(cross, t) {
@@ -764,12 +839,12 @@ export class Crowd {
       const ahead = dx * Math.cos(o.psi) + dy * Math.sin(o.psi);
       const side = Math.abs(dx * Math.sin(o.psi) - dy * Math.cos(o.psi));
       if (side > half + 1) continue;
-      const front = o.spec ? o.spec.length - o.spec.rearOverhang : 3.6,
-        rear = o.spec ? o.spec.rearOverhang : 1;
-      const room = ahead - front - 1.5;
-      if (ahead + rear + 1.5 < 0) continue; // gone by
+      const spec = o.spec || CAR,
+        d = bumperGap(ahead, o.v, spec);
+      if (d < -spec.length - 1.5) continue; // gone by
+      const room = d - 1.5;
       if (room < 0.5) return false; // in the crosswalk, or at its edge
-      const v = Math.max(0, o.v);
+      const v = Math.abs(o.v);
       if (v > 0.5 && room < v * MARKED_REACT_S + (v * v) / (2 * MARKED_DECEL)) return false;
     }
     return true;
@@ -783,14 +858,16 @@ export class Crowd {
     const { ego, npcs } = this.world;
     for (let i = -1; i < npcs.length; i++) {
       const o = i < 0 ? ego : npcs[i];
-      if (Math.abs(o.v) < 0.5) continue;
+      const speed = Math.abs(o.v);
+      if (speed < 0.5) continue;
       const dx = mid[0] - o.x,
         dy = mid[1] - o.y;
-      const ahead = dx * Math.cos(o.psi) + dy * Math.sin(o.psi);
-      if (ahead < -2 || Math.hypot(dx, dy) > range) continue;
+      const spec = o.spec || CAR,
+        d = bumperGap(dx * Math.cos(o.psi) + dy * Math.sin(o.psi), o.v, spec);
+      if (d < -spec.length || Math.hypot(dx, dy) > range) continue;
       const side = Math.abs(dx * Math.sin(o.psi) - dy * Math.cos(o.psi));
       if (side > half + 6) continue;
-      if (Math.max(0, ahead - 4) / o.v < gap) return false;
+      if (Math.max(0, d) / speed < gap) return false;
     }
     return true;
   }
@@ -917,16 +994,6 @@ function segmentCrossing(pts, cum, sFrom, sTo, a, b) {
     }
   }
   return null;
-}
-
-function offsetPoint(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
-}
-
-function dist(a, b) {
-  return Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
 // Signal group whose approaches run along heading h (either direction).

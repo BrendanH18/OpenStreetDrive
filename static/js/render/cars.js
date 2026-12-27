@@ -12,15 +12,18 @@ import {
 // are here too; pedestrians are in people.js. Local +X is forward, +Z is right, rear axle at origin.
 
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { shareActorResources } from "./actor-resources.js";
-import { carHeight, rimRadius, streetLook, streetPaint, wheelRadius, wheelsAt } from "./car-body.js";
+import { carHeight, rimOf, rimRadius, streetLook, streetPaint, wheelRadius, wheelsAt } from "./car-body.js";
 import { carShapes, hullShapes, parkedShapes, wheelShape } from "./car-geometry.js";
+import { brakeCaliper } from "./car-wheels.js";
+import { geometryOf } from "./solid-geometry.js";
 import { carMaterials, carPaint, finished, rearLamp, setCarFilm } from "./car-finish.js";
 import { BIKE, CAR } from "../sim/vehicle.js";
 import { getVehicleModel } from "../sim/vehicle-models.js";
 import { glowSprite } from "./signal-lamps.js";
-import { blobTexture, poolTexture } from "./textures.js";
-import { analyticHeadlights } from "./night-lights.js";
+import { vehicleShadow, poolTexture } from "./textures.js";
+import { EGO_SPOT, analyticHeadlights } from "./night-lights.js";
 import { hash01 } from "./geo.js";
 import { setHeadGlare } from "./head-glare.js";
 import { createPersonMesh, peopleAhead } from "./people.js";
@@ -56,6 +59,7 @@ const softness = (spec) => ({
   pitch: lever(spec, spec.wheelbase) / lever(CAR, CAR.wheelbase),
   roll: lever(spec, spec.track || CAR.track) / lever(CAR, CAR.track),
 });
+export const carPitch = (u, ax) => (Number.isFinite(ax) ? ax : 0) * PITCH_PER_MS2 * (u.softness?.pitch ?? 1);
 
 const shared = {
   // (for what has no vertex colours: a door's surround, a police car's push bar)
@@ -85,13 +89,7 @@ const shared = {
     roughness: 0.8,
   }),
   fogOn: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d2, emissiveIntensity: 6 }),
-  blob: new THREE.MeshBasicMaterial({
-    map: blobTexture(),
-    transparent: true,
-    depthWrite: false,
-    color: 0x000000,
-    opacity: 0.65,
-  }),
+  blob: vehicleShadow(),
   pool: new THREE.MeshBasicMaterial({
     map: poolTexture(),
     transparent: true,
@@ -118,8 +116,36 @@ function paint(hex = 0x2f7cff) {
   return paints.get(hex);
 }
 
+// The driven and garage models steer their calipers separately. A parked wheel can draw both
+// pieces together. Moving street traffic keeps just the spinning part.
+const wheelParts = new WeakMap();
+function detailedWheelParts(style, rim) {
+  const wheel = wheelShape(style, rim);
+  if (!wheelParts.has(wheel)) {
+    const caliper = geometryOf(brakeCaliper(rimRadius(style, rim), rimOf(style, rim)));
+    shareActorResources([caliper]);
+    wheelParts.set(wheel, { wheel, caliper });
+  }
+  return wheelParts.get(wheel);
+}
+
+function parkedWheel(style, rim) {
+  const parts = detailedWheelParts(style, rim);
+  if (!parts.parked) {
+    const { wheel, caliper } = parts;
+    const parked = mergeGeometries([wheel, caliper]);
+    const tire = wheel.groups[0].count;
+    parked.addGroup(0, tire, 0);
+    parked.addGroup(tire, parked.index.count - tire, 1);
+    shareActorResources([parked]);
+    parts.parked = parked;
+  }
+  return parts.parked;
+}
+
 // One car. `styleIndex` is a garage model's id ("compact", "sport", ...) for that model with its cabin,
-// or a street car's style number; `id` seeds a street car's look. `driver`: whether someone sits at the wheel.
+// or a street car's style number. `id` seeds a street car's look. `driver` selects finer body panels.
+// addHeadlights seats the driver through addEgoEffects.
 export function createCarMesh(
   color = 0x2f7cff,
   id = "ego",
@@ -190,7 +216,7 @@ export function createCarMesh(
   pool.visible = false;
   g.add(skipInMirror(pool));
 
-  const wg = wheelShape(style, look.rim);
+  const { wheel: wg, caliper: caliperShape } = detailedWheelParts(style, look.rim);
   const wheels = [];
   for (const [lx, lz] of wheelsAt(spec)) {
     const axle = new THREE.Group();
@@ -198,8 +224,14 @@ export function createCarMesh(
     const wheel = new THREE.Mesh(wg, carMaterials.part);
     wheel.castShadow = true;
     axle.add(wheel);
+    const caliper = model ? new THREE.Mesh(caliperShape, carMaterials.part) : null;
+    if (caliper) {
+      caliper.name = "brake-caliper";
+      caliper.castShadow = true;
+      axle.add(caliper);
+    }
     g.add(axle);
-    wheels.push({ pivot: axle, wheel, steer: lx === spec.wheelbase });
+    wheels.push({ pivot: axle, wheel, caliper, steer: lx === spec.wheelbase });
   }
   g.userData = {
     softness: softness(spec),
@@ -291,16 +323,16 @@ export function addHeadlights(mesh) {
   addEgoEffects(mesh);
   if (mesh.userData.headlights) return;
   const u = mesh.userData;
-  u.plate = addTouringPlate(u.body, u.platePlace);
+  u.plate ??= addTouringPlate(u.body, u.platePlace);
   u.stop.material = shared.stop.clone();
   u.stop.material.emissiveIntensity = 0;
   u.stop.visible = true;
   const lights = [],
     lamp = mesh.userData.headlampPosition;
   for (const z of [-lamp.z, lamp.z]) {
-    const light = new THREE.SpotLight(0xfff1dc, 0, 70, 0.42, 0.55, 1.6);
+    const light = new THREE.SpotLight(0xfff1dc, 0, 70, EGO_SPOT.angle, EGO_SPOT.penumbra, 1.6);
     light.position.set(lamp.x, lamp.y, z);
-    light.target.position.set(lamp.x + 20, -0.6, z * 0.4);
+    light.target.position.set(lamp.x + EGO_SPOT.ahead, EGO_SPOT.aim.low, z * 0.4);
     light.castShadow = lights.length === 0;
     light.shadow.mapSize.set(1024, 1024);
     light.shadow.bias = -0.0006;
@@ -365,9 +397,8 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   rollWheels(u, vehicle, dt, u.tire, angle);
   // pitch and roll follow the car's accelerations through a soft suspension
   if (animationTime(dt) || (replay && u.prevV == null)) {
-    const ax = Number.isFinite(vehicle.ax) ? vehicle.ax : 0,
-      lat = Number.isFinite(vehicle.latAccel) ? vehicle.latAccel : 0;
-    const dive = ax * PITCH_PER_MS2 * (u.softness?.pitch ?? 1),
+    const lat = Number.isFinite(vehicle.latAccel) ? vehicle.latAccel : 0;
+    const dive = carPitch(u, vehicle.ax),
       lean = lat * ROLL_PER_MS2 * (u.softness?.roll ?? 1);
     if (replay && u.prevV == null) {
       // The springs have no history at a seek. Start at their loaded position.
@@ -407,7 +438,7 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
       // pass over the nearby scene (about 90 draws a frame). Leave dark lamps out of the frame.
       l.visible = l.intensity > 0;
       l.distance = high ? 125 : 70;
-      l.target.position.y = high ? 0.2 : -0.6;
+      l.target.position.y = high ? EGO_SPOT.aim.high : EGO_SPOT.aim.low;
     }
   // brake lights: on while decelerating or held stopped; the tail lamps glow dimly at night
   const level = vehicleBrakeLevel(u, vehicle, dt, replay);
@@ -477,7 +508,7 @@ function parkedKit() {
         shell: parkedShapes(look, "shell"),
         distant: parkedShapes(look, "distant"),
         far: () => hullShapes(look),
-        wheels: ["near", "plain", "distant"].map((level) => wheelShape(style, rim, level)),
+        wheels: [parkedWheel(style, rim), wheelShape(style, rim, "plain"), wheelShape(style, rim, "distant")],
         tire: wheelRadius(style),
       };
     },
@@ -558,7 +589,6 @@ const bikeShared = {
   metal: new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.8, roughness: 0.35 }),
   rear: new THREE.MeshStandardMaterial({ color: 0xa82022, emissive: 0x75170f, emissiveIntensity: 0.8 }),
   rearLit: new THREE.MeshStandardMaterial({ color: 0xff3a2a, emissive: 0xff1a0a, emissiveIntensity: 5 }),
-  helmet: new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.4 }),
 };
 // Helmets come in a few colours, seeded by the rider. Like the frames they batch by tint: one white
 // material in the moving-traffic batches, with each helmet's colour in its instance colour.
@@ -632,10 +662,11 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0, weather = null) {
   const bars = new THREE.Mesh(shapes.bars, bikeShared.metal);
   bars.name = "handlebars";
   bars.position.set(BIKE_BAR[0], BIKE_BAR[1], 0);
+  bars.pivot = fork.position.clone().sub(bars.position);
   g.add(bars);
   // rider: a person in the saddle, leaning over the bars, pedaling
   const rider = createPersonMesh(look, { helmet: true, weather });
-  poseRider(rider, 0);
+  poseRider(rider, bars, 0);
   rider.userData.seatY = rider.position.y;
   const helmet = new THREE.Mesh(shapes.helmet, helmetOf(look));
   helmet.name = "helmet";
@@ -673,6 +704,9 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0, weather = null) {
   g.add(crankset);
   // Some bicycles carry mudguards over both wheels and a rack over the back one (seeded by the bike).
   if (hash01(String(look), 31) < 0.45) {
+    const guard = new THREE.Mesh(shapes.frontGuard, bikeShared.tire);
+    guard.name = "front-mudguard";
+    wheels[1].pivot.add(guard);
     const carries = hash01(String(look), 32);
     const fittings = new THREE.Mesh(fittingsGeometry(carries < 0.3 ? 2 : carries < 0.6 ? 1 : 0), bikeShared.tire);
     fittings.name = "mudguards-and-rack";
@@ -753,9 +787,9 @@ export function syncBike(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fa
   u.crankset.rotation.z = -u.crank;
   for (const pedal of u.pedals) pedal.rotation.z = u.crank;
   const steer = u.wheels[1].pivot.rotation.y;
-  u.bars.rotation.y = steer;
   u.fork.quaternion.setFromAxisAngle(STEER_AXIS, steer);
-  poseRider(u.rider, u.crank, state, vehicle.signal, steer, mesh.rotation.x, firstPose ? null : step);
+  u.bars.quaternion.copy(u.fork.quaternion);
+  poseRider(u.rider, u.bars, u.crank, state, vehicle.signal, mesh.rotation.x, firstPose ? null : step);
   if (u.pool) {
     u.pool.visible = lightsOn > 0.2;
     u.pool.material.opacity = 0.35 * Math.min(1, lightsOn);

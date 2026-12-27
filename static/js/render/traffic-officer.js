@@ -51,10 +51,10 @@ export class OfficerView {
     this.officers = new Map();
     this.cruisers = new Map();
   }
-  sync(world, dt, camera, lightsOn = 0) {
+  sync(world, dt, camera, lightsOn = 0, t = world.t, seek = false) {
     const officerIds = new Set();
     const cruiserIds = new Set();
-    const jumped = this.lastT != null && (world.t < this.lastT || world.t - this.lastT > 1);
+    const jumped = seek || (this.lastT != null && (world.t < this.lastT || world.t - this.lastT > 1));
     this.lastT = world.t;
     for (const o of world.officers?.list || []) {
       officerIds.add(o.id);
@@ -78,7 +78,7 @@ export class OfficerView {
         this.scene.add(c);
         this.cruisers.set(car.id, c);
       }
-      syncRoadside(c, car, dt, world.t, lightsOn);
+      syncRoadside(c, car, dt, t, lightsOn);
     }
     for (const [map, ids] of [
       [this.officers, officerIds],
@@ -98,7 +98,7 @@ export const view = {
     run({ scene, world }) {
       return world.officers?.enabled ? new OfficerView(scene) : null;
     },
-    frame: (officers, { world, camera, dt, lightsOn }) => officers.sync(world, dt, camera, lightsOn),
+    frame: (officers, { world, camera, dt, lightsOn, t, seek }) => officers.sync(world, dt, camera, lightsOn, t, seek),
   },
   // (an officer's cruiser parked in a bay at the corner, its lights on: sim/traffic-officer.js)
   parked: {

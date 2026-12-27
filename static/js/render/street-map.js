@@ -5,7 +5,7 @@
 //
 // The shapes are kept as paths in metres, once per map, and drawn through a view: `scale` pixels a metre,
 // with the world's origin at (ox, oy) in CSS pixels and north up. Nothing here reads or writes the world.
-import { headingAt, pointAt, roadRank } from "../map/mapdata.js";
+import { cumulative, headingAt, pointAt, roadRank } from "../map/mapdata.js";
 
 // The map's colours. Each follows a CSS token (hud.css's --map-* and the accent and status tokens), so
 // the light HUD theme recolours the map; these are the dark values, used where styles cannot be read.
@@ -238,7 +238,6 @@ function namesOf(map) {
   }
   const names = [];
   for (const [name, list] of runs) {
-    // (join each block to the next that goes on from it, straightest first come)
     while (list.length) {
       const run = list.pop();
       let grown = true;
@@ -258,9 +257,7 @@ function namesOf(map) {
           break;
         }
       }
-      const cum = [0];
-      for (let i = 1; i < run.pts.length; i++)
-        cum.push(cum[i - 1] + Math.hypot(run.pts[i][0] - run.pts[i - 1][0], run.pts[i][1] - run.pts[i - 1][1]));
+      const cum = cumulative(run.pts);
       names.push({ kind: "street", text: shortStreet(name), rank: run.rank, pts: run.pts, cum, length: cum.at(-1) });
     }
   }
@@ -297,8 +294,8 @@ export function placeNames(names, view, width, { keep = [], insets = {}, most = 
   const { left = 0, top = 0, right = 0, bottom = 0 } = insets;
   const taken = [...keep];
   const placed = [];
-  const inside = (x, y, pad) =>
-    x - pad > left && x + pad < view.width - right && y - pad > top && y + pad < view.height - bottom;
+  const inside = ([x, y, r]) =>
+    x - r > left && x + r < view.width - right && y - r > top && y + r < view.height - bottom;
   // (a line of text is a row of discs: cheap, and true at any angle)
   const discs = (x, y, angle, half, r) => {
     const n = Math.max(1, Math.ceil(half / r));
@@ -310,7 +307,7 @@ export function placeNames(names, view, width, { keep = [], insets = {}, most = 
   const free = (row) => row.every(([x, y, r]) => taken.every(([tx, ty, tr]) => Math.hypot(x - tx, y - ty) > r + tr));
   const put = (name, x, y, angle, size, half) => {
     const row = discs(x, y, angle, half, size * 0.62);
-    if (!inside(x, y, Math.abs(Math.cos(angle)) * half + 2) || !free(row)) return false;
+    if (!row.every(inside) || !free(row)) return false;
     taken.push(...row);
     placed.push({ text: name.text, kind: name.kind, rank: name.rank ?? 0, x, y, angle, size });
     return true;

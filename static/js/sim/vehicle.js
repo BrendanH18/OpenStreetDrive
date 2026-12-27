@@ -442,7 +442,6 @@ export class Vehicle {
     m.r = this.r;
     m.ax = this.ax;
     m.latAccel = this.latAccel;
-    m.slipping = this.slipping;
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || !Number.isFinite(m.psi) || !Number.isFinite(m.v))
       throw new RangeError("Invalid vehicle pose");
     if (!Number.isFinite(m.delta) || !Number.isFinite(m.a)) throw new RangeError("Invalid vehicle actuator state");
@@ -557,26 +556,36 @@ function integrate(vehicle, dt, steer, accel, reverse) {
   vehicle.a += Math.max(-P.jerkMax * dt, Math.min(P.jerkMax * dt, da));
 
   const v0 = vehicle.v;
-  if (Math.abs(vehicle.v) < KINEMATIC_BELOW || !P.mass) kinematic(vehicle, dt);
-  else {
+  if (Math.abs(v0) < KINEMATIC_BELOW || !P.mass) {
+    kinematic(vehicle, dt);
+    brakeToRest(vehicle, v0, reverse);
+  } else {
     const n = Math.max(1, Math.ceil(dt / SUBSTEP - 1e-9));
     vehicle.h = dt / n;
     vehicle.cosDelta = Math.cos(vehicle.delta);
     vehicle.sinDelta = Math.sin(vehicle.delta);
-    for (let i = 0; i < n; i++) dynamic(vehicle);
+    for (let i = 0; i < n; i++) {
+      dynamic(vehicle);
+      if (brakeToRest(vehicle, v0, reverse)) break;
+    }
   }
-  if (!Number.isFinite(vehicle.v)) throw new RangeError("Vehicle integration produced non-finite speed");
-  // braking never reverses the car on its own; reversing is an explicit choice
-  if (vehicle.a < 0 && v0 >= 0 && vehicle.v < 0 && !reverse) vehicle.v = 0;
-  if (vehicle.a > 0 && v0 < 0 && vehicle.v > 0) vehicle.v = 0;
-  // held on the brakes at a standstill the car does not accelerate backwards
-  if (vehicle.v === 0 && vehicle.a < 0 && !reverse) vehicle.a = 0;
   if (vehicle.v === 0) {
     vehicle.vy = 0;
     vehicle.r = 0;
   }
   vehicle.v = Math.max(-P.maxReverse, Math.min(P.maxSpeed, vehicle.v));
   vehicle.psi = wrapHeading(vehicle.psi);
+}
+
+// Release braking demand at the first stop so it cannot drive the next substep or tick the other way.
+function brakeToRest(vehicle, v0, reverse) {
+  if (!Number.isFinite(vehicle.v)) throw new RangeError("Vehicle integration produced non-finite speed");
+  const stopped = v0 < 0 ? vehicle.a > 0 && vehicle.v >= 0 : !reverse && vehicle.a < 0 && vehicle.v <= 0;
+  if (stopped) {
+    vehicle.v = 0;
+    vehicle.a = 0;
+  }
+  return stopped;
 }
 
 // Walking pace: the car goes where its wheels point, limited by the friction circle.
@@ -624,8 +633,10 @@ function dynamic(vehicle) {
     vy = vehicle.vy,
     r = vehicle.r,
     d = vehicle.delta;
-  const alphaF = Math.atan2(vy + lf * r, vx) - d;
-  const alphaR = Math.atan2(vy - lr * r, vx);
+  // Slip is relative to rolling along the wheel, with the steering angle reversed when backing up.
+  const speed = Math.abs(vx);
+  const alphaF = Math.atan2(vy + lf * r, speed) - (vx < 0 ? -d : d);
+  const alphaR = Math.atan2(vy - lr * r, speed);
   const tanF = Math.tan(alphaF),
     tanR = Math.tan(alphaR);
   // longitudinal forces, capped per axle by anti-lock brakes, traction control, and stability

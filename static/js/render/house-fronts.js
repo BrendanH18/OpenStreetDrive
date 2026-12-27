@@ -22,12 +22,12 @@ export const PORCH_ROOFS = Object.freeze(["shed", "hip", "gable"]);
 
 const rgb = (hex) => new THREE.Color(hex);
 const CONCRETE = rgb(0xa9a59c),
-  STONE = rgb(0xb6b0a2),
   SHADE = rgb(0x4a4640),
-  IRON = rgb(0x2b2e31),
   BOARDS = [0x8d8172, 0x7a7f80, 0x9a8a74, 0x6e665c].map(rgb),
-  BRICK_TONES = [0x8a5c4e, 0x795045, 0x956a5a].map(rgb),
-  BRASS = rgb(0xb98f4a);
+  BRICK_TONES = [0x8a5c4e, 0x795045, 0x956a5a].map(rgb);
+export const BRASS = rgb(0xb98f4a),
+  IRON = rgb(0x2b2e31),
+  STONE = rgb(0xb6b0a2);
 const shaded = (color, by) => color.clone().multiplyScalar(by);
 
 // Places on a wall: s along it, d out of it, z up, from the point (x, y) of its face with outward normal (nx, ny).
@@ -364,7 +364,7 @@ export function porch(kit, boxes, wall) {
   const F = frameOfDeck(deck);
   const depth = 2 * deck.hl,
     half = deck.hw;
-  const treads = stepsOf(boxes, deck);
+  const treads = stepsOf(boxes, deck, depth);
   if (kit.special) return balconyFront(kit, F, depth, half, treads);
   if (kit.plex) return plexFront(kit, F, depth, half, treads);
   if (deck.stoop) return stoop(kit, F, depth, half, treads, wall.eave ?? Infinity);
@@ -406,7 +406,7 @@ export function porch(kit, boxes, wall) {
       railing(b, F, [s * ps, 0.02, DECK_TOP], [s * ps, pd - 0.08, DECK_TOP], rails);
       // (a rail beside the steps, from the post by them down to the walk)
       if (hash01(key, 273) < 0.6)
-        handrail(b, F, s * (open - 0.06), [pd, DECK_TOP + 0.04], [depth + treads.at(-1).run - 0.05, 0.12], rails);
+        handrail(b, F, s * (open - 0.06), [pd, DECK_TOP + 0.04], [treads.at(-1).to - 0.05, 0.12], rails);
     }
     // rafter tails under the edge of a craftsman's roof
     if (look.brackets && style === "craftsman" && kind !== "gable")
@@ -435,20 +435,15 @@ export function porch(kit, boxes, wall) {
 const underside = (F, s, d, hs, hd, z) => ({ part: "porch_roof", ...slabOf(F, s, d, hs, hd, z), z0: z, z1: z + 0.1 });
 
 // Where a porch's steps lie: from and to out of the wall, their half width and their height.
-function stepsOf(boxes, deck) {
-  const depth = 2 * deck.hl;
-  const treads = boxes
-    .filter((b) => b.part === "porch_step" && !b.stair)
-    .map((b) => {
-      const d = (b.cx - deck.cx) * deck.ux + (b.cy - deck.cy) * deck.uy + deck.hl;
-      return { from: d - b.hl, to: d + b.hl, wide: b.hw, z: b.z1 };
-    });
+function stepsOf(boxes, deck, depth) {
+  const treads = [];
   let from = depth;
   // (each tread starts where the one above it ends)
-  for (const t of treads) {
-    t.from = from;
-    from = t.to;
-    t.run = t.to - depth;
+  for (const b of boxes) {
+    if (b.part !== "porch_step" || b.stair) continue;
+    const to = (b.cx - deck.cx) * deck.ux + (b.cy - deck.cy) * deck.uy + deck.hl + b.hl;
+    treads.push({ from, to, wide: b.hw, z: b.z1 });
+    from = to;
   }
   return treads;
 }
@@ -589,7 +584,7 @@ function stoop(kit, F, depth, half, treads, eave) {
           [F.n[0], F.n[1], -1],
         );
       railing(b, F, [s * (open - 0.06), 0.04, DECK_TOP], [s * (open - 0.06), depth, DECK_TOP], IRON, { iron: true });
-      handrail(b, F, s * (open - 0.06), [depth, DECK_TOP + 0.04], [depth + treads.at(-1).run, 0.1], IRON);
+      handrail(b, F, s * (open - 0.06), [depth, DECK_TOP + 0.04], [treads.at(-1).to, 0.1], IRON);
     }
   });
   return { F, depth, half, top, W, D, balcony: true };
@@ -697,20 +692,12 @@ function flight(kit, F, route, z0, z1, wide = 0.88) {
     }
   });
 }
-// An iron balcony from s0 to s1, `deep` out, its floor at z. `gap`: [s0, s1] of its front, or "left" or "right"
-// for that end, left open for a stair.
+// An iron balcony from s0 to s1, `deep` out, its floor at z. `gap` leaves the "left" or "right" end open for a stair.
 function ironBalcony(kit, F, s0, s1, deep, z, gap = null) {
   const { detail, near } = kit;
   F.fixed(detail, (s0 + s1) / 2, deep / 2, (s1 - s0) / 2, deep / 2, z - 0.12, z, kit.tread, { bottom: true });
   near.push((b) => {
-    const front = Array.isArray(gap)
-      ? [
-          [s0, gap[0]],
-          [gap[1], s1],
-        ]
-      : [[s0, s1]];
-    for (const [a, c] of front)
-      if (c - a > 0.15) railing(b, F, [a, deep - 0.04, z], [c, deep - 0.04, z], IRON, { iron: true, high: 1 });
+    if (s1 - s0 > 0.15) railing(b, F, [s0, deep - 0.04, z], [s1, deep - 0.04, z], IRON, { iron: true, high: 1 });
     if (gap !== "left") railing(b, F, [s0 + 0.03, 0.02, z], [s0 + 0.03, deep - 0.04, z], IRON, { iron: true, high: 1 });
     if (gap !== "right")
       railing(b, F, [s1 - 0.03, 0.02, z], [s1 - 0.03, deep - 0.04, z], IRON, { iron: true, high: 1 });
@@ -750,23 +737,15 @@ function plexFront(kit, F, depth, half, treads) {
   const stair = outer > 1.25 && [-0.5, 0.5].every((s) => kit.clear(...F.at(side * outer + s, depth + 1)));
   const reach = stair ? 0.4 : half;
   const deep = 1.15;
-  ironBalcony(
-    kit,
-    F,
-    side > 0 ? -half : -reach,
-    side > 0 ? reach : half,
-    deep,
-    FIRST_FLOOR,
-    stair ? (side > 0 ? "right" : "left") : null,
-  );
+  const [from, to] = side > 0 ? [-half, reach] : [-reach, half];
+  ironBalcony(kit, F, from, to, deep, FIRST_FLOOR, stair ? (side > 0 ? "right" : "left") : null);
   if (stair) {
     const foot = [side * outer, depth + 0.85];
     flight(kit, F, [foot, [side * outer, 0.56], [side * reach, 0.56]], 0.04, FIRST_FLOOR);
     F.box(detail, side * outer, depth + 0.95, 0.5, 0.35, 0, 0.05, CONCRETE);
     kit.reserve(F, side * outer, depth + 0.5, 0.52, 0.8);
   }
-  if (kit.wallH > 8.6) ironBalcony(kit, F, side > 0 ? -half : -reach, side > 0 ? reach : half, 0.95, FIRST_FLOOR + 3);
-  const [from, to] = side > 0 ? [-half, reach] : [-reach, half];
+  if (kit.wallH > 8.6) ironBalcony(kit, F, from, to, 0.95, FIRST_FLOOR + 3);
   const under = underside(F, (from + to) / 2, deep / 2, (to - from) / 2, deep / 2, FIRST_FLOOR - 0.12);
   return { F, depth, half, top: FIRST_FLOOR, W: half, D: deep, balcony: true, stair, under };
 }
@@ -783,15 +762,9 @@ export function plexOverDoors(kit, x, y, nx, ny, yard, room) {
     yard > 2.15 &&
     Math.abs(side > 0 ? room[1] : room[0]) > wide + 2.15 &&
     [1.15, 2.15].every((s) => kit.clear(...F.at(side * (wide + s), foot + 0.1)));
-  ironBalcony(
-    kit,
-    F,
-    Math.max(room[0] + 0.1, -wide),
-    Math.min(room[1] - 0.1, wide),
-    deep,
-    FIRST_FLOOR,
-    stair ? (side > 0 ? "right" : "left") : null,
-  );
+  const from = Math.max(room[0] + 0.1, -wide),
+    to = Math.min(room[1] - 0.1, wide);
+  ironBalcony(kit, F, from, to, deep, FIRST_FLOOR, stair ? (side > 0 ? "right" : "left") : null);
   if (stair) {
     const out = side * (wide + 1.65);
     flight(
@@ -807,15 +780,7 @@ export function plexOverDoors(kit, x, y, nx, ny, yard, room) {
     );
     kit.reserve(F, side * (wide + 1), Math.min(yard, 2.5) / 2, 1.2, Math.min(yard, 2.5) / 2);
   }
-  if (kit.wallH > 8.6)
-    ironBalcony(
-      kit,
-      F,
-      Math.max(room[0] + 0.1, -wide),
-      Math.min(room[1] - 0.1, wide),
-      Math.min(deep, 0.8),
-      FIRST_FLOOR + 3,
-    );
+  if (kit.wallH > 8.6) ironBalcony(kit, F, from, to, Math.min(deep, 0.8), FIRST_FLOOR + 3);
   return stair;
 }
 
@@ -1040,4 +1005,3 @@ export function frontColors(look, key, { style, wallCol, trim }) {
     ceiling: shaded(trim, 0.78).lerp(rgb(0xa9bcc0), 0.35),
   };
 }
-export { BRASS, IRON, STONE };

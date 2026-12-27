@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { annotate, isMain, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import { annotate, isMain, runCliSync, showHelp, wholeNumber, writeArtifact } from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/inventory_check.mjs (FILE... | --batch DIR) [options]
   --batch DIR     check every NN-<area>.md of a batch directory and total their entries
@@ -27,7 +27,7 @@ const REPO = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 
 // An inventory as { title, intro, entries: [{ number, line, text, validated }], sections }.
 export function parseInventory(text) {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   const out = { title: null, intro: [], entries: [], sections: {}, stray: [] };
   let section = null;
   let entry = null;
@@ -72,10 +72,12 @@ export function parseInventory(text) {
 // The repository files an entry's `Validated by:` names in backticks (scripts, tests and docs).
 export function namedChecks(validated) {
   const out = [];
-  for (const [, name] of validated.matchAll(/`([^`]+)`/g)) {
-    const file = name.split(/\s/)[0];
-    if (/^(scripts|tests|static|docs|\.github)\/[\w./-]+\.\w+$/.test(file)) out.push(file);
-    else if (/^[\w-]+\.(mjs|py|sh)$/.test(file)) out.push(`scripts/${file}`);
+  for (const [, command] of validated.matchAll(/`([^`]+)`/g)) {
+    for (const arg of command.split(/\s+/)) {
+      const file = arg.replace(/^["']|["']$/g, "").replace(/^\.\//, "");
+      if (/^(scripts|tests|static|docs|\.github)\/[\w./-]+\.\w+$/.test(file)) out.push(file);
+      else if (/^[\w-]+\.(mjs|py|sh)$/.test(file)) out.push(`scripts/${file}`);
+    }
   }
   return [...new Set(out)];
 }
@@ -191,10 +193,7 @@ function parseArgs(argv) {
 
 function main(argv) {
   const opts = parseArgs(argv);
-  if (opts.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (opts.help) return showHelp(USAGE);
   if (Boolean(opts.batch) === Boolean(opts.files.length))
     throw new Error("Name inventory files, or a batch directory with --batch (one of the two).");
   if (opts.areas !== undefined && !opts.batch) throw new Error("--areas goes with --batch.");
@@ -265,11 +264,4 @@ function main(argv) {
   return bad ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(`inventory_check: ${error.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "inventory_check");

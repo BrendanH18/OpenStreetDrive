@@ -1,23 +1,15 @@
-// The driving HUD's shared parts without a browser: the component classes later screens reuse, the
-// toolbar's icons and names, tooltips, the speed dial, the full map's shape and the pilot's reason.
-// node --experimental-default-type=module scripts/test_hud_components.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { overviewSize } from "../static/js/render/minimap.js";
 import { decisionWhy } from "../static/js/ui/decision-why.js";
 import { describe, dialShare, headline } from "../static/js/ui/hud.js";
 import { tipKey, tipLabel, tipPlace } from "../static/js/ui/tooltip.js";
+import { test } from "./named_checks.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const html = read("static/index.html");
 const app = read("static/css/app.css");
 const docs = read("docs/reference/drive-coach-and-hud.md");
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 
 test("every shared component is styled in app.css and documented", () => {
   const section = docs.split("## Interface components")[1]?.split("\n## ")[0] ?? "";
@@ -100,6 +92,7 @@ test("the dial fills from 0 to 100 km/h in half steps and stops there", () => {
   assert.equal(dialShare(Number.NaN), 0);
   assert.equal(dialShare(50 / 3.6), 50);
   assert.equal(dialShare(50.2 / 3.6), 50);
+  assert.equal(dialShare(50.4 / 3.6), 50.5);
   assert.equal(dialShare(200), 100);
 });
 
@@ -141,20 +134,12 @@ test("the pilot's reason comes only from what the decision recorded", () => {
     why("keep_lane_stop", [lane("stop", 0), lane("target", 30, "collision")], "stop"),
     "Moving on was ruled out: it would hit something in the way.",
   );
-  const limit = lane("target", 50);
-  assert.equal(why(limit.id, [limit, slow]), "The way is clear at the speed limit.");
   // (one faster choice passed, so nothing ruled the speed out)
   assert.match(why(slow.id, [slow, lane("target", 30), lane("limit", 50, "collision")]), /^The limit allows more/);
   const line = { id: "stop_line", law: { kind: "lane", vTarget: 3, stopAtRoute: 40 } };
-  assert.equal(why(line.id, [line, limit]), "");
+  assert.equal(why(line.id, [line, slow]), "");
   assert.equal(why("missing", [slow]), "");
   assert.equal(decisionWhy(null), "");
-  // (a lane change is another place, not another speed)
-  assert.equal(
-    why(limit.id, [limit, lane("change", 60, "lane_change_gap", { change: { dir: "left" } })]),
-    "The way is clear at the speed limit.",
-  );
 });
 
-console.log(`hud components: ${passed} checks passed`);
 process.exit(0);

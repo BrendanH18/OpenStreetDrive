@@ -13,7 +13,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain, parseOptions, writeArtifact } from "./cli_tools.mjs";
+import { isMain, parseOptions, runCliSync, showHelp, writeArtifact } from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/workflow_tools.mjs MODE [options]
 Modes (one):
@@ -58,9 +58,11 @@ function stripComment(text) {
   return text.trimEnd();
 }
 
-// Splits on a delimiter outside quotes, brackets and ${{ }} expressions.
+// Split flow items or conditions outside quotes, nested collections and function calls.
 function splitTop(text, delimiter) {
   const parts = [];
+  const open = delimiter === "," ? "[{" : "[{(";
+  const close = delimiter === "," ? "]}" : "]})";
   let depth = 0;
   let quote = null;
   let start = 0;
@@ -72,10 +74,11 @@ function splitTop(text, delimiter) {
         else quote = null;
       } else if (quote === '"' && c === "\\") i++;
     } else if (c === "'" || c === '"') quote = c;
-    else if (c === "[" || c === "{") depth++;
-    else if (c === "]" || c === "}") depth--;
-    else if (c === delimiter && depth === 0) {
+    else if (open.includes(c)) depth++;
+    else if (close.includes(c)) depth--;
+    else if (depth === 0 && text.startsWith(delimiter, i)) {
       parts.push(text.slice(start, i));
+      i += delimiter.length - 1;
       start = i + 1;
     }
   }
@@ -120,6 +123,7 @@ function flow(text, line) {
     const colon = keyEnd(item);
     if (colon < 0) throw new YamlError(`line ${line}: expected key: value in a flow mapping`);
     const key = String(scalar(item.slice(0, colon), line));
+    if (Object.hasOwn(out, key)) throw new YamlError(`line ${line}: the key ${key} is given twice`);
     out[key] = scalar(item.slice(colon + 1), line);
     at[key] = line;
   }
@@ -157,7 +161,7 @@ export function parseYaml(text) {
     while (i < rows.length && (rows[i].indent < 0 || rows[i].text.startsWith("#"))) i++;
   };
 
-  function blockScalar(style, parentIndent, line) {
+  function blockScalar(style, parentIndent) {
     const collected = [];
     let indent = null;
     while (i < rows.length) {
@@ -168,7 +172,6 @@ export function parseYaml(text) {
       i++;
     }
     while (collected.length && collected.at(-1) === "") collected.pop();
-    if (!/^[|>][+-]?$/.test(style)) throw new YamlError(`line ${line}: unreadable block scalar header ${style}`);
     if (style[0] === "|") return collected.join("\n") + (style.endsWith("-") ? "" : "\n");
     const folded = collected
       .join("\n")
@@ -179,7 +182,7 @@ export function parseYaml(text) {
 
   function value(rest, indent, line) {
     const text = stripComment(rest).trim();
-    if (/^[|>][+-]?$/.test(text)) return blockScalar(text, indent, line);
+    if (/^[|>][+-]?$/.test(text)) return blockScalar(text, indent);
     if (text !== "") return scalar(text, line);
     skip();
     if (i < rows.length && (rows[i].indent > indent || (rows[i].indent === indent && /^-(\s|$)/.test(rows[i].text))))
@@ -276,29 +279,30 @@ export function loadWorkflows(root = REPO) {
 
 export const jobsOf = (workflow) => Object.entries(workflow.doc?.jobs ?? {}).map(([id, job]) => ({ id, job }));
 
-// The matrix legs of a job as plain objects (one empty object when it has no matrix). Lists are
-// multiplied; `exclude` removes the combinations it matches; an `include` entry that fits existing
-// combinations extends them and otherwise adds a leg, as GitHub does.
+// A job without a matrix runs once. A dynamic matrix has no known list of legs until the run.
+// Includes can extend only the original combinations left after exclusions.
 export function matrixLegs(job) {
   const matrix = job?.strategy?.matrix;
+  if (typeof matrix === "string") return null;
   if (!matrix || typeof matrix !== "object") return [{}];
   const keys = Object.keys(matrix).filter((k) => k !== "include" && k !== "exclude" && Array.isArray(matrix[k]));
   let legs = keys.length ? [{}] : [];
   for (const key of keys) legs = legs.flatMap((leg) => matrix[key].map((v) => ({ ...leg, [key]: v })));
   const fits = (leg, partial) => Object.entries(partial).every(([k, v]) => String(leg[k]) === String(v));
   for (const ex of Array.isArray(matrix.exclude) ? matrix.exclude : []) legs = legs.filter((leg) => !fits(leg, ex));
+  const added = [];
   for (const inc of Array.isArray(matrix.include) ? matrix.include : []) {
     const shared = Object.fromEntries(Object.entries(inc).filter(([k]) => keys.includes(k)));
-    const targets = Object.keys(shared).length || !keys.length ? legs.filter((leg) => fits(leg, shared)) : legs;
-    if (targets.length && (Object.keys(shared).length || keys.length)) {
+    const targets = legs.filter((leg) => fits(leg, shared));
+    if (targets.length) {
       for (const leg of targets) {
         for (const [k, v] of Object.entries(inc)) {
           if (!keys.includes(k)) leg[k] = v;
         }
       }
-    } else legs.push({ ...inc });
+    } else added.push({ ...inc });
   }
-  return legs.length ? legs : [{}];
+  return legs.concat(added);
 }
 
 // `${{ matrix.name }}` replaced from a leg; other expressions are left as written.
@@ -309,6 +313,7 @@ export function expandMatrix(text, leg) {
 }
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const utcTime = ({ hour, minute }) => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} UTC`;
 
 // A five-field cron expression as { minute, hour, days, text }, days being weekday numbers (0 is
 // Sunday) or null for every day. Only plain numbers, lists and `*` are read; anything else is null.
@@ -317,19 +322,14 @@ export function readCron(expression) {
   if (fields.length !== 5) return null;
   const [minute, hour, dom, month, dow] = fields;
   if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || Number(minute) > 59 || Number(hour) > 23) return null;
-  if (dom !== "*" || month !== "*") return { minute: Number(minute), hour: Number(hour), days: null, text: expression };
+  if (dom !== "*" || month !== "*") return null;
   let days = null;
   if (dow !== "*") {
-    if (!/^\d(,\d)*$/.test(dow)) return null;
-    days = [...new Set(dow.split(",").map((d) => Number(d) % 7))].sort();
+    if (!/^[0-6](,[0-6])*$/.test(dow)) return null;
+    days = [...new Set(dow.split(",").map(Number))].sort();
   }
-  const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} UTC`;
-  return {
-    minute: Number(minute),
-    hour: Number(hour),
-    days,
-    text: `${days ? days.map((d) => DAYS[d]).join(" and ") : "every day"} at ${time}`,
-  };
+  const cron = { minute: Number(minute), hour: Number(hour), days };
+  return { ...cron, text: `${days ? days.map((d) => DAYS[d]).join(" and ") : "every day"} at ${utcTime(cron)}` };
 }
 
 // The triggers of a workflow in words, in a fixed order.
@@ -364,9 +364,7 @@ export function schedule(workflows) {
           day,
           hour: cron?.hour ?? null,
           minute: cron?.minute ?? null,
-          text: cron
-            ? `${day === null ? "every day" : DAYS[day]} at ${cron.text.split(" at ")[1]}`
-            : `cron ${entry.cron}`,
+          text: cron ? `${day === null ? "every day" : DAYS[day]} at ${utcTime(cron)}` : `cron ${entry.cron}`,
         });
     }
   const order = (d) => (d === null ? -1 : (d + 6) % 7);
@@ -432,12 +430,30 @@ export function workflowMap(workflows) {
     jobs: jobsOf(w).map(({ id, job }) => ({
       id,
       name: typeof job.name === "string" ? job.name : id,
-      legs: matrixLegs(job).length,
+      legs: matrixLegs(job)?.length ?? "variable",
       timeout_minutes: job["timeout-minutes"] ?? null,
       needs: [].concat(job.needs ?? []),
       report_only: job["continue-on-error"] === true,
     })),
   }));
+}
+
+function jobEnv(workflow, job, leg, step) {
+  const env = { ...workflow.doc?.env, ...job.env, ...step?.env };
+  return Object.fromEntries(Object.entries(env).map(([name, value]) => [name, expandMatrix(value, leg)]));
+}
+
+function jobLegs(workflow, job) {
+  const legs = matrixLegs(job);
+  if (legs === null) return null;
+  return legs.map((matrix, index) => {
+    const env = jobEnv(workflow, job, matrix);
+    if (typeof job.env?.LEG !== "string") return { matrix, env };
+    const step = jobSteps(workflow, job, matrix, index).find(
+      (s) => s.if === undefined && /scripts\/(soak|bench_node)\.mjs/.test(s.run ?? ""),
+    );
+    return { matrix, leg: env.LEG, env, command: step ? legCommand(step.run, step.env) : null };
+  });
 }
 
 // The legs of every job that names its leg (`LEG` in the job's env): { job, leg, env, command },
@@ -446,14 +462,12 @@ export function namedLegs(workflow) {
   const out = [];
   for (const { id, job } of jobsOf(workflow)) {
     if (typeof job.env?.LEG !== "string") continue;
-    for (const leg of matrixLegs(job)) {
-      const env = Object.fromEntries(Object.entries(job.env).map(([k, v]) => [k, expandMatrix(v, leg)]));
-      const step = (job.steps ?? []).find((s) => /scripts\/(soak|bench_node)\.mjs/.test(String(s?.run ?? "")));
-      out.push({ job: id, leg: env.LEG, matrix: leg, env, command: step ? legCommand(step.run, env) : null });
-    }
+    for (const leg of jobLegs(workflow, job) ?? []) out.push({ job: id, ...leg });
   }
   return out;
 }
+
+const withoutSummary = (run) => run.replace(/\s--summary\s+"\$GITHUB_STEP_SUMMARY"/g, "");
 
 // A step's `node ... scripts/x.mjs ...` command with the job's env values in place of "$NAME", the
 // array a `read -r -a` filled in place of "${name[@]}", and the CI-only --summary option removed.
@@ -465,7 +479,7 @@ export function legCommand(run, env) {
   if (start < 0) return null;
   text = text.slice(start).replace(/\n/g, " ");
   text = text.replace(/"\$\{(\w+)\[@\]\}"/g, (all, name) => (Object.hasOwn(arrays, name) ? arrays[name] : all));
-  text = text.replace(/\s--summary\s+"\$GITHUB_STEP_SUMMARY"/g, "");
+  text = withoutSummary(text);
   text = text.replace(/"\$(\w+)"|\$(\w+)\b/g, (all, quoted, bare) => {
     const name = quoted ?? bare;
     if (!Object.hasOwn(env, name)) return all;
@@ -474,35 +488,74 @@ export function legCommand(run, env) {
   return text.replace(/\s+/g, " ").trim();
 }
 
-// A job's steps as they run on one matrix leg: { name, uses } for an action, { name, run, env } for a
-// script, `env` being the workflow's, the job's and the step's values with the leg written in.
-export function jobSteps(workflow, job, leg = {}) {
-  const values = (env) =>
-    Object.fromEntries(Object.entries(env ?? {}).map(([name, value]) => [name, expandMatrix(String(value), leg)]));
-  return (Array.isArray(job?.steps) ? job.steps : []).map((step) => {
-    const name = expandMatrix(String(step.name ?? step.uses ?? "Run"), leg);
-    if (step.run === undefined) return { name, uses: step.uses };
-    return {
-      name,
-      run: String(step.run).trimEnd(),
-      env: { ...values(workflow.doc?.env), ...values(job.env), ...values(step.env) },
-      ...(step["working-directory"] ? { directory: step["working-directory"] } : {}),
-    };
+// A null condition result still counts as possible for lint, but cannot run in a local script.
+export function stepEnabled(condition, leg, index) {
+  if (condition === undefined) return true;
+  const expression = String(condition)
+    .trim()
+    .replace(/^\$\{\{([\s\S]*)\}\}$/, "$1");
+  const evaluate = (part) => {
+    const term = part.trim();
+    if (term === "true" || term === "always()") return true;
+    if (term === "false") return false;
+    const match = /^(!?)\s*(?:matrix\.([\w-]+)|strategy\.job-index)(?:\s*(==|!=)\s*(.+))?$/.exec(term);
+    if (!match) return null;
+    const [, negated, key, operator, literal] = match;
+    const value = key === undefined ? index : Object.hasOwn(leg, key) ? leg[key] : null;
+    if (value === undefined || String(value).includes("${{")) return null;
+    const actual = negated ? !value : value;
+    if (!operator) return Boolean(actual);
+    if (!/^(?:'(?:[^']|'')*'|"[^"\\]*"|true|false|null|-?\d+(?:\.\d+)?)$/.test(literal)) return null;
+    const expected = scalar(literal);
+    const same =
+      typeof actual === "string" && typeof expected === "string"
+        ? actual.toLowerCase() === expected.toLowerCase()
+        : Number(actual) === Number(expected);
+    return operator === "==" ? same : !same;
+  };
+  const clauses = splitTop(expression, "||").map((clause) => {
+    const terms = splitTop(clause, "&&").map(evaluate);
+    if (terms.includes(false)) return false;
+    return terms.includes(null) ? null : true;
   });
+  if (clauses.includes(true)) return true;
+  return clauses.includes(null) ? null : false;
+}
+
+// Keep an unresolved `if` on the step so a local script can show it without running it.
+export function jobSteps(workflow, job, leg = {}, index) {
+  const steps = [];
+  for (const step of Array.isArray(job?.steps) ? job.steps : []) {
+    const enabled = stepEnabled(step.if, leg, index);
+    if (enabled === false) continue;
+    const entry = { name: expandMatrix(step.name ?? step.uses ?? "Run", leg) };
+    if (enabled === null) entry.if = step.if;
+    if (step.run === undefined) entry.uses = step.uses;
+    else {
+      entry.run = String(step.run).trimEnd();
+      entry.env = jobEnv(workflow, job, leg, step);
+      if (step["working-directory"]) entry.directory = step["working-directory"];
+    }
+    steps.push(entry);
+  }
+  return steps;
 }
 
 // Those steps as a script to read or paste. A value only GitHub has (a secret, a run id) is left as a
 // comment, and each step runs in its own subshell, so its values end with it.
 export function jobScript(steps) {
   const quote = (value) => (/^[\w./,:=@-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`);
+  const comment = (text) => text.replace(/^/gm, "# ");
   return steps
     .map((step) => {
-      if (step.run === undefined) return `# ${step.name} (${step.uses ?? "no script"}): GitHub runs this action`;
+      const heading = step.if === undefined ? step.name : `${step.name}\nif: ${step.if}`;
+      if (step.run === undefined) return comment(`${heading} (${step.uses ?? "no script"}): GitHub runs this action`);
       const env = Object.entries(step.env).map(([name, value]) =>
-        value.includes("${{") ? `# ${name} comes from GitHub: ${value}` : `export ${name}=${quote(value)}`,
+        value.includes("${{") ? comment(`${name} comes from GitHub: ${value}`) : `export ${name}=${quote(value)}`,
       );
       const cd = step.directory ? [`cd ${quote(step.directory)}`] : [];
-      return [`# ${step.name}`, "(", ...env, ...cd, step.run, ")"].join("\n");
+      const script = ["(", ...env, ...cd, withoutSummary(step.run), ")"].join("\n");
+      return `${comment(heading)}\n${step.if === undefined ? script : comment(script)}`;
     })
     .join("\n\n");
 }
@@ -553,10 +606,7 @@ function main(argv) {
     ["legs", "job", "leg", "root", "format", "json"],
     [...flags, "write", "check"],
   );
-  if (help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (help) return showHelp(USAGE);
   const modes = [...flags, "legs", "job"];
   const chosen = modes.filter((name) => args[name] !== undefined);
   if (chosen.length !== 1) throw new Error(`Choose one mode: ${modes.map((m) => `--${m}`).join(", ")}.`);
@@ -644,27 +694,23 @@ function main(argv) {
     const job = id === undefined && jobs.length === 1 ? jobs[0] : jobs.find((j) => j.id === id);
     if (!job) throw new Error(`Name one of the jobs of ${file}: ${jobs.map((j) => `${file}:${j.id}`).join(", ")}.`);
     const legs = matrixLegs(job.job);
+    if (legs === null) throw new Error(`${file}:${job.id} has a dynamic matrix. Its legs are resolved at run time.`);
+    if (!legs.length) throw new Error(`${file}:${job.id} has no matrix legs to select.`);
     const at = args.leg === undefined ? 0 : Number(args.leg);
-    if (!Number.isInteger(at) || at < 0 || at >= Math.max(1, legs.length))
-      throw new Error(`--leg is a whole number from 0 to ${Math.max(1, legs.length) - 1}.`);
-    result = { file: workflow.file, job: job.id, leg: legs[at] ?? {}, steps: jobSteps(workflow, job.job, legs[at]) };
+    if (!Number.isInteger(at) || at < 0 || at >= legs.length)
+      throw new Error(`--leg is a whole number from 0 to ${legs.length - 1}.`);
+    result = { file: workflow.file, job: job.id, leg: legs[at], steps: jobSteps(workflow, job.job, legs[at], at) };
     out.push(jobScript(result.steps));
   } else if (mode === "legs") {
     const workflow = named(args.legs);
-    const commands = namedLegs(workflow);
-    result = jobsOf(workflow).map(({ id, job }) => ({
-      job: id,
-      legs: matrixLegs(job).map((leg) => {
-        const known = commands.find((n) => n.job === id && JSON.stringify(n.matrix) === JSON.stringify(leg));
-        return { matrix: leg, ...(known ? { leg: known.leg, command: known.command } : {}) };
-      }),
-    }));
+    result = jobsOf(workflow).map(({ id, job }) => ({ job: id, legs: jobLegs(workflow, job) }));
     for (const job of result) {
-      out.push(`${job.job}: ${plural(job.legs.length, "leg")}`);
-      for (const leg of job.legs) {
+      out.push(`${job.job}: ${plural(job.legs?.length ?? "variable", "leg")}`);
+      for (const leg of job.legs ?? []) {
         const values = Object.entries(leg.matrix).map(([k, v]) => `${k}=${v}`);
         out.push(`  ${leg.leg ?? (values.join(" ") || "(no matrix)")}`);
         if (leg.command) out.push(`    ${leg.command}`);
+        for (const [name, value] of Object.entries(leg.env)) out.push(`    ${name}=${value}`);
       }
     }
   } else if (mode === "doc") {
@@ -688,21 +734,11 @@ function main(argv) {
       }
     } else out.push(table);
   }
-  if (format === "json") console.log(JSON.stringify(result, null, 2));
+  const json = format === "json" || args.json ? `${JSON.stringify(result, null, 2)}\n` : null;
+  if (format === "json" || args.json === "-") process.stdout.write(json);
   else if (out.length) console.log(out.join("\n"));
-  if (args.json) {
-    const text = `${JSON.stringify(result, null, 2)}\n`;
-    if (args.json === "-") process.stdout.write(text);
-    else writeArtifact(args.json, text);
-  }
+  if (args.json && args.json !== "-") writeArtifact(args.json, json);
   return code;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(`workflow_tools: ${error.message}`);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)), "workflow_tools");

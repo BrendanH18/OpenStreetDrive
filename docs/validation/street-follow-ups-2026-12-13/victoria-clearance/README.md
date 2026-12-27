@@ -13,7 +13,7 @@ reads a pack, so the map, the simulation and the view agree.
 
 ## The Johnson Street shelter
 
-Building 680 in the [Victoria pack](../../../../data/maps/d7454a9751b7.v6.pack.json) matches
+Building 680 in the [Victoria pack](https://github.com/BrendanH18/OpenStreetDrive/blob/418c8cca3399599bba7e595afae8d055dc5b5f56/data/maps/d7454a9751b7.v6.pack.json) matches
 OpenStreetMap way 718208752 vertex for vertex. It is tagged `amenity=shelter`,
 `building=yes` and `layer=2`, an open-sided shelter on the bridge deck. The street
 (way 575705021) is on the same layer, so the shelter is not above or below it. The

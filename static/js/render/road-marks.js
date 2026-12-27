@@ -6,11 +6,11 @@
 //
 // Lines that carry a rule (stop lines, crossings) are repainted more often and wear less than lane lines.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { hash01 } from "./geo.js";
 import { wetReflective } from "./reflection.js";
 import { withRoadDetail } from "./road-surface.js";
-import { macroTexture } from "./textures.js";
 import { snowable } from "./weather.js";
 
 // aMark = (metres across from the marking's middle, half its width, metres along from its middle, half its
@@ -132,11 +132,7 @@ export function paintMaterial(color, { shaped = false, ...options } = {}) {
 // Lane paint wears through in patches where traffic crosses it, and its grit lets the road through. Use
 // wetReflective's world coordinates for both, including on repeated stencil instances.
 function wornPaint(material) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.uniforms.paintWearMap = { value: macroTexture() };
+  return extendShader(material, "worn-paint-v2", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -160,7 +156,6 @@ function wornPaint(material) {
       .replace(
         "#include <common>",
         `#include <common>
-        uniform sampler2D paintWearMap;
         #ifdef MARK_SHAPE
           varying vec4 vMark;
           varying float vFresh;
@@ -177,7 +172,7 @@ function wornPaint(material) {
         // (up close: the grit and the broken edge, which blur away as a pixel grows past them)
         float paintNear = 1.0 - smoothstep( 0.006, 0.035, max( paintPx.x, paintPx.y ) );
         #ifdef ROAD_DETAIL
-          float paintGrit = texture2D( paintWearMap, vGroundXZ * 4.3 ).b;
+          float paintGrit = texture2D( puddleMap, vGroundXZ * 4.3 ).b;
         #else
           const float paintGrit = 0.5;
         #endif
@@ -190,7 +185,7 @@ function wornPaint(material) {
           float paintLeft = 0.85;
           float paintCover = 1.0;
         #endif
-        float paintAt = texture2D( paintWearMap, vGroundXZ * 0.31 ).r * 0.65 + texture2D( paintWearMap, vGroundXZ * 1.9 + 0.17 ).r * 0.35;
+        float paintAt = texture2D( puddleMap, vGroundXZ * 0.31 ).r * 0.65 + texture2D( puddleMap, vGroundXZ * 1.9 + 0.17 ).r * 0.35;
         float paintWear = smoothstep( 0.24 + 0.36 * paintLeft, 0.5 + 0.4 * paintLeft, paintAt );
         // chips and pinholes over the stones, more of them where the paint is thin
         float paintChips = mix( 0.12, smoothstep( 0.5 + 0.16 * paintLeft, 0.62 + 0.16 * paintLeft, paintGrit + 0.35 * ( paintAt - 0.5 ) ), paintNear );
@@ -208,7 +203,5 @@ function wornPaint(material) {
         "#include <roughnessmap_fragment>",
         "#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.9, paintWear * 0.6 );",
       );
-  };
-  material.customProgramCacheKey = () => `worn-paint-v2-${prevKey}`;
-  return material;
+  });
 }

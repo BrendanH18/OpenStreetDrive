@@ -4,13 +4,35 @@ sharp-turn avoidance in the router."""
 import math
 import unittest
 
-import helpers  # noqa: F401  (fixes sys.path)
+import helpers
 
+from jev.osm import fetch
 from jev.osm.graph import PARKING_LANE_M, is_bike_route, parking_sides
 from jev.osm.pack import pack_from_osm
 from jev.osm.parse import OsmData
 from jev.osm.project import Projection
 from jev.routing import Router
+from test_parity import pack_of
+
+
+def cached_street_layer(test, name, build, load, *ways):
+    """Build from a local OSM extract, then read the layer with the extract gone."""
+    maps = helpers.temp_dir(test)
+    bbox = (-123.01, 48.99, -122.99, 49.01)
+    osm = helpers.osm_from_ways(Projection.for_bbox(bbox), ways, share_closing_node=True)
+    key = fetch.cache_key(bbox)
+    pack = pack_from_osm(osm, bbox, name=key)
+    raw = fetch.cache_path(maps, bbox)
+    path = maps / f"{key}.{name}.v1.json"
+    test.assertIsNone(build(bbox, maps, pack))
+    test.assertFalse(path.exists())
+    helpers.write_osm(osm, raw)
+    built = build(bbox, maps, pack)
+    test.assertTrue(path.is_file())
+    raw.unlink()
+    test.assertEqual(load(bbox, maps), built)
+    test.assertEqual(build(bbox, maps, pack), built)
+    return built
 
 
 def roundabout_osm(ring_r=3.5, arm=80.0):
@@ -73,18 +95,16 @@ class ParkingTests(unittest.TestCase):
         s, w = proj.to_latlon(-150, -150)
         n, e = proj.to_latlon(150, 150)
         pack = pack_from_osm(osm, (w, s, e, n))
-        forward = next(edge for edge in pack["edges"] if edge["lanes"] == 2)
-        backward = next(edge for edge in pack["edges"] if edge["lanes"] == 1)
-        width = forward["lane_width"]
-        self.assertEqual(forward["lane_offsets"], [width / 2, width * 1.5])
-        self.assertAlmostEqual(forward["asphalt"][1], 2 * width, places=2)
-        self.assertAlmostEqual(forward["asphalt"][0], -width, places=2)
-        # The reverse edge sees the same carriageway from the other side.
-        self.assertAlmostEqual(backward["asphalt"][1], -forward["asphalt"][0], places=2)
-        self.assertAlmostEqual(backward["asphalt"][0], -forward["asphalt"][1], places=2)
-        for edge in (forward, backward):
-            outer = max(edge["lane_offsets"]) + width / 2
-            self.assertLessEqual(outer, edge["asphalt"][1] + 1e-6)
+        edges = {(edge["from"], edge["to"]): edge for edge in pack["edges"]}
+        for direction, lanes, offsets, asphalt in (
+            (("n1", "n3"), 2, [1.75, 5.25], [-3.5, 7.0]),
+            (("n3", "n1"), 1, [1.75], [-7.0, 3.5]),
+        ):
+            with self.subTest(direction=direction):
+                edge = edges[direction]
+                self.assertEqual((edge["lanes"], edge["lane_width"]), (lanes, 3.5))
+                self.assertEqual(edge["lane_offsets"], offsets)
+                self.assertEqual(edge["asphalt"], asphalt)
 
     def test_bike_routes(self):
         self.assertTrue(is_bike_route({"cycleway": "shared_lane"}))
@@ -125,47 +145,19 @@ class RoundaboutTests(unittest.TestCase):
 
     def test_route_through_the_circle_is_one_instruction(self):
         router = Router(self.pack)
-        # from the east arm to the north arm: counter-clockwise, first exit
-        routes = router.routes({"x": 60.0, "y": 1.6, "heading": math.pi}, {"x": 1.6, "y": 60.0})
-        self.assertTrue(routes)
-        turns = routes[0]["turns"]
-        self.assertEqual([t["dir"] for t in turns], ["roundabout"])
-        self.assertEqual(turns[0]["exit"], 1)
-        self.assertEqual(turns[0]["street"], "Arm 1")
-        # to the south arm: three exits round
-        routes = router.routes({"x": 60.0, "y": 1.6, "heading": math.pi}, {"x": -1.6, "y": -60.0})
-        self.assertEqual(routes[0]["turns"][0]["exit"], 3)
+        start = {"x": 60.0, "y": 1.6, "heading": math.pi}
+        for x, y, arm in ((1.6, 60.0, 1), (-1.6, -60.0, 3)):
+            with self.subTest(arm=arm):
+                routes = router.routes(start, {"x": x, "y": y})
+                self.assertTrue(routes)
+                turns = [(t["dir"], t["exit"], t["street"]) for t in routes[0]["turns"]]
+                self.assertEqual(turns, [("roundabout", arm, f"Arm {arm}")])
 
 
 class SharpTurnTests(unittest.TestCase):
     def test_turns_that_double_back_are_avoided(self):
-        # e1 runs east into node B; e2 leaves B back to the west-north-west (a 170 degree turn, the tip
-        # of a traffic island); e3 carries on east. Only e3 is a real option.
-        def edge(eid, a, b, pts):
-            return {
-                "id": eid,
-                "from": a,
-                "to": b,
-                "pts": pts,
-                "lanes": 1,
-                "lane_width": 3.2,
-                "width": 3.2,
-                "limit": 11.2,
-                "oneway": True,
-                "name": eid,
-                "cls": "residential",
-                "length": math.dist(pts[0], pts[-1]),
-                "lane_offsets": [0.0],
-                "asphalt": [-1.6, 1.6],
-                "parking": [0, 0],
-            }
-
-        edges = [
-            edge("e1", "A", "B", [(0, 0), (50, 0)]),
-            edge("e2", "B", "C", [(50, 0), (0, 8.8)]),
-            edge("e3", "B", "D", [(50, 0), (100, 0)]),
-        ]
-        pack = {"edges": edges, "lanes": [{"edge": e["id"], "idx": 0, "pts": e["pts"]} for e in edges]}
+        # At (50, 0) e2 doubles back 170 degrees around a traffic island. Only e3 carries on east.
+        pack = pack_of({"e1": [(0, 0), (50, 0)], "e2": [(50, 0), (0, 8.8)], "e3": [(50, 0), (100, 0)]})
         router = Router(pack)
         self.assertGreaterEqual(router.turn_penalty("e1", "e2"), 1e5)
         self.assertEqual(router.turn_penalty("e1", "e3"), 0.0)

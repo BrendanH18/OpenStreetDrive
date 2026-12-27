@@ -170,14 +170,15 @@ const PoissonDenoiseShader = {
 			vec2 noiseResolution = vec2(textureSize(tNoise, 0));
 			vec2 noiseUv = vUv * resolution / noiseResolution;
 			vec4 noiseTexel = textureLod(tNoise, noiseUv, 0.0);
-      		vec2 noiseVec = vec2(sin(noiseTexel[index % 4] * 2. * PI), cos(noiseTexel[index % 4] * 2. * PI));
-    		mat2 rotationMatrix = mat2(noiseVec.x, -noiseVec.y, noiseVec.x, noiseVec.y);
+			float angle = noiseTexel[index % 4] * 2. * PI;
+			vec2 axis = vec2(cos(angle), sin(angle));
+			mat2 rotationMatrix = mat2(axis, -axis.y, axis.x);
 
 			float totalWeight = 1.0;
 			vec3 denoised = texel.rgb;
 			for (int i = 0; i < SAMPLES; i++) {
 				vec3 sampleDir = poissonDisk[i];
-				vec2 offset = rotationMatrix * (sampleDir.xy * (1. + sampleDir.z * (radius - 1.)) / resolution);
+				vec2 offset = rotationMatrix * sampleDir.xy * (1. + sampleDir.z * (radius - 1.)) / resolution;
 				vec2 sampleUv = vUv + offset;
 				denoiseSample(center, viewNormal, viewPos, sampleUv, denoised, totalWeight);
 			}

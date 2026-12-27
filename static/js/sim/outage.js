@@ -12,8 +12,10 @@
 // away and out of sight again, with nobody within QUIET_M. The next goes dark GAP_S later.
 
 import { rng } from "../common.js";
+import { hooks } from "./features/hook-lists.js";
 
 export const OUTAGE_COUNT = 1;
+const TRAFFIC_ACTORS = hooks("trafficActors");
 const SPAWN_M = [150, 450];
 const LAST_S = [240, 480];
 const GAP_S = [60, 180];
@@ -110,9 +112,14 @@ export class Outages {
   // Nobody on the move (or waiting at a line) within QUIET_M of the junction, so nobody is caught by
   // the lights going off or coming back on.
   quiet(inter) {
-    return [this.world.ego, ...(this.world.npcs || [])].every(
-      (v) => v.rail || Math.hypot(v.x - inter.x, v.y - inter.y) > QUIET_M,
-    );
+    const world = this.world;
+    const away = (v) => v.rail || Math.hypot(v.x - inter.x, v.y - inter.y) > QUIET_M;
+    if (!away(world.ego) || !(world.npcs || []).every(away)) return false;
+    for (const actors of TRAFFIC_ACTORS) {
+      const traffic = actors(world);
+      if (traffic && !traffic.every(away)) return false;
+    }
+    return !world.crowd?.list.some((ped) => ped.crossing && !away(ped));
   }
 
   spawn() {

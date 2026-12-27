@@ -1,35 +1,20 @@
-// Phase 3's exit test (ROADMAP.md, docs/feature-interface.md), checked mechanically: "adding a feature
-// needs its own file, its challenge, its test and one registration line".
-//
-// (a) The app, the browser adapter and the shared renderers name no registered feature: none reads a
-//     feature's World or fleet state, and none imports a feature's own simulation or render module.
-// (b) A throwaway feature in one file (scripts/fixtures/throwaway-feature.js), registered by one import
-//     and one FEATURES entry, is picked up everywhere the registry feeds: the World option and its state,
-//     the free-drive flag, a challenge's option, the step, sensing, the model prompt, metrics, HUD notices
-//     and event badges, and the views (scenery, scene objects, a vehicle kind, a parked mesh, an effect on
-//     ordinary cars, something a person carries, the minimap). The registration is applied to the
-//     registry's source as it loads, so no file in the app changes.
-// node --experimental-default-type=module scripts/test_feature_exit.mjs
-import assert from "node:assert/strict";
+// Register a throwaway feature while loading the source. Exercise its hooks without editing the app or
+// teaching shared renderers its name (docs/feature-interface.md).
+import assert, { assertFields } from "./safe_assert.mjs";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
 import "./render_actor_test_support.mjs";
+import { parseModule } from "./import_graph.mjs";
+import { test } from "./named_checks.mjs";
 
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 const root = new URL("../static/js/", import.meta.url);
 const source = (path) => fs.readFileSync(new URL(path, root), "utf8");
 const list = (directory) => fs.readdirSync(new URL(directory, root)).filter((name) => name.endsWith(".js"));
-// (static and dynamic imports alike, whatever line breaks the formatter chose)
 const importsOf = (path) =>
-  [...source(path).matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s*)"([^"]+)"/gm)]
-    .map((match) => match[1])
-    .filter((specifier) => specifier.startsWith("."))
-    .map((specifier) => new URL(specifier, new URL(path, root)).href.slice(root.href.length));
+  parseModule(source(path))
+    .imports.map(({ specifier }) => new URL(specifier, `file:///js/${path}`).pathname)
+    .filter((path) => path.startsWith("/js/"))
+    .map((path) => path.slice(4));
 
 // ---- The registration: one import and one entry, applied to the registry as it loads ----
 const registry = new URL("sim/features/index.js", root).href,
@@ -60,7 +45,7 @@ const R = await import("../static/js/sim/features/index.js");
 const { default: lanterns, seen } = await import(fixture);
 const THREE = await import("three");
 const { freeDriveOptions } = await import("../static/js/sim/free-drive.js");
-const { CHALLENGES } = await import("../static/js/lab/challenges.js");
+const { CHALLENGES, COMPOUND_DRIVES } = await import("../static/js/lab/challenges.js");
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
 const { setupChallenge, challengeFeatureOptions } = await import("../static/js/lab/evaluation.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
@@ -68,42 +53,33 @@ const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
 const { load } = await import("./drive_lab_maps.mjs");
 const views = await import("../static/js/render/feature-views.js");
+await import("../static/js/render/perception.js");
+await import("../static/js/lab/recorder.js");
+const { requestedHookLists } = await import("../static/js/sim/features/hook-lists.js");
 
 const records = R.FEATURES.filter((f) => f !== lanterns);
 const recordFiles = list("sim/features/").filter((name) => !["index.js", "hook-lists.js"].includes(name));
-// (a feature's render module is the one its record's `view` imports)
-const viewModules = new Set(
-  recordFiles.flatMap((name) =>
-    [...source(`sim/features/${name}`).matchAll(/\bview:\s*\(\)\s*=>\s*import\(\s*"([^"]+)"\s*,?\s*\)/g)].map((match) =>
-      new URL(match[1], new URL(`sim/features/${name}`, root)).href.slice(root.href.length),
-    ),
-  ),
-);
-// The core files of the registry's own check (scripts/test_feature_registry.mjs).
-const CORE = [
-  "sim/world.js",
-  "sim/step.js",
-  "sim/npc.js",
-  "sim/free-drive.js",
+const recordImports = recordFiles.flatMap((name) => importsOf(`sim/features/${name}`));
+const viewModules = new Set(recordImports.filter((path) => path.startsWith("render/")));
+// An accidental import in the core must not make a feature module shared.
+const sharedSim = new Set([
+  "sim/collision.js",
+  "sim/controller.js",
+  "sim/crosswalk.js",
+  "sim/following.js",
+  "sim/junction-record.js",
   "sim/pedestrians.js",
-  "brain/sensors.js",
-  "brain/candidates.js",
-  "brain/state.js",
-  "brain/llm-prompt.js",
-  "brain/tracks.js",
-  "brain/rules.js",
-  "brain/safety.js",
-  "agents/cautious.js",
-  "bench/metrics.js",
-  "lab/trace.js",
-  "lab/examiner.js",
-];
-// A feature's own simulation modules: what the records import from sim/ that no core file does.
-const coreImports = new Set(CORE.flatMap(importsOf));
+  "sim/priority.js",
+  "sim/signals.js",
+  "sim/traffic-geometry.js",
+  "sim/traffic-vehicle.js",
+  "sim/vehicle.js",
+  "sim/visibility.js",
+  "sim/weather.js",
+  "sim/world.js",
+]);
 const ownSim = new Set(
-  recordFiles
-    .flatMap((name) => importsOf(`sim/features/${name}`))
-    .filter((path) => path.startsWith("sim/") && !path.startsWith("sim/features/") && !coreImports.has(path)),
+  recordImports.filter((path) => path.startsWith("sim/") && !path.startsWith("sim/features/") && !sharedSim.has(path)),
 );
 // The app, the adapter and every renderer that is not a feature's own.
 const shared = [
@@ -163,16 +139,38 @@ test("one import and one FEATURES entry register the throwaway feature, and no o
   assert.equal(R.registryProblem(R.FEATURES), null);
 });
 
+test("the loaded core looks up every declared hook slot", () => {
+  const requested = new Set(requestedHookLists().map(([name, slot]) => `${name}@${slot}`));
+  for (const [name, slots] of Object.entries(R.SLOTS)) {
+    if (["metric", "prompt", "notice"].includes(name)) continue;
+    for (const slot of slots) assert.ok(requested.has(`${name}@${slot}`), `unrequested ${name}@${slot}`);
+  }
+});
+
 test("its option reaches the World, free drives and challenges", () => {
   assert.ok(R.FEATURE_OPTIONS.includes("lanterns"));
   assert.equal(freeDriveOptions().world.lanterns, true);
   assert.equal(freeDriveOptions(new URLSearchParams("lanterns=0")).world.lanterns, false);
   assert.equal(JSON.stringify(challengeFeatureOptions({ id: "lantern-street", lanterns: true })), '{"lanterns":true}');
-  // (no challenge so far sets a registered option this way that setupChallenge does not already name)
-  const named = source("lab/evaluation.js");
-  for (const challenge of [...CHALLENGES, ...ROAD_TESTS])
-    for (const key of Object.keys(challengeFeatureOptions(challenge)))
-      assert.ok(new RegExp(`\\b${key}: !!challenge\\.`).test(named), `${challenge.id} sets ${key} by its key`);
+});
+
+test("challenge, road test and compound drive options reach the registered builds", () => {
+  const example = { ...CHALLENGES[0], id: "lantern-street", lanterns: true, hazards: true, outages: 2 };
+  const drives = [...CHALLENGES, ...ROAD_TESTS, ...COMPOUND_DRIVES, example];
+  const features = R.FEATURES.filter((f) => R.FEATURE_OPTIONS.includes(f.key));
+  for (const [id, group] of Map.groupBy(drives, (drive) => drive.map)) {
+    const map = load(id);
+    for (const drive of group) {
+      const { world } = setupChallenge(map, drive);
+      for (const { key, defaultCount } of features) {
+        const off = defaultCount === undefined ? false : 0;
+        const expected = key === "hazards" ? (drive.hidden ?? drive.hazards) : drive[key];
+        assert.equal(world.lanterns.options[key] ?? off, expected ?? off, `${drive.id} sets ${key}`);
+      }
+      assert.equal(world.hazards, drive.hidden ?? drive.hazards ?? false, drive.id);
+      if (drive === example) assert.equal(world.outages.count, 2);
+    }
+  }
 });
 
 const challenge = { ...CHALLENGES[0], lanterns: true };
@@ -189,9 +187,9 @@ test("the World builds it, with its seen flag and its audit's calls", () => {
 
 for (let k = 0; k < 30; k++) stepWorld(ctx, 1 / 60, world.t * 1000);
 
-test("the step, sensing and the model prompt run its hooks", () => {
+test("each step runs its street-hazard audit and the driver receives its sensing and prompt", () => {
   assert.equal(world.lanterns.lit, 30);
-  assert.equal(seen.steps, 30);
+  assertFields(seen, { steps: 30, audits: 30 });
   assert.ok(seen.senses > 0);
   assert.equal(autopilot.snap.lantern_ahead.gap_m, 40);
   assert.ok(SYSTEM_PROMPT.includes("A street lantern stands at the kerb"));
@@ -235,7 +233,8 @@ test("the browser adapter mounts its view: scenery, scene objects, a vehicle, a 
   fleet.vehicles.push({ id: "cart", kind: "lantern_cart", x: e.x + 30, y: e.y, psi: e.psi, v: 0, spec: CAR });
   fleet.vehicles.push({ id: "plain", x: e.x + 40, y: e.y, psi: e.psi, v: 0, delta: 0, spec: CAR, color: 0x335577 });
   world.parked.list.push({ id: "stall", x: e.x + 50, y: e.y + 4, psi: e.psi, lanternStall: true });
-  world.crowd.list.push({ id: "lantern_1", look: 3, x: e.x + 5, y: e.y + 5, psi: 0, v: 0, lanternBearer: true });
+  const bearer = { id: "lantern_1", look: 3, x: e.x + 5, y: e.y + 5, psi: 0, v: 0, lanternBearer: true, lit: false };
+  world.crowd.list.push(bearer);
   const actors = views.mountActorViews(view, world, fleet);
   actors.updateVehicles(0.1, 0, 1, null, 0);
   actors.updatePeople(1, null, 0, "dry");
@@ -244,14 +243,19 @@ test("the browser adapter mounts its view: scenery, scene objects, a vehicle, a 
   assert.equal(scene.getObjectByName("lantern-cart-cart").position.x, e.x + 30);
   assert.equal(named("lantern-stall-stall"), 1);
   assert.equal(scene.children.filter((child) => child.userData.lanternLit === true).length, 1);
-  assert.equal(actors.people.get("lantern_1").userData.lantern, true);
+  const mesh = actors.people.get(bearer.id);
+  assertFields(mesh.userData, { lantern: true, lanternLit: false });
+  bearer.lit = true;
+  actors.updatePeople(1, null, 0, "dry");
+  assert.ok(actors.people.get(bearer.id) === mesh);
+  assert.equal(mesh.userData.lanternLit, true);
   assert.equal(actors.minimapMarks.get("lantern_cart"), "transit");
   assert.equal(seen.frames, 1);
 
   // (its people come and go: the mesh is retired once they leave)
   world.crowd.list.pop();
   actors.updatePeople(1, null, 0, "dry");
-  assert.equal(actors.people.has("lantern_1"), false);
+  assert.equal(actors.people.has(bearer.id), false);
 });
 
 test("a view that breaks the contract is refused when the views load", () => {
@@ -262,6 +266,15 @@ test("a view that breaks the contract is refused when the views load", () => {
   refused({ mount: { order: 1 } }, /mount needs a run function/);
   refused({ vehicles: { cart: { create() {} } } }, /vehicles\.cart needs create and sync/);
   refused({ parked: { order: 1, flag: "stall" } }, /a flag and a create function together/);
+  for (const [field, required, invalid] of [
+    ["mount", { run() {} }, { frame: false, signals: "bad", end: "bad" }],
+    ["parked", { flag: "stall", create() {} }, { create: true, sync: false }],
+    ["traffic", { list() {} }, { after: "bad" }],
+    ["car", {}, { pose: false, effect: "bad" }],
+  ]) {
+    for (const [name, value] of Object.entries(invalid))
+      refused({ [field]: { order: 1, ...required, [name]: value } }, new RegExp(`${field} needs a ${name} function`));
+  }
   assert.throws(
     () =>
       views.compileViews([
@@ -272,5 +285,4 @@ test("a view that breaks the contract is refused when the views load", () => {
   );
 });
 
-console.log(`${checks} exit-test checks passed`);
 process.exit(0);

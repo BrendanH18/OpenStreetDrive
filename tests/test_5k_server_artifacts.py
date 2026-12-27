@@ -1,18 +1,15 @@
 """Offline coverage for saved snapshots, runs and tapes."""
 
-from __future__ import annotations
-
 import errno
 import gzip
 import json
 import os
 import stat
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 
@@ -30,25 +27,29 @@ SNAPSHOT = {
 }
 
 
-class ArtifactTests(unittest.TestCase):
-    def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.runs = self.root / "runs"
-        self.tapes = self.root / "recordings"
-        self.snapshots = self.root / "snapshots"
-        self.results = self.root / "results.json"
-        self.enterContext(
-            patch.multiple(
-                server,
-                PROJECT_ROOT=self.root,
-                RUNS_DIR=self.runs,
-                RECORDINGS_DIR=self.tapes,
-                SNAPSHOTS_DIR=self.snapshots,
-                RESULTS_FILE=self.results,
-            )
+def setup_artifacts(test):
+    test.root = helpers.temp_dir(test)
+    test.runs = test.root / "runs"
+    test.tapes = test.root / "recordings"
+    test.snapshots = test.root / "snapshots"
+    test.results = test.root / "results.json"
+    test.enterContext(
+        patch.multiple(
+            server,
+            PROJECT_ROOT=test.root,
+            RUNS_DIR=test.runs,
+            RECORDINGS_DIR=test.tapes,
+            SNAPSHOTS_DIR=test.snapshots,
+            RESULTS_FILE=test.results,
         )
-        server._artifact_metadata.cache_clear()
-        self.addCleanup(server._artifact_metadata.cache_clear)
+    )
+    server._artifact_metadata.cache_clear()
+    test.addCleanup(server._artifact_metadata.cache_clear)
+
+
+class ArtifactTests(helpers.LoopbackClient, unittest.TestCase):
+    def setUp(self):
+        setup_artifacts(self)
 
     def write(self, directory, name, payload):
         directory.mkdir(exist_ok=True)
@@ -79,6 +80,26 @@ class ArtifactTests(unittest.TestCase):
         ):
             server.api_bench_save(RUN, {})
         self.assertFalse(self.runs.exists())
+
+    def test_snapshot_limit_applies_to_the_indented_file(self):
+        zeros = [0] * 5000
+        values = zeros
+        for _ in range(28):
+            values = [values]
+        state = {"values": values, "padding": ""}
+        request = dict(SNAPSHOT, name="edge", state=state)
+        with self.assertRaisesRegex(server.BadRequest, "size limit"):
+            server.api_snapshot_save(request, {})
+        self.assertFalse(self.snapshots.exists())
+
+        del zeros[3900:]
+        payload = dict(request, expect={}, saved_at="2026-01-01T00:00:00")
+        limit = 256 * 1024
+        state["padding"] = "x" * (limit - len(json.dumps(payload, indent=2).encode()))
+        saved = server.api_snapshot_save(request, {})
+        self.assertEqual((self.root / saved["saved"]).stat().st_size, limit)
+        self.assertEqual([row["name"] for row in server.api_snapshots({}, {})["snapshots"]], ["edge"])
+        self.assertEqual(server.api_snapshots({}, {"name": ["edge"]})["state"], state)
 
     def test_recording_save_uses_decoded_read_limit_before_publication(self):
         with (
@@ -123,7 +144,7 @@ class ArtifactTests(unittest.TestCase):
     def test_snapshots_and_runs_store_normalized_recorded_fields_only(self):
         saved = server.api_snapshot_save(dict(SNAPSHOT, transient=True), {})
         data = json.loads((self.root / saved["saved"]).read_bytes())
-        self.assertEqual(set(data), {"name", "saved_at", "state", "questions", "expect"})
+        self.assertEqual(list(data), ["name", "state", "questions", "expect", "saved_at"])
         run = server.api_bench_save(dict(RUN, transient=True), {})
         data = json.loads((self.root / run["saved"]).read_bytes())
         self.assertEqual(set(data), {"name", "saved_at", "config", "summary", "results"})
@@ -291,10 +312,12 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(server.api_recordings({}, {"name": [name + ".json"]}), TAPE)
 
     def test_listing_limit_counts_valid_runs_and_preserves_order(self):
-        self.write(self.runs, "a.json", RUN)
-        self.write(self.runs, "b.json", RUN)
+        driver = "🚙" * 128
+        for name in ("a.json", "b.json"):
+            self.write(self.runs, name, dict(RUN, config={"brain": driver}))
         self.write(self.runs, "c.json", {"invalid": True})
-        listed = server.api_bench_runs({}, {"limit": ["1"]})
+        # 250 UTF-8 bytes before NFC composition.
+        listed = server.api_bench_runs({}, {"limit": ["01"], "driver": [driver], "before": ["e\u0301" * 83 + "a"]})
         self.assertEqual([item["name"] for item in listed["runs"]], ["b"])
 
     def test_listing_limit_counts_unique_tapes(self):
@@ -355,15 +378,22 @@ class ArtifactTests(unittest.TestCase):
         listed = server.api_recordings({}, {"suite_version": ["custom"]})
         self.assertEqual([item["name"] for item in listed["recordings"]], ["custom"])
 
-    def test_filters_reject_repeated_and_invalid_values(self):
-        for filter_, values in (
-            ("before", ["../bad"]),
-            ("driver", ["first", "second"]),
-            ("driver", ["line\nbreak"]),
-            ("suite_version", ["latest"]),
+    def test_run_list_ignores_blank_filters_and_rejects_repeated_or_invalid_values(self):
+        self.httpd = helpers.start_test_server(self)
+        self.assertEqual(self.get("/api/bench/runs?driver=&driver=rules&limit=&limit=01")[0], 200)
+        for query, message in (
+            ("before=../bad", "before must be a valid artifact name"),
+            ("before=" + quote("e\u0301" * 83 + "aa"), "before must be a valid artifact name"),
+            ("driver=first&driver=second", "Specify one driver filter"),
+            ("driver=line%0Abreak", "driver must be a printable driver ID"),
+            ("driver=%0A", "driver must be a printable driver ID"),
+            ("driver=" + quote("🚙" * 129), "driver must be a printable driver ID"),
+            ("suite_version=latest", "suite_version must be"),
         ):
-            with self.subTest(field=filter_, values=values), self.assertRaisesRegex(server.BadRequest, filter_):
-                server.api_bench_runs({}, {filter_: values})
+            with self.subTest(query=query):
+                status, _, body = self.get("/api/bench/runs?" + query)
+                self.assertEqual(status, 400)
+                self.assertIn(message, json.loads(body)["error"])
 
     def test_run_lookup_requires_consistent_imported_suite(self):
         self.write(self.runs, "mixed.json", dict(RUN, suite_version="v3", results=[{"suite_version": "v2"}]))
@@ -372,13 +402,13 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(server.api_bench_runs({}, {})["runs"], [])
 
     def test_listing_limit_rejects_invalid_or_ambiguous_values(self):
-        for lookup in (server.api_bench_runs, server.api_recordings):
-            for limits in (["0"], ["70"], ["1.5"], ["2", "3"], ["２"]):
+        for lookup, cap in ((server.api_bench_runs, 30), (server.api_recordings, 50)):
+            for limits in (["0"], ["70"], ["1.5"], ["2", "3"], ["２"], ["001"]):
                 with (
                     self.subTest(lookup=lookup.__name__, limits=limits),
-                    self.assertRaisesRegex(server.BadRequest, "limit must be an integer"),
+                    self.assertRaisesRegex(server.BadRequest, f"^limit must be an integer from 1 to {cap}$"),
                 ):
-                    lookup({}, {"limit": limits})
+                    lookup({}, {"limit": limits, "driver": ["bad\n"]})
 
     def test_large_listing_metadata_does_not_make_full_run_unreadable(self):
         data = dict(RUN, summary={"x": "a" * 300})

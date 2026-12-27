@@ -1,6 +1,6 @@
 // The drive library (ui/lab.js): every challenge by the skill it teaches, the road tests, the compound
 // drives and your practice, with search, filters, sorting and one drive up close (ui/lab-detail.js).
-import { api, appUrl, copyText, h } from "../common.js";
+import { actionButton, api, appUrl, copyText, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { libraryTabs } from "./library-tabs.js";
 import { conditionsText, driveCard, driveKey, drivePicture, placeText, timeText } from "./drive-card.js";
@@ -42,9 +42,9 @@ import {
   surpriseChallenge,
   writeLibraryFilters,
 } from "../lab/practice.js";
-import { readHistory } from "../sim/drive-score.js";
+import { HISTORY_KEY, readHistory } from "../sim/drive-score.js";
 import { historyVerdict } from "../lab/drive-history.js";
-import { readNotes } from "../lab/practice-notes.js";
+import { NOTES_KEY, readNotes } from "../lab/practice-notes.js";
 import {
   challengeLinks,
   driverNoteText,
@@ -186,7 +186,7 @@ export function driveLibrary(lab) {
     { class: "challenge-empty", hidden: true },
     h("h2", {}, "No matching challenges"),
     h("p", {}, "Try another search, or clear your filters to see every drive."),
-    h("button", { type: "button", class: "button", onclick: reset }, "Clear filters"),
+    actionButton("Clear filters", reset, "button"),
     emptyHints,
   );
   const skills = h("div", { class: "library-skills", role: "group", "aria-label": "Skill" });
@@ -419,23 +419,16 @@ export function driveLibrary(lab) {
     filterToggle.lastChild.textContent = applied ? `Filters · ${applied}` : "Filters";
     chips.replaceChildren(
       ...inUse.map(({ key, label }) =>
-        h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button challenge-chip",
-            "aria-label": `Remove filter ${label}`,
-            onclick: () => {
-              setFilter(key, "");
-              (chips.querySelector("button") || controls.query).focus();
-            },
-          },
+        actionButton(
           `${label} ×`,
+          () => {
+            setFilter(key, "");
+            (chips.querySelector("button") || controls.query).focus();
+          },
+          { class: "chip-button challenge-chip", "aria-label": `Remove filter ${label}` },
         ),
       ),
-      ...(inUse.length > 1
-        ? [h("button", { type: "button", class: "chip-button", onclick: reset }, "Clear filters")]
-        : []),
+      ...(inUse.length > 1 ? [actionButton("Clear filters", reset)] : []),
     );
   }
 
@@ -465,15 +458,7 @@ export function driveLibrary(lab) {
   const daySlot = h("div", {});
   const summarySlot = h("div", { class: "practice-summary-slot" });
   const licenceSlot = h("div", { class: "practice-licence" });
-  let reports = [];
-  const readReports = () => {
-    try {
-      reports = readHistory();
-    } catch {
-      /* Storage can be unavailable in private or embedded browsers. */
-    }
-  };
-  readReports();
+  let reports = readHistory();
   const cleanOf = (report) => {
     const drive = challengeById(report.config?.challenge);
     if (drive?.roadTest) return { pass: examine(drive, report).pass };
@@ -543,7 +528,7 @@ export function driveLibrary(lab) {
         testRecords: roadTests.records,
         testsPassed: passedTests,
         reports,
-        verdictOf: (r) => historyVerdict(r, challengeById, challengeFailures),
+        verdictOf: cleanOf,
         verdicts,
         link,
       }),
@@ -568,40 +553,31 @@ export function driveLibrary(lab) {
     resetProgress.classList.toggle("confirming", on);
     if (on) resetTimer = setTimeout(() => arm(false), 4000);
   };
-  const resetProgress = h(
-    "button",
-    {
-      type: "button",
-      class: "button",
-      onclick: async () => {
-        if (!resetArmed) return arm(true);
-        arm(false);
-        resetProgress.disabled = true;
-        // (what is about to be cleared, kept for this visit so the reset can be undone)
-        const before = await exportPracticeBackup();
-        const result = await resetPractice();
-        resetProgress.disabled = false;
-        backupStatus.textContent = result.available
-          ? "Practice and road-test progress cleared."
-          : "Browser storage is unavailable.";
-        const hadProgress = before && Object.keys(before.practice).length + Object.keys(before.road_tests).length > 0;
-        if (result.available && hadProgress)
-          backupStatus.append(
-            " ",
-            h(
-              "button",
-              { type: "button", class: "text-button practice-reset-undo", onclick: () => undoReset(before) },
-              "Undo",
-            ),
-          );
-        if (result.available) adopt({ practice: {}, roadTests: {}, available: true });
-        else {
-          goals.refresh();
-          render();
-        }
-      },
-    },
+  const resetProgress = actionButton(
     "Reset progress",
+    async () => {
+      if (!resetArmed) return arm(true);
+      arm(false);
+      resetProgress.disabled = true;
+      const { before, needsLocks } = await resetPractice();
+      resetProgress.disabled = false;
+      if (!before) {
+        backupStatus.textContent = needsLocks
+          ? "Reset requires Web Locks so you can undo it. Your progress is unchanged."
+          : "Browser storage is unavailable.";
+        goals.refresh();
+        render();
+        return;
+      }
+      backupStatus.textContent = "Practice and road-test progress cleared.";
+      if (Object.keys(before.practice).length || Object.keys(before.road_tests).length)
+        backupStatus.append(
+          " ",
+          actionButton("Undo", () => undoReset(before), "text-button practice-reset-undo"),
+        );
+      adopt({ practice: {}, roadTests: {}, available: true });
+    },
+    "button",
   );
   async function undoReset(before) {
     try {
@@ -632,39 +608,31 @@ export function driveLibrary(lab) {
       "div",
       { class: "practice-backup" },
       h("span", { class: "label" }, "Progress backup"),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "button",
-          onclick: async () => {
-            const payload = await exportPracticeBackup();
-            if (!payload) {
-              backupStatus.textContent = "Could not read saved practice progress.";
-              return;
-            }
-            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-            downloadJson(`jev-practice-backup-${stamp}.json`, payload);
-            backupStatus.textContent = "Practice backup exported.";
-          },
-        },
+      actionButton(
         "Export JSON",
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "button",
-          onclick: () => {
-            downloadCsv(
-              `jev-practice-progress-${new Date().toISOString().slice(0, 10)}.csv`,
-              PROGRESS_CSV_HEADERS,
-              progressCsvRows(CHALLENGES, practice.records, ROAD_TESTS, roadTests.records),
-            );
-            backupStatus.textContent = "Progress exported as CSV.";
-          },
+        async () => {
+          const payload = await exportPracticeBackup();
+          if (!payload) {
+            backupStatus.textContent = "Could not read saved practice progress.";
+            return;
+          }
+          const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+          downloadJson(`jev-practice-backup-${stamp}.json`, payload);
+          backupStatus.textContent = "Practice backup exported.";
         },
+        "button",
+      ),
+      actionButton(
         "Export CSV",
+        () => {
+          downloadCsv(
+            `jev-practice-progress-${new Date().toISOString().slice(0, 10)}.csv`,
+            PROGRESS_CSV_HEADERS,
+            progressCsvRows(CHALLENGES, practice.records, ROAD_TESTS, roadTests.records),
+          );
+          backupStatus.textContent = "Progress exported as CSV.";
+        },
+        "button",
       ),
       h("label", { class: "button practice-import-label" }, "Import JSON", restore.input),
       resetProgress,
@@ -741,17 +709,13 @@ export function driveLibrary(lab) {
     emptyHints.replaceChildren(
       ...(shown.length ? [] : relaxations(CHALLENGES, filters, practice.records, failedByAi)).map(
         ({ key, count: left }) =>
-          h(
-            "button",
-            {
-              type: "button",
-              class: "button challenge-relax",
-              onclick: () => {
-                setFilter(key, "");
-                controls.query.focus();
-              },
-            },
+          actionButton(
             `Remove the ${FILTER_NAMES[key]} filter (${left} challenge${left === 1 ? "" : "s"})`,
+            () => {
+              setFilter(key, "");
+              controls.query.focus();
+            },
+            "button challenge-relax",
           ),
       ),
     );
@@ -804,13 +768,17 @@ export function driveLibrary(lab) {
 
   window.addEventListener(
     "storage",
-    (event) => {
-      goals.storageChanged(event.key);
-      // (an attempt recorded or a backup restored in another tab shows here without reopening)
-      if (![null, PRACTICE_KEY, ROAD_TEST_KEY].includes(event.key)) return;
+    ({ key }) => {
+      goals.storageChanged(key);
+      if (key === null || key === HISTORY_KEY) reports = readHistory();
+      if (key === null || key === NOTES_KEY) notes = readNotes();
+      if (key === HISTORY_KEY) return renderPractice();
+      if (key === NOTES_KEY) return lab.redrawDrive();
+      if (![null, PRACTICE_KEY, ROAD_TEST_KEY].includes(key)) return;
       lab.practice = practice = readPractice();
       roadTests = readRoadTests();
       render();
+      lab.redrawDrive();
     },
     { signal: events.signal },
   );
@@ -850,7 +818,7 @@ export function driveLibrary(lab) {
       practice = lab.practice?.available === false ? lab.practice : readPractice();
       roadTests = readRoadTests();
       notes = readNotes();
-      readReports();
+      reports = readHistory();
       goals.refresh();
       render();
     },
@@ -858,7 +826,7 @@ export function driveLibrary(lab) {
       const drive = challengeById(id);
       return drive && element.querySelector(`.drive-tile[${driveKey(drive)}="${id}"]`);
     },
-    detail: (drive) =>
+    detail: (drive, watch = driver.value) =>
       driveDetail(drive, {
         records: practice.records,
         testRecords: roadTests.records,
@@ -866,7 +834,7 @@ export function driveLibrary(lab) {
         failures: failedByAi,
         notes,
         demo: lab.demo,
-        driver: driver.value,
+        driver: watch,
         link,
         beside: (from, step) => {
           const list = drivesBeside(from);

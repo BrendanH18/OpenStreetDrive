@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from jev import geometry as g  # noqa: E402
 from jev.config import MAPS_DIR  # noqa: E402
 from jev.osm.cache import decode_json, write_json  # noqa: E402
-from jev.osm.controls import CROSSWALK_CLEARANCE_M, CURB_CLEARANCE_M, STOP_LINE_SETBACK_M  # noqa: E402
+from jev.osm.controls import CROSSWALK_CLEARANCE_M, CURB_CLEARANCE_M, STOP_LINE_SETBACK_M, control_station  # noqa: E402
 from jev.osm.graph import asphalt_span  # noqa: E402
 
 FROM_VERSION = "5"
@@ -50,7 +50,7 @@ def crossing_half_widths(pack: dict) -> dict:
 
 
 def line_s(length: float, half: float, clearance: float) -> float:
-    return round(max(1.0, length - max(STOP_LINE_SETBACK_M, half + clearance)), 2)
+    return round(control_station(length, length - max(STOP_LINE_SETBACK_M, half + clearance)), 2)
 
 
 def migrate(pack: dict) -> dict:
@@ -76,7 +76,8 @@ def migrate(pack: dict) -> dict:
         if edge_id not in edges:
             raise ValueError("%s line refers to unknown edge %r" % (kind, str(edge_id)[:60]))
         e = edges[edge_id]
-        if abs(s_line - line_s(e["length"], before[edge_id], clearance)) > MATCH_M:
+        # v5 placed the line at least a metre in, even on a shorter edge.
+        if abs(s_line - max(1.0, line_s(e["length"], before[edge_id], clearance))) > MATCH_M:
             return s_line  # placed at the stop sign's own node, not by the crossing road
         new = line_s(e["length"], after[edge_id], clearance)
         if new != s_line:
@@ -94,6 +95,13 @@ def migrate(pack: dict) -> dict:
         control = edges[stop["edge"]].get("control")
         if control and control.get("type") == "stop" and control.get("id") == stop["id"]:
             control["s_line"] = stop["s_line"]
+    for entry in pack.get("yields", []):
+        edge = edges[entry["edge"]]
+        if entry["s_line"] > edge["length"]:
+            entry["s_line"] = edge["length"]
+            control = edge.get("control")
+            if control and control.get("type") == "yield" and control.get("id") == entry["id"]:
+                control["s_line"] = entry["s_line"]
     pack["pack_version"] = TO_VERSION
     return {"edges_widened": widened, "signal_lines_moved": moved["signal"], "stop_lines_moved": moved["stop"]}
 

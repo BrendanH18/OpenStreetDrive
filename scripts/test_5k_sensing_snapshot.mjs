@@ -1,9 +1,7 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { buildSnapshot, snapshotIssues } from "../static/js/brain/sensors.js";
-import { MapData } from "../static/js/map/mapdata.js";
-import { Route } from "../static/js/map/route.js";
-import { World } from "../static/js/sim/world.js";
 import { CAR } from "../static/js/sim/vehicle.js";
+import { straightWorld } from "./drive_setup.mjs";
 
 const sections = [
   [
@@ -261,44 +259,7 @@ for (const [section, fields] of sections) {
   }
 }
 
-const points = [
-  [0, 0],
-  [80, 0],
-  [160, 0],
-];
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [0, -6, 160, 6],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 160, y: 0 },
-  ],
-  edges: [
-    {
-      id: "in",
-      from: "a",
-      to: "b",
-      pts: points,
-      length: 160,
-      lanes: 1,
-      lane_width: 3.5,
-      width: 3.5,
-      lane_offsets: [0],
-      asphalt: [-1.75, 1.75],
-      cls: "residential",
-      limit: 13.9,
-      oneway: true,
-    },
-  ],
-  lanes: [{ edge: "in", idx: 0, pts: points }],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
-const world = new World(map, { parked: 0, pedestrians: 0 });
-world.route = new Route({ polyline: points, edges: ["in"], lanes: [0], turns: [] }, map);
-world.ego.x = 30;
-world.ego.v = 6;
+const world = straightWorld();
 const snapshot = buildSnapshot(world, null, { validate: true });
 const front = snapshot.routeProj.s + CAR.length - CAR.rearOverhang;
 const control = {
@@ -401,6 +362,4 @@ world.route = null;
 assert.equal(snapshotIssues(buildSnapshot(world, null, { validate: true })).length, 0);
 world.ego.x = 1e6;
 const offRoad = buildSnapshot(world, null, { validate: true });
-assert.equal(offRoad.road.distance_to_road, Infinity);
-assert.equal(offRoad.road.on_road, false);
-console.log("Snapshot field and consistency diagnostics passed.");
+assertFields(offRoad.road, { distance_to_road: Infinity, on_road: false });

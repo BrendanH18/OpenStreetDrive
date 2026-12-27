@@ -1,18 +1,16 @@
-// Saved arena evaluations, third-thousand batch: names, clearing and usage in both history stores
-// (lab/history.js), and the tools over saved runs (lab/arena-history-tools.js): bundles, compressed
-// exports, duplicate detection, trends, changed verdicts, baseline suggestion, staleness, merging
-// and narrowing. Node has no IndexedDB, so the fake one from the storage check stands in.
-// node --experimental-default-type=module scripts/test_k3_arena-replay_history.mjs
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { FakeIndexedDB } from "./k3_arena_replay_fake_idb.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { at, local, result, times } from "./arena_history_fixtures.mjs";
+import { MAX_ARENA_ATTEMPTS } from "../static/js/lab/arena-plan.js";
 import {
-  EVALUATION_SCHEMA,
   HISTORY_ENGINE_VERSION,
   MAX_IMPORT_BYTES,
   MAX_LABEL_LENGTH,
   MAX_SAVED_BYTES,
   MAX_SAVED_RUNS,
   cleanLabel,
+  compareResult,
   openEvaluationHistory,
   resultProblem,
   validateEvaluation,
@@ -22,7 +20,6 @@ import {
   bytesText,
   evaluationBundle,
   evaluationsOf,
-  findRunByParam,
   findSavedCopy,
   gzipJson,
   mergeEvaluations,
@@ -31,7 +28,6 @@ import {
   readEvaluationFile,
   requestPersistence,
   runStaleness,
-  savedRunParam,
   subsetEvaluation,
   suggestBaseline,
   trendText,
@@ -42,34 +38,6 @@ import {
 import { comparableAttempts, estimatePlanSeconds, savedRunSummary } from "../static/js/lab/arena-insights.js";
 import { sharedDrives } from "../static/js/lab/arena-view.js";
 
-const result = {
-  challenge: "door-zone",
-  version: 1,
-  map: "kitsilano",
-  pack: 5,
-  seed: 1042,
-  weather: "dry",
-  time: "afternoon",
-  car: "compact",
-  brain: "rules",
-  mode: "lockstep",
-  engine_version: "drive-lab-2",
-  limit_s: 180,
-  arrived: true,
-  stopped: false,
-  pass: true,
-  failures: [],
-  time_s: 30,
-  collisions: 0,
-  red_lights: 0,
-  stop_signs: 0,
-  failed_to_yield: 0,
-  off_road_s: 0,
-  hard_brakes: 1,
-  latency_p50_ms: 0,
-  cost_usd: 0,
-  report: { model_version: 1, status: "arrived", score: 95, qualified: true, incidents: [] },
-};
 const failed = (extra = {}) => ({
   ...result,
   arrived: false,
@@ -78,35 +46,10 @@ const failed = (extra = {}) => ({
   report: { ...result.report, status: "timeout", qualified: false },
   ...extra,
 });
-const at = (m, extra = {}) => ({
-  schema: EVALUATION_SCHEMA,
-  challenge_version: 2,
-  created_at: new Date(Date.UTC(2026, 9, 3, 12, m)).toISOString(),
-  status: "complete",
-  results: [result],
-  ...extra,
-});
-const local = () => {
-  const values = new Map();
-  return {
-    values,
-    getItem: (k) => values.get(k) ?? null,
-    setItem: (k, v) => values.set(k, String(v)),
-    removeItem: (k) => values.delete(k),
-  };
-};
-const times = (runs) => runs.map((r) => r.created_at);
 const stores = [
   ["localStorage", () => openEvaluationHistory({ storage: local() })],
   ["indexedDB", () => openEvaluationHistory({ indexedDB: new FakeIndexedDB(), storage: local() })],
 ];
-
-let checks = 0;
-async function test(label, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${label}`);
-}
 
 await test("a name is one trimmed line of at most 80 characters, and an empty one is no name", () => {
   assert.equal(cleanLabel("  before   the\n fix "), "before the fix");
@@ -182,8 +125,7 @@ await test("a bundle holds every run and reads back; a plain export reads as one
   assert.equal(count, 2);
   const bundle = await readEvaluationFile(blob);
   assert.equal(JSON.stringify(Object.keys(bundle)), JSON.stringify(["schema", "exported_at", "runs"]));
-  assert.equal(bundle.schema, BUNDLE_SCHEMA);
-  assert.equal(bundle.exported_at, "2026-10-04T00:00:00.000Z");
+  assertFields(bundle, { schema: BUNDLE_SCHEMA, exported_at: "2026-10-04T00:00:00.000Z" });
   const back = evaluationsOf(bundle);
   assert.deepEqual(times(back), times([at(2), at(1)]));
   assert.equal(back[0].label, "b");
@@ -200,18 +142,46 @@ await test("a bundle holds every run and reads back; a plain export reads as one
   assert.throws(() => evaluationsOf({ schema: "something-else" }), /Choose a Jev agent evaluation/);
 });
 
-await test("the import reads a bundle of as much as the history holds", async () => {
-  // (the limit counts the runs; a bundle adds its own text and the suite labels of older attempts)
-  assert.equal(MAX_IMPORT_BYTES > MAX_SAVED_BYTES, true);
-  const results = Array.from({ length: 40 }, () => ({ ...result, incidentally: "x".repeat(50_000) }));
-  const history = await openEvaluationHistory({ indexedDB: new FakeIndexedDB(), storage: local() });
-  for (let m = 1; m <= MAX_SAVED_RUNS; m++) await history.save(at(m, { results }));
-  const { count, blob } = await evaluationBundle(await history.list(), history.read);
+const labelled = (run, suite_version) => ({
+  ...run,
+  suite_version,
+  results: run.results.map((r) => ({ ...r, suite_version })),
+});
+
+await test("a full legacy history fits the import limit after adding suite labels and the bundle wrapper", async () => {
+  // Scale the saved bytes down, keeping the maximum number of runs and attempts.
+  const payload = "x".repeat(6_000);
+  const sized = (m) => {
+    const run = at(m);
+    run.results = Array.from({ length: MAX_ARENA_ATTEMPTS }, (_, i) => ({
+      ...result,
+      incidentally: `${payload}:${run.created_at}:${i}`,
+    }));
+    return run;
+  };
+  const maxBytes = MAX_SAVED_RUNS * new Blob([JSON.stringify(sized(1))]).size;
+  const history = await openEvaluationHistory({ indexedDB: new FakeIndexedDB(), storage: local(), maxBytes });
+  for (let m = 1; m <= MAX_SAVED_RUNS; m++) await history.save(sized(m));
+  const { count, blob } = await evaluationBundle(await history.list(), async (line) =>
+    labelled(await history.read(line), "legacy"),
+  );
   assert.equal(count, MAX_SAVED_RUNS);
   assert.equal(blob.size > 32 * 1024 * 1024, true);
-  assert.equal(blob.size - (await history.usage()).bytes < 1000, true);
+  const { bytes } = await history.usage();
+  assert.equal(bytes, maxBytes);
+  const overhead = blob.size - bytes;
+  const labelBytes = MAX_SAVED_RUNS * (MAX_ARENA_ATTEMPTS + 1) * ',"suite_version":"legacy"'.length;
+  assert.ok(overhead > labelBytes && overhead - labelBytes < 1000);
+  assert.ok(overhead <= MAX_IMPORT_BYTES - MAX_SAVED_BYTES);
   const back = evaluationsOf(await readEvaluationFile(blob));
-  assert.deepEqual(times(back), times(await history.list()));
+  assert.deepEqual(
+    times(back),
+    Array.from({ length: MAX_SAVED_RUNS }, (_, i) => at(MAX_SAVED_RUNS - i).created_at),
+  );
+  for (const run of back) {
+    assert.equal(run.results.length, MAX_ARENA_ATTEMPTS);
+    assert.ok(run.results.every((r, i) => r.incidentally === `${payload}:${run.created_at}:${i}`));
+  }
 });
 
 await test("a compressed export is told by its bytes, expands within the limit and reads back", async () => {
@@ -221,7 +191,9 @@ await test("a compressed export is told by its bytes, expands within the limit a
   assert.deepEqual([bytes[0], bytes[1]], [0x1f, 0x8b]);
   const read = await readEvaluationFile(new Blob([bytes]));
   assert.equal(validateEvaluation(read).label, "zipped");
-  assert.equal((await readEvaluationFile(new Blob([JSON.stringify(at(4))]))).created_at, at(4).created_at);
+  const plain = new Blob([JSON.stringify(at(4))]);
+  assert.equal((await readEvaluationFile(plain, plain.size)).created_at, at(4).created_at);
+  await assert.rejects(() => readEvaluationFile(plain, plain.size - 1), /no larger than/);
   await assert.rejects(() => readEvaluationFile(new Blob(["{nope"])), /not JSON/);
   await assert.rejects(() => readEvaluationFile(new Blob([bytes.slice(0, 30)])), /damaged/);
   await assert.rejects(() => readEvaluationFile(new Blob([bytes]), 10), /no larger than/);
@@ -299,6 +271,7 @@ await test("the suggested baseline shares the most attempts, the newest of equal
     at(2, { results: [{ ...result, mode: "realtime" }] }),
   ];
   assert.equal(suggestBaseline(run, saved), 2);
+  assert.equal(suggestBaseline(run, [saved[3], saved[2]]), 1);
   assert.equal(suggestBaseline(run, [run]), -1);
   assert.equal(suggestBaseline(run, [run, saved[4]]), -1);
   assert.equal(suggestBaseline(null, saved), -1);
@@ -350,33 +323,51 @@ await test("the saved list, trend, estimate and suggestions read the same from o
   assert.deepEqual(expected.copies, [0, 1, 2, 3, 4]);
 });
 
-await test("a saved run is stale when its challenge set or its simulation label is older", () => {
+await test("version warnings identify old engines and still allow matching attempts to compare", () => {
   const now = { challengeVersion: 2, engineVersion: HISTORY_ENGINE_VERSION };
-  assert.deepEqual(runStaleness(at(1, { results: [{ ...result, engine_version: HISTORY_ENGINE_VERSION }] }), now), []);
+  const current = { ...result, engine_version: HISTORY_ENGINE_VERSION };
+  const run = at(2, { results: [current] });
+  assert.deepEqual(runStaleness(run, now), []);
   assert.deepEqual(runStaleness(at(1), now), [`simulation drive-lab-2, now ${HISTORY_ENGINE_VERSION}`]);
-  assert.equal(runStaleness(at(1, { challenge_version: 1 }), now)[0], "challenge set 1, now 2");
+  const merged = mergeEvaluations(run, at(1, { results: [{ ...result, challenge: "four-way-stop" }] }));
+  assert.deepEqual(runStaleness(merged, now), [`simulation drive-lab-2, now ${HISTORY_ENGINE_VERSION}`]);
+  const previous = { ...run, challenge_version: 1 };
+  assert.deepEqual(runStaleness(previous, now), ["challenge set 1, now 2"]);
+  const match = compareResult(current, previous, "rules");
+  assert.deepEqual(match.reasons, []);
+  assert.equal(match.before === current, true);
 });
 
 await test("two evaluations merge into one, the newer attempt winning, and unlike ones are refused", () => {
   const older = two(1, false, true),
     newer = at(2, { results: [result, { ...result, challenge: "four-way-stop" }] });
-  const merged = mergeEvaluations(newer, older);
-  assert.equal(merged.label, "Merged evaluation");
-  assert.equal(merged.created_at, newer.created_at);
-  assert.deepEqual(
-    merged.results.map((r) => [r.brain, r.challenge, r.pass]),
-    [
-      ["cautious", "door-zone", true],
-      ["rules", "door-zone", true],
-      ["rules", "four-way-stop", true],
-    ],
-  );
+  for (const merged of [mergeEvaluations(newer, older), mergeEvaluations(older, newer)]) {
+    assertFields(merged, { label: "Merged evaluation", created_at: newer.created_at });
+    assert.deepEqual(
+      merged.results.map((r) => [r.brain, r.challenge, r.pass]),
+      [
+        ["cautious", "door-zone", true],
+        ["rules", "door-zone", true],
+        ["rules", "four-way-stop", true],
+      ],
+    );
+  }
   assert.equal(mergeEvaluations(older, at(2, { status: "stopped" })).status, "stopped");
   assert.throws(
     () => mergeEvaluations(older, at(2, { results: [{ ...result, mode: "realtime" }] })),
     /same decision clock/,
   );
-  assert.throws(() => mergeEvaluations(older, at(2, { results: [{ ...result, track: "open" }] })), /track/);
+  const open = { ...result, track: "open", flagged_choices: 0, flagged_by_check: {} };
+  assert.throws(() => mergeEvaluations(older, at(2, { results: [open] })), /track/);
+  const empty = validateEvaluation(
+    at(3, {
+      status: "stopped",
+      results: [],
+      plan: { mode: "realtime", track: "open", attempts: [["door-zone", "rules"]] },
+    }),
+  );
+  assert.throws(() => mergeEvaluations(older, empty), /need attempts/);
+  assert.throws(() => mergeEvaluations(empty, older), /need attempts/);
 });
 
 await test("an evaluation narrows to the attempts shown and keeps a plan that matches them", () => {
@@ -397,7 +388,7 @@ await test("an evaluation narrows to the attempts shown and keeps a plan that ma
   assert.throws(() => subsetEvaluation(run, () => false), /No attempts to export/);
 });
 
-await test("sizes, storage persistence and the address of a saved run read plainly", async () => {
+await test("sizes and storage persistence read plainly when either storage request fails", async () => {
   assert.deepEqual([512, 2048, 5 * 1024 * 1024, -1, Number.NaN].map(bytesText), ["512 B", "2 KB", "5.0 MB", "—", "—"]);
   assert.deepEqual(await requestPersistence(null), { supported: false, persisted: false });
   const granted = await requestPersistence({
@@ -411,8 +402,9 @@ await test("sizes, storage persistence and the address of a saved run read plain
     persist: async () => {
       throw new Error("denied");
     },
+    estimate: async () => ({ usage: 12, quota: 100 }),
   });
-  assert.equal(refused.persisted, false);
+  assert.deepEqual(refused, { supported: true, persisted: false, usage: 12, quota: 100 });
   assert.match(persistenceText(refused), /may still clear/);
   assert.match(persistenceText({ supported: false }), /does not say/);
   const room = { runs: 3, limit_runs: 20, bytes: 100, limit_bytes: 1000 };
@@ -423,11 +415,4 @@ await test("sizes, storage persistence and the address of a saved run read plain
   );
   assert.match(usageWarning({ ...room, bytes: 900 }), /nearly out of room/);
   assert.equal(usageWarning({ ...room, bytes: 899 }), "");
-  const saved = [at(2), at(1)];
-  assert.equal(findRunByParam(saved, savedRunParam(saved[1])), 1);
-  assert.equal(findRunByParam(saved, ""), -1);
-  assert.equal(findRunByParam(saved, "2020-01-01T00:00:00.000Z"), -1);
-  assert.equal(savedRunParam(null), "");
 });
-
-console.log(`${checks} checks passed`);

@@ -53,7 +53,8 @@ export function restoreState(saved) {
   state.response_id = text(saved.response_id, 64);
   state.started_at = isTime(saved.started_at) ? saved.started_at : null;
   state.submitted_at = isTime(saved.submitted_at) ? saved.submitted_at : null;
-  if (STEPS.includes(saved.step)) state.step = saved.step;
+  if (state.submitted_at) state.step = "done";
+  else if (saved.step !== "done" && STEPS.includes(saved.step)) state.step = saved.step;
   if (Number.isInteger(saved.clip_index) && saved.clip_index >= 0 && saved.clip_index < CLIPS.length)
     state.clip_index = saved.clip_index;
   for (const field of ["device", "browser", "screen"])
@@ -77,8 +78,6 @@ export function restoreState(saved) {
       to.detail = text(from.detail);
     });
   state.notes = text(saved.notes);
-  // (a submitted response opens on its export, never back on an editable step)
-  if (state.submitted_at) state.step = "done";
   return state;
 }
 
@@ -89,8 +88,9 @@ export function pairProblems(pairs) {
   pairs.forEach((pair, i) => {
     const [first, second] = pair.clips;
     if (!first || !second) problems.push(`Choose both clips for moment ${i + 1}.`);
+    else if (!isLetter(first) || !isLetter(second)) problems.push(`Moment ${i + 1} must use clips A to H.`);
     else if (first === second) problems.push(`Moment ${i + 1} uses clip ${first} twice.`);
-    for (const clip of new Set(pair.clips.filter(Boolean))) {
+    for (const clip of new Set(pair.clips.filter(isLetter))) {
       if (seen.has(clip)) problems.push(`Clip ${clip} is in moments ${seen.get(clip) + 1} and ${i + 1}.`);
       else seen.set(clip, i);
     }
@@ -193,12 +193,14 @@ export function validateExport(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return ["The file is not a JSON object."];
   if (data.format !== FORMAT) return [`Expected format ${FORMAT}, found ${JSON.stringify(data.format)}.`];
   const problems = [];
+  if (typeof data.response_id !== "string" || !data.response_id.trim())
+    problems.push("response_id must be a non-empty string.");
   if (JSON.stringify(data.clip_order) !== JSON.stringify(CLIPS)) problems.push("The clip order is not A to H.");
   for (const field of ["started_at", "submitted_at", "exported_at"])
     if (!isTime(data[field])) problems.push(`${field} is not a time.`);
   if (!data.environment || typeof data.environment !== "object") problems.push("The environment is missing.");
   const clips = Array.isArray(data.clips) ? data.clips : [];
-  if (clips.map((answer) => answer?.clip).join("") !== CLIPS.join(""))
+  if (clips.length !== CLIPS.length || CLIPS.some((clip, i) => clips[i]?.clip !== clip))
     problems.push("The answers do not list clips A to H in order.");
   for (const answer of clips) {
     if (!answer || typeof answer !== "object") continue;
@@ -206,6 +208,8 @@ export function validateExport(data) {
       problems.push(`Clip ${answer.clip} has an answer that is not text.`);
     if (!Array.isArray(answer.unclear) || answer.unclear.some((field) => !FIELDS.includes(field)))
       problems.push(`Clip ${answer.clip} has an unknown unclear field.`);
+    else if (new Set(answer.unclear).size !== answer.unclear.length)
+      problems.push(`Clip ${answer.clip} repeats an unclear field.`);
     if (answer.watched !== true) problems.push(`Clip ${answer.clip} was not watched.`);
   }
   const pairs = Array.isArray(data.pairs) ? data.pairs : [];
@@ -214,8 +218,7 @@ export function validateExport(data) {
   else {
     problems.push(...pairProblems(pairs));
     pairs.forEach((pair, i) => {
-      if (!validEasier(pair) || pair.easier !== validEasier(pair))
-        problems.push(`Moment ${i + 1} has no valid choice of the easier version.`);
+      if (!validEasier(pair)) problems.push(`Moment ${i + 1} has no valid choice of the easier version.`);
     });
   }
   return problems;

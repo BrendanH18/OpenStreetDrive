@@ -6,14 +6,15 @@
 
 import { DAYLIGHT_RANGE_M, Visibility } from "./visibility.js";
 import { current as weather } from "./weather.js";
+import { anyHook, hooks } from "./features/index.js";
 
+const VISION_RANGE = hooks("visionRange");
 const round = (value) => Math.round(value * 10) / 10;
 
 // What sets the range when something is too far off: the sun's glare, the dark, the weather or plain distance.
-function limitedBy(visibility, observer, x, y) {
-  const lit = visibility.lightRangeAt(observer, x, y);
-  if (visibility.glare && visibility.glare(observer, x, y) < lit) return "sun glare";
-  if (lit < Math.min(weather.visibility, DAYLIGHT_RANGE_M)) return "darkness";
+function limitedBy(visibility, observer, x, y, range) {
+  if (range < visibility.lightRangeAt(observer, x, y)) return "sun glare";
+  if (range < Math.min(weather.visibility, DAYLIGHT_RANGE_M)) return "darkness";
   return weather.visibility < DAYLIGHT_RANGE_M ? "the weather" : "distance";
 }
 
@@ -28,14 +29,15 @@ export function explainSight(world, target, observer = world?.ego) {
   if (!Number.isFinite(x) || !Number.isFinite(y))
     throw new TypeError("explainSight takes an object of the World, or a point { x, y }");
   const { visibility } = world;
+  const enhanced = anyHook(VISION_RANGE, world, observer);
   const distance = Math.hypot(x - observer.x, y - observer.y),
-    range = visibility.rangeAt(observer, x, y);
-  const seen = body ? world.sees(observer, target) : visibility.canSee(observer, x, y);
+    range = visibility.reachAt(observer, x, y, 0, enhanced);
+  const seen = body ? world.sees(observer, target) : visibility.canSee(observer, x, y, 0, enhanced);
   const out = { seen, reason: "clear", distance_m: round(distance), range_m: round(range) };
   const what = `${round(distance)} m away`;
   if (seen) return { ...out, text: `Seen, ${what}.` };
   if (distance > range) {
-    const by = limitedBy(visibility, observer, x, y);
+    const by = limitedBy(visibility, observer, x, y, range);
     return {
       ...out,
       reason: "range",

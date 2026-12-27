@@ -1,10 +1,7 @@
-// The leaderboard (ROADMAP 2.7): the page's arrangement of data/results.json (static/js/lab/results.js)
-// agrees with the README's generated results table, cell for cell, and every challenge it links to
-// exists. The file itself is checked against the committed records by tests/test_results.py.
-// node --experimental-default-type=module scripts/test_results_page.mjs   (no server, no network)
+// Compare the leaderboard with the published results (ROADMAP 2.7).
 import assert from "node:assert/strict";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
+import { test } from "./named_checks.mjs";
 const {
   checkResults,
   summary,
@@ -41,12 +38,6 @@ const readmeRows = block
   .split("\n")
   .filter((l) => l.startsWith("| ") && !l.startsWith("| Driver"))
   .map((l) => l.split(" | ").map((c) => c.replace(/^\| |\s\|$/g, "").trim()));
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 test("the page's summary has the README's drivers, in order", () => {
   const { drivers } = summary(data);
@@ -58,10 +49,14 @@ test("the page's summary has the README's drivers, in order", () => {
 
 test("every summary cell matches the README table", () => {
   const { drivers } = summary(data);
+  const verdict = (cell) => cell.match(/^(?:\*\*)?(\d+\/\d+|not run)\b/)?.[1];
   drivers.forEach((d, i) => {
     const row = readmeRows[i];
-    assert.ok(row[2].includes(fractionText(d.challenges)), `${d.label} challenges`);
-    assert.ok(row[3].includes(fractionText(d.open)), `${d.label} open track`);
+    assert.equal(d.model, row[1] === "none" ? null : row[1].slice(1, -1), `${d.label} model`);
+    assert.equal(fractionText(d.challenges), verdict(row[2]), `${d.label} challenges`);
+    assert.equal(fractionText(d.open), verdict(row[3]), `${d.label} open track`);
+    if (d.open)
+      assert.equal(d.open.flagged_choices, Number(row[3].match(/, (\d+) flagged choices/)?.[1]), `${d.label} flags`);
     const home = Object.values(d.home).some(Boolean)
       ? WEATHERS.map((w) => (d.home[w] ? fractionText(d.home[w]) : "–")).join(" · ")
       : "not run";
@@ -83,17 +78,17 @@ test("pilots are the drivers without a full run", () => {
 });
 
 test("the challenge matrix covers every challenge and road test once", () => {
+  const ids = (rows) => rows.map((r) => r.id).sort();
+  const expected = ids([...CHALLENGES, ...ROAD_TESTS]);
   const matrix = challengeMatrix(data);
-  const known = new Set([...CHALLENGES, ...ROAD_TESTS].map((c) => c.id));
-  assert.equal(matrix.rows.length, CHALLENGES.length + ROAD_TESTS.length);
-  for (const row of matrix.rows) assert.ok(known.has(row.id), row.id);
+  assert.deepEqual(ids(matrix.rows), expected);
   assert.deepEqual(matrix.drivers, ["rules", "cautious", "jev", "llm:claude-haiku-5-5", "llm:deepseek"]);
   const failed = (m) =>
     m.rows.flatMap((r) => r.cells.map((c, i) => (c && !c.pass ? `${m.drivers[i]} ${r.id}` : null))).filter(Boolean);
   assert.deepEqual(failed(matrix).sort(), ["llm:claude-haiku-5-5 on-your-bumper", "llm:deepseek double-parked"]);
   // (and the same set on the open track: brain/tracks.js)
   const open = challengeMatrix(data, "open");
-  assert.equal(open.rows.length, CHALLENGES.length + ROAD_TESTS.length);
+  assert.deepEqual(ids(open.rows), expected);
   assert.deepEqual(open.drivers, ["rules", "cautious", "jev", "llm:claude-haiku-5-5"]);
   assert.deepEqual(failed(open), ["llm:claude-haiku-5-5 flagger"]);
 });
@@ -134,18 +129,30 @@ test("submissions keep their attribution without replacing a built-in run", () =
     (r) => r.suite === "challenges" && r.driver === "jev" && r.suite_version === "legacy",
   );
   const id = "submission:outside-team:jev";
-  const submission = { ...published, driver: id, submitter: "outside-team", suite_version: "v1" };
+  const [first, ...rest] = published.drives;
+  const submission = {
+    ...published,
+    driver: id,
+    submitter: "outside-team",
+    passed: published.passed - 1,
+    drives: [{ ...first, pass: false }, ...rest],
+    failed: [{ id: first.id, failures: ["collision"] }],
+  };
   const mixed = {
-    ...data,
-    drivers: { ...data.drivers, [id]: { label: "Jev", submitter: "outside-team" } },
-    rows: [submission, ...data.rows],
+    drivers: { jev: data.drivers.jev, [id]: { label: "Jev", submitter: "outside-team" } },
+    rows: [submission, published],
   };
   assert.equal(driverDisplayName(mixed, "jev"), "Jev");
   assert.equal(driverDisplayName(mixed, id), "Jev (submitted by @outside-team)");
-  assert.ok(challengeMatrix(mixed, "challenges", "v1").drivers.includes(id));
-  assert.equal(
-    challengeMatrix(mixed).runs.find((r) => r.driver === "jev"),
-    published,
+  const matrix = challengeMatrix(mixed);
+  assert.deepEqual(matrix.drivers, [id, "jev"]);
+  assert.deepEqual(
+    matrix.runs.map((r) => r.passed),
+    [submission.passed, published.passed],
+  );
+  assert.deepEqual(
+    matrix.rows[0].cells.map((cell) => cell.pass),
+    [false, true],
   );
 });
 
@@ -178,7 +185,8 @@ test("each leaderboard cohort selects its own newest runs", () => {
 
 test("every recording offered for replay is committed", () => {
   const list = recordings(data);
-  assert.equal(list.length, 57);
+  const paths = (rows) => rows.map((r) => r.recording).sort();
+  assert.deepEqual(paths(list), paths(data.rows.filter((r) => r.recording)));
   for (const r of list) {
     assert.ok(fs.existsSync(new URL(`../${r.recording}`, import.meta.url)), r.recording);
     const row = data.rows.find((row) => row.recording === r.recording);
@@ -221,7 +229,6 @@ test("formatting agrees with scripts/build_results.py", () => {
   assert.throws(() => checkResults({ rows: [] }));
 });
 
-// Lab validation additions
 test("Reject a results file whose driver catalog is a list or scalar", () => {
   for (const drivers of [[], 1, "driver", true]) {
     assert.throws(() => checkResults({ format: RESULTS_FORMAT, rows: [], drivers }), /Not a results file/);
@@ -396,6 +403,3 @@ test("Check that a manifest replay source and engine override legacy metadata", 
   });
   assert.deepEqual([item.sourceCommit, item.engine, item.legacyReplay], ["current", "recorded engine", false]);
 });
-// End lab validation additions
-
-console.log(`${checks} checks passed`);

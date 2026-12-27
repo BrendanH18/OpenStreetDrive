@@ -1,46 +1,8 @@
-// The examiner's sheet (ui/road-test.js examinerSheet) draws the second-thousand batch's additions
-// (lab-arena): the demerit allowance meter, the clean categories and the Copy and Print buttons, while
-// its verdict stays the examiner's own. A minimal DOM stub; no browser.
-// node --experimental-default-type=module scripts/test_k2_lab-arena_sheet.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Element } from "./k3_you-vs-models_dom.mjs";
 
-class Element {
-  constructor(tag = "", text = "") {
-    this.tag = tag;
-    this.text = text;
-    this.children = [];
-    this.attributes = {};
-    this.listeners = {};
-  }
-  get textContent() {
-    return this.text + this.children.map((child) => child.textContent).join("");
-  }
-  setAttribute(k, v) {
-    this.attributes[k] = v;
-  }
-  addEventListener(type, fn) {
-    this.listeners[type] = fn;
-  }
-  append(child) {
-    this.children.push(child);
-  }
-  find(predicate) {
-    if (predicate(this)) return this;
-    for (const child of this.children) {
-      const hit = child.find?.(predicate);
-      if (hit) return hit;
-    }
-    return null;
-  }
-}
-globalThis.Node = Element;
-globalThis.document = {
-  querySelector: () => null,
-  createElement: (tag) => new Element(tag),
-  createTextNode: (text) => new Element("#text", text),
-};
-const { examine } = await import("../static/js/lab/examiner.js");
+const { CATEGORIES, examine } = await import("../static/js/lab/examiner.js");
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
 const { examinerSheet } = await import("../static/js/ui/road-test.js");
 
@@ -59,20 +21,28 @@ const arrived = {
 };
 const event = (type, at_s = 1) => ({ type, at_s, at_m: 10, message: type });
 
-test("A clean sheet shows its allowance to spare, every category clean, and the actions", () => {
+test("A clean sheet shows its allowance to spare, every category clean, and the actions", (t) => {
   const node = examinerSheet(test0, arrived, () => new Element("li"));
   const sheet = examine(test0, arrived);
   assert.equal(sheet.pass, true);
   assert.match(node.textContent, new RegExp(`${sheet.max_demerits} demerits to spare`));
-  assert.match(node.textContent, /Clean: /);
+  assert.equal(node.one("examiner-clean").textContent, `Clean: ${Object.values(CATEGORIES).join(", ")}`);
   const meter = node.find((n) => n.tag === "meter");
   assert.equal(meter.attributes.value, 0);
   assert.equal(meter.attributes.max, sheet.max_demerits);
-  for (const label of ["Copy sheet", "Print sheet"]) {
-    const button = node.find((n) => n.tag === "button" && n.textContent === label);
-    assert.ok(button, label);
-    assert.equal(typeof button.listeners.click, "function");
-  }
+  assert.equal(typeof node.button("Copy sheet").listeners.click, "function");
+
+  const classes = new Set();
+  document.body.classList = { add: (name) => classes.add(name), remove: (name) => classes.delete(name) };
+  globalThis.window = new EventTarget();
+  const printed = [];
+  window.print = () => printed.push(classes.has("print-examiner-sheet"));
+  t.mock.method(globalThis, "setTimeout", () => {}); // Leave the fallback idle while testing afterprint.
+  node.button("Print sheet").listeners.click();
+  assert.deepEqual(printed, [true]);
+  assert.ok(classes.has("print-examiner-sheet"));
+  window.dispatchEvent(new Event("afterprint"));
+  assert.equal(classes.has("print-examiner-sheet"), false);
 });
 
 test("Past the allowance the meter stops at its end and the sheet says by how much", () => {

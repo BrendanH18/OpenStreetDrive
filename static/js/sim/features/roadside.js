@@ -1,10 +1,11 @@
 // Slow down, move over for vehicles stopped at the roadside with flashing lights (sim/roadside.js)
 // as a feature record (sim/features/index.js, docs/feature-interface.md).
 import { r1 } from "../../common.js";
+import { ROADSIDE_COUNT } from "../placement.js";
 import {
   ADJACENT_M,
   APPROACH_M,
-  ROADSIDE_COUNT,
+  MOVE_OVER_PAST_M,
   ROADSIDE_LIGHTS,
   ROADSIDE_NAMES,
   RoadsideStops,
@@ -21,7 +22,6 @@ import { wrap } from "../world.js";
 const ROADSIDE_LOOK_M = 100;
 const ROADSIDE_AHEAD_M = 40;
 const MOVE_OVER_MIN_M = 5;
-const MOVE_OVER_PAST_M = 10;
 
 // A vehicle stopped at the roadside with its lights flashing that the car must slow down and move over
 // for (sim/roadside.js, BC MVA Regulations s. 47.02): the nearest it can see on the right of its route

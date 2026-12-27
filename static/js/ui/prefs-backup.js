@@ -9,6 +9,7 @@ export const PREFERENCE_PREFIX = "jev-fsd-ui-";
 export const BACKUP_KIND = "jev-fsd-preferences";
 export const BACKUP_VERSION = 1;
 export const BACKUP_MAX_BYTES = 256 * 1024;
+export const BACKUP_TOO_LARGE = "The file is too large to be a settings backup.";
 const KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 // Settings kept as bare text under a key without the `ui-` prefix: the graphics preset, gamepads and wheels.
 const LEGACY_KEYS = Object.freeze({
@@ -26,6 +27,14 @@ const LEGACY_KEYS = Object.freeze({
 const RECORDS = Object.freeze(["places", "odometer-m"]);
 const isSetting = (name) => KEY_PATTERN.test(name) && !RECORDS.includes(name);
 
+function browserStorage() {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 const keysOf = (storage) => {
   const keys = [];
   for (let i = 0; i < (storage?.length ?? 0); i++) {
@@ -38,7 +47,7 @@ const keysOf = (storage) => {
 };
 
 // Every stored preference as { name: value }, names without the prefix; unreadable values are left out.
-export function collectPreferences(storage = globalThis.localStorage) {
+export function collectPreferences(storage = browserStorage()) {
   const values = {};
   try {
     for (const key of keysOf(storage)) {
@@ -69,27 +78,35 @@ export function backupText(values, date = new Date()) {
 export function parseBackup(text) {
   const fail = (error) => ({ preferences: {}, skipped: 0, error });
   if (typeof text !== "string" || !text.trim()) return fail("The file is empty.");
-  if (text.length > BACKUP_MAX_BYTES) return fail("The file is too large to be a settings backup.");
+  if (text.length > BACKUP_MAX_BYTES || new TextEncoder().encode(text).byteLength > BACKUP_MAX_BYTES)
+    return fail(BACKUP_TOO_LARGE);
   let data;
   try {
     data = JSON.parse(text);
   } catch {
     return fail("The file is not JSON.");
   }
-  if (data?.kind !== BACKUP_KIND || data.preferences === null || typeof data.preferences !== "object")
+  if (
+    data?.kind !== BACKUP_KIND ||
+    !Number.isInteger(data.version) ||
+    data.version < 1 ||
+    data.preferences === null ||
+    typeof data.preferences !== "object" ||
+    Array.isArray(data.preferences)
+  )
     return fail("Choose an OpenStreetDrive settings backup.");
-  if (!(data.version <= BACKUP_VERSION)) return fail("The backup was made by a newer version of the app.");
+  if (data.version > BACKUP_VERSION) return fail("The backup was made by a newer version of the app.");
   const preferences = {};
   let skipped = 0;
   for (const [name, value] of Object.entries(data.preferences)) {
-    if (!isSetting(name) || value === undefined || typeof value === "function") skipped++;
+    if (!isSetting(name)) skipped++;
     else preferences[name] = value;
   }
   return { preferences, skipped, error: "" };
 }
 
 // Writes the preferences of a backup; returns how many were stored.
-export function restorePreferences(preferences, storage = globalThis.localStorage) {
+export function restorePreferences(preferences, storage = browserStorage()) {
   let stored = 0;
   for (const [name, value] of Object.entries(preferences ?? {})) {
     if (!isSetting(name)) continue;
@@ -106,7 +123,7 @@ export function restorePreferences(preferences, storage = globalThis.localStorag
 }
 
 // Forgets every stored preference; returns how many were removed.
-export function clearPreferences(storage = globalThis.localStorage) {
+export function clearPreferences(storage = browserStorage()) {
   let removed = 0;
   try {
     for (const key of keysOf(storage)) {

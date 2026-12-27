@@ -2,12 +2,11 @@
 // adds to its table (ui/versus.js draws it). Pure functions of the published results
 // (data/results.json through lab/results.js) and one saved manual report. Verdicts are read from the
 // published rows and from `challengeFailures`; nothing here re-derives one.
-import { CUSTOM_SUITE, suiteVersion } from "../bench/suite-version.js";
 import { driveScores } from "../bench/scores.js";
 import { listWords } from "./drive-history.js";
-import { driverDisplayName } from "./results.js";
+import { driverDisplayName, publishedDrive } from "./results.js";
 
-export { listWords };
+export { listWords, publishedDrive };
 
 // The three drivers the comparison table always lists, in its order.
 export const HEADLINE_DRIVERS = ["rules", "jev", "llm:claude-haiku-5-5"];
@@ -19,34 +18,6 @@ export function ordinal(n) {
   const tens = n % 100;
   const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
   return `${n}${suffix}`;
-}
-
-// The newest published drive of `config`'s challenge by `driver` on one track, with its run: the same
-// match as lab/results.js `compatibleChallengeDrive` (authored version, pack and map fingerprint).
-// `suite` is "challenges" (the guarded track) or "open".
-export function publishedDrive(data, driver, config, suite = "challenges") {
-  if (!config?.map_sha) return null;
-  const track = suite === "open" ? "open" : "guarded";
-  for (const run of data.rows) {
-    if (
-      run.suite !== suite ||
-      run.driver !== driver ||
-      (run.track ?? "guarded") !== track ||
-      suiteVersion(run) === CUSTOM_SUITE ||
-      !Array.isArray(run.drives)
-    )
-      continue;
-    const drive = run.drives.find(
-      (d) =>
-        d.id === config.challenge &&
-        d.map === config.map &&
-        d.version === config.version &&
-        d.pack === config.pack &&
-        d.map_sha === config.map_sha,
-    );
-    if (drive) return { run, drive, failures: run.failed?.find((f) => f.id === drive.id)?.failures ?? [] };
-  }
-  return null;
 }
 
 // Every published driver with a matching guarded drive that the table does not already list, in the
@@ -76,9 +47,11 @@ export function openTrackText(label, match) {
 }
 
 // When a published row was run and with which model version: "jev-1.14.0 · published 2026-11-11".
+const modelOf = (data, id, match) =>
+  match?.run.model ?? (Object.hasOwn(data.drivers ?? {}, id) ? (data.drivers[id]?.model ?? null) : null);
 export function runNote(data, id, match) {
   if (!match) return null;
-  const model = Object.hasOwn(data.drivers ?? {}, id) ? data.drivers[id]?.model : null;
+  const model = modelOf(data, id, match);
   return [model, match.run.date ? `published ${match.run.date}` : null].filter(Boolean).join(" · ") || null;
 }
 
@@ -132,9 +105,20 @@ export function difficultyText(rows) {
   )} did not.`;
 }
 
-// Each measured duration as a share of the longest, for a row of bars.
+// Older rows have only the audit's reasons. A road-rule failure alone doesn't mean the drive ended short.
+export function driveArrived(row, reasons = row.failures ?? row.reasons ?? []) {
+  return (
+    row.arrived ??
+    row.score_inputs?.arrived ??
+    row.comparison_score_inputs?.arrived ??
+    row.inputs?.arrived ??
+    !reasons.some((reason) => ["timeout", "stuck", "simulation error"].includes(reason))
+  );
+}
+
+// Each arrival's duration as a share of the longest, for a row of bars.
 export function durationBars(rows) {
-  const timed = rows.filter((row) => finite(row.time_s) && row.time_s >= 0);
+  const timed = rows.filter((row) => driveArrived(row) && finite(row.time_s) && row.time_s >= 0);
   const longest = Math.max(0, ...timed.map((row) => row.time_s));
   if (timed.length < 2 || !(longest > 0)) return [];
   return timed.map((row) => ({ label: row.label, time_s: row.time_s, share: row.time_s / longest, pass: row.pass }));
@@ -153,7 +137,7 @@ export function scoreParts(inputs) {
   };
 }
 
-// The whole comparison as plain data. `you` is `{ pass, time_s, score, inputs, reasons, incidents }`
+// The whole comparison as plain data. `you` is `{ pass, arrived, time_s, score, inputs, reasons }`
 // from the report (pass null when the verdict is unavailable); `method` is the score method both
 // sides must share for a score to be compared.
 export function versusModel(data, config, you, method = null) {
@@ -168,10 +152,14 @@ export function versusModel(data, config, you, method = null) {
       label: driverDisplayName(data, id),
       matched: !!match,
       pass: match ? match.drive.pass : null,
+      arrived: !!match && driveArrived(match.drive, match.failures),
       time_s: match && finite(match.drive.time_s) ? match.drive.time_s : null,
       score: inputs ? driveScores(inputs).score : null,
       parts: scoreParts(inputs),
       failures: match?.failures ?? [],
+      incident_counts: match?.drive.incident_counts ?? null,
+      model: modelOf(data, id, match),
+      date: match?.run.date ?? null,
       note: runNote(data, id, match),
       open: publishedDrive(data, id, config, "open"),
     };
@@ -183,18 +171,19 @@ export function versusModel(data, config, you, method = null) {
     label: "You",
     matched: true,
     pass: you.pass,
+    arrived: driveArrived(you),
     time_s: finite(you.time_s) ? you.time_s : null,
     score: finite(you.score) ? you.score : null,
     parts: you.inputs && method ? scoreParts(you.inputs) : null,
     failures: you.reasons ?? [],
   };
-  const cleanTimes = rows.filter((r) => r.pass === true).map((r) => r.time_s);
+  const cleanTimes = rows.filter((r) => r.pass === true && r.arrived).map((r) => r.time_s);
   return {
     you: yours,
     rows,
     others,
     open: rows.filter((r) => r.open).map((r) => ({ id: r.id, label: r.label, text: openTrackText(r.label, r.open) })),
-    timeStanding: yours.pass === true ? standing(yours.time_s, cleanTimes, true) : null,
+    timeStanding: yours.pass === true && yours.arrived ? standing(yours.time_s, cleanTimes, true) : null,
     scoreStanding: standing(
       yours.score,
       rows.map((r) => r.score),
@@ -244,7 +233,6 @@ export const VERSUS_CSV_HEADERS = [
   "Published",
 ];
 export function versusCsvRows(data, model) {
-  const modelOf = (id) => (Object.hasOwn(data.drivers ?? {}, id) ? (data.drivers[id]?.model ?? null) : null);
   const out = [
     [
       "You",
@@ -259,22 +247,19 @@ export function versusCsvRows(data, model) {
     ],
   ];
   for (const r of model.rows) {
-    if (!r.matched) {
-      out.push([r.label, "guarded", "no matching published drive", null, null, null, null, modelOf(r.id), null]);
-      continue;
-    }
-    const date = r.note?.match(/published (\S+)/)?.[1] ?? null;
-    out.push([
-      r.label,
-      "guarded",
-      verdictWord(r.pass),
-      cell(r.time_s),
-      cell(r.score),
-      r.failures.join("; "),
-      null,
-      modelOf(r.id),
-      date,
-    ]);
+    if (r.matched)
+      out.push([
+        r.label,
+        "guarded",
+        verdictWord(r.pass),
+        cell(r.time_s),
+        cell(r.score),
+        r.failures.join("; "),
+        null,
+        r.model,
+        r.date,
+      ]);
+    else out.push([r.label, "guarded", "no matching published drive", null, null, null, null, r.model, null]);
     if (r.open)
       out.push([
         r.label,
@@ -284,7 +269,7 @@ export function versusCsvRows(data, model) {
         null,
         r.open.failures.join("; "),
         Number.isSafeInteger(r.open.drive.flagged_choices) ? r.open.drive.flagged_choices : null,
-        modelOf(r.id),
+        modelOf(data, r.id, r.open),
         r.open.run.date ?? null,
       ]);
   }
@@ -297,7 +282,7 @@ export function versusCsvRows(data, model) {
       null,
       o.match.failures.join("; "),
       null,
-      modelOf(o.id),
+      modelOf(data, o.id, o.match),
       o.match.run.date ?? null,
     ]);
   return out;

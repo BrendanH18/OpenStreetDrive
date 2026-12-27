@@ -1,7 +1,3 @@
-// node --experimental-default-type=module scripts/test_scene_batch.mjs
-// SceneBatch's draw lists (static/js/render/scene-batch.js): the two patches they rely on are in place,
-// one instanced entry covers each shape, and culling by shared ground cells gives what culling each
-// instance does.
 import "./render_actor_test_support.mjs";
 import { readFileSync } from "node:fs";
 import assert from "./safe_assert.mjs";
@@ -43,16 +39,17 @@ const look = (turn) => {
   camera.rotation.set(-0.1, turn * 0.8, 0, "YXZ");
   camera.updateMatrixWorld();
 };
-// The instances a batch draws for the camera, sorted, read back as the shader reads them.
-const drawn = (batch) => {
+// The instances a batch draws for the camera, read back in the order the shader reads them.
+const drawOrder = (batch) => {
   batch._updateDrawParameters(camera, batch.geometry, batch.material);
   const ids = batch._indirectTexture.image.data;
   const list = [];
   for (let entry = 0; entry < batch._multiDrawCount; entry++)
     for (let k = 0; k < batch._multiDrawInstances[entry]; k++) list.push(ids[ids[entry] + k]);
   assert.equal(list.length, batch.drawnInstances);
-  return list.sort((a, b) => a - b);
+  return list;
 };
+const drawn = (batch) => drawOrder(batch).sort((a, b) => a - b);
 
 // 2. One entry for each shape in view, whatever the number of instances.
 {
@@ -130,17 +127,22 @@ const drawn = (batch) => {
   new BatchSite([batch]);
   for (let i = 0; i < 300; i += 1) batch.setGeometryIdAt(i, i < 100 ? 0 : 1);
   look(1);
-  batch._updateDrawParameters(camera, batch.geometry, material);
-  const ids = batch._indirectTexture.image.data;
-  const order = [];
-  for (let entry = 0; entry < batch._multiDrawCount; entry++)
-    for (let k = 0; k < batch._multiDrawInstances[entry]; k++) order.push(ids[ids[entry] + k]);
+  const order = drawOrder(batch);
   assert.equal(order.length > 5, true);
   assert.equal(batch._multiDrawCount <= 2, true);
   assert.equal(
     order.every((id, k) => k === 0 || id > order[k - 1]),
     true,
   );
+  // All visible, with the same shape on either side of a different one.
+  const alternating = build([box, ball], Array(3).fill(new THREE.Matrix4()), material).batch;
+  new BatchSite([alternating]);
+  camera.position.set(0, 0, 60);
+  camera.rotation.set(0, 0, 0);
+  camera.updateMatrixWorld();
+  assert.deepEqual(drawOrder(alternating), [0, 1, 2]);
+  assert.equal(alternating._multiDrawCount, 3);
+  assert.deepEqual([...alternating._multiDrawInstances.slice(0, 3)], [1, 1, 1]);
 }
 
 // 5. The indirect texture holds an entry and an id for every instance, and sends only those in use.
@@ -180,18 +182,27 @@ const drawn = (batch) => {
   );
 }
 
-// 7. A copy draws what its source does, and a wireframe's list survives being asked for twice.
+// 7. A copy draws the same instances but owns its writable lists and poses.
 {
   const { batch } = build([box, ball]);
+  batch.setColorAt(0, new THREE.Color(0xff0000));
   batch.setVisibleAt(3, false);
   const copy = new SceneBatch(1, 24, 36, batch.material).copy(batch);
   look(4);
   assert.deepEqual(drawn(copy), drawn(batch));
+  const ids = batch._indirectTexture.image.data;
+  const first = ids[0];
+  assert.equal(copy.getColorAt(0, new THREE.Color()).getHex(), 0xff0000);
+  copy.setColorAt(0, new THREE.Color(0x00ff00));
+  copy.setMatrixAt(0, new THREE.Matrix4().makeTranslation(999, 0, 0));
+  copy._indirectTexture.image.data[0]++;
+  assert.equal(batch.getColorAt(0, new THREE.Color()).getHex(), 0xff0000);
+  assert.equal(batch.getMatrixAt(0, new THREE.Matrix4()).elements[12], Math.fround(poses[0].elements[12]));
+  assert.equal(ids[0], first);
   const wire = new THREE.MeshBasicMaterial({ wireframe: true });
   batch.perObjectFrustumCulled = false;
   const listed = () => {
     batch._updateDrawParameters(camera, batch.geometry, wire);
-    const ids = batch._indirectTexture.image.data;
     return Array.from({ length: batch._multiDrawCount }, (_, entry) => ids[ids[entry]]);
   };
   const once = listed();
@@ -214,4 +225,3 @@ const drawn = (batch) => {
     before.filter((id) => id !== gone),
   );
 }
-console.log("scene batch: patches, runs, shared culling, blending order and uploads ok");

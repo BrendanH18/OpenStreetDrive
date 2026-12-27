@@ -1,3 +1,4 @@
+import { drivingNotice } from "../feature-notice.js";
 import { r1, rng } from "../../common.js";
 import { HERITAGE_STREETCAR } from "../vehicle.js";
 import { TrafficVehicle } from "../traffic-vehicle.js";
@@ -52,7 +53,6 @@ class Trains {
     this.list = [];
     for (let i = 0; i < this.target; i++) this.spawn(true);
     this.next = this.world.t + AWAY_S[0];
-    this.list = this.fleet.vehicles.filter(isTrain);
   }
 
   // Put a train on a track of the map: `anywhere`, somewhere along it going either way, at least 150 m
@@ -108,10 +108,8 @@ class Trains {
       vehicles.splice(vehicles.indexOf(n), 1);
       this.next = Math.max(this.next, this.world.t + AWAY_S[0] + this.random() * (AWAY_S[1] - AWAY_S[0]));
     }
-    if (vehicles.filter(isTrain).length < this.target && this.world.t >= this.next) {
-      if (!this.spawn()) this.next = this.world.t + 30;
-    }
     this.list = vehicles.filter(isTrain);
+    if (this.list.length < this.target && this.world.t >= this.next && !this.spawn()) this.next = this.world.t + 30;
   }
 
   // Where a driver's front stops for the level crossings ahead on its path (sim/rail.js crossingHold),
@@ -260,7 +258,7 @@ export default {
   key: "trains",
   view: () => import("../../render/rail.js"),
   // a level crossing ahead to wait at, for a train coming or for room past the tracks: say so once
-  notice: { at: "afterCrosswalk", order: 2, duration: 2500, style: "safety", read: (world) => crossingNotice(world) },
+  notice: drivingNotice("afterCrosswalk", 2, crossingNotice),
   // (the gong of the nearest one ringing)
   sound: {
     name: "gong",
@@ -374,13 +372,14 @@ export default {
     run(_world, snap) {
       const railStop = snap.level_crossing?.wait ? snap.level_crossing.stop_s_route : null;
       if (railStop === null) return null;
+      const maxFront = Math.max(railStop + 1.5, snap.routeProj.s + snap.ego.front_m);
       let passes = false;
       return {
         start() {
           passes = false;
         },
         along(s, front) {
-          if (s + front > railStop + 1.5) passes = true;
+          if (s + front > maxFront) passes = true;
         },
         reject: (c) =>
           passes && c.law.kind !== "hard_brake"
@@ -428,9 +427,9 @@ export default {
   },
   outcome: {
     at: "ids",
-    run: (c, snap) =>
+    run: (c, snap, stopOutcome) =>
       c.id === "stop_before_tracks" && snap.level_crossing
-        ? `clear, stops ${Math.max(0, r1(snap.level_crossing.bumper_to_stop_m - c.sim.progress_m))} m short of the level crossing, 7 m back from the nearest rail`
+        ? stopOutcome(c, snap.level_crossing.bumper_to_stop_m, "the wait point 7 m back from the nearest rail")
         : null,
   },
   clause: { at: "afterCrosswalk", run: (snap) => (snap.level_crossing ? crossingClause(snap) : null) },

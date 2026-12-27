@@ -3,6 +3,8 @@
 from functools import partial
 from math import isfinite
 
+from .outcomes import route_sort_key
+
 
 # Some world.violations keys used in diagnostics differ from their saved result fields.
 AUDIT_KEYS = {
@@ -118,14 +120,7 @@ def _report(fields, rows):
             "unmeasured_routes": len(rows) - measured,
             "triggered_routes": len(affected),
             "total": round(total, 6) if measured else None,
-            "affected_routes": sorted(
-                affected,
-                key=lambda entry: (
-                    -entry["value"],
-                    entry["id"] is None,
-                    "" if entry["id"] is None else str(entry["id"]),
-                ),
-            ),
+            "affected_routes": sorted(affected, key=lambda entry: (-entry["value"], *route_sort_key(entry["id"]))),
         }
     return summaries
 

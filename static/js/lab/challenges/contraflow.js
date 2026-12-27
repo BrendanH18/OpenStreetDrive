@@ -8,8 +8,8 @@
 // CF_RIDER_MPS, so it is still in the narrow block, coming out, as the car gets to the corner: a car that
 // turned in then would meet it head on, with no room to pass. The route ends CF_GOAL_M into the block, or,
 // where the street carries straight on past the next junction, CF_GOAL_M into the next block.
+import { routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
 import { contraControl, contraflowOf } from "../../sim/contraflow.js";
 
@@ -73,15 +73,12 @@ export function contraflowScenario(map, challenge) {
     into = map.lane(e.id, e.lanes - 1);
   const front = CAR.length - CAR.rearOverhang,
     s = lane.length - (CF_START_M * lane.length) / a.length - front;
-  const p = pointAt(lane.pts, lane.cum, s);
-  // (the cyclist: on the block, or the contraflow block of the street before it, straight on)
-  const up = (map.inn.get(e.to) || [])
+  // The car continues along the street and the rider comes back along it against traffic.
+  const straight = (map.out.get(e.to) || [])
     .map((id) => map.edges.get(id))
-    .find((u) => contraflowOf(map, u.id) && u.from !== e.from && Math.abs(map.turnAngle(u.id, e.id)) < 0.3);
-  // (the street straight on past the block, for the car; the next contraflow block, where it is one)
-  const on = (map.out.get(e.to) || [])
-    .map((id) => map.edges.get(id))
-    .find((o) => o.to !== e.from && o.length > CF_GOAL_M + 10 && Math.abs(map.turnAngle(e.id, o.id)) < 0.3);
+    .filter((o) => o.to !== e.from && Math.abs(map.turnAngle(e.id, o.id)) < 0.3);
+  const up = straight.find((o) => contraflowOf(map, o.id)),
+    on = straight.find((o) => o.length > CF_GOAL_M + 10);
   const ahead = on ? map.lane(on.id, on.lanes - 1) : null;
   const route = ahead
     ? routeFromLanes(map, [lane, into, ahead], s, (CF_GOAL_M * ahead.length) / on.length)
@@ -90,27 +87,27 @@ export function contraflowScenario(map, challenge) {
     CF_RIDER_M <= e.length - 2 || !up
       ? { edge: e.id, at: Math.max(2, e.length - CF_RIDER_M) }
       : { edge: up.id, at: Math.max(2, up.length + e.length - CF_RIDER_M) };
-  return {
-    id: challenge.id,
-    start: { edge: lane.edge, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
+  return routeScenario(
+    challenge,
+    lane,
+    s,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    contraflow: { ...rider, v: CF_RIDER_MPS, junction: e.from, kind: contraflowOf(map, e.id).kind },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 1 },
-  };
+    { contraflow: { ...rider, v: CF_RIDER_MPS, junction: e.from, kind: contraflowOf(map, e.id).kind } },
+    { rights: 1 },
+  );
 }
 
 // Put the cyclist down (World option `contraflow`, its own riders off), riding out of the block.
 export function placeContraflowRider(world, spec) {
   world.contraflow.target = 0;
   const n = world.contraflow.place({ edge: spec.edge, at: spec.at, v: spec.v, v0: spec.v, color: 0x0f766e });
-  if (!n) throw new Error(`Could not place the contraflow cyclist on ${spec.edge}.`);
+  if (!n?.path.segs.some((s) => s.contra && s.node === spec.junction))
+    throw new Error(`Could not route the contraflow cyclist from ${spec.edge} to ${spec.junction}.`);
   const node = world.map.nodes.get(spec.junction);
   return { cyclistId: n.id, at: [node.x, node.y], triggered: true };
 }
 
-export const scenario = contraflowScenario;
+export { contraflowScenario as scenario };
 
 export function install(world, _fleet, _challenge, scenario) {
   Object.assign(world.challenge, placeContraflowRider(world, scenario.contraflow));

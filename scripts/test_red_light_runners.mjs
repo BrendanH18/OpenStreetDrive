@@ -1,11 +1,8 @@
-// Node 22: node --experimental-default-type=module scripts/test_red_light_runners.mjs
-// Red-light runners (sim/red-light-runner.js): the shared test, sensing, candidates, Rules and the
-// cautious agent, traffic on both sides of it, the audit, the "Fresh green" challenge, and nothing at
-// all with the option off.
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { resample, signalGrid } from "./junction_fixtures.mjs";
+const { MapData, joinLanes, pointAt } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { World } = await import("../static/js/sim/world.js");
@@ -13,107 +10,38 @@ const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { StopMemory, approachPhase } = await import("../static/js/sim/signals.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
+const { advance } = await import("./drive_steps.mjs");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { sampleCandidates } = await import("../static/js/brain/candidates.js");
+const { decideWithDriver: decide } = await import("./drive_checks.mjs");
 const { toJevState, situationClauses, needsMotionQuestion } = await import("../static/js/brain/state.js");
+const { assertWaitTravel } = await import("./snapshot_helpers.mjs");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
 const { CautiousAgent } = await import("../static/js/agents/cautious.js");
 const { DriveMetrics, failures } = await import("../static/js/bench/metrics.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { CHALLENGES, challengeById, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
+const { assertCheckpointReplay } = await import("./challenge_drives.mjs");
 const { canStopAt, commitRunner, runnerThreat, runsLight, RUNNER_COOLDOWN_S } = await import(
   "../static/js/sim/red-light-runner.js"
 );
-
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 
 // A four-way signal: west and east arms in group A, north and south in group B.
 const ARM = 150,
   LINE = 142,
   FRONT = CAR.length - CAR.rearOverhang;
-const nodes = [
-  { id: "w", x: -ARM, y: 0 },
-  { id: "c", x: 0, y: 0 },
-  { id: "e", x: ARM, y: 0 },
-  { id: "n", x: 0, y: ARM },
-  { id: "s", x: 0, y: -ARM },
-];
-const edges = [],
-  lanes = [];
-for (const arm of ["w", "e", "n", "s"])
-  for (const inbound of [true, false]) {
-    const from = inbound ? arm : "c",
-      to = inbound ? "c" : arm,
-      a = nodes.find((n) => n.id === from),
-      b = nodes.find((n) => n.id === to);
-    const id = `${arm}_${inbound ? "in" : "out"}`,
-      pts = [
-        [a.x, a.y],
-        [b.x, b.y],
-      ],
-      rx = (b.y - a.y) / ARM,
-      ry = -(b.x - a.x) / ARM;
-    edges.push({
-      id,
-      from,
-      to,
-      pts,
-      length: ARM,
-      lanes: 1,
-      lane_width: 3.2,
-      lane_offsets: [1.6],
-      asphalt: [-3.2, 3.2],
-      parking: [0, 0],
-      cls: "secondary",
-      limit: 13.9,
-      oneway: false,
-      name: `${arm} Street`,
-      ...(inbound
-        ? { control: { type: "signal", id: "sig", s_line: LINE, group: ["w", "e"].includes(arm) ? "A" : "B" } }
-        : {}),
-    });
-    lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * 1.6, y + ry * 1.6]) });
-  }
-const grid = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-170, -170, 170, 170],
-  edges,
-  lanes,
-  nodes,
-  buildings: [],
-  stops: [],
-  intersections: [
-    {
-      id: "sig",
-      x: 0,
-      y: 0,
-      offset_s: 0,
-      vertices: ["c"],
-      approaches: edges.filter((e) => e.control).map((e) => ({ edge: e.id, group: e.control.group, s_line: LINE })),
-    },
-  ],
-});
+const grid = new MapData(signalGrid(ARM, LINE));
 const sig = grid.intersections.get("sig");
 const greenA = sig.plan.cycle + 0.3; // group A has just turned green; B is red
 const yellowB = sig.plan.B.start + sig.plan.B.green + 0.05; // B has just turned amber
 const straight = (a, b) => {
-  const pts = joinLanes(grid.lane(a, 0).pts, grid.lane(b, 0).pts),
-    cum = cumulative(pts),
-    polyline = [];
-  for (let s = 0; s < cum.at(-1); s++) polyline.push(pointAt(pts, cum, s));
-  polyline.push(pts.at(-1));
+  const polyline = resample(joinLanes(grid.lane(a, 0).pts, grid.lane(b, 0).pts));
   return { id: `${a}-${b}`, polyline, edges: [a, b], turns: [], start_s: 0, goal_s: 290 };
 };
 // The driven car on the west arm heading east, `toLine` short of its line.
-function gridWorld({ toLine = 1, v = 0, t = greenA, enabled = true } = {}) {
-  const world = new World(grid, { parked: 0, pedestrians: 0, redRunners: enabled });
+function gridWorld({ toLine = 1, v = 0, t = greenA, enabled = true, parkers = false } = {}) {
+  const world = new World(grid, { parked: 0, pedestrians: 0, redRunners: enabled, parkers });
   Object.assign(world.ego, { x: -8 - FRONT - toLine, y: -1.6, psi: 0, v });
   world.t = t;
   world.route = new Route(straight("w_in", "e_out"), grid);
@@ -146,12 +74,6 @@ function npc(_world, fleet, edge, exit, toLine, v, id) {
   car.path.start(edge, 0, s, [[exit, 0]]);
   fleet.vehicles.push(car);
   return car;
-}
-function decide(world, brain = new RulesBrain()) {
-  const snap = buildSnapshot(world),
-    candidates = sampleCandidates(snap, world),
-    result = simulateAll(candidates, snap, world);
-  return { snap, candidates, ...result, choice: brain.decideSync(snap, result.eligible) };
 }
 
 await test("can-stop test: amber stopping distance, or visibly braking hard enough", () => {
@@ -199,8 +121,7 @@ await test("sensing, wording, candidates, Rules and the cautious agent wait at t
     const d = decide(world, brain),
       rr = d.snap.red_light_runner;
     assert.equal(rr?.id, "cross");
-    assert.equal(rr.wait, true);
-    assert.equal(rr.relation, "cannot_stop");
+    assertFields(rr, { wait: true, relation: "cannot_stop" });
     assert.equal(rr.green_for_s < 1, true);
     const wait = d.candidates.find((c) => c.id === "wait_for_runner");
     assert.equal(!!wait && wait.eligible, true);
@@ -214,6 +135,7 @@ await test("sensing, wording, candidates, Rules and the cautious agent wait at t
     assert.equal(d.choice.candidateId, "wait_for_runner");
     const state = toJevState(d.snap, d.eligible, {});
     assert.equal(state.red_light_runner.wait, true);
+    assertWaitTravel({ ...d.snap, red_light_runner: { ...rr, bumper_to_stop_m: 12 } }, d.eligible, "wait_for_runner");
     assert.equal(state.red_light_runner.cannot_stop_before_its_line, true);
     assert.equal(
       situationClauses(d.snap).some((s) => s.includes("look both ways") && s.includes("wait_for_runner")),
@@ -247,41 +169,105 @@ await test("too close to stop, the car is not asked to wait at the line", () => 
   );
 });
 
+await test("a runner wait lasts through the crossing tick but never carries over to the next visit", () => {
+  for (const [speed, conflicts] of [
+    [8, 0], // first visible too late to stop
+    [0, 1], // stopped, then drove through while the runner was still visible
+  ]) {
+    const world = gridWorld(),
+      fleet = new NpcFleet(world, { count: 0, seed: 3 });
+    world.route = null;
+    world.npcs = fleet.vehicles;
+    const audit = (toLine, v) => {
+      Object.assign(world.ego, { x: -8 - FRONT - toLine, v });
+      world.audit(1 / 60, world.roadInfo());
+    };
+    npc(world, fleet, "n_in", "s_out", 14, 11, "first");
+    audit(1, 0);
+    assert.equal(world.runnerCall?.owed, true);
+    world.npcs.length = 0;
+    audit(-0.1, 2);
+    assert.equal(world.violations.fresh_green_conflicts ?? 0, 0);
+    // Return via unsigned roads without resetting contact history or passing another signal.
+    audit(-60, 8);
+    assert.equal(world.lastRoad.edgeId, "e_out");
+    world.t += sig.plan.cycle;
+    npc(world, fleet, "n_in", "s_out", 14, 11, "second");
+    audit(1, speed);
+    audit(0.1, speed || 2);
+    audit(-0.1, speed || 2);
+    assert.equal(world.violations.fresh_green_conflicts ?? 0, conflicts);
+    assert.equal(world.events.find((e) => e.type === "fresh_green_conflict")?.with, conflicts ? "second" : undefined);
+    assert.ok(!world.runnerCall?.owed);
+  }
+});
+
 await test("a driver draws once per approach, only when it could stop, and commitments are spaced out", () => {
-  const world = gridWorld({ t: yellowB }),
+  const greenB = sig.plan.B.start + 0.05,
+    world = gridWorld({ t: greenB, parkers: true }),
     fleet = new NpcFleet(world, { count: 0, seed: 3 });
   let draws = 0;
   world.redRunners.random = () => {
     draws++;
-    return 0;
+    return draws === 1 ? 0.9 : 0;
   };
-  const car = npc(world, fleet, "n_in", "s_out", 30, 11, "late");
-  const e = car.path.edges[0],
-    ctl = e.control,
-    clear = () => false;
-  assert.equal(runsLight(world, car, e, ctl, "green", 30, true, clear), null);
-  assert.equal(runsLight(world, car, e, ctl, "yellow", 30, false, clear), null);
+  const attempt = (n, { toLine = LINE - n.path.s - FRONT, canStop = true, busy = false } = {}) => {
+    const edge = n.path.edges[0],
+      signal = approachPhase(sig, edge.id, world.t);
+    return runsLight(world, n, edge, edge.control, signal, toLine, canStop, () => busy);
+  };
+  const car = npc(world, fleet, "n_in", "s_out", 35, 8, "late");
+  assert.ok(attempt(car) === null);
+  world.t = yellowB;
+  assert.ok(attempt(car, { canStop: false }) === null);
   assert.equal(draws, 0);
-  const r = runsLight(world, car, e, ctl, "yellow", 30, true, clear);
+  assert.ok(attempt(car) === null, "first draw loses");
   assert.equal(draws, 1);
-  assert.equal(r?.speed, 11);
+  world.t += 0.1;
+  assert.equal(approachPhase(sig, "n_in", world.t), "yellow");
+  assert.ok(attempt(car) === null, "no second chance on the same amber");
+  assert.equal(draws, 1);
+  world.t = greenB + sig.plan.cycle;
+  assert.ok(attempt(car) === null);
+  assert.equal(draws, 1);
+  world.t = yellowB + sig.plan.cycle;
+  // This draw will win, but a car already committed to the bay must never draw.
+  for (const [key, plan] of [
+    ["parking", { end: car.path.s + 26 }],
+    ["parker", { phase: "approach", toStop: 26 }],
+  ]) {
+    car[key] = plan;
+    assert.ok(attempt(car) === null, key);
+    assert.ok(!car.runDrawn && !car.runner, key);
+    assert.equal(draws, 1, key);
+    car[key] = null;
+  }
+  assertFields(world.redRunners, { committed: 0, next: 0 });
+  assert.equal(world.redRunnersSeen, false);
+  const r = attempt(car);
+  assert.equal(draws, 2, "green rearms the next approach");
+  assert.equal(r?.speed, 8);
   assert.equal(world.redRunnersSeen, true);
-  assert.equal(runsLight(world, car, e, ctl, "red", 18, true, clear) === car.runner, true);
-  assert.equal(draws, 1);
   const other = npc(world, fleet, "s_in", "n_out", 30, 11, "other");
-  assert.equal(runsLight(world, other, other.path.edges[0], ctl, "yellow", 30, true, clear), null);
-  assert.equal(draws, 1, "cooldown");
-  world.t += RUNNER_COOLDOWN_S;
+  assert.ok(attempt(other) === null);
+  assert.equal(draws, 2, "cooldown");
+  world.t = r.at + sig.plan.B.yellow;
+  assert.equal(approachPhase(sig, "n_in", world.t), "red");
+  assert.ok(attempt(car, { toLine: 18 }) === r, "keep the original commitment through red");
+  assert.equal(draws, 2);
+  world.t = r.at + RUNNER_COOLDOWN_S;
+  const busy = npc(world, fleet, "e_in", "w_out", 30, 11, "busy");
+  assert.equal(approachPhase(sig, "e_in", world.t), "yellow");
+  assert.ok(attempt(busy, { busy: true }) === null);
+  assert.equal(draws, 2, "never into an occupied junction");
+  world.t = r.at + sig.plan.cycle;
+  assert.equal(approachPhase(sig, "s_in", world.t), "yellow");
   const bike = npc(world, fleet, "s_in", "n_out", 30, 11, "bike");
   bike.kind = "bike";
-  assert.equal(runsLight(world, bike, bike.path.edges[0], ctl, "yellow", 30, true, clear), null);
-  assert.equal(draws, 1, "cyclists never run");
-  const busy = npc(world, fleet, "e_in", "w_out", 30, 11, "busy");
-  assert.equal(
-    runsLight(world, busy, busy.path.edges[0], ctl, "yellow", 30, true, () => true),
-    null,
-  );
-  assert.equal(draws, 1, "never into an occupied junction");
+  assert.ok(attempt(bike) === null, "cyclists never run");
+  assert.equal(draws, 2);
+  assert.equal(attempt(other)?.speed, 11, "an ordinary car can commit on the same amber");
+  assert.equal(draws, 3);
 });
 
 await test("a runner holds its speed through the red, and still stops for a car already in its path", () => {
@@ -339,26 +325,7 @@ await test("traffic on a fresh green waits at the line for the runner, then goes
 });
 
 // The real map, as the Lab loads it.
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/3e794edbefcb.v6.pack.json", import.meta.url)));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-]) {
-  const url = [2, 1]
-    .map((v) => new URL(`../data/maps/3e794edbefcb.${layer}.v${v}.json`, import.meta.url))
-    .find((url) => fs.existsSync(url));
-  if (url) pack[layer] = JSON.parse(fs.readFileSync(url));
-}
-const map = new MapData(pack),
+const map = fixtureMap("3e794edbefcb.v7.pack.json"),
   lesson = challengeById("fresh-green");
 
 await test("Fresh green: the real junction, its plan unchanged, starts on red with the runner committed", () => {
@@ -403,8 +370,7 @@ for (const brain of ["rules", "cautious"])
     assert.equal(world.violations.fresh_green_conflicts || 0, 0);
     const result = await evaluateChallenge(map, lesson, { brain });
     assert.equal(result.pass, true, JSON.stringify(result.failures));
-    assert.equal(result.fresh_green_conflicts, 0);
-    assert.equal(result.collisions, 0);
+    assertFields(result, { fresh_green_conflicts: 0, collisions: 0 });
     assert.equal(result.report.fresh_green_conflicts, 0);
   });
 
@@ -412,17 +378,20 @@ await test("Fresh green: a driver who just goes on green enters ahead of the run
   const ctx = setupChallenge(map, lesson);
   ctx.autopilot.setEnabled(false);
   const { world } = ctx,
+    { greenAt, runnerId } = world.challenge.freshGreen,
     metrics = new DriveMetrics(world.route.length),
     score = new DriveScore(world, { title: lesson.title });
+  let conflictWith = null;
   for (let k = 0; k < 12 * 60; k++) {
-    const road = stepWorld(
-      { ...ctx, input: world.t >= world.challenge.freshGreen.greenAt ? { throttle: true } : { brake: true } },
-      1 / 60,
-      world.t * 1000,
-    );
+    // The car starts stopped. Holding the manual brake would put it in reverse.
+    const throttle = world.t >= greenAt;
+    const road = stepWorld({ ...ctx, input: { throttle } }, 1 / 60, world.t * 1000);
+    if (!throttle) assert.equal(world.ego.v, 0, "stay stopped until green");
+    for (const event of world.events) if (event.type === "fresh_green_conflict") conflictWith = event.with;
     metrics.record(world, null, road, 1 / 60);
     score.record(world, road, 1 / 60);
   }
+  assert.equal(conflictWith, runnerId);
   const summary = metrics.summary(world, ctx.autopilot, true);
   assert.equal(summary.fresh_green_conflicts, 1);
   assert.equal(failures(summary).includes("entered on green ahead of a car running the red"), true);
@@ -432,31 +401,18 @@ await test("Fresh green: a driver who just goes on green enters ahead of the run
 });
 
 await test("Fresh green: a replay checkpoint keeps the runner's commitment and reproduces the drive", async () => {
-  const ctx = setupChallenge(map, lesson),
-    recorder = new DriveRecorder(),
-    clock = {};
-  const advance = async (n) => {
-    for (let k = 0; k < n; k++) {
-      stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-      if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    }
-  };
-  await advance(120);
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const signature = () =>
-    JSON.stringify({
+  const ctx = setupChallenge(map, lesson);
+  await advance(ctx, 120);
+  await assertCheckpointReplay(ctx, {
+    run: () => advance(ctx, 600),
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       runner: ctx.fleet.vehicles.map((n) => [n.x, n.y, n.v, !!n.runner]),
       v: ctx.world.violations,
       t: ctx.world.t,
-    });
-  await advance(600);
-  const first = signature();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  assert.equal(!!ctx.fleet.vehicles[0].runner, true);
-  await advance(600);
-  assert.equal(signature(), first);
+    }),
+    checkRestored: () => assert.equal(!!ctx.fleet.vehicles[0].runner, true),
+  });
 });
 
 await test("free drive traffic: runners now and then, never into anyone, and nothing at all with the option off", () => {
@@ -486,13 +442,11 @@ await test("free drive traffic: runners now and then, never into anyone, and not
   assert.equal(on.overlaps, 0);
   const off = run(false);
   assert.equal(off.world.redRunners.random, null);
-  assert.equal(off.committed, 0);
-  assert.equal(off.touched, 0);
+  assertFields(off, { committed: 0, touched: 0 });
   const metrics = new DriveMetrics(100).summary(off.world, { totals: {} }, false);
   assert.equal("fresh_green_conflicts" in metrics, false);
   assert.equal("fresh_green_conflicts" in new DriveScore(off.world).finish(), false);
   console.log(`  (${on.committed} runners committed in 6 minutes of traffic)`);
 });
 
-console.log(`${checks} red-light runner checks passed`);
 process.exit(0);

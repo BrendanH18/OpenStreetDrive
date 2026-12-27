@@ -39,7 +39,7 @@ export function choiceGroup(select, { kind = "segmented", describe = () => ({}),
   });
   let buttons = [];
   // (a value in between the choices has no button: the time of day's own "custom" entry)
-  const options = () => [...select.options].filter((option) => option.value !== "custom");
+  const options = () => [...select.options].filter((option) => select.id !== "time" || option.value !== "custom");
 
   const sync = () => {
     const chosen = buttons.findIndex((button) => button.dataset.value === select.value);

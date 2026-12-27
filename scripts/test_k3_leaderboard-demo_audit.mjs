@@ -1,6 +1,3 @@
-// Third-thousand batch, leaderboard and demo: the results file's consistency checks and inventories
-// (static/js/lab/results-audit.js), the driver card (static/js/lab/results-driver.js) and the changes
-// to lab/results.js (row errors that name the row, commit-pinned links, the replay port).
 import assert from "./safe_assert.mjs";
 import { readFileSync } from "node:fs";
 
@@ -13,7 +10,7 @@ const committed = results.checkResults(
 );
 const now = Date.parse("2026-12-03T12:00:00Z");
 
-const base = () => ({
+const base = (challengeMeasures = { km: 2, hard_brakes: 3 }) => ({
   format: results.RESULTS_FORMAT,
   maps: { kits: "Kitsilano" },
   drivers: {
@@ -39,8 +36,7 @@ const base = () => ({
       ],
       cost_usd: 0.5,
       driving_s: 120,
-      km: 2,
-      hard_brakes: 3,
+      ...challengeMeasures,
       safety_brakes: 1,
       decisions: 100,
       model_decisions: 90,
@@ -60,7 +56,7 @@ const base = () => ({
       total: 12,
       passed: 10,
       date: "2026-11-25",
-      sources: ["data/runs/20261125-jev.json"],
+      sources: ["data/runs/20261125-jev.json", "docs/notes.md", "docs/notes.md"],
       failed: [
         { id: "r3", failures: ["stuck"] },
         { id: "r7", failures: ["collision"] },
@@ -94,12 +90,21 @@ const codes = (change) => {
   change(data);
   return audit.resultWarnings(results.checkResults(data), now).map((warning) => warning.code);
 };
-assert.deepEqual(
-  codes((data) => {
-    data.rows[2].driver = "ghost";
-  }),
-  ["unknown_driver"],
-);
+{
+  const data = base();
+  data.rows[1].suite_version = "legacy";
+  data.rows[2].driver = "ghost";
+  const warnings = audit.resultWarnings(results.checkResults(data), now);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].code, "unknown_driver");
+  assert.equal(warnings[0].row, 3);
+  assert.equal(warnings[0].message, "Row 3 (ghost, city) names a driver missing from the catalog.");
+  assert.deepEqual(results.cityGrid(data).drivers, ["jev", "ghost"]);
+  assert.deepEqual(
+    results.summary(data).drivers.map((driver) => driver.id),
+    ["jev"],
+  );
+}
 assert.deepEqual(
   codes((data) => {
     data.rows[1].map = "atlantis";
@@ -149,25 +154,21 @@ assert.deepEqual(
   }),
   ["decision_shares"],
 );
-assert.deepEqual(
-  codes((data) => {
-    data.rows[1].recording = "data/recordings/tape.mp4";
-  }),
-  ["recording_type"],
-);
-{
-  const data = base();
-  data.rows[2].driver = "ghost";
-  const [warning] = audit.resultWarnings(results.checkResults(data), now);
-  assert.equal(warning.row, 3);
-  assert.equal(warning.message, "Row 3 (ghost, city) names a driver the file does not describe, so no table shows it.");
+for (const listed of [false, true]) {
+  for (const type of ["mp4", "json", "json.gz"]) {
+    const warnings = codes((data) => {
+      const row = data.rows[1];
+      row.recording = `data/recordings/tape.${type}`;
+      if (listed) row.sources.push(row.recording);
+    });
+    assert.deepEqual(warnings, type === "mp4" ? ["recording_type"] : []);
+  }
 }
-// The committed file: every warning it has is of a kind this check knows, and none hides a row.
 {
   const warnings = audit.resultWarnings(committed);
-  const hidden = warnings.filter((warning) => ["unknown_driver", "pass_count", "drive_count"].includes(warning.code));
+  const problems = warnings.filter((warning) => ["unknown_driver", "pass_count", "drive_count"].includes(warning.code));
   assert.deepEqual(
-    hidden.map((warning) => warning.message),
+    problems.map((warning) => warning.message),
     [],
   );
 }
@@ -204,7 +205,7 @@ assert.deepEqual(
   ],
 );
 
-// Source kinds and how many runs cite each file.
+// A source counts once per run, even when Jev's run cites the notes twice.
 assert.deepEqual(
   audit.sourceUsage(clean).map((entry) => `${entry.kind}:${entry.runs}:${entry.path}`),
   [
@@ -213,7 +214,7 @@ assert.deepEqual(
     "run:1:data/runs/20261125-jev.json",
     "run:1:data/runs/20261125-rules.json",
     "submission:1:data/submissions/x/report.json",
-    "other:1:docs/notes.md",
+    "other:2:docs/notes.md",
   ],
 );
 assert.deepEqual(Object.keys(audit.SOURCE_KINDS).sort(), ["other", "recording", "result", "run", "submission"]);
@@ -286,14 +287,14 @@ assert.match(audit.loadErrorAdvice(new Error("?")), /reload the page/);
   assert.equal(rules.totals.hard_brakes_per_km, null);
   assert.equal(rules.failures.length, 0);
   // The driver before and after, round the ends and past drivers with no run; and the runs as CSV.
-  const three = { ...clean, drivers: { idle: {}, ...clean.drivers } };
-  const ids = Object.keys(clean.drivers).filter((id) => clean.rows.some((row) => row.driver === id));
-  assert.deepEqual(
-    ids.map((id) => driver.neighbourDriver(three, id, 1)),
-    [...ids.slice(1), ids[0]],
-  );
-  assert.equal(driver.neighbourDriver(three, ids[0], -1), ids.at(-1));
-  assert.equal(driver.neighbourDriver(three, "idle", 1), null);
+  const cards = base();
+  cards.drivers.cautious = {};
+  cards.drivers.idle = {};
+  cards.rows.push({ ...cards.rows[2], driver: "cautious" });
+  assert.equal(driver.neighbourDriver(cards, "rules", 1), "jev");
+  assert.equal(driver.neighbourDriver(cards, "rules", -1), "cautious");
+  assert.equal(driver.neighbourDriver(cards, "cautious", 1), "rules");
+  assert.equal(driver.neighbourDriver(cards, "idle", 1), null);
   const csv = driver.driverRunsCsv(card);
   assert.equal(csv.headers.length, csv.rows[0].length);
   assert.deepEqual(
@@ -361,5 +362,3 @@ assert.match(audit.loadErrorAdvice(new Error("?")), /reload the page/);
   assert.ok(moved.every((row) => row.command.includes(" --port 9000 ") && !row.command.includes("8322")));
   assert.equal(moved.length, defaults.length);
 }
-
-console.log("k3 leaderboard-demo audit: ok");

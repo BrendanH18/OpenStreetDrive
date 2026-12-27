@@ -15,12 +15,13 @@ import argparse
 import getpass
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from jev import decision, decision_setup, key_setup, llm, llm_setup  # noqa: E402
-from jev.client import PRICE_PER_INPUT_TOKEN_USD, JevClient
+from jev.client import PRICE_PER_INPUT_TOKEN_USD, JevClient, JevError
 from jev.config import KEY_ENV, Settings
 from jev.endpoints import is_local_host
 
@@ -28,6 +29,7 @@ from jev.endpoints import is_local_host
 TYPICAL_TOKENS = {"decision": (3500, 0), "llm": (6500, 150)}
 # Replies from a provider slower than this are late more often than not (docs/model-results.md).
 SHORTEST_TIMEOUT_S = {"decision": 1.5, "llm": 5.0}
+PILLARS = dict(key_setup.PILLARS)
 
 
 class Models:
@@ -49,7 +51,7 @@ class Models:
                 "model": self.client.model,
                 "endpoint": self.client.backend,
                 "key": "set" if self.client.configured else "missing",
-                "cost_per_1000_usd": round(TYPICAL_TOKENS["decision"][0] * PRICE_PER_INPUT_TOKEN_USD * 1000, 4),
+                "cost_per_1000_usd": TYPICAL_TOKENS["decision"][0] * Decimal(str(PRICE_PER_INPUT_TOKEN_USD)) * 1000,
             }
         ]
         for kind, registry in self.registries():
@@ -72,7 +74,11 @@ def cost(config, kind: str):
     prices = [getattr(config, name, None) for name in ("price_in", "price_out")]
     if not config.priced or prices == [None, None]:
         return None
-    return round(sum((price or 0) * n for price, n in zip(prices, TYPICAL_TOKENS[kind])) / 1000, 4)
+    return sum(Decimal(str(price or 0)) * n for price, n in zip(prices, TYPICAL_TOKENS[kind])) / 1000
+
+
+def display_cost(value):
+    return None if value is None else float(round(value, 4))
 
 
 def table(rows: list) -> str:
@@ -86,7 +92,10 @@ def table(rows: list) -> str:
 
 def cmd_list(models: Models, _args):
     """The models that can drive: their key, endpoint and typical cost of 1,000 decisions."""
-    return models.rows(), 0
+    rows = models.rows()
+    for row in rows:
+        row["cost_per_1000_usd"] = display_cost(row["cost_per_1000_usd"])
+    return rows, 0
 
 
 def cmd_check(models: Models, _args):
@@ -118,23 +127,26 @@ def cmd_check(models: Models, _args):
 
 def cmd_cost(models: Models, args):
     """The priced models, cheapest first, with what a run would cost and whether the budget covers it."""
-    budget = models.settings.budget_usd
+    budget = Decimal(str(models.settings.budget_usd))
     rows = []
     for row in models.rows():
         each = row["cost_per_1000_usd"]
         if each is None:
             continue
         total = each * args.decisions / 1000
-        fits = "no limit" if budget <= 0 else "yes" if total <= budget else f"no: {int(budget / each * 1000)} decisions"
-        rows.append({"id": row["id"], "decisions": args.decisions, "cost_usd": round(total, 4), "in_budget": fits})
-    return sorted(rows, key=lambda row: (row["cost_usd"], row["id"])), 0
+        fits = "no limit" if budget <= 0 else "yes" if total <= budget else f"no: {int(budget * 1000 / each)} decisions"
+        rows.append({"id": row["id"], "decisions": args.decisions, "cost_usd": total, "in_budget": fits})
+    rows.sort(key=lambda row: (row["cost_usd"], row["id"]))
+    for row in rows:
+        row["cost_usd"] = display_cost(row["cost_usd"])
+    return rows, 0
 
 
 def cmd_providers(models: Models, _args):
     """The providers a model can be added from, whether each has a key, and where to get one."""
     keys = {key["key_env"]: key for key in key_setup.public(models.settings)}
     rows = {}
-    for kind, pillar in key_setup.PILLARS:
+    for kind, pillar in PILLARS.items():
         for provider in pillar.providers:
             key = keys.get(provider.get("key_env"))
             row = rows.setdefault(
@@ -150,16 +162,9 @@ def cmd_providers(models: Models, _args):
     return [{**row, "kinds": ", ".join(row["kinds"])} for row in rows.values()], 0
 
 
-def _setup(models: Models, kind: str):
-    """(provider list, model lister) of one kind."""
-    if kind == "decision":
-        return decision_setup.DECISION, decision_setup.list_models
-    return llm_setup.LLM, llm_setup.list_models
-
-
 def cmd_catalog(models: Models, args):
-    """A provider's own model list, narrowed by words, price or free models."""
-    _, lister = _setup(models, args.kind)
+    """A provider's own model list, narrowed by words or input price."""
+    lister = decision_setup.list_models if args.kind == "decision" else llm_setup.list_models
     found = lister(models.settings, {"provider": args.provider, "base_url": args.url or ""})["models"]
     rows = [
         {
@@ -184,6 +189,14 @@ def cmd_catalog(models: Models, args):
 def cmd_ping(models: Models, _args):
     """Whether each configured model's server answers and takes its key. Free."""
     rows = []
+    if models.client.configured:
+        try:
+            models.client.models()
+        except JevError as err:
+            status = "key rejected" if err.status in (401, 403) else "error"
+            rows.append({"id": "jev", "status": status, "detail": str(err)})
+        else:
+            rows.append({"id": "jev", "status": "ready", "detail": "reachable"})
     for _, registry in models.registries():
         for endpoint, reply in zip(registry.endpoints.values(), registry.check_all(force=True)):
             name = endpoint.prefix + endpoint.config.name
@@ -193,8 +206,7 @@ def cmd_ping(models: Models, _args):
 
 def cmd_add(models: Models, args):
     """Save a model so it can drive. Asks for the provider's key when none is saved."""
-    pillar, _ = _setup(models, args.kind)
-    provider = pillar.provider(args.provider)
+    provider = PILLARS[args.kind].provider(args.provider)
     body = {
         "provider": provider["id"],
         "model": args.model,
@@ -242,9 +254,9 @@ def cmd_price(models: Models, args):
             }
             if args.output is not None:
                 body["price_per_mtok_output"] = args.output
-            pillar = _setup(models, kind)[0]
-            llm_setup.save_endpoint(pillar, models.settings, registry, body)
-            return [{"id": args.id, "cost_per_1000_usd": cost(registry.get(config.name).config, kind)}], 0
+            llm_setup.save_endpoint(PILLARS[kind], models.settings, registry, body)
+            rate = cost(registry.get(config.name).config, kind)
+            return [{"id": args.id, "cost_per_1000_usd": display_cost(rate)}], 0
     raise llm_setup.SetupError("Give the ID as `list` shows it, such as llm:deepseek.")
 
 
@@ -286,7 +298,9 @@ def arguments(argv):
         sub.add_argument("--url", help="server URL, for the custom provider")
     catalog.add_argument("words", nargs="*", metavar="WORD", help="only models whose ID or name has every word")
     catalog.add_argument("--sort", choices=("name", "price"), default="name")
-    catalog.add_argument("--max-price", type=float, metavar="USD", help="most per million input tokens (0: free)")
+    catalog.add_argument(
+        "--max-price", type=float, metavar="USD", help="most per million input tokens (0 means free input only)"
+    )
     add.add_argument("model", help="the model ID the provider expects")
     add.add_argument("--name", help="driver name, as in llm:NAME (default: from the model ID)")
     add.add_argument("--price-in", type=float, metavar="USD", help="price per million input tokens")

@@ -1,18 +1,13 @@
-// scripts/import_graph.mjs: the static reader (comments, strings, templates and regular
-// expressions masked), resolution, the broken-import and headless-layer checks, cycles, unused
-// exports, orphans, importers, import chains and the Node checks a change affects; and the real
-// repository's graph: every import resolves and the headless layer is clean.
-// node --experimental-default-type=module scripts/test_k2_tooling-docs_imports.mjs
-import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// Exercise the import graph on small fixtures and enforce layer boundaries on the real checkout.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempTree as tree, testCli } from "./check_support.mjs";
 import {
   affectedChecks,
   buildGraph,
-  changedSince,
   check,
   cycles,
   dot,
@@ -26,23 +21,9 @@ import {
   stats,
   unusedExports,
 } from "./import_graph.mjs";
+import { test } from "./named_checks.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./import_graph.mjs", import.meta.url));
-let checks = 0;
-const test = (name, fn) => {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
-
-function tree(files) {
-  const root = mkdtempSync(path.join(tmpdir(), "k2-graph-"));
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFileSync(path.join(root, file), text);
-  }
-  return root;
-}
 
 test("comments, strings, template text and regular expressions hide what looks like imports", () => {
   const source = [
@@ -151,138 +132,140 @@ const broken = {
 
 test("check names unresolved files, missing names and defaults, stars, bare names and vendored files", () => {
   const root = tree(broken);
-  try {
-    const graph = buildGraph(root);
-    const found = check(graph).map((f) => `${f.file}:${f.line}:${f.rule}`);
-    for (const expected of [
-      "static/js/main.js:2:missing-export",
-      "static/js/main.js:3:unresolved",
-      "static/js/main.js:4:missing-default",
-      "static/js/main.js:8:unresolved",
-      "static/js/main.js:9:bare-specifier",
-      "static/js/barrel.js:3:missing-export",
-      "scripts/tool.mjs:1:unresolved",
-    ])
-      assert.ok(found.includes(expected), `expected ${expected} in ${found.join(", ")}`);
-    // Names through `export *`, a JSON default and the mapped "three" all resolve.
-    assert.ok(!found.some((f) => f.startsWith("static/js/main.js:5:")), "fromStar comes through export *");
-    assert.ok(!found.some((f) => f.startsWith("static/js/main.js:6:")), "a JSON module's default");
-    assert.ok(!found.some((f) => f.startsWith("static/js/main.js:7:")), "three resolves through the import map");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const graph = buildGraph(root);
+  const found = check(graph).map((f) => `${f.file}:${f.line}:${f.rule}`);
+  for (const expected of [
+    "static/js/main.js:2:missing-export",
+    "static/js/main.js:3:unresolved",
+    "static/js/main.js:4:missing-default",
+    "static/js/main.js:8:unresolved",
+    "static/js/main.js:9:bare-specifier",
+    "static/js/barrel.js:3:missing-export",
+    "scripts/tool.mjs:1:unresolved",
+  ])
+    assert.ok(found.includes(expected), `expected ${expected} in ${found.join(", ")}`);
+  // Names through `export *`, a JSON default and the mapped "three" all resolve.
+  assert.ok(!found.some((f) => f.startsWith("static/js/main.js:5:")), "fromStar comes through export *");
+  assert.ok(!found.some((f) => f.startsWith("static/js/main.js:6:")), "a JSON module's default");
+  assert.ok(!found.some((f) => f.startsWith("static/js/main.js:7:")), "three resolves through the import map");
 });
 
 test("the headless layer: a simulation module may not reach the renderer, the UI or three, except dynamically", () => {
   const root = tree(broken);
-  try {
-    const graph = buildGraph(root);
-    const breaks = layerBreaks(graph).map((f) => f.message);
-    assert.ok(
-      breaks.some((m) => m.includes("imports static/js/render/draw.js")),
-      breaks.join("\n"),
-    );
-    assert.ok(
-      breaks.some((m) => m.includes("reaches static/js/ui/panel.js through static/js/util.js")),
-      breaks.join("\n"),
-    );
-    assert.ok(!breaks.some((m) => m.includes("feature.js")), "a feature view's dynamic import is allowed");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const breaks = layerBreaks(buildGraph(root));
+  assert.deepEqual(
+    breaks.map(({ file, message }) => [file, message.split(";")[0]]),
+    [
+      ["static/js/sim/world.js", "headless module imports static/js/render/draw.js"],
+      ["static/js/sim/world.js", "headless module reaches static/js/ui/panel.js through static/js/util.js"],
+    ],
+    "only world.js crosses the layer, feature.js loads its view dynamically",
+  );
 });
 
 test("cycles, unused exports, orphans, importers and the shortest chain", () => {
   const root = tree(broken);
-  try {
-    const graph = buildGraph(root);
-    const found = cycles(graph);
-    assert.equal(found.length, 1);
-    assert.deepEqual(found[0].modules, ["static/js/a.js", "static/js/b.js"]);
-    assert.deepEqual(found[0].loop, ["static/js/a.js", "static/js/b.js", "static/js/a.js"]);
-    const unused = unusedExports(graph).map((u) => `${u.file}#${u.name}`);
-    assert.ok(unused.includes("static/js/lib.js#unusedThing"));
-    assert.ok(!unused.includes("static/js/lib.js#helper"));
-    assert.ok(!unused.includes("static/js/inner.js#fromStar"), "a name used through a star is used");
-    assert.deepEqual(orphans(graph), ["static/js/lonely.js"]);
-    const up = importers(graph, "static/js/ui/panel.js");
-    assert.deepEqual(up.direct, ["static/js/util.js"]);
-    assert.deepEqual(up.all, ["scripts/test_thing.mjs", "static/js/sim/world.js", "static/js/util.js"]);
-    assert.deepEqual(
-      shortestPath(graph, "scripts/test_thing.mjs", (t) => t === "static/js/ui/panel.js"),
-      ["scripts/test_thing.mjs", "static/js/sim/world.js", "static/js/util.js", "static/js/ui/panel.js"],
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const graph = buildGraph(root);
+  const found = cycles(graph);
+  assert.equal(found.length, 1);
+  assert.deepEqual(found[0].modules, ["static/js/a.js", "static/js/b.js"]);
+  assert.deepEqual(found[0].loop, ["static/js/a.js", "static/js/b.js", "static/js/a.js"]);
+  const unused = unusedExports(graph).map((u) => `${u.file}#${u.name}`);
+  assert.ok(unused.includes("static/js/lib.js#unusedThing"));
+  assert.ok(!unused.includes("static/js/lib.js#helper"));
+  assert.ok(!unused.includes("static/js/inner.js#fromStar"), "a name used through a star is used");
+  assert.deepEqual(orphans(graph), ["static/js/lonely.js"]);
+  const up = importers(graph, "static/js/ui/panel.js");
+  assert.deepEqual(up.direct, ["static/js/util.js"]);
+  assert.deepEqual(up.all, ["scripts/test_thing.mjs", "static/js/sim/world.js", "static/js/util.js"]);
+  assert.deepEqual(
+    shortestPath(graph, "scripts/test_thing.mjs", (t) => t === "static/js/ui/panel.js"),
+    ["scripts/test_thing.mjs", "static/js/sim/world.js", "static/js/util.js", "static/js/ui/panel.js"],
+  );
 });
 
-test("affected checks: by import, by a named data file, and a changed check itself", () => {
-  const root = tree(broken);
-  try {
-    const graph = buildGraph(root);
-    const pick = (files) => affectedChecks(graph, files).map((a) => `${a.file}=${a.reason}`);
-    assert.deepEqual(pick(["static/js/ui/panel.js"]), ["scripts/test_thing.mjs=imports static/js/ui/panel.js"]);
-    assert.deepEqual(pick(["data/maps/abc123.v6.pack.json"]), [
-      "scripts/test_thing.mjs=names data/maps/abc123.v6.pack.json",
-    ]);
-    assert.deepEqual(pick(["scripts/test_other.mjs"]), ["scripts/test_other.mjs=changed"]);
-    assert.deepEqual(pick(["README.md"]), []);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("check catches a case-only mismatch, suggests a missing extension and keeps browser modules inside static/", () => {
+test("affected checks follow imports, named files and command-line tools", () => {
   const root = tree({
-    "static/js/main.js":
-      'import { a } from "./Lib.js";\nimport { b } from "./other";\nimport cfg from "../../data/cfg.json" with { type: "json" };\n',
+    ...broken,
+    "scripts/test_cli.mjs": 'spawnSync(process.execPath, ["scripts/tool.mjs"]);',
+    "scripts/test_example.mjs": '// "scripts/tool.mjs"\nconst usage = "node scripts/tool.mjs";',
+  });
+  const graph = buildGraph(root);
+  const pick = (files) => affectedChecks(graph, files).map((a) => `${a.file}=${a.reason}`);
+  assert.deepEqual(pick(["static/js/ui/panel.js"]), ["scripts/test_thing.mjs=imports static/js/ui/panel.js"]);
+  assert.deepEqual(pick(["data/maps/abc123.v6.pack.json"]), [
+    "scripts/test_thing.mjs=names data/maps/abc123.v6.pack.json",
+  ]);
+  assert.deepEqual(pick(["scripts/test_other.mjs"]), ["scripts/test_other.mjs=changed"]);
+  assert.deepEqual(pick(["scripts/tool.mjs"]), ["scripts/test_cli.mjs=names scripts/tool.mjs"]);
+  assert.deepEqual(pick(["README.md"]), []);
+});
+
+test("check resolves script URLs and keeps browser imports inside static/ and free of Node built-ins", () => {
+  const root = tree({
+    "static/js/main.js": [
+      'import { a } from "./Lib.js";',
+      'import { b } from "./other";',
+      'import cfg from "../../data/cfg.json" with { type: "json" };',
+      'import fs from "node:fs";',
+      'new URL("./built-later.json", import.meta.url);',
+    ].join("\n"),
+    "static/tests/helper.js": 'export { readFileSync } from "node:fs";\n',
+    "static/tests/lazy.js": 'if (isNode) await import("node:fs");\n',
     "static/js/lib.js": "export const a = 1;\n",
     "static/js/other.js": "export const b = 1;\n",
     "data/cfg.json": "{}\n",
-    "scripts/test_urls.mjs":
-      'const a = new URL("../data/", import.meta.url);\nconst b = new URL("../data/gone.json", import.meta.url);\nconst c = new URL(`../data/$' +
-      '{x}`, import.meta.url);\nconst d = new URL("https://example.com/");\n',
+    "scripts/test_urls.mjs": [
+      'import fs from "node:fs";',
+      'const a = new URL("../data/", import.meta.url);',
+      "const b = new URL(",
+      '  "../data/gone.json",',
+      "  import.meta.url,",
+      ");",
+      "const c = new URL(`../data/$" + "{x}`, import.meta.url);",
+      'const d = new URL("https://example.com/");',
+    ].join("\n"),
   });
-  try {
-    const found = check(buildGraph(root)).map((f) => `${f.line}:${f.rule}:${f.message}`);
-    assert.ok(
-      found.some((f) => f.startsWith("1:unresolved:") && f.includes("differs in case from static/js/lib.js")),
-      found.join("\n"),
-    );
-    assert.ok(
-      found.some((f) => f.startsWith("2:unresolved:") && f.includes("did you mean static/js/other.js?")),
-      found.join("\n"),
-    );
-    assert.ok(
-      found.some((f) => f.startsWith("3:unserved:") && f.includes("data/cfg.json")),
-      found.join("\n"),
-    );
-    const urls = found.filter((f) => f.includes(":missing-url:"));
-    assert.equal(urls.length, 1, urls.join("\n"));
-    assert.ok(urls[0].startsWith("2:missing-url:") && urls[0].includes("data/gone.json"), urls[0]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const found = check(buildGraph(root));
+  assert.deepEqual(
+    found.map(({ file, line, rule }) => `${file}:${line}:${rule}`),
+    [
+      "scripts/test_urls.mjs:4:missing-url",
+      "static/js/main.js:1:unresolved",
+      "static/js/main.js:2:unresolved",
+      "static/js/main.js:3:unserved",
+      "static/js/main.js:4:node-builtin",
+      "static/tests/helper.js:1:node-builtin",
+    ],
+  );
+  assert.match(found[0].message, /data\/gone\.json/);
+  assert.match(found[1].message, /differs in case from static\/js\/lib\.js/);
+  assert.match(found[2].message, /did you mean static\/js\/other\.js\?/);
+  assert.match(found[3].message, /data\/cfg\.json/);
 });
 
 test("--stats counts modules per directory and ranks imports; --dot draws the directory graph", () => {
   const root = tree(broken);
-  try {
-    const graph = buildGraph(root);
-    const s = stats(graph, 3);
-    assert.equal(s.modules, graph.modules.size);
-    assert.equal(s.areas["static/js/sim"], 2);
-    assert.equal(s.areas.scripts, 3);
-    assert.ok(s.most_imported.length <= 3);
-    assert.ok(s.most_imported.every((r) => r.file.startsWith("static/")));
-    const text = dot(graph);
-    assert.ok(text.startsWith("digraph imports {"));
-    assert.ok(text.includes('"static/js/sim" -> "static/js/render" [label="1"];'), text);
-    assert.ok(!text.includes('"static/js/sim" -> "static/js/sim"'), "no edge within a directory");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const graph = buildGraph(root);
+  const s = stats(graph, 3);
+  assertFields(s, { modules: 16, edges: 15 });
+  assert.equal(s.areas["static/js/sim"], 2);
+  assert.equal(s.areas.scripts, 3);
+  const ranks = (rows) => rows.map(({ file, count }) => `${file}:${count}`);
+  assert.deepEqual(ranks(s.most_imported), [
+    "static/js/a.js:2",
+    "static/js/nodefault.js:2",
+    "static/js/render/draw.js:2",
+  ]);
+  assert.deepEqual(ranks(s.most_importing), [
+    "static/js/main.js:4",
+    "static/js/barrel.js:2",
+    "static/js/sim/world.js:2",
+  ]);
+  const text = dot(graph);
+  assert.ok(text.startsWith("digraph imports {"));
+  assert.ok(text.includes('"static/js/sim" -> "static/js/render" [label="1"];'), text);
+  assert.ok(!text.includes('"static/js/sim" -> "static/js/sim"'), "no edge within a directory");
 });
 
 const cli = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO, encoding: "utf8" });
@@ -344,7 +327,7 @@ test("the repository: the simulation reaches the benchmark runner's World, and a
   assert.ok(!affected.includes("scripts/test_ci_shard.mjs"), "the shard planner check never loads the simulation");
 });
 
-test("the CLI's --check, --json and --github on the repository", () => {
+test("the CLI's --check and --json on the repository", () => {
   const run = cli("--check");
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.ok(run.stderr.includes("every import resolves"));
@@ -355,21 +338,16 @@ test("the CLI's --check, --json and --github on the repository", () => {
   assert.ok(json.result.some((r) => r.file === "scripts/test_replay.mjs"));
 });
 
-test("--since lists the checks for a branch's changes, committed and not", () => {
-  const root = tree(broken);
-  try {
-    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
-    git("init", "-q", "-b", "main");
-    git("-c", "user.email=k2@example.invalid", "-c", "user.name=k2", "add", ".");
-    git("-c", "user.email=k2@example.invalid", "-c", "user.name=k2", "commit", "-qm", "base");
-    git("checkout", "-qb", "work");
-    writeFileSync(path.join(root, "static/js/ui/panel.js"), "export const panel = 2;\n");
-    writeFileSync(path.join(root, "static/js/fresh.js"), "export const fresh = 1;\n");
-    assert.deepEqual(changedSince(root, "main"), ["static/js/fresh.js", "static/js/ui/panel.js"]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+test("--check --github annotates the failed import and escapes its specifier", () => {
+  const root = tree({
+    "scripts/import_graph.mjs": readFileSync(SCRIPT),
+    "scripts/cli_tools.mjs": readFileSync(path.join(REPO, "scripts/cli_tools.mjs")),
+    "static/js/main.js": '\nimport "./missing%.js";\n',
+  });
+  const run = testCli(path.join(root, "scripts/import_graph.mjs"), ["--check", "--github"], { cwd: root });
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(
+    run.stdout.trim(),
+    '::error file=static/js/main.js,line=2,title=unresolved::import "./missing%25.js" names no file (static/js/missing%25.js)',
+  );
 });
-
-assert.ok(readFileSync(SCRIPT, "utf8").includes("HEADLESS_ROOTS"));
-console.log(`${checks} import graph checks passed`);

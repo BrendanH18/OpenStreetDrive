@@ -3,7 +3,6 @@
 .arena fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
 .arena label { display: flex; gap: 9px; align-items: center; font-size: 13px; }
 .arena .intro { max-width: 64ch; margin: 0 0 24px; color: var(--text-soft); }
-.arena [hidden] { display: none !important; }
 
 /* Set up: two choices, then Run, which stays beside them. */
 .arena-setup { display: grid; grid-template-columns: minmax(0, 1fr) 332px; gap: 24px 48px; align-items: start; margin: 36px 0 76px; scroll-margin-top: 20px; }
@@ -57,9 +56,6 @@
 .arena-count { margin: 0; color: var(--text); font-size: 34px; font-weight: 700; line-height: 1.15; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .arena-setup.running #arena-status { grid-column: 1; margin: 10px 0 0; min-height: 1.55em; font-variant-numeric: tabular-nums; }
 #arena-progress { display: block; width: 100%; height: 8px; margin-top: 12px; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--fill-strong); accent-color: var(--accent); appearance: none; }
-#arena-progress::-webkit-progress-bar { background: var(--fill-strong); }
-#arena-progress::-webkit-progress-value { background: var(--accent); }
-#arena-progress::-moz-progress-bar { background: var(--accent); }
 
 /* Results: what it found, every drive, and the drives that tell the drivers apart. */
 .arena-results { margin-bottom: 76px; scroll-margin-top: 20px; }
@@ -127,9 +123,6 @@
 .arena .comparison-note { max-width: 260px; white-space: normal; }
 .result-button { padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--lab-line); text-underline-offset: 3px; cursor: pointer; }
 .result-button:hover { text-decoration-color: currentColor; }
-.table-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-[aria-sort="ascending"] > .table-sort::after { content: " ▲"; }
-[aria-sort="descending"] > .table-sort::after { content: " ▼"; }
 @media print, (min-width: 901px) {
   #arena-table-wrap { max-height: 75vh; overflow: auto; }
   #arena-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--bg); }
@@ -151,7 +144,6 @@
 
 /* One attempt. */
 .run-details { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: start; padding: 24px; margin-bottom: 76px; scroll-margin-top: 20px; }
-.run-details[hidden] { display: none; }
 .run-details > h2 { margin: 3px 0 0; }
 #details-content { grid-column: 1 / -1; min-width: 0; }
 .run-details p { color: var(--text-soft); font-size: 13.5px; line-height: 1.65; }

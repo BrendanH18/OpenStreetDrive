@@ -1,7 +1,6 @@
-import assert from "node:assert/strict";
+import { tempTree } from "./check_support.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { profileTraceDrift, traceProfileViews } from "./bench_trace_profile.mjs";
@@ -67,8 +66,7 @@ assert.deepEqual(report.windowTicks, {
 });
 assert.equal(report.sharedTicks, 5);
 assert.deepEqual(report.sourceComparison, { status: "unknown", baseline: null, current: null });
-assert.equal(report.baselineOnlyTicks, 1);
-assert.equal(report.currentOnlyTicks, 0);
+assertFields(report, { baselineOnlyTicks: 1, currentOnlyTicks: 0 });
 assert.deepEqual(report.firstDecisionDifference, { tick: 2, path: "decision.choice", left: "lane", right: "brake" });
 assert.deepEqual(read("all/ego-position/peak"), { value: 5, tick: 1 });
 assert.deepEqual(read("all/ego-longitudinal/peak"), { value: 3, tick: 1 });
@@ -96,8 +94,7 @@ const trafficOnly = profileTraceDrift(baseline, current, {
   measures: ["exceeded"],
 });
 assert.equal(trafficOnly.windowTicks["from-decision"], 3);
-assert.equal(trafficOnly.views[0].observedTicks, 0);
-assert.equal(trafficOnly.views[0].value, 0);
+assertFields(trafficOnly.views[0], { observedTicks: 0, value: 0 });
 
 const cleanSource = { source_commit: "a".repeat(40), source_dirty: false };
 const metadataStatus = (left, right) =>
@@ -111,7 +108,10 @@ const same = profileTraceDrift(baseline, baseline, { signals: ["ego-position"], 
 assert.equal(same.firstDecisionDifference, null);
 assert.equal(same.windowTicks["before-decision"], 6);
 assert.equal(same.windowTicks["from-decision"], 0);
-assert.ok(same.views.every(({ value }) => value === 0));
+assert.deepEqual(
+  same.views.map(({ value }) => value),
+  [0, 0, 0, 0, 0],
+);
 const bad = structuredClone(current);
 bad.inputs.map_sha = "other-map";
 assert.throws(() => profileTraceDrift(baseline, bad), /inputs differ at map_sha/);
@@ -123,7 +123,7 @@ assert.throws(() => profileTraceDrift(baseline, bad), /ego pose/);
 assert.throws(() => profileTraceDrift(baseline, current, {}, { position: -1 }), /finite nonnegative/);
 assert.throws(() => traceProfileViews({ signals: ["extra"] }), /Unknown --signal/);
 
-const directory = mkdtempSync(join(tmpdir(), "jev-trace-profile-"));
+const directory = tempTree();
 const cli = (...args) =>
   spawnSync(
     process.execPath,
@@ -132,34 +132,29 @@ const cli = (...args) =>
       encoding: "utf8",
     },
   );
-try {
-  const left = join(directory, "left.json");
-  const right = join(directory, "right.json.gz");
-  writeArtifact(left, JSON.stringify(baseline));
-  writeArtifact(right, JSON.stringify(current), { gzip: true });
-  const result = cli(
-    "--baseline",
-    left,
-    "--current",
-    right,
-    "--signal",
-    "ego-position",
-    "--window",
-    "all",
-    "--measure",
-    "peak",
-  );
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(
-    JSON.parse(result.stdout).views.map(({ id, value }) => [id, value]),
-    [["all/ego-position/peak", { value: 5, tick: 1 }]],
-  );
-  const listing = cli("--list", "--signal", "traffic-new,traffic-missing", "--window", "all");
-  assert.equal(listing.status, 0, listing.stderr);
-  assert.equal(JSON.parse(listing.stdout).views.length, 10);
-  assert.equal(cli("--baseline", left, "--current", right, "--output", left).status, 2);
-  assert.equal(cli("--list", "--moving-speed", "1").status, 2);
-} finally {
-  rmSync(directory, { recursive: true, force: true });
-}
-console.log("Benchmark trace profiles cover 250 drift views with separate comparison denominators.");
+const left = join(directory, "left.json");
+const right = join(directory, "right.json.gz");
+writeArtifact(left, JSON.stringify(baseline));
+writeArtifact(right, JSON.stringify(current), { gzip: true });
+const result = cli(
+  "--baseline",
+  left,
+  "--current",
+  right,
+  "--signal",
+  "ego-position",
+  "--window",
+  "all",
+  "--measure",
+  "peak",
+);
+assert.equal(result.status, 0, result.stderr);
+assert.deepEqual(
+  JSON.parse(result.stdout).views.map(({ id, value }) => [id, value]),
+  [["all/ego-position/peak", { value: 5, tick: 1 }]],
+);
+const listing = cli("--list", "--signal", "traffic-new,traffic-missing", "--window", "all");
+assert.equal(listing.status, 0, listing.stderr);
+assert.equal(JSON.parse(listing.stdout).views.length, 10);
+assert.equal(cli("--baseline", left, "--current", right, "--output", left).status, 2);
+assert.equal(cli("--list", "--moving-speed", "1").status, 2);

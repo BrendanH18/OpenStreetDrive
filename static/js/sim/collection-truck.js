@@ -25,7 +25,7 @@
 import { TrafficVehicle } from "./traffic-vehicle.js";
 import { COLLECTION_TRUCK, DELIVERY_VAN } from "./vehicle.js";
 import { StopMemory } from "./signals.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { pointAt, headingAt, offsetPoint as at, projectPoint } from "../map/mapdata.js";
 import { Pedestrian } from "./pedestrians.js";
 import { QUIET } from "./hidden-hazards.js";
 import { DAYLIGHT_RANGE_M } from "./visibility.js";
@@ -70,13 +70,6 @@ export function truckSites(map) {
   const byEdge = new Map(sites.map((s) => [s.edge, s]));
   siteCache.set(map, { sites, byEdge });
   return siteCache.get(map);
-}
-
-// A point `lat` metres right of edge `e`'s centre line, `s` along it.
-function at(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
 }
 
 // A worker of truck record `d` out in the street where the way round goes: alongside it, left of the
@@ -370,7 +363,6 @@ export class CollectionTrucks {
       });
       world.crowd.list.push(p);
       n.collect.crew.push(p);
-      return p;
     };
     make(1, false);
     if (cross) make(-1, true);

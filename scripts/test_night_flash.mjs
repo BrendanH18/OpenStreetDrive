@@ -1,48 +1,23 @@
-// Node 22: node --experimental-default-type=module scripts/test_night_flash.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { World } = await import("../static/js/sim/world.js");
 const { controlAt } = await import("../static/js/sim/features/index.js");
 const { flashing, flashMain, NIGHT_CAUTION_MPS, nightFlashNotice } = await import("../static/js/sim/night-flash.js");
-const { approachPhase, advanceHolds, pedPhase, scrambleState } = await import("../static/js/sim/signals.js");
+const { StopMemory, STOP_ZONE_M, approachPhase, advanceHolds, pedPhase, scrambleState } = await import(
+  "../static/js/sim/signals.js"
+);
 const { outranks } = await import("../static/js/sim/priority.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { situationClauses } = await import("../static/js/brain/state.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/49db0d437c8c.v6.pack.json", import.meta.url)));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-]) {
-  const u = [2, 1]
-    .map((v) => new URL(`../data/maps/49db0d437c8c.${layer}.v${v}.json`, import.meta.url))
-    .find((u) => fs.existsSync(u));
-  if (u) pack[layer] = JSON.parse(fs.readFileSync(u));
-}
-const map = new MapData(pack),
+const map = fixtureMap("49db0d437c8c.v7.pack.json"),
   challenge = CHALLENGES.find((c) => c.id === "after-midnight");
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 await test("strict class separation, clock boundaries, no clock and opt-out", () => {
   const world = new World(map, { nightFlash: true, parked: 0, pedestrians: 0 });
   const i = map.intersections.get("sig24");
@@ -74,16 +49,15 @@ await test("red is an approach-specific two-way stop; amber has priority; outage
     edge = map.edges.get("e334"),
     inter = map.intersections.get(edge.control.id);
   const c = controlAt(world, edge.control, edge.id);
-  assert.equal(c.type, "stop");
-  assert.equal(c.all_way, false);
-  assert.equal(c.night_flash, true);
+  assertFields(c, { type: "stop", all_way: false, night_flash: true });
   assert.equal(approachPhase(inter, edge.id, 0), "flashing_red");
   assert.equal(world.light(inter.id, "e153"), "flashing_amber");
   assert.equal(outranks(map, "e153", edge.id, world), true);
   assert.equal(advanceHolds(inter, edge.id, 0), false);
   assert.equal(scrambleState(inter, 0), null);
   assert.equal(pedPhase(inter, "A", 0), "dark");
-  world.outages.cut(inter.id);
+  world.t = 12.5;
+  world.outages.cut(inter.id, 1);
   assert.equal(controlAt(world, edge.control, edge.id).all_way, true);
   assert.equal(flashing(inter, world), null);
 });
@@ -155,8 +129,7 @@ await test("red departure in front of main-street traffic fails to yield", () =>
     world.t += 1 / 60;
     world.tick++;
   }
-  assert.equal(world.violations.stop_signs_run, 0);
-  assert.equal(world.violations.failed_to_yield, 1);
+  assertFields(world.violations, { stop_signs_run: 0, failed_to_yield: 1 });
 });
 await test("NPC cars and cyclists stop on red and slow on amber", () => {
   for (const spec of [CAR, BIKE])
@@ -184,8 +157,11 @@ await test("NPC cars and cyclists stop on red and slow on amber", () => {
       });
       n.path.start(edgeId, 0, start, [[then, 0]]);
       fleet.vehicles.push(n);
-      let lowest = Infinity,
-        crossed = false;
+      const red = edgeId === "e334",
+        label = `${n.kind} on ${edgeId}`;
+      let stoppedTicks = 0,
+        longestStop = 0,
+        entry = null;
       for (let k = 0; k < 1800; k++) {
         stepWorld({ world, fleet, autopilot: { enabled: false } }, 1 / 60, world.t * 1000);
         const e = n.path.edges.find((e) => e.id === edgeId);
@@ -195,27 +171,23 @@ await test("NPC cars and cyclists stop on red and slow on amber", () => {
           (edge.control.s_line / edge.length) * (e.sEnd - e.sStart) -
           n.path.s -
           (spec.length - spec.rearOverhang);
-        if (Math.abs(b) < 6) lowest = Math.min(lowest, n.v);
+        if (!red) assert.ok(n.v >= 0.2, `${label} keeps moving on clear amber`);
         if (b < 0) {
-          crossed = true;
+          entry = n.v;
           break;
         }
+        stoppedTicks = b < STOP_ZONE_M && Math.abs(n.v) < 0.2 ? stoppedTicks + 1 : 0;
+        longestStop = Math.max(longestStop, stoppedTicks);
       }
-      assert.equal(crossed, true, `${edgeId}: clears the line`);
-      assert.equal(
-        lowest < (edgeId === "e334" ? 0.2 : NIGHT_CAUTION_MPS + 0.2),
-        true,
-        `${edgeId}: required approach speed`,
-      );
+      assert.notEqual(entry, null, `${label} clears the line`);
+      if (red) assert.ok(longestStop / 60 >= 0.7, `${label} stopped for ${longestStop} ticks before crossing`);
+      else assert.ok(entry <= NIGHT_CAUTION_MPS, `${label} enters on amber at ${entry} m/s`);
     }
 });
 for (const brain of ["rules", "cautious"])
   await test(`After midnight passes with ${brain}`, async () => {
     const r = await evaluateChallenge(map, challenge, { brain });
     console.log(JSON.stringify({ brain, pass: r.pass, arrived: r.arrived, failures: r.failures, time: r.time_s }));
-    assert.equal(r.pass, true);
-    assert.equal(r.stop_signs, 0);
-    assert.equal(r.failed_to_yield, 0);
+    assertFields(r, { pass: true, stop_signs: 0, failed_to_yield: 0 });
   });
-console.log(`${checks} night flash checks passed`);
 process.exit(0);

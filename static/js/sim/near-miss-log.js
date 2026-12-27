@@ -8,6 +8,9 @@
 
 import { boxGap } from "./collision.js";
 
+// Traffic queries already allow for vehicle length. The parked grid tests centres, including the
+// 24 m by up to 5.6 m closed lane and parking strip, whose corners are over 12 m from its centre.
+const PARKED_RADIUS_M = 13;
 const finite = Number.isFinite;
 const round = (value, places = 2) => (finite(value) ? Number(value.toFixed(places)) : null);
 
@@ -42,7 +45,7 @@ export class NearMissLog {
       throw new TypeError("NearMissLog.note takes a World with a car in it");
     const box = ego.obb();
     const [cx, cy] = box.center;
-    const reach = this.#reach + box.halfLength;
+    const reach = this.#reach + Math.hypot(box.halfLength, box.halfWidth) + PARKED_RADIUS_M;
     let near = 0;
     for (const other of world.obstaclesNear(cx, cy, reach)) {
       if (typeof other?.obb !== "function") continue;

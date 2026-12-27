@@ -4,7 +4,7 @@
 // pad, tune the dead zone or set up a wheel before driving. It reads Input.describe() while open.
 // Display only.
 
-import { h } from "../common.js";
+import { h, setText } from "../common.js";
 import { t } from "./strings.js";
 
 const percent = (v) => Math.round((Number.isFinite(v) ? v : 0) * 100);
@@ -35,6 +35,7 @@ function meter(label, min) {
       "aria-valuemin": String(min * 100),
       "aria-valuemax": "100",
       "aria-valuenow": "0",
+      "aria-valuetext": min < 0 ? steerText(0) : pedalText(0),
     },
     fill,
   );
@@ -98,7 +99,7 @@ export class InputMonitor {
     this.meters.throttle.set(d.combined.throttle, pedalText(d.combined.throttle));
     this.meters.brake.set(d.combined.brake, pedalText(d.combined.brake));
     const last = `Last used: ${d.lastDevice ? t(`device.${d.lastDevice}`) : t("device.none")}${d.latched ? " · accelerator held" : ""}`;
-    if (this.device.textContent !== last) this.device.textContent = last;
+    setText(this.device, last);
     const rows = monitorRows(d);
     const seen = new Set();
     rows.forEach((row, i) => {
@@ -126,7 +127,7 @@ export class InputMonitor {
         );
       if (Number.isFinite(row.raw?.tilt)) parts.push(`tilt ${Math.round(row.raw.tilt)}°`);
       const text = parts.join(" · ");
-      if (line.textContent !== text) line.textContent = text;
+      setText(line, text);
     });
     for (const [key, line] of this.rows)
       if (!seen.has(key)) {

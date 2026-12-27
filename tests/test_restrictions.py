@@ -1,8 +1,13 @@
+import json
 import unittest
+from itertools import pairwise
+
 import helpers  # noqa
+from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm.parse import OsmData, parse_xml
 from jev.osm.fetch import overpass_query
-from jev.osm.restrictions import restrictions_from_osm, parse_condition, in_effect, banned
+from jev.osm.pack import pack_path
+from jev.osm.restrictions import restrictions_from_osm, parse_condition, in_effect, banned, load_restrictions
 from jev.routing import Router
 
 
@@ -135,38 +140,33 @@ class RestrictionTests(unittest.TestCase):
         self.assertEqual(osm.relations[0]["tags"]["restriction:on_red"], "no_right_turn")
         self.assertIn('rel["type"~"^restriction(:on_red)?$"]', overpass_query((-79.41, 43.66, -79.40, 43.67)))
 
-    def test_red_bans_do_not_change_routing(self):
-        import json
-        from jev.config import MAPS_DIR
-
-        pack = json.loads((MAPS_DIR / "4a96d42cb3f2.v6.pack.json").read_text())
-        original = json.loads((MAPS_DIR / "4a96d42cb3f2.restrictions.v1.json").read_text())
-        r = next(r for r in original["restrictions"] if r["kind"] == "no_left_turn")
+    def test_router_opt_in(self):
+        bbox = PRESET_BBOXES["toronto"]
+        pack = json.loads(pack_path(MAPS_DIR, bbox).read_text())
+        layer = load_restrictions(bbox, MAPS_DIR)
+        turn = next(r for r in layer["restrictions"] if r["osm_relation"] == 69216)
         router = Router(pack)
-        a, b = router.edges[r["from"]], router.edges[r["to"][0]]
-        before = router.astar(a["id"], a["length"] - 10, b["id"], 10, restrictions=True)
-        self.assertTrue(before)
+        start, goal = turn["from"], turn["to"][0]
+        trip = (start, router.edges[start]["length"] - 10, goal, 10)
+        direct = router.astar(*trip, restrictions=True)
+        self.assertIsNotNone(direct)
+        self.assertEqual(direct[0], [start, goal])
+
+        pack["restrictions"] = layer
+        self.assertEqual(router.astar(*trip), direct)
+        detour = router.astar(*trip, restrictions=True)
+        self.assertIsNotNone(detour)
+        path = detour[0]
+        self.assertEqual((path[0], path[-1]), (start, goal))
+        self.assertGreater(len(path), 2)
+        for a, b in pairwise(path):
+            self.assertFalse(banned(layer["restrictions"], a, b), (a, b))
+        self.assertEqual(router.astar(*trip, restrictions=False), direct)
+
+        # Replacing the ordinary ban with a red-only ban restores the direct turn.
         pack["restrictions"] = {
             "restrictions_version": "1",
             "restrictions": [],
-            "red_turns": [{**r, "kind": "no_left_turn_on_red"}],
+            "red_turns": [{**turn, "kind": "no_left_turn_on_red"}],
         }
-        after = router.astar(a["id"], a["length"] - 10, b["id"], 10, restrictions=True)
-        self.assertEqual(before, after)
-
-    def test_router_opt_in(self):
-        # Real committed map: disabled calls must return identical routes.
-        import json
-        from jev.config import MAPS_DIR
-
-        pack = json.loads((MAPS_DIR / "4a96d42cb3f2.v6.pack.json").read_text())
-        router = Router(pack)
-        pack["restrictions"] = json.loads((MAPS_DIR / "4a96d42cb3f2.restrictions.v1.json").read_text())
-        r = next(r for r in pack["restrictions"]["restrictions"] if r["kind"] == "no_left_turn")
-        a, b = router.edges[r["from"]], router.edges[r["to"][0]]
-        old = router.astar(a["id"], a["length"] - 10, b["id"], 10)
-        off = router.astar(a["id"], a["length"] - 10, b["id"], 10, restrictions=False)
-        self.assertEqual(old, off)
-        on = router.astar(a["id"], a["length"] - 10, b["id"], 10, restrictions=True)
-        self.assertTrue(on)
-        self.assertFalse(any(banned(pack["restrictions"]["restrictions"], x, y) for x, y in zip(on[0], on[0][1:])))
+        self.assertEqual(router.astar(*trip, restrictions=True), direct)

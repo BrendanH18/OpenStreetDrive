@@ -1,9 +1,6 @@
-// Run summaries and tables: the shared Markdown summary (static/js/bench/report.js) with its scores,
-// totals, decisions, cost, feature counters, lowest-scoring passes and bounded errors; the offline
-// summary CLI (run_summary.mjs) and the per-route table (run_table.mjs). No server is needed.
+// Compare Markdown summaries and CLI route tables offline.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,17 +21,12 @@ import {
   totalsLine,
 } from "../static/js/bench/report.js";
 import { explanationsMarkdown } from "./canonical_suite.mjs";
+import { fails, node } from "./check_support.mjs";
 import { hardCityMarkdown } from "./hard_city_report.mjs";
 import { formatTable, runTable } from "./run_table.mjs";
 import { overviewMarkdown } from "./run_summary.mjs";
 
-const scripts = fileURLToPath(new URL(".", import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), "jev-k2-reports-"));
-const node = (script, ...args) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", join(scripts, script), ...args], {
-    encoding: "utf8",
-    timeout: 20_000,
-  });
 
 const drive = (id, extra = {}) => ({
   id,
@@ -134,13 +126,46 @@ try {
 
   // A saved report read back: benchmark by config (held-out noted), arena by summary.
   assert.equal(savedRunHeading({ config, results }).title, "Benchmark: rules");
-  const heldout = savedRunMarkdown({
-    config: { ...config, heldout: true, seeds: [101, 102] },
-    results,
-    suite_version: "v2",
+  const sample = results.slice(0, 4);
+  for (const saved of [
+    { config: { ...config, heldout: true, seeds: [101, 102] }, results: sample },
+    { config: { ...config, seed: 101 }, results: sample },
+    { config: { brain: "rules", heldout: true }, results: sample },
+    { config, results: [drive("s101-1"), ...sample.slice(1)] },
+    { config, results: [drive("s1-1", { heldout: true }), ...sample.slice(1)] },
+  ]) {
+    const heldout = savedRunMarkdown(saved, { scoreBreakdown: true });
+    assert.match(heldout, /^## Held-out benchmark: rules\n/);
+    assert.match(heldout, /Held-out routes: report them apart and never debug against them/);
+    if (saved.config.seeds) assert.match(heldout, /kitsilano · city · dry · held-out seeds 101, 102/);
+    if (saved.config.seed === 101) assert.match(heldout, /kitsilano · city · dry · seed 101/);
+    assert.doesNotMatch(heldout, /undefined|Score spread:|Weakest measure:/);
+    for (const summary of [heldout, runSummaryMarkdown({ title: "Rules", ...saved })]) {
+      assert.match(summary, /3 of 4 routes passed · score [\d.]+/);
+      assert.match(summary, /\| s1-4 \| 60 s \| collision \|/);
+      assert.doesNotMatch(summary, /Lowest-scoring passes:|\| s(?:1|101)-[123] \|/);
+    }
+  }
+  const replay = { mode: "replay", exact: true };
+  const drift = savedRunMarkdown({
+    config,
+    results: [
+      drive("inexact", { model_recording: { ...replay, exact: false, same_result: true } }),
+      drive("mismatch", { model_recording: { ...replay, same_result: false } }),
+      drive("missing", { model_recording: replay }),
+      drive("unknown", { model_recording: { ...replay, same_result: null } }),
+      drive("exact", { model_recording: { ...replay, same_result: true } }),
+      drive("record", { model_recording: { mode: "record" } }),
+    ],
   });
-  assert.match(heldout, /^## Held-out benchmark: rules\n\nkitsilano · city · dry · held-out seeds 101, 102/);
-  assert.match(heldout, /Held-out routes: report them apart and never debug against them/);
+  assert.match(drift, /6 of 6 routes passed .*4 routes did not replay as recorded/);
+  assert.deepEqual(
+    [...drift.matchAll(/\| (\w+) \| 60 s \| did not replay as recorded \|/g)].map((m) => m[1]),
+    ["inexact", "mismatch", "missing", "unknown"],
+  );
+  for (const saved of [{ config, stopped: true }, { config: { ...config, stopped: true } }])
+    assert.match(savedRunMarkdown({ ...saved, results }), /Stopped early: stopped from the page\./);
+  assert.match(savedRunMarkdown({ config, results, stopped: "budget reached" }), /Stopped early: budget reached\./);
   const arena = {
     suite_version: "v2",
     summary: { brain: "cautious", set: "all", track: "open" },
@@ -279,13 +304,12 @@ try {
   assert.ok(hardRow.includes("\\*eee") && hardRow.includes("…") && hardRow.length < 320, hardRow);
 
   // run_table --compare and --top; canonical_suite --markdown; compare_runs --summary.
-  const before = { config, results: results.map((r) => (r.id === "s1-4" ? { ...r, pass: true, failures: [] } : r)) };
-  const compared = runTable(
-    { config, results },
-    { columns: ["id", "compared_verdict", "score_delta"], compare: before, sort: "id", top: 4 },
-  );
+  const before = { config, results: results.map((r) => (r.id === "s1-4" ? drive(r.id) : r)) };
+  const columns = ["id", "compared_verdict", "score_delta"];
+  const compared = runTable({ config, results }, { columns, compare: before, sort: "id", top: 4 });
   assert.equal(compared.rows.length, 4);
-  assert.deepEqual(compared.rows[3].slice(0, 2), ["s1-4", "PASS"]);
+  // The collision zeroes the margin, dropping the displayed score from 83.9 to 55.
+  assert.deepEqual(compared.rows[3], ["s1-4", "PASS", -28.9]);
   assert.deepEqual(compared.rows[0], ["s1-1", "PASS", 0]);
   const table = explanationsMarkdown([
     ["a.json", { declared: "v2", eligible: "v2", issues: [] }],
@@ -294,11 +318,13 @@ try {
       { declared: "custom", eligible: "custom", issues: Array.from({ length: 7 }, (_, i) => ({ path: `p${i}` })) },
     ],
     ["c.json", { error: "Cannot read c.json" }],
+    ["name|part\rnext", { error: "line 1\r\nline 2|more\nlast" }],
   ]);
   assert.match(table, /^\| Report \| Declared \| Eligible \| Qualifies \| Issues \|\n/);
   assert.match(table, /\| a\.json \| v2 \| v2 \| yes \| — \|/);
   assert.match(table, /\| b\.json \| custom \| custom \| no \| p0, p1, p2, p3, p4 and 2 more \|/);
   assert.match(table, /\| c\.json \| — \| — \| no \| Cannot read c\.json \|/);
+  assert.match(table, /\| name&#124;part next \| — \| — \| no \| line 1 line 2&#124;more last \|/);
   const v2 = fileURLToPath(new URL("../data/runs/20261127-090850-rules.json", import.meta.url));
   run = node("canonical_suite.mjs", "--markdown", v2, join(temp, "missing.json"));
   assert.match(run.stdout, /\| .*20261127-090850-rules\.json \| v2 \| v2 \| yes \| — \|/);
@@ -314,13 +340,13 @@ try {
     "--compare",
     join(temp, "after.json"),
     "--columns",
-    "id,compared_verdict",
+    columns.join(","),
     "--top",
     "2",
     "--format",
     "tsv",
   );
-  assert.equal(run.stdout, "id\tcompared_verdict\ns1-1\t\ns1-2\tPASS\n");
+  assert.equal(run.stdout, "id\tcompared_verdict\tscore_delta\ns1-1\t\t\ns1-2\tPASS\t0\n");
   run = node("run_table.mjs", report, "--columns", "id,pass", "--top", "2", "--format", "json");
   assert.deepEqual(JSON.parse(run.stdout), [
     { id: "s1-1", pass: true },
@@ -331,11 +357,19 @@ try {
   const dir = join(temp, "dir");
   mkdirSync(dir);
   writeFileSync(join(dir, "b.json"), JSON.stringify(arena));
-  writeFileSync(join(dir, "a.json"), JSON.stringify({ suite_version: "v2", config, results }));
+  const member = join(dir, "a.json");
+  const bytes = readFileSync(report);
+  writeFileSync(member, bytes);
   writeFileSync(join(dir, "notes.txt"), "not a report");
   run = node("run_summary.mjs", dir);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /^## Saved runs\n\n\| Report \|[^\n]*\n\|[^\n]*\n\| a\.json \|[^\n]*\n\| b\.json \|/);
+  const alias = join(temp, "linked.json");
+  linkSync(member, alias);
+  for (const output of [member, alias]) {
+    fails(node("run_summary.mjs", "--output", output, dir), /need different files/);
+    assert.deepEqual(readFileSync(output), bytes);
+  }
   run = node("run_manifest.mjs", "--markdown", v2, join(temp, "missing.json"));
   assert.match(run.stdout, /^\| Artifact \| Driver \| Suite \| Commit \| Engine \| Replays here \| To change \|\n/);
   assert.match(
@@ -343,6 +377,19 @@ try {
     /20261127-090850-rules\.json \| rules \| v2 \| [0-9a-f]{12} \| node v22\.23\.5 \| (yes|no) \|/,
   );
   assert.match(run.stdout, /missing\.json \| — \| — \| — \| — \| no \| Cannot read/);
+  const invalidCommit = join(temp, "invalid-commit.json");
+  const { manifest } = JSON.parse(readFileSync(v2, "utf8"));
+  writeFileSync(
+    invalidCommit,
+    JSON.stringify({ manifest: { ...manifest, source_commit: 123, driver: "rules|a\r\nb" } }),
+  );
+  run = node("run_manifest.mjs", "--markdown", "--check", v2, invalidCommit);
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stdout, /20261127-090850-rules\.json \| rules \| v2 \| [0-9a-f]{12} \|/);
+  assert.match(
+    run.stdout,
+    /invalid-commit\.json \| rules&#124;a b \| v2 \| — \| node v22\.23\.5 \| no \| The manifest names no full source commit/,
+  );
   run = node("run_manifest.mjs", v2, v2.replace("090850", "090849"));
   assert.deepEqual(Object.keys(JSON.parse(run.stdout)).length, 2);
   console.log("k2 bench-results reports: ok");

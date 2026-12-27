@@ -1,17 +1,10 @@
-// A driver backing out of a nose-to-nose standoff stops short of a car standing behind it at an angle
-// (Ottawa city, seed 1, s1-1, McLeod Street). `car_p3`, just pulled out of the kerb and still angled
-// 14 degrees from its lane, met an ambulance stopped facing it and backed off (sim/npc.js `backOff`)
-// into the driven car, stopped behind it and to its left: the room behind was measured only for
-// vehicles whose centre lay in a 1.6 m strip straight behind, and the driven car's centre was 2.6 m to
-// the side while its front corner was right behind the reversing car. It backed into it twice. The
-// room behind is now the reversing car's own body moved back, so a corner in it counts.
-// node --experimental-default-type=module scripts/test_backoff_angled.mjs
+// Ottawa s1-1, McLeod Street. A car at an angle can put a corner in the reversing car's path while its
+// centre remains clear.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { NpcFleet } = await import("../static/js/sim/npc.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { NpcFleet } from "../static/js/sim/npc.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { setWeather } from "../static/js/sim/weather.js";
 
 setWeather("dry");
 // (its frame: x forward, y to its left; the driven car 5.9 m back and 2.6 m to its left, its nose

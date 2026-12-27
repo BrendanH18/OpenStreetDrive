@@ -1,6 +1,7 @@
 // One drive of the library up close (ui/lab-library.js): what happens, what it teaches, the time to beat and
 // who passed, and the ways to take it: start, watch an AI, compare.
-import { appUrl, h } from "../common.js";
+import { plural } from "../spelling.js";
+import { actionButton, appUrl, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { conditionIcons, conditionsText, drivePicture, placeText, yourResult } from "./drive-card.js";
 import { agentDefinitions, agentOptionLabel } from "../brain/registry.js";
@@ -16,7 +17,6 @@ export function compareUrl(drive, demo) {
   return url.href;
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Who failed it, and why the open track can have a driver fail what the list above says it passed.
 const lostText = (line) =>
   line.includes("open track")
@@ -71,19 +71,13 @@ export function driveDetail(drive, context) {
   point();
   const beside = (step, name, icon) => {
     const to = context.beside(drive, step);
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "icon-button detail-step",
-        "data-step": step,
-        "aria-label": to ? `${name}: ${to.title}` : name,
-        title: to?.title ?? null,
-        disabled: !to,
-        onclick: () => context.open(to, step),
-      },
-      driveIcon(icon),
-    );
+    return actionButton(driveIcon(icon), () => context.open(to, step), {
+      class: "icon-button detail-step",
+      "data-step": step,
+      "aria-label": to ? `${name}: ${to.title}` : name,
+      title: to?.title ?? null,
+      disabled: !to,
+    });
   };
   const kind = drive.roadTest ? drive.style : drive.compound ? "Compound drive" : drive.difficulty;
   return h(

@@ -1,4 +1,4 @@
-// What Settings > Garage says about the cars: names, the spec line, how a car feels and compares, and which
+// What Settings > Garage says about the cars: names, figures, how a car feels and compares, and which
 // way the turntable faces. Pure, and checked under Node (scripts/test_garage.mjs); the page itself is
 // garage-page.js, and main.js keeps choosing and swapping the car being driven.
 
@@ -15,9 +15,13 @@ export function paintName(hex) {
   return Object.hasOwn(PAINT_NAMES, hex) ? PAINT_NAMES[hex] : `#${hex}`;
 }
 
+const metres = (value) => `${value.toFixed(2)} m`;
+const kilograms = (value) => `${value.toLocaleString("en-CA")} kg`;
+const kilowatts = (watts) => Math.round(watts / 1000);
+
 export function specLine(model, paint) {
   const spec = model.spec;
-  return `${model.name}${paint ? ` in ${paintName(paint)}` : ""} · ${spec.length.toFixed(2)} × ${spec.width.toFixed(2)} m · ${spec.mass.toLocaleString("en-CA")} kg · ${Math.round(spec.power / 1000)} kW at wheels · ${model.drive}`;
+  return `${model.name}${paint ? ` in ${paintName(paint)}` : ""} · ${spec.length.toFixed(2)} × ${metres(spec.width)} · ${kilograms(spec.mass)} · ${kilowatts(spec.power)} kW at wheels · ${model.drive}`;
 }
 
 // How `model` differs from `current` in length, mass and power, such as "0.62 m longer · 470 kg heavier".
@@ -25,11 +29,10 @@ export function specDelta(model, current) {
   if (!model || !current || model.id === current.id) return "";
   const parts = [];
   const length = model.spec.length - current.spec.length;
-  if (Math.abs(length) >= 0.05) parts.push(`${Math.abs(length).toFixed(2)} m ${length > 0 ? "longer" : "shorter"}`);
+  if (Math.abs(length) >= 0.05) parts.push(`${metres(Math.abs(length))} ${length > 0 ? "longer" : "shorter"}`);
   const mass = model.spec.mass - current.spec.mass;
-  if (Math.abs(mass) >= 10)
-    parts.push(`${Math.abs(mass).toLocaleString("en-CA")} kg ${mass > 0 ? "heavier" : "lighter"}`);
-  const power = Math.round((model.spec.power - current.spec.power) / 1000);
+  if (Math.abs(mass) >= 10) parts.push(`${kilograms(Math.abs(mass))} ${mass > 0 ? "heavier" : "lighter"}`);
+  const power = kilowatts(model.spec.power - current.spec.power);
   if (power) parts.push(`${Math.abs(power)} kW ${power > 0 ? "more" : "less"} power`);
   const text = parts.length ? `${parts.join(" · ")} than the ${current.name}` : `Same size as the ${current.name}`;
   return model.drive === current.drive ? text : `${text} · ${model.drive}`;
@@ -45,11 +48,10 @@ export const FEEL = Object.freeze({
   pickup: "Big and heavy, with a wide turning circle. Leave it plenty of room.",
 });
 
-const kilowatts = (model) => Math.round(model.spec.power / 1000);
 const MEASURES = [
-  ["length", "Length", (m) => m.spec.length, (v) => `${v.toFixed(2)} m`],
-  ["power", "Power", kilowatts, (v) => `${v} kW`],
-  ["mass", "Weight", (m) => m.spec.mass, (v) => `${v.toLocaleString("en-CA")} kg`],
+  ["length", "Length", (m) => m.spec.length, metres],
+  ["power", "Power", (m) => kilowatts(m.spec.power), (v) => `${v} kW`],
+  ["mass", "Weight", (m) => m.spec.mass, kilograms],
 ];
 
 // What drives the car, in words, and the front wheels' share of it.

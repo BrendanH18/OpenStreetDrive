@@ -5,11 +5,13 @@
 //   import { cli, finish, tempTree, test } from "./check_support.mjs";
 //   await test("the tool refuses an unknown option", () => { ... });
 //   finish();   // prints the count, and fails a file in which no test ran
+import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 export const SCRIPTS = fileURLToPath(new URL(".", import.meta.url));
 export const REPO = path.resolve(SCRIPTS, "..");
@@ -42,9 +44,9 @@ export function finish(label = "tests") {
 
 const trees = [];
 
-// A temporary directory holding `files` ({ "a/b.txt": "text" }). With git, the files are committed
-// to a new repository there and `untracked` is written afterwards. `modes` sets file modes
-// ({ "run.sh": 0o755 }) before the commit. Removed when the process exits.
+// A temporary directory holding `files` ({ "a/b.txt": "text" }). Use `git: true` to commit the files
+// in a new repository or `git: "stage"` to stage them only. `untracked` is written afterwards.
+// `modes` sets file modes ({ "run.sh": 0o755 }). Removed when the process exits.
 export function tempTree(files = {}, { git = false, untracked = {}, modes = {} } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "k3-tree-"));
   trees.push(root);
@@ -59,20 +61,47 @@ export function tempTree(files = {}, { git = false, untracked = {}, modes = {} }
     const run = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
     run("init", "-q", "-b", "main");
     run("add", "-A");
-    run(
-      "-c",
-      "user.name=check",
-      "-c",
-      "user.email=check@example.invalid",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      "tree",
-    );
+    if (git !== "stage")
+      run(
+        "-c",
+        "user.name=check",
+        "-c",
+        "user.email=check@example.invalid",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "tree",
+      );
   }
   write(untracked);
   return root;
+}
+
+// Write compact JSON in an existing directory. Some checks pass stems and supply ".json" once.
+export function jsonFixtureWriter(directory, suffix = "") {
+  return (name, value) => {
+    const file = path.join(directory, name + suffix);
+    const json = JSON.stringify(value);
+    writeFileSync(file, file.endsWith(".gz") ? gzipSync(json) : json);
+    return file;
+  };
+}
+
+// check_repo locates the checkout from its modules, independently of the caller's directory.
+export function tempRepoRules(files, git = "stage") {
+  const scripts = {};
+  for (const name of [
+    "check_repo",
+    "check_repo_more",
+    "changelog",
+    "cli_tools",
+    "import_graph",
+    "script_index",
+    "workflow_tools",
+  ])
+    scripts[`scripts/${name}.mjs`] = readFileSync(path.join(SCRIPTS, `${name}.mjs`));
+  return tempTree({ ...scripts, ...files }, { git });
 }
 
 process.on("exit", () => {
@@ -81,28 +110,28 @@ process.on("exit", () => {
 
 // Runs `node scripts/<script> ...args` and returns { status, stdout, stderr }. Never throws on a
 // non-zero exit: the caller asserts on the status.
-export function cli(script, args = [], { cwd = REPO, input, env } = {}) {
+export function cli(script, args = [], options = {}) {
   const file = path.isAbsolute(script) ? script : path.join(SCRIPTS, script);
+  const { cwd = REPO, input, baseEnv = process.env, env, timeout, maxBuffer = 64 << 20 } = options;
   const result = spawnSync(process.execPath, ["--experimental-default-type=module", file, ...args], {
     cwd,
     input,
     encoding: "utf8",
-    env: { ...process.env, ...env },
-    maxBuffer: 64 << 20,
+    env: { ...baseEnv, ...env },
+    timeout,
+    maxBuffer,
   });
   if (result.error) throw result.error;
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-// Runs any program the same way (bash, python3).
-export function run(command, args = [], { cwd = REPO, input, env } = {}) {
-  const result = spawnSync(command, args, {
-    cwd,
-    input,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-    maxBuffer: 64 << 20,
-  });
-  if (result.error) throw result.error;
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+// The offline CLI checks use the caller's directory and Node's usual 1 MiB output limit.
+export const testCli = (script, args, options) =>
+  cli(script, args, { cwd: process.cwd(), timeout: 20_000, maxBuffer: 1 << 20, ...options });
+export const node = (script, ...args) => testCli(script, args);
+export const submissionCli = (script, ...args) => testCli(script, args, { timeout: 5000 });
+
+export function fails(result, diagnostic) {
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.match(result.stderr, diagnostic);
 }

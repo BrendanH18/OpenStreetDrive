@@ -78,10 +78,10 @@ export function stepWorld({ world, fleet, autopilot, input = null, profiler = nu
   requireStepParts(world, fleet, autopilot);
   if (profiler !== null && (typeof profiler.now !== "function" || typeof profiler.add !== "function"))
     throw new TypeError("stepWorld profiler must have now() and add() (sim/step-profile.js)");
-  if (profiler) return profiledStep(world, fleet, autopilot, input, profiler, dt, now);
   if (!Number.isFinite(dt) || dt <= 0 || dt > MAX_PHYSICS_STEP_S)
     throw new RangeError("Invalid simulation step duration");
   if (!Number.isFinite(world.t + dt) || !Number.isFinite(now)) throw new RangeError("Invalid simulation clock");
+  if (profiler) return profiledStep(world, fleet, autopilot, input, profiler, dt, now);
   const tick = world.tick,
     t = world.t;
   let stage = "first",
@@ -139,9 +139,6 @@ export function stepWorld({ world, fleet, autopilot, input = null, profiler = nu
 // and no extra branches. Any change to the stages above must be made here too
 // (scripts/test_k2_sim-brain_profile.mjs drives the two side by side and compares them).
 function profiledStep(world, fleet, autopilot, input, profiler, dt, now) {
-  if (!Number.isFinite(dt) || dt <= 0 || dt > MAX_PHYSICS_STEP_S)
-    throw new RangeError("Invalid simulation step duration");
-  if (!Number.isFinite(world.t + dt) || !Number.isFinite(now)) throw new RangeError("Invalid simulation clock");
   const tick = world.tick,
     t = world.t;
   const started = profiler.now();

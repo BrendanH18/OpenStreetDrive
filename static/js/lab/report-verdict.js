@@ -1,12 +1,13 @@
 // What the drive report opens with (ui/drive-report.js): one verdict, one number, what is new since the drive
 // before, and what to do next. The verdict is the challenge's own audit or the examiner's sheet and the number
 // the coaching score or the demerits already in the report: nothing is judged or scored again here.
+import { plural } from "../spelling.js";
+import { readHistoryState } from "../sim/drive-score.js";
 import { bestAttemptChange, clockText, quickestClean } from "./history-tools.js";
+import { cleanArrival } from "./drive-history.js";
 import { routeShare } from "./debrief.js";
 import { examine } from "./examiner.js";
 import { challengeFailures } from "./practice.js";
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // { result, title, line }. `result` is "clean", "failed", "done" for a free drive (which has nothing to pass) or
 // "unavailable".
@@ -19,7 +20,7 @@ export function reportVerdict(challenge, report) {
   if (challenge) {
     const reasons = challengeFailures(challenge, report);
     if (reasons === null) return { result: "unavailable", title: "Completion unavailable" };
-    const clean = !reasons.length && !(report.resets > 0);
+    const clean = cleanArrival(report, !reasons.length);
     return { result: clean ? "clean" : "failed", title: clean ? "Clean arrival" : "Not clean yet" };
   }
   const events = (report.incidents ?? []).filter((i) => i.type !== "parking").length;
@@ -77,14 +78,12 @@ export function driveNews({
 // `practice` what lab/practice.js says of the attempt.
 export function storageProblem(saved, practice, storage) {
   if (saved && practice?.saved !== false) return null;
-  let readable = false;
-  try {
-    (storage ?? globalThis.localStorage).getItem("jev-fsd-drives-v1");
-    readable = true;
-  } catch {
-    // (storage is turned off: a private window, or blocked in the browser's settings)
-  }
-  const why = readable ? "This browser’s storage is full" : "This browser is not letting the game save anything";
+  const { available, blocked } = readHistoryState(storage);
+  const why = blocked
+    ? "This browser is not letting the game save anything"
+    : !saved && !available
+      ? "The saved drive history could not be read"
+      : "This browser’s storage is full";
   const lost = saved
     ? "your progress was"
     : practice?.saved === false

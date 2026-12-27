@@ -1,4 +1,5 @@
-import { releaseSlot, reserveAvailableSlots } from "./parking.js";
+import { CROSSWALK_HALF_M, crosswalkSpans, releaseSlot, reserveAvailableSlots } from "./parking.js";
+import { markedCrossings } from "./crosswalk.js";
 // Parallel parking at the destination. Near the end of a free drive the car looks for an empty, legal
 // space in the parking lane on its right, before the destination, that it can see and that is long
 // enough for it, and parks there the way every province's driver's handbook teaches: signal, pull up
@@ -34,8 +35,9 @@ import { releaseSlot, reserveAvailableSlots } from "./parking.js";
 // standing still. Moving traffic is left to the prediction and the safety brake. After MAX_LEGS it gives
 // up (`stuck`).
 
-import { obbOverlap } from "./collision.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { boxGap, obbOverlap } from "./collision.js";
+import { pointAt, headingAt, projectPoint, nodeInfo } from "../map/mapdata.js";
+import { DAYLIGHT_RANGE_M } from "./visibility.js";
 import { busZones } from "./bus.js";
 import { railIndex } from "./rail.js";
 // (from the hook lists alone: the controller loads this module, and the registry loads the controller)
@@ -55,7 +57,6 @@ const START_BACK_M = 0.5; // and its rear bumper this far behind the car in fron
 const LANE_NUDGE_M = 0.6; // and at most this far right of its lane's centre
 const CROSSWALK_APPROACH_M = 6; // s. 189(1)(f)
 const LINE_APPROACH_M = 6; // s. 189(1)(g)
-const CROSSWALK_HALF_M = 1.5;
 const CROSS_BEYOND_CURB_M = 1.6; // a junction's crosswalk centre past the widest street's asphalt (sim/pedestrians.js)
 const STRAIGHT_RAD = 0.06; // the kerb along the space and where the car starts is this straight
 const LANE_SIDE_M = 0.2; // the parking lane's own cars stand at least this far in from its traffic side
@@ -179,7 +180,9 @@ export function parkRoom(vehicle, world, steer, d) {
   const box = boxAt(to, spec);
   for (const n of world.obstaclesNear(box.center[0], box.center[1], 8)) {
     if (n === vehicle || n === world.ego || Math.abs(n.v || 0) > 0.5 || !n.obb) continue;
-    if (obbOverlap(box, n.obb(), CLEAR_M)) return false;
+    // Inflated corners can overlap while the true gap on the swing still meets the plan's clearance.
+    const other = n.obb();
+    if (obbOverlap(box, other, CLEAR_M) && boxGap(box, other) <= CLEAR_M) return false;
   }
   return true;
 }
@@ -189,44 +192,31 @@ export function parkRoom(vehicle, world, steer, d) {
 
 const legalCache = new WeakMap();
 // The stretches of edge `e`'s right kerb where a car may park, as [from, to] along it (its own `s`), or
-// [] where it may not park at all.
-export function legalStretches(map, e) {
+// [] where it may not park at all. Drives sharing a map can enable different crossings.
+export function legalStretches(map, e, pxo = false) {
   if (!e) return [];
   if (!legalCache.has(map)) {
     const railed = new Set();
     for (const c of railIndex(map).crossings) for (const on of c.edges) railed.add(on.edge);
-    legalCache.set(map, { railed, edges: new Map() });
+    legalCache.set(map, { railed, edges: new Map(), pxoEdges: new Map() });
   }
-  const { railed, edges: cache } = legalCache.get(map);
+  const { railed, edges, pxoEdges } = legalCache.get(map);
+  const withPxos = pxo && map.pxos?.length;
+  const cache = withPxos ? pxoEdges : edges;
   if (cache.has(e.id)) return cache.get(e.id);
   let out = [];
   if (e.parking?.[1] > 0 && !e.ring && !railed.has(e.id)) {
     const L = e.cum[e.cum.length - 1];
     // the junction's crosswalk, from the widest street's asphalt there
     const reach = (node) => {
-      let half = 0;
-      const legs = new Set();
-      for (const id of [...(map.inn.get(node) || []), ...(map.out.get(node) || [])]) {
-        const edge = map.edges.get(id);
-        if (!edge) continue;
-        legs.add(edge.from === node ? edge.to : edge.from);
-        half = Math.max(half, Math.abs(edge.asphalt[0]), Math.abs(edge.asphalt[1]));
-      }
-      return legs.size >= 3 ? half + CROSS_BEYOND_CURB_M + CROSSWALK_HALF_M : 0;
+      const { junction, half } = nodeInfo(map, node);
+      return junction ? half + CROSS_BEYOND_CURB_M + CROSSWALK_HALF_M : 0;
     };
     const lo = reach(e.from);
     const endReach = reach(e.to);
     let hi = L - (endReach ? endReach + CROSSWALK_APPROACH_M : 0);
     if (e.control) hi = Math.min(hi, e.control.s_line - LINE_APPROACH_M);
-    const cut = [];
-    // marked crosswalks between junctions on this street, either way
-    for (const c of map.crosswalks || []) {
-      const base = map.edges.get(c.edge);
-      if (!base || (c.edge !== e.id && !(base.from === e.to && base.to === e.from))) continue;
-      if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
-      const s = projectPoint(e.pts, e.cum, [c.x, c.y]).s;
-      cut.push([s - CROSSWALK_HALF_M - CROSSWALK_APPROACH_M, s + CROSSWALK_HALF_M]);
-    }
+    const cut = crosswalkSpans(map, e, markedCrossings({ map, pxo }), CROSSWALK_APPROACH_M);
     for (const z of busZones(map).get(e.id) || []) cut.push(z);
     out = subtract([[lo, hi]], cut);
   }
@@ -332,7 +322,7 @@ export function spacesAlong(world, route, spec, { fromS = 0 } = {}) {
     // start from alongside it, before the route's end)
     const end = i === route.edges.length - 1 ? projectPoint(e.pts, e.cum, route.endPoint()) : null;
     const last = end && end.distance < 8 ? end.s - spec.rearOverhang + START_BACK_M - 1.6 : Infinity;
-    for (const [a, b] of legalStretches(map, e)) {
+    for (const [a, b] of legalStretches(map, e, world.pxo)) {
       if (b - a < need) continue;
       const spans = taken(world, e, a, b);
       for (const [fa, fb0] of subtract([[a, b]], spans)) {
@@ -447,7 +437,7 @@ function planSpace(world, route, e, a, b, spec, spans, anywhere = false) {
 export function freeStretches(world, e, spec) {
   const need = spec.length + ROOM_M,
     out = [];
-  for (const [a, b] of legalStretches(world.map, e)) {
+  for (const [a, b] of legalStretches(world.map, e, world.pxo)) {
     if (b - a < need) continue;
     const spans = taken(world, e, a, b);
     for (const [fa, fb] of subtract([[a, b]], spans)) if (fb - fa >= need) out.push({ a: fa, b: fb, spans });
@@ -505,13 +495,13 @@ function reserve(world, plan, on) {
 export function blockerBehind(world, plan) {
   const ego = world.ego,
     spec = ego.spec;
-  for (const o of world.visibleObstaclesNear(ego.x, ego.y, BEHIND_M + plan.X + 10)) {
+  for (const o of world.visibleObstaclesNear(ego.x, ego.y, DAYLIGHT_RANGE_M)) {
     if (o === ego || o.parked) continue;
     const l = ego.toLocal(o.x, o.y),
       os = o.spec || spec;
     // its front, behind the car's rear bumper
     const gap = -l.ahead - spec.rearOverhang - (os.length - os.rearOverhang);
-    if (l.ahead > spec.length || Math.abs(l.right) > 4.5 || gap > BEHIND_M + plan.X) continue;
+    if (l.ahead > spec.length || Math.abs(l.right) > 4.5) continue;
     // a car waiting to pull out of the kerb alongside (or ahead of) the car is not behind it: it waits for
     // the car to move on (sim/npc.js pullClear), so holding the reverse for it would have both wait forever
     if (o.pull && gap < 0) continue;
@@ -529,7 +519,7 @@ export function blockerBehind(world, plan) {
 export function blockerOut(world, spot) {
   const ego = world.ego,
     spec = ego.spec;
-  for (const o of world.visibleObstaclesNear(ego.x, ego.y, 70)) {
+  for (const o of world.visibleObstaclesNear(ego.x, ego.y, DAYLIGHT_RANGE_M)) {
     if (o === ego || o.parked) continue;
     const l = ego.toLocal(o.x, o.y),
       os = o.spec || spec;
@@ -549,6 +539,10 @@ export function blockerOut(world, spot) {
       return o.id;
   }
   return null;
+}
+
+function pullOutGeometry({ ox, oy, h, kerbW, laneW, startW, endU }) {
+  return { ox, oy, h, kerbW, laneW, startW, endU };
 }
 
 // Keeps World.park up to date while the autopilot drives: looks for a space near the destination, and
@@ -678,13 +672,7 @@ export class ParkPlanner {
       world.parkedIn = {
         id: p.id,
         edge: p.edge,
-        ox: p.ox,
-        oy: p.oy,
-        h: p.h,
-        kerbW: p.kerbW,
-        laneW: p.laneW,
-        startW: p.startW,
-        endU: p.endU,
+        ...pullOutGeometry(p),
         goalU: p.goalU,
         phi1: p.phi1,
         R: p.R,
@@ -753,13 +741,7 @@ export function planPullOut(spot) {
     kind: "park",
     mode: "out",
     id: `${spot.id}:out`,
-    ox: spot.ox,
-    oy: spot.oy,
-    h: spot.h,
-    kerbW: spot.kerbW,
-    laneW: spot.laneW,
-    startW: spot.startW,
-    endU: spot.endU,
+    ...pullOutGeometry(spot),
     R: spot.R,
     phi1: spot.phi1,
     backU: spot.sFrom,
@@ -880,15 +862,21 @@ function remaining(vehicle, law) {
   return 0;
 }
 
-// One physics step of the manoeuvre. Always returns true (it never hands back to the lane).
+// One physics step of the manoeuvre.
 export function stepParking(vehicle, law, world, dt, speedControl) {
   if (!Number.isFinite(dt) || dt < 0) throw new RangeError("Invalid parking step duration");
   if (dt === 0) return law.mode !== "out" || law.phase !== "done";
   const spec = vehicle.spec,
     v = Math.abs(vehicle.v);
   law.idle = v < 0.05 ? (law.idle || 0) + dt : 0;
-  const hold = (steer) =>
+  const hold = (steer) => {
     vehicle.step(dt, { steer, accel: speedControl(vehicle.v, 0, { gain: 4, maxBrake: 3 }), reverse: vehicle.v < 0 });
+    if (Math.abs(vehicle.v) < 0.03) {
+      // Release the brake at rest so it cannot push the car the other way while the wheels turn.
+      vehicle.v = 0;
+      vehicle.a = 0;
+    }
+  };
   if (law.mode === "out") return stepOut(vehicle, law, world, dt, speedControl, hold);
   if (law.phase === "start") {
     if (v > 0.05) {
@@ -907,8 +895,7 @@ export function stepParking(vehicle, law, world, dt, speedControl) {
   const room = parkRoom(vehicle, world, steer, law.dir * look);
   if (left <= 0 || !room || law.travelled > LEG_MAX_M) {
     hold(steer);
-    if (Math.abs(vehicle.v) < 0.03) {
-      vehicle.v = 0;
+    if (vehicle.v === 0) {
       // the S's first arc runs into the straight or its second arc, and the straight into the arc
       const f = frameOf(vehicle, law),
         toArc2 = law.goalW - f.w - law.R * (1 - Math.cos(Math.abs(f.phi)));
@@ -925,6 +912,10 @@ export function stepParking(vehicle, law, world, dt, speedControl) {
     }
     return true;
   }
+  return stepLeg(vehicle, law, dt, speedControl, steer, left, v);
+}
+
+function stepLeg(vehicle, law, dt, speedControl, steer, left, v) {
   const ready = Math.abs(vehicle.delta - steer) < STEER_READY_RAD || v > 0.1;
   const speed = Math.max(VMIN, Math.min(VMAX, Math.sqrt(2 * LEG_DECEL * Math.max(0, left - 0.03))));
   vehicle.step(dt, {
@@ -968,8 +959,7 @@ function stepOut(vehicle, law, world, dt, speedControl, hold) {
   const room = parkRoom(vehicle, world, steer, dir * (0.2 + (v * v) / (2 * LEG_DECEL)));
   if (left <= 0 || !room || law.travelled > LEG_MAX_M) {
     hold(steer);
-    if (Math.abs(vehicle.v) < 0.03) {
-      vehicle.v = 0;
+    if (vehicle.v === 0) {
       // (something standing in the way out: wait for it to move, and carry on)
       if (!room && left > 0 && law.phase !== "out_back") return true;
       law.travelled = 0;
@@ -980,28 +970,20 @@ function stepOut(vehicle, law, world, dt, speedControl, hold) {
     }
     return true;
   }
-  const ready = Math.abs(vehicle.delta - steer) < STEER_READY_RAD || v > 0.1;
-  const speed = Math.max(VMIN, Math.min(VMAX, Math.sqrt(2 * LEG_DECEL * Math.max(0, left - 0.03))));
-  vehicle.step(dt, {
-    steer,
-    accel: speedControl(vehicle.v, ready ? dir * speed : 0, { gain: 4, maxAccel: 1.2, maxBrake: 3 }),
-    reverse: dir < 0,
-  });
-  law.travelled += Math.abs(vehicle.v) * dt;
-  return true;
+  return stepLeg(vehicle, law, dt, speedControl, steer, left, v);
 }
 
-// How the car stands once parked (or wherever it is in the space): its right tyres' distance from
-// the kerb (negative: on it), how far from parallel it is (degrees), and whether it meets the tolerances.
+// Report the nearer right tyre's gap (negative: on the kerb), but check both tyres against the limits.
 export function parkedPose(vehicle, plan) {
   const spec = vehicle.spec,
     f = frameOf(vehicle, plan);
   const right = tyres(vehicle, spec).filter((_, k) => k % 2 === 1);
-  const kerb = Math.min(...right.map((p) => plan.kerbW - frameOf({ x: p[0], y: p[1], psi: 0 }, plan).w));
+  const gaps = right.map(([x, y]) => plan.kerbW - frameOf({ x, y, psi: 0 }, plan).w);
+  const kerb = Math.min(...gaps);
   return {
     kerb_m: Math.round(kerb * 100) / 100,
     angle_deg: Math.round(((Math.abs(f.phi) * 180) / Math.PI) * 10) / 10,
-    within_kerb: kerb >= -0.01 && kerb <= KERB_MAX_M + 0.005 && Math.abs(f.phi) < (4 * Math.PI) / 180,
+    within_kerb: kerb >= -0.01 && Math.max(...gaps) <= KERB_MAX_M + 0.005 && Math.abs(f.phi) < (4 * Math.PI) / 180,
   };
 }
 

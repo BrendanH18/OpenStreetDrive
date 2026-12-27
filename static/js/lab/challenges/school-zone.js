@@ -5,9 +5,8 @@
 // 30 km/h the car stops short of them, at the street's 50 it cannot.
 import { pointAt, headingAt } from "../../map/mapdata.js";
 import { Vehicle } from "../../sim/vehicle.js";
-import { Pedestrian } from "../../sim/pedestrians.js";
 import { ZONE_LIMIT_MPS } from "../../sim/speed-zones.js";
-import { frontWithin, laneScenario, pick, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import { byLaneEdge, frontWithin, streetScenario, placeWalker, releasePedestrian, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "school-zone",
@@ -31,42 +30,30 @@ const ZONE_START_M = 4,
   CHILD_ZONE_BEFORE_M = 40,
   CHILD_TRIGGER_M = 15,
   CHILD_MPS = 2.4;
-const zoneSiteCache = new WeakMap();
-function zoneSites(map, street) {
-  if (!zoneSiteCache.has(map)) {
-    const sites = [];
-    for (const lane of map.laneList) {
-      const e = lane.edgeRef,
-        hazard = ZONE_START_M + CHILD_AT_M;
-      if (e.ring || lane.idx !== e.lanes - 1 || !(e.parking?.[1] > 0) || e.limit <= ZONE_LIMIT_MPS + 1) continue;
-      if (e.control && e.control.s_line < hazard + 30) continue;
-      const span = (map.zoneSpans.get(e.id) || []).find(
-        (x) =>
-          x.zone.kind === "school" &&
-          x.from <= Math.min(ZONE_START_M, hazard - CHILD_ZONE_BEFORE_M) &&
-          x.to >= hazard + 10,
-      );
-      if (!span) continue;
-      const scale = lane.length / Math.max(1, e.length);
-      sites.push({ lane, startS: ZONE_START_M * scale, hazardS: hazard * scale, zone: span.zone.id });
-    }
-    sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
-    zoneSiteCache.set(map, sites);
+function zoneSites(map) {
+  const sites = [];
+  for (const lane of map.laneList) {
+    const e = lane.edgeRef,
+      hazard = ZONE_START_M + CHILD_AT_M;
+    if (e.ring || lane.idx !== e.lanes - 1 || !(e.parking?.[1] > 0) || e.limit <= ZONE_LIMIT_MPS + 1) continue;
+    if (e.control && e.control.s_line < hazard + 30) continue;
+    const span = (map.zoneSpans.get(e.id) || []).find(
+      (x) =>
+        x.zone.kind === "school" &&
+        x.from <= Math.min(ZONE_START_M, hazard - CHILD_ZONE_BEFORE_M) &&
+        x.to >= hazard + 10,
+    );
+    if (!span) continue;
+    const scale = lane.length / Math.max(1, e.length);
+    sites.push({ lane, startS: ZONE_START_M * scale, fields: { child: { s: hazard * scale, zone: span.zone.id } } });
   }
-  const sites = zoneSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const zone = pick(
-      zoneSites(map, challenge.street),
-      random,
-      "This map has no school zone on a street with a parking lane and a higher limit of its own.",
-    );
-    return { lane: zone.lane, startS: zone.startS, fields: { child: { s: zone.hazardS, zone: zone.zone } } };
-  });
+export const scenario = streetScenario(
+  zoneSites,
+  "This map has no school zone on a street with a parking lane and a higher limit of its own.",
+);
 
 // Two cars parked 11 m apart (centre to centre) in the parking lane, and a child at the curb between
 // them, who will run straight across the street to the far curb without looking (`dart`: unlike the
@@ -93,25 +80,14 @@ function placeChild(world, lane, s, seed) {
   });
   const from = off(p, curb - 0.4),
     to = off(p, e.asphalt[0] - laneOffset + 0.4);
-  const ped = new Pedestrian({
+  const pedestrianId = placeWalker(world, from, to, psi + Math.PI / 2, {
     id: "challenge_child",
-    x: from[0],
-    y: from[1],
-    psi: psi + Math.PI / 2,
-    v: 0,
     speed: CHILD_MPS,
     child: true,
     dart: true,
-    path: [{ p: to, cross: { node: null, from, to, jaywalk: true } }],
-    crossing: null,
-    waiting: 0,
-    phase: 0,
     look: seed,
-    at: null,
   });
-  ped.frozen = 1e6;
-  world.crowd.list.push(ped);
-  return { pedestrianId: ped.id };
+  return { pedestrianId };
 }
 
 export function install(world, _fleet, challenge, scenario, at) {

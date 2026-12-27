@@ -1,23 +1,23 @@
-// Lane closures and the zipper merge (as Manitoba's driver's handbook teaches it): where they can go, the
-// layout, traffic taking turns one from each lane at the merge point and keeping its lane on the way up,
-// the driven car's sensing, its wait, its turn and its letting someone in, what models are told, the
-// audit of merging out of turn, coaching, the HUD, free-drive closures, checkpoints, and the "Take turns"
-// challenge, where the car merges after the third car in the open lane, not straight after the second
-// car in its own.
-// node --experimental-default-type=module scripts/test_lane_closures.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { detourAt } = await import("../static/js/sim/controller.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const {
+import assert, { assertFields } from "./safe_assert.mjs";
+import { junctionPack } from "./junction_fixtures.mjs";
+import { fixtureMap, names, v1Map } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+import { advance, drive, runUntil, step } from "./drive_steps.mjs";
+import { decide } from "./drive_checks.mjs";
+import { challengeDrive } from "./challenge_drives.mjs";
+import { MapData, cumulative, pointAt, headingAt, offsetPoint, projectPoint } from "../static/js/map/mapdata.js";
+import { Route } from "../static/js/map/route.js";
+import { routeFromLanes } from "../static/js/demo/routing.js";
+import { World } from "../static/js/sim/world.js";
+import { IDM, NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { CAR } from "../static/js/sim/vehicle.js";
+import { TrafficVehicle } from "../static/js/sim/traffic-vehicle.js";
+import { reserveSlot } from "../static/js/sim/parking.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { detourAt } from "../static/js/sim/controller.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import closures from "../static/js/sim/features/lane-closure.js";
+import {
   GIVE_UP_S,
   LANE_CLOSURE_COUNT,
   LC_LIMIT_MPS,
@@ -27,132 +27,165 @@ const {
   detourOf,
   laneClosureNotice,
   laneClosureSites,
-} = await import("../static/js/sim/lane-closure.js");
-const { DriveScore } = await import("../static/js/sim/drive-score.js");
-const { DriveMetrics, failures } = await import("../static/js/bench/metrics.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { toJevState, situationClauses, needsMotionQuestion } = await import("../static/js/brain/state.js");
-const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
-const { CHALLENGES } = await import("../static/js/lab/challenges.js");
-const { setupChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
-const { Route } = await import("../static/js/map/route.js");
-const { routeFromLanes } = await import("../static/js/demo/routing.js");
+} from "../static/js/sim/lane-closure.js";
+import { DriveScore } from "../static/js/sim/drive-score.js";
+import { DriveMetrics, failures } from "../static/js/bench/metrics.js";
+import { buildSnapshot } from "../static/js/brain/sensors.js";
+import { toJevState, situationClauses, needsMotionQuestion } from "../static/js/brain/state.js";
+import { SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
+import { Autopilot } from "../static/js/brain/brain.js";
+import { CHALLENGES } from "../static/js/lab/challenges.js";
+import { DriveRecorder } from "../static/js/lab/recorder.js";
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -6;
-  return new MapData(pack);
-};
-const CAL = load("a53c5bcf6438");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
+const utc = -6;
+const CAL = v1Map(names.calgary, utc);
 const FRONT = CAR.length - CAR.rearOverhang;
-// 14 Avenue SW, Calgary: one-way, two lanes, 50 km/h, 222 m to the signal at 4 Street SW (its line 209 m
-// along). Lane 1 (the right, curb lane) is the one closed.
+// 14 Avenue SW, Calgary. The crew closes the right lane 70 m along the block.
 const EDGE = "e592",
   NEXT = "e594",
   M = 70,
   E = CAL.edges.get(EDGE),
   CLOSED = 1,
   OPEN = 0;
-function street({ parked = 0 } = {}) {
-  setWeather("dry");
-  const world = new World(CAL, { seed: 3, parked, pedestrians: 0 });
-  const zone = world.laneClosures.place({ edge: EDGE, m: M });
-  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
-  world.npcs = fleet.vehicles;
-  return { world, fleet, zone };
+// A northbound approach turning onto a one-way block. Eastbound front positions are exact x coordinates.
+function eastBlock(length) {
+  const pack = junctionPack(
+    length,
+    (arm) => (arm === "e" ? { oneway: true, lane_offsets: [-1.6, 1.6], asphalt: [-3.2, 5.3], parking: [0, 2.1] } : {}),
+    { s: -90, e: 0 },
+  );
+  pack.edges = pack.edges.filter((e) => e.id !== "e_in");
+  pack.lanes = pack.lanes.filter((l) => l.edge !== "e_in");
+  return new MapData(pack);
 }
-// A car of the traffic in `lane`, its front at `front` along the street, at `v`.
-function car(ctx, lane, front, id, { v = 0, lcRate = 0, v0 = 11 } = {}) {
-  const L = CAL.lane(EDGE, lane),
-    s = front - FRONT,
-    p = pointAt(L.pts, L.cum, s);
-  const n = new Vehicle(p[0], p[1], headingAt(L.pts, L.cum, s), v);
+function street({ map = CAL, edge = EDGE, m = M } = {}) {
+  const world = new World(map, { seed: 3, parked: 0, pedestrians: 0 });
+  const zone = world.laneClosures.place({ edge, m });
+  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
+  return { world, fleet, zone, autopilot: new Autopilot(world) };
+}
+function car({ fleet, zone }, lane, front, id, { v = 0, lcRate = 0, v0 = 11, turn = false } = {}) {
+  const { map } = fleet,
+    { edge } = zone,
+    road = map.lane(edge, lane),
+    s = front - FRONT;
+  const n = new TrafficVehicle(...pointAt(road.pts, road.cum, s), headingAt(road.pts, road.cum, s), v);
   Object.assign(n, {
     id,
-    color: 0x8d9299,
     v0,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate },
+    driver: { ...IDM, react: 0.5, lcRate },
     stopMem: new StopMemory(),
-    path: new NpcPath(CAL, ctx.fleet.random),
+    path: new NpcPath(map, fleet.random),
     frozen: 0,
     waiting: 0,
   });
-  n.path.start(EDGE, lane, s, [[NEXT, lane]]);
-  ctx.fleet.vehicles.push(n);
+  if (turn) n.path.start("s_in", 0, 0, [[edge, lane]]);
+  else n.path.start(edge, lane, s, edge === EDGE ? [[NEXT, lane]] : []);
+  fleet.vehicles.push(n);
   return n;
 }
-// The driven car with its front at `front` in `lane`, at `v`, on a route along the street and on.
-function drive(world, lane, front, v = 0) {
-  const L = CAL.lane(EDGE, lane);
-  world.placeOnLane(L, front - FRONT);
-  world.ego.v = v;
-  world.resetContactHistory();
-  world.route = new Route(routeFromLanes(CAL, [L, CAL.lane(NEXT, lane)], front - FRONT, 60), CAL, world.ego.spec);
+function queueOpen(ctx, count, back = 1) {
+  for (let i = 0; i < count; i++) car(ctx, OPEN, M - back - i * 7.5, `o${i + 1}`);
 }
-const along = (v) => projectPoint(E.pts, E.cum, [v.x, v.y], null);
-const frontOf = (v) => along(v).s + ((v.spec || CAR).length - (v.spec || CAR).rearOverhang);
-// Run until `until(world)` or `limit` s, with the car on Rules (or not driven, `idle`): returns the
-// order through the merge point and the car's events.
-async function run(ctx, { limit = 60, idle = false, until = () => false } = {}) {
-  const autopilot = idle ? { enabled: false, step() {} } : new Autopilot(ctx.world, {});
-  if (!idle) {
-    autopilot.setBrain("rules");
-    autopilot.setEnabled(true);
+function placeEgo(world, lane, front, v = 0, routeLane = lane) {
+  world.placeOnLane(CAL.lane(EDGE, lane), front - FRONT);
+  world.ego.v = v;
+  const lanes = [CAL.lane(EDGE, routeLane), CAL.lane(NEXT, routeLane)];
+  world.route = new Route(routeFromLanes(CAL, lanes, front - FRONT, 60), CAL, world.ego.spec);
+}
+const along = (v, offset = 0) =>
+  projectPoint(E.pts, E.cum, [v.x + offset * Math.cos(v.psi), v.y + offset * Math.sin(v.psi)]);
+const frontOf = (v) => projectPoint(E.pts, E.cum, v.front).s;
+
+const mergeFaults = new Set(["collision", "merged_out_of_turn", "merged_early", "took_merge_turn"]);
+function checkClear(world, cars = [world.ego, ...world.npcs]) {
+  for (const { type } of world.events) assert.ok(!mergeFaults.has(type), `${type} at ${world.t} s`);
+  const boxes = cars.map((v) => v.obb());
+  for (const [i, box] of boxes.entries()) {
+    const id = cars[i].id ?? "ego";
+    for (const z of world.laneClosures.zones) assert.ok(!obbOverlap(box, z.closure.obb(), 0), `${id} hit ${z.id}`);
+    for (let j = 0; j < i; j++) assert.ok(!obbOverlap(box, boxes[j], 0), `${id} hit ${cars[j].id ?? "ego"}`);
   }
-  const c = { ...ctx, autopilot },
-    events = [];
-  let overlap = false;
-  while (ctx.world.t < limit && !until(ctx.world)) {
-    step(c);
-    if (autopilot.firing) await autopilot.firing;
-    events.push(...ctx.world.events);
-    // (nobody in the closed stretch)
-    for (const n of [ctx.world.ego, ...ctx.fleet.vehicles])
-      if (obbOverlap(n.obb(), ctx.zone.closure.obb(), 0)) overlap = true;
-  }
-  return { order: [...ctx.zone.passed], events, overlap, autopilot };
 }
 
-await test("sites: straight blocks with two lanes going the same way, no transit, crosswalk or level crossing, clear of their junctions; 14 Avenue SW among them", () => {
+async function driveRules(ctx, target, seconds) {
+  const { world, autopilot } = ctx;
+  assert.ok(autopilot.setBrain("rules"));
+  autopilot.setEnabled(true);
+  const reached = await drive(
+    ctx,
+    seconds,
+    () => checkClear(world),
+    () => frontOf(world.ego) > target,
+  );
+  assert.ok(reached, `Rules did not pass ${target} m within ${seconds} s`);
+}
+
+await test("eligible two-lane blocks clear junctions, transit and crosswalks", () => {
   const sites = laneClosureSites(CAL);
   assert.ok(
     sites.some((s) => s.edge === EDGE),
     "14 Avenue SW",
   );
-  const routed = new Set();
-  for (const r of CAL.transit?.routes || [])
-    for (const run of r.runs || []) for (const id of run.edges || []) routed.add(id);
+  const routed = new Set(CAL.transit.routes.flatMap((r) => r.runs.flatMap((run) => run.edges)));
   for (const s of sites) {
     const e = CAL.edges.get(s.edge);
     assert.equal(e.lanes, 2);
-    assert.ok(!routed.has(s.edge) && !(CAL.crosswalks || []).some((c) => c.edge === s.edge));
+    assert.ok(!routed.has(s.edge) && !CAL.crosswalks.some((c) => c.edge === s.edge));
     assert.ok(s.lo >= 40 && s.hi + SPAN_M <= Math.min(e.length, e.control?.s_line ?? e.length) - 20 + 1e-6);
   }
   let total = 0;
-  for (const key of ["623b012bc8b5", "4a96d42cb3f2", "19bb885c9cae", "d25b07def0d2", "ca5573a8d934"])
-    total += laneClosureSites(load(key)).length;
+  for (const key of [names.kitsilano, names.toronto, names.winnipeg, names.ottawa, names.saskatoon])
+    total += laneClosureSites(v1Map(key, utc)).length;
   assert.ok(total >= 10, `${total} more on five other maps`);
 });
 
-await test("layout: the merge point, the taper, the closed stretch over the curb lane only, the way back; the detour moves the closed lane's traffic left into the open lane", () => {
+await test("closure sites exclude bends, rings, both sides of a crossing and only the direction used by transit", () => {
+  const block = () =>
+    new MapData(
+      junctionPack(
+        200,
+        (_arm, id) => (id === "e_out" ? { lane_offsets: [1.6, 4.8], asphalt: [-3.2, 6.4] } : { asphalt: [-6.4, 3.2] }),
+        { e: 0 },
+      ),
+    );
+  assert.equal(laneClosureSites(block())[0]?.edge, "e_out");
+  const ring = block();
+  ring.edges.get("e_out").ring = true;
+  assert.equal(laneClosureSites(ring).length, 0);
+  const bend = block(),
+    e = bend.edges.get("e_out");
+  e.pts = [e.pts[0], [100, 10], e.pts[1]];
+  e.cum = cumulative(e.pts);
+  e.length = e.cum.at(-1);
+  assert.equal(laneClosureSites(bend).length, 0);
+  const marked = block();
+  marked.crosswalks.push({ edge: "e_in", s: 100 });
+  assert.equal(laneClosureSites(marked).length, 0);
+  for (const first of [false, true]) {
+    const map = block();
+    map.pxos.push({ edge: "e_in", s: 100, pxo: true });
+    assert.equal(laneClosureSites(map, first).length, first ? 0 : 1);
+    assert.equal(laneClosureSites(map, !first).length, first ? 1 : 0);
+  }
+  for (const edge of ["e_out", "e_in"]) {
+    const map = block();
+    map.transit = { routes: [{ runs: [{ edges: [edge] }] }] };
+    assert.equal(laneClosureSites(map).length, edge === "e_out" ? 0 : 1);
+  }
+  const crossing = block(),
+    road = crossing.edges.get("e_out");
+  const edges = ["e_in", "e_out"].map((edge) => ({ edge, angle_deg: 90 }));
+  crossing.rail = {
+    tracks: [{ id: "track", pts: [offsetPoint(road, 100, -20), offsetPoint(road, 100, 20)] }],
+    crossings: [{ track: "track", s: 20, x: 100, y: 0, edges }],
+  };
+  assert.equal(laneClosureSites(crossing).length, 0);
+});
+
+await test("the detour takes the curb lane left around the 24 m closure", () => {
   const { world, zone } = street();
-  assert.equal(zone.closed, CLOSED);
-  assert.equal(zone.open, OPEN);
+  assertFields(zone, { closed: CLOSED, open: OPEN });
   assert.equal(zone.r, M + TAPER_M + 2);
   assert.equal(zone.to, M + SPAN_M);
   assert.ok(Math.abs(zone.shift - (E.lane_offsets[OPEN] - E.lane_offsets[CLOSED])) < 1e-9 && zone.shift < -3);
@@ -170,486 +203,475 @@ await test("layout: the merge point, the taper, the closed stretch over the curb
   assert.equal(detourAt(d, zone.to), 0);
 });
 
-await test("taking turns: with both lanes queued, traffic goes one from each lane, the closed lane's cars wait at the merge point, nobody runs into the closed stretch", async () => {
-  const ctx = street();
-  car(ctx, CLOSED, M - 0.5, "c1");
-  car(ctx, CLOSED, M - 8.5, "c2");
-  car(ctx, CLOSED, M - 16.5, "c3");
-  for (let i = 0; i < 5; i++) car(ctx, OPEN, M - 1 - i * 7.5, `o${i + 1}`);
-  drive(ctx.world, OPEN, 5);
-  const { order, overlap } = await run(ctx, { limit: 50, idle: true });
-  assert.deepEqual(order.slice(0, 6), ["o1", "c1", "o2", "c2", "o3", "c3"], order.join(" "));
-  assert.equal(overlap, false);
-  // (and everyone ends up through the closed stretch and past it)
-  for (const n of ctx.fleet.vehicles)
-    assert.ok(
-      frontOf(n) > ctx.zone.to || !CAL.edges.has(n.path.currentEdge().id) || n.path.currentEdge().id !== EDGE,
-      `${n.id} through`,
-    );
+await test("the audit counts first contact with the near end of the closed lane only once", () => {
+  const { world, zone } = street(),
+    lane = CAL.lane(EDGE, CLOSED);
+  world.placeOnLane(lane, zone.r - 4);
+  world.audit(1 / 60, world.roadInfo());
+  assert.equal(world.violations.collisions, 0);
+  world.placeOnLane(lane, zone.r - 3);
+  assert.ok(
+    !world.parked.near(world.ego.x, world.ego.y, 12).includes(zone.closure),
+    "the centre is still out of range",
+  );
+  world.audit(1 / 60, world.roadInfo());
+  assert.equal(world.violations.collisions, 1);
+  assert.equal(world.events.find((e) => e.type === "collision")?.with, zone.closure.id);
+  world.audit(1 / 60, world.roadInfo());
+  assert.equal(world.violations.collisions, 1);
+  assert.ok(!world.events.some((e) => e.type === "collision"));
 });
 
-await test("light traffic: a car alone in the closed lane is let in at once and merges without stopping; one in the open lane goes on by", async () => {
+await test("in light traffic both drivers pass the merge without stopping", () => {
   const ctx = street();
-  const c = car(ctx, CLOSED, M - 40, "c1", { v: 8 }),
-    o = car(ctx, OPEN, M - 58, "o1", { v: 8 });
-  drive(ctx.world, OPEN, 5);
-  let slowest = Infinity,
-    slowestOpen = Infinity;
-  const { order } = await run(ctx, {
-    limit: 25,
-    idle: true,
-    until: () => {
-      if (frontOf(c) < M + 5) slowest = Math.min(slowest, c.v);
-      if (frontOf(o) < M + 5) slowestOpen = Math.min(slowestOpen, o.v);
-      return frontOf(o) > M + 10;
+  const closed = car(ctx, CLOSED, M - 40, "c1", { v: 8 }),
+    open = car(ctx, OPEN, M - 58, "o1", { v: 8 });
+  placeEgo(ctx.world, OPEN, 5);
+  const passed = runUntil(
+    ctx,
+    () => {
+      if (frontOf(closed) < M + 5) assert.ok(closed.v > 3, `closed lane: ${closed.v} m/s`);
+      if (frontOf(open) < M + 5) assert.ok(open.v > 2, `open lane: ${open.v} m/s`);
+      return frontOf(open) > M + 10;
     },
-  });
-  assert.ok(slowest > 3, `slowest ${slowest.toFixed(2)} m/s`);
-  assert.deepEqual(order.slice(0, 2), ["c1", "o1"]);
-  assert.ok(slowestOpen > 2, `the open lane's slowest ${slowestOpen.toFixed(2)} m/s`);
+    25,
+  );
+  assert.ok(passed, "open driver cleared the merge");
+  assert.deepEqual(ctx.zone.passed.slice(0, 2), ["c1", "o1"]);
 });
 
-await test("the zipper: on the way up to the merge nobody changes lanes into or out of the closed lane, even behind a slow car; past the closure, they may", async () => {
-  const ctx = street();
-  car(ctx, OPEN, M - 10, "slow", { v: 2, v0: 2 });
-  const keen = car(ctx, OPEN, M - 40, "keen", { v: 8, lcRate: 1000 });
-  const curb = car(ctx, CLOSED, M - 70, "curb", { v: 8, lcRate: 1000 });
-  car(ctx, CLOSED, M - 50, "slow2", { v: 2, v0: 2 });
-  drive(ctx.world, OPEN, 5);
-  let changed = false;
-  await run(ctx, {
-    limit: 20,
-    idle: true,
-    until: () => {
-      for (const n of [keen, curb]) if (n.lc && frontOf(n) < ctx.zone.to) changed = true;
-      return false;
-    },
-  });
-  assert.equal(changed, false);
+await test("a driver behind a slow car can pass in either lane only outside the zipper", () => {
+  for (const lane of [OPEN, CLOSED]) {
+    for (const [front, active, canPass] of [
+      [M - 40, false, true],
+      [M - 40, true, false],
+      [M + SPAN_M - 1, true, false],
+      [M + SPAN_M + 1, true, false],
+      [M + SPAN_M + 7, true, true],
+    ]) {
+      const ctx = street();
+      if (!active) ctx.world.laneClosures.retire(ctx.zone);
+      placeEgo(ctx.world, lane, 5);
+      car(ctx, lane, front + 20, "slow", { v: 2, v0: 2 });
+      const keen = car(ctx, lane, front, "keen", { v: 8, lcRate: 1000 });
+      step(ctx);
+      assert.equal(keen.lead?.id, "slow");
+      step(ctx);
+      assert.equal(keen.lc?.to, canPass ? 1 - lane : undefined, `lane ${lane}, front ${front}, closure ${active}`);
+    }
+  }
 });
 
-await test("a 2-minute soak with traffic and cyclists round three closures: nobody in a closed stretch, nobody runs into anyone near them, nobody left stuck at a merge point", async () => {
-  setWeather("dry");
+// The fleet may reset its waiting timer while a merge still holds the car. Track actual half-metre gains.
+function watchMerges(zones) {
+  let previous = new Map();
+  return (cars, tick) => {
+    const current = new Map();
+    for (const z of zones) {
+      const e = CAL.edges.get(z.edge);
+      for (const v of cars) {
+        const p = projectPoint(e.pts, e.cum, [v.x, v.y]);
+        if (Math.abs(p.lateral) >= 6 || p.s <= z.m - 30 || p.s >= z.m + 2) continue;
+        const mark = previous.get(v);
+        if (!mark || mark.edge !== z.edge || p.s >= mark.s + 0.5) current.set(v, { edge: z.edge, s: p.s, tick });
+        else {
+          if (tick - mark.tick > 30 * 60) return v.id;
+          current.set(v, mark);
+        }
+      }
+    }
+    previous = current;
+    return null;
+  };
+}
+
+await test("traffic and cyclists pass three closures for two minutes without collisions or stalls", () => {
   const world = new World(CAL, { seed: 4, pedestrians: 0 });
-  const zones = ["e592", "e594", "e328"].map((edge) => world.laneClosures.place({ edge, m: 45 }));
+  const zones = [EDGE, NEXT, "e328"].map((edge) => world.laneClosures.place({ edge, m: 45 }));
+  const stalled = watchMerges(zones);
   world.placeOnLane(CAL.lane("e248", 0), 5);
   const fleet = new NpcFleet(world, { count: 80, bikes: 20, seed: 4 }),
-    ctx = { world, fleet, autopilot: { enabled: false, step() {} } };
-  let into = 0,
-    hits = 0;
+    ctx = { world, fleet, autopilot: { enabled: false } };
   for (let i = 0; i < 60 * 120; i++) {
     step(ctx);
     if (i % 15) continue;
     const near = fleet.vehicles.filter((v) => zones.some((z) => Math.hypot(v.x - z.x, v.y - z.y) < 90));
-    for (const v of near) for (const z of zones) if (obbOverlap(v.obb(), z.closure.obb(), 0)) into++;
-    for (let a = 0; a < near.length; a++)
-      for (let b = a + 1; b < near.length; b++)
-        if (Math.hypot(near[a].x - near[b].x, near[a].y - near[b].y) < 6 && obbOverlap(near[a].obb(), near[b].obb(), 0))
-          hits++;
+    assert.equal(stalled(near, world.tick), null, "stalled at a merge for over 30 seconds");
+    checkClear(world, near);
   }
-  assert.equal(into, 0);
-  assert.equal(hits, 0);
   assert.ok(zones.reduce((n, z) => n + z.passed.length, 0) >= 5, "traffic goes through");
-  for (const z of zones) {
-    const e = CAL.edges.get(z.edge);
-    const stuck = fleet.vehicles.filter((v) => {
-      const p = projectPoint(e.pts, e.cum, [v.x, v.y], null);
-      return p && Math.abs(p.lateral) < 6 && p.s > z.m - 30 && p.s < z.m + 2 && v.waiting > 30;
-    });
-    assert.equal(stuck.length, 0, `${z.edge}: ${stuck.map((v) => v.id).join(" ")}`);
-  }
 });
 
-await test("sensing and candidates, closed lane: wait at the merge point on the open lane's turn (`wait_to_merge`), going through it rejected, no early lane change; once let in, the candidates take it across", async () => {
+await test("the closed driver must wait for o1, then has an eligible path across the merge", async () => {
   const ctx = street(),
     { world, zone } = ctx;
-  for (let i = 0; i < 4; i++) car(ctx, OPEN, M - 1 - i * 7.5, `o${i + 1}`);
-  // (the car's own lane had the last turn)
+  queueOpen(ctx, 4);
   zone.last = "closed";
-  drive(world, CLOSED, M - 0.8);
-  await run(ctx, { limit: 0.2, idle: true });
-  let snap = buildSnapshot(world);
+  placeEgo(world, CLOSED, M - 0.8);
+  await advance(ctx, 12);
+  const { snap, candidates, rejected } = decide(world);
   const lz = snap.lane_closure;
-  assert.ok(lz, "reported");
-  assert.equal(lz.side, "closed");
-  assert.equal(lz.closed_lane, "right");
+  assertFields(lz, { side: "closed", closed_lane: "right" });
   assert.ok(lz.at_merge && lz.turn === "open" && lz.wait && !lz.let_in, JSON.stringify({ ...lz, detour: null }));
   assert.equal(lz.wait_for, "o1");
   assert.ok(Math.abs(lz.bumper_to_merge_m - 0.8) < 0.6, `${lz.bumper_to_merge_m}`);
   assert.ok(lz.detour && lz.detour.shift < -3);
   assert.ok(snap.limit <= LC_LIMIT_MPS + 0.01);
-  let cands = sampleCandidates(snap, world),
-    { rejected } = simulateAll(cands, snap, world);
-  assert.ok(
-    cands.some((c) => c.id === "wait_to_merge" && c.eligible),
-    "wait_to_merge on offer",
-  );
+  assert.ok(candidates.some((c) => c.id === "wait_to_merge" && c.eligible));
   assert.ok(rejected.merges_out_of_turn > 0, JSON.stringify(rejected));
-  for (const c of cands.filter((c) => c.law.kind === "lane" && !c.change))
-    assert.ok(c.law.detour, `${c.id} carries the way across`);
-  for (const c of cands.filter((c) => c.change?.dir === "left")) assert.equal(c.reject, "merges_early");
-  // its turn, once o1 has gone and o2 holds back: let in
-  const { order } = await run(ctx, { limit: 15, idle: true, until: () => zone.grant === "ego" });
-  assert.equal(zone.grant, "ego");
-  assert.deepEqual(order, ["o1"]);
-  snap = buildSnapshot(world);
-  assert.ok(snap.lane_closure.let_in && !snap.lane_closure.wait);
-  cands = sampleCandidates(snap, world);
-  simulateAll(cands, snap, world);
-  assert.ok(!cands.some((c) => c.reject === "merges_out_of_turn"));
-  // past the merge point, across in the taper, no lane change either way: the way across and back is the candidates' own
-  {
-    const ctx2 = street();
-    // (its route in the open lane, so that going back to it is on offer)
-    drive(ctx2.world, CLOSED, M + 6, 6);
-    ctx2.world.route = new Route(
-      routeFromLanes(CAL, [CAL.lane(EDGE, OPEN), CAL.lane(NEXT, OPEN)], M + 6 - FRONT, 60),
-      CAL,
-      ctx2.world.ego.spec,
-    );
-    await run(ctx2, { limit: 0.1, idle: true });
-    const snap2 = buildSnapshot(ctx2.world);
-    assert.ok(snap2.lane_closure.merged && snap2.lane_closure.side === "closed");
-    const c2 = sampleCandidates(snap2, ctx2.world);
-    simulateAll(c2, snap2, ctx2.world);
-    assert.ok(
-      c2.some((c) => c.change),
-      "a lane change on offer",
-    );
-    for (const c of c2.filter((c) => c.change)) assert.equal(c.reject, "into_closed_lane", c.id);
-    // (and models are told it is past the merge point, not to let anyone in)
-    assert.match(situationClauses(snap2).join(" "), /past the merge point: carry on through the closure/);
-  }
-  assert.ok(!cands.some((c) => c.id === "wait_to_merge"));
+  for (const c of candidates.filter((c) => c.law.kind === "lane" && !c.change))
+    assert.equal(c.law.detour?.shift, zone.shift, `${c.id} carries the way across`);
+
+  assert.ok(runUntil(ctx, () => zone.grant === "ego", 15 - world.t));
+  assert.deepEqual(zone.passed, ["o1"]);
+  const granted = decide(world),
+    merge = granted.snap.lane_closure;
+  assert.ok(merge.let_in && !merge.wait);
+  assert.ok(!granted.candidates.some((c) => c.reject === "merges_out_of_turn" || c.id === "wait_to_merge"));
+  assert.ok(
+    granted.eligible.some(
+      (c) =>
+        c.law.kind === "lane" && c.law.detour?.shift === zone.shift && c.sim.progress_m > merge.bumper_to_merge_m + 1,
+    ),
+    "a granted driver can follow the detour through the merge",
+  );
 });
 
-await test("sensing and candidates, open lane: first in the lane, let the car at the merge in (`let_merge_in`), going past where it waits rejected, no moving into the closed lane; further back in the queue, nothing asked", async () => {
+await test("the first open driver must let c1 in and keeps that duty after speeding up", async () => {
   const ctx = street(),
     { world, zone } = ctx;
   car(ctx, CLOSED, M - 0.5, "c1");
   zone.last = "open";
-  drive(world, OPEN, M - LET_IN_M - 6, 1);
-  await run(ctx, { limit: 0.1, idle: true });
+  placeEgo(world, OPEN, M - LET_IN_M - 6, 1);
+  await advance(ctx, 6);
   assert.equal(zone.turn, "closed");
-  const snap = buildSnapshot(world),
-    lz = snap.lane_closure;
-  assert.equal(lz.side, "open");
-  assert.equal(lz.let_in_for, "c1");
-  assert.equal(lz.detour, null);
+  const { snap, candidates, rejected } = decide(world);
+  const lz = snap.lane_closure;
+  assertFields(lz, { side: "open", let_in_for: "c1", detour: null });
   assert.ok(Math.abs(lz.stop_s_route - lz.merge_s_route + LET_IN_M) < 0.6);
-  const cands = sampleCandidates(snap, world),
-    { rejected } = simulateAll(cands, snap, world);
-  assert.ok(cands.some((c) => c.id === "let_merge_in" && c.eligible));
+  assert.ok(candidates.some((c) => c.id === "let_merge_in" && c.eligible));
   assert.ok(rejected.takes_merge_turn > 0, JSON.stringify(rejected));
-  for (const c of cands.filter((c) => c.change?.dir === "right")) assert.equal(c.reject, "into_closed_lane");
-  // (behind another in the open lane, it is in the queue)
-  const ctx2 = street();
-  car(ctx2, CLOSED, M - 0.5, "c1");
-  car(ctx2, OPEN, M - 8, "o1");
-  ctx2.zone.last = "open";
-  drive(ctx2.world, OPEN, M - 25);
-  await run(ctx2, { limit: 0.1, idle: true });
-  assert.equal(buildSnapshot(ctx2.world).lane_closure.let_in_for, null);
+  assert.match(laneClosureNotice(world).text, /LET ONE CAR IN/);
+  world.ego.v = 10;
+  assert.equal(laneClosureNotice(world).stop, true, "a faster approach cannot cancel an existing wait");
 });
 
-await test("closed loop, Rules: in the closed lane it waits at the merge point for the open lane's car, then merges in its turn; in the open lane it lets the merging car in first", async () => {
-  {
-    const ctx = street();
-    car(ctx, CLOSED, M - 0.5, "c1");
-    for (let i = 0; i < 4; i++) car(ctx, OPEN, M - 1 - i * 7.5, `o${i + 1}`);
-    drive(ctx.world, CLOSED, M - 14);
-    const { order, events, overlap } = await run(ctx, { limit: 50, until: (w) => frontOf(w.ego) > ctx.zone.to + 5 });
-    assert.deepEqual(order.slice(0, 4), ["o1", "c1", "o2", "ego"], order.join(" "));
-    assert.equal(overlap, false);
-    assert.ok(
-      !events.some((e) => ["collision", "merged_out_of_turn", "merged_early"].includes(e.type)),
-      JSON.stringify(events),
-    );
-    assert.equal(ctx.world.violations.merge_cut_ins || 0, 0);
-  }
-  // (switched off and on again beside the work, across in the open lane, it stays there: the way across
-  // is not taken twice)
-  {
-    const ctx = street();
-    drive(ctx.world, CLOSED, M - 10, 4);
-    const { autopilot } = await run(ctx, { limit: 30, until: (w) => frontOf(w.ego) > ctx.zone.r + 4 });
-    autopilot.setEnabled(false);
-    autopilot.setEnabled(true);
-    const c = { ...ctx, autopilot };
-    let worst = 0;
-    while (frontOf(ctx.world.ego) < ctx.zone.f) {
-      step(c);
-      if (autopilot.firing) await autopilot.firing;
-      worst = Math.max(worst, Math.abs(along(ctx.world.ego).lateral - E.lane_offsets[OPEN]));
-    }
-    assert.ok(worst < 0.8, `${worst.toFixed(2)} m off the open lane`);
-  }
-  {
-    const ctx = street();
-    const c = car(ctx, CLOSED, M - 20, "c1", { v: 4 });
-    drive(ctx.world, OPEN, M - 30, 4);
-    const { order, events } = await run(ctx, { limit: 40, until: (w) => frontOf(w.ego) > ctx.zone.to });
-    assert.deepEqual(order.slice(0, 2), ["c1", "ego"], order.join(" "));
-    assert.ok(!events.some((e) => ["collision", "took_merge_turn"].includes(e.type)), JSON.stringify(events));
-    assert.ok(frontOf(c) > ctx.zone.to - 30);
-  }
+await test("re-enabling Rules beside the work keeps the car in the open lane", async () => {
+  const ctx = street(),
+    { world, zone, autopilot } = ctx;
+  placeEgo(world, CLOSED, M - 10, 4);
+  await driveRules(ctx, zone.r + 4, 30);
+  assert.ok(frontOf(world.ego) < zone.f);
+  autopilot.setEnabled(false);
+  autopilot.setEnabled(true);
+  const cleared = await drive(
+    ctx,
+    10,
+    () => {
+      checkClear(world);
+      const offset = Math.abs(along(world.ego).lateral - E.lane_offsets[OPEN]);
+      assert.ok(offset < 0.8, `${offset} m off the open lane`);
+    },
+    () => frontOf(world.ego) >= zone.f,
+  );
+  assert.ok(cleared, "drives past the work after re-enabling");
 });
 
-await test("what models are told: `lane_closure` in the state, a situation line, the stop criterion while waiting, and the prompt line", async () => {
+await test("model instructions distinguish the approach from waiting for o1", async () => {
   const ctx = street(),
     { world, zone } = ctx;
   car(ctx, OPEN, M - 1, "o1");
   zone.last = "closed";
-  drive(world, CLOSED, M - 1.2);
-  await run(ctx, { limit: 0.1, idle: true });
-  const snap = buildSnapshot(world),
-    cands = sampleCandidates(snap, world),
-    { eligible } = simulateAll(cands, snap, world);
-  const state = toJevState(snap, eligible, {});
+  placeEgo(world, CLOSED, M - 1.2);
+  await advance(ctx, 6);
+  const { snap, eligible } = decide(world);
+  const state = toJevState(snap, eligible);
   assert.equal(state.lane_closure.lane.startsWith("closed"), true);
-  assert.equal(state.lane_closure.stop, true);
-  assert.equal(state.lane_closure.goes_first, "o1");
-  assert.equal(state.lane_closure.your_turn, false);
+  assertFields(state.lane_closure, { stop: true, goes_first: "o1", your_turn: false });
   const text = situationClauses(snap).join(" ");
   assert.match(text, /zipper merge/);
   assert.match(text, /not the car's turn yet: `o1`/);
   assert.equal(needsMotionQuestion(snap), true);
   assert.match(SYSTEM_PROMPT, /wait_to_merge/);
   assert.match(SYSTEM_PROMPT, /let_merge_in/);
-  // (further back, coming up the closed lane, it is told to keep to it, not that it is too close to stop)
-  drive(world, CLOSED, M - 60, 8);
-  await run(ctx, { limit: world.t + 0.1, idle: true });
+  placeEgo(world, CLOSED, M - 60, 8);
+  await advance(ctx, 6);
   const far = situationClauses(buildSnapshot(world)).join(" ");
   assert.match(far, /Keep to the car's lane up to the merge point/);
   assert.doesNotMatch(far, /too close to stop/);
 });
 
-await test("the audit: going through the merge point out of turn, forcing in, fails the drive; merging early and not letting someone in are coached", async () => {
-  // forcing in: stopped at the merge point on the open lane's turn, then driven through by hand
-  {
-    const ctx = street(),
-      { world, zone } = ctx;
-    for (let i = 0; i < 3; i++) car(ctx, OPEN, M - 3 - i * 7.5, `o${i + 1}`);
-    zone.last = "closed";
-    drive(world, CLOSED, M - 1);
-    const score = new DriveScore(world, { title: "t", map: "calgary", driver: "manual", route: world.route }),
-      metrics = new DriveMetrics(world.route.length);
-    const c = { ...ctx, autopilot: { enabled: false, step() {} }, input: { throttle: true } };
-    let ev = null;
-    while (world.t < 6 && !ev) {
-      const road = step(c);
-      score.record(world, road, 1 / 60);
-      metrics.record(world, null, road, 1 / 60);
-      ev = world.events.find((e) => e.type === "merged_out_of_turn") || null;
-    }
-    assert.ok(ev, "merged out of turn");
-    assert.equal(world.violations.merge_cut_ins, 1);
-    assert.ok(ev.cut?.startsWith("o"), JSON.stringify(ev));
-    const m = metrics.summary(world, { totals: { decisions: 0, fallbacks: 0 }, brainName: "manual" }, false);
-    assert.equal(m.merge_cut_ins, 1);
-    assert.ok(failures(m).includes("merged out of turn"));
-    const report = score.snapshot();
-    assert.equal(report.merge_cut_ins, 1);
-    assert.ok(report.tips.some((t) => /zipper merge/.test(t)));
-  }
-  // let in, the same push through is fine
-  {
-    const ctx = street(),
-      { world, zone } = ctx;
-    car(ctx, OPEN, M - 30, "o1");
-    zone.last = "open";
-    drive(world, CLOSED, M - 1);
-    const c = { ...ctx, autopilot: { enabled: false, step() {} }, input: { throttle: true } };
-    let through = false;
-    while (world.t < 6) {
-      step(c);
-      through ||= zone.passed.includes("ego");
-    }
-    assert.ok(through);
-    assert.equal(world.violations.merge_cut_ins || 0, 0);
-  }
-  // merging early: across into the open lane 40 m short of the merge point
-  {
-    const ctx = street(),
-      { world } = ctx;
-    drive(world, CLOSED, M - 50);
-    const c = { ...ctx, autopilot: { enabled: false, step() {} } };
-    step(c);
-    const L = CAL.lane(EDGE, OPEN),
-      p = pointAt(L.pts, L.cum, M - 50 - FRONT + 0.2);
-    world.ego.x = p[0];
-    world.ego.y = p[1];
-    step(c);
-    assert.ok(world.events.some((e) => e.type === "merged_early"));
-  }
-  // not letting the car at the merge in: first in the open lane, driven past where it would wait
-  {
-    const ctx = street(),
-      { world, zone } = ctx;
-    car(ctx, CLOSED, M - 0.5, "c1");
-    zone.last = "open";
-    drive(world, OPEN, M - LET_IN_M - 15, 6);
-    const score = new DriveScore(world, { title: "t", map: "calgary", driver: "manual", route: world.route });
-    const c = { ...ctx, autopilot: { enabled: false, step() {} }, input: { throttle: true } };
-    let took = null;
-    while (world.t < 6 && !took) {
-      const road = step(c);
-      score.record(world, road, 1 / 60);
-      took = world.events.find((e) => e.type === "took_merge_turn") || null;
-    }
-    assert.ok(took, "took its turn");
-    assert.equal(world.violations.merge_cut_ins || 0, 0);
-    assert.equal(score.snapshot().merge_turns_taken, 1);
+await test("prediction, control, sensing and audit count a waiting driver's first metre past the merge", () => {
+  const map = eastBlock(256),
+    ctx = street({ map, edge: "e_out" }),
+    { world, zone } = ctx,
+    lane = map.lane(zone.edge, CLOSED);
+  world.placeOnLane(lane, M - 1 - FRONT);
+  world.route = new Route(routeFromLanes(map, [lane]), map, world.ego.spec);
+  zone.last = "closed";
+  car(ctx, OPEN, M - 3, "first");
+  step(ctx);
+  const waiting = buildSnapshot(world);
+  assertFields(waiting.lane_closure, { stop_s_route: M, wait_for: "first" });
+  const prediction = closures.sim.run(world, waiting);
+  for (const [distance, through] of [
+    [0.999, false],
+    [1, true],
+    [1.001, true],
+  ]) {
+    world.ego.x = M + distance - FRONT;
+    prediction.start();
+    prediction.along(world.ego.x, FRONT);
+    assert.equal(prediction.reject({ law: { kind: "lane" } }), through ? "merges_out_of_turn" : null);
+    step(ctx);
+    assert.equal(buildSnapshot(world).lane_closure.merged, through);
+    assert.deepEqual(zone.passed, through ? ["ego"] : []);
+    assert.equal(world.violations.merge_cut_ins || 0, Number(through));
   }
 });
 
-await test("a head that does not go on its turn, let in or stuck short of the merge point, loses it after GIVE_UP_S, and the open lane goes", async () => {
-  {
-    const ctx = street(),
+await test("a merging driver keeps moving after the grant clears, including on a rounded approach", () => {
+  const map = eastBlock(256);
+  // The first 60 Hz step travels exactly d, so the next starts at the 1 m boundary.
+  const d = 2 ** -22;
+  for (const [m, front, v, turn] of [
+    [70, 71 - d, 60 * d, false],
+    [128, 128.99, 0.8, false],
+    [128, 128.99, 0.8, true],
+  ]) {
+    const ctx = street({ map, edge: "e_out", m }),
       { world, zone } = ctx;
-    car(ctx, OPEN, M - 3, "o1");
-    car(ctx, OPEN, M - 10.5, "o2");
-    drive(world, CLOSED, M - 9);
-    const { order } = await run(ctx, {
-      limit: 3 * GIVE_UP_S + 10,
-      idle: true,
-      until: () => zone.passed.includes("o2"),
-    });
-    assert.deepEqual(order, ["o1", "o2"]);
+    world.placeOnLane(map.lane(zone.edge, OPEN), 5);
+    const n = car(ctx, CLOSED, front, "merging", { v, turn });
+    step(ctx);
+    assert.equal(zone.grant, n.id);
+    assert.equal(n.path.currentEdge().id, zone.edge);
+    if (m === 70) assert.equal(n.front[0], 71, "exact tie at the next control tick");
+    else assert.ok(n.front[0] > 129);
+    for (let i = 0; i < 3 * 60; i++) {
+      step(ctx);
+      assert.equal(zone.grant, null);
+      assert.equal(n.mergeWait, null);
+    }
+    assert.deepEqual(zone.passed, [n.id]);
+    assert.ok(n.front[0] > m + 3, `driver moved beyond the merge at ${m}, turn ${turn}`);
   }
+});
+
+function driveUntilEvent(ctx, type, metrics) {
+  const { world, zone } = ctx;
+  const score = new DriveScore(world, { route: world.route });
+  ctx.input = { throttle: true };
+  for (let i = 0; i < 6 * 60; i++) {
+    const road = step(ctx);
+    score.record(world, road, 1 / 60);
+    metrics?.record(world, null, road, 1 / 60);
+    const event = world.events.find((e) => e.type === type);
+    if (event) {
+      assert.equal(event.zone, zone.id);
+      return { event, report: score.snapshot() };
+    }
+  }
+  assert.fail(`no ${type} within 6 s`);
+}
+
+await test("forcing a merge fails the drive and earns a zipper tip", () => {
   const ctx = street(),
     { world, zone } = ctx;
-  car(ctx, OPEN, M - 20, "o1");
-  drive(world, CLOSED, M - 0.5);
-  const { order } = await run(ctx, { limit: GIVE_UP_S + 8, idle: true, until: () => zone.passed.includes("o1") });
-  assert.deepEqual(order, ["o1"]);
+  queueOpen(ctx, 3, 3);
+  zone.last = "closed";
+  placeEgo(world, CLOSED, M - 1);
+  const metrics = new DriveMetrics(world.route.length);
+  const { event, report } = driveUntilEvent(ctx, "merged_out_of_turn", metrics);
+  assert.equal(world.violations.merge_cut_ins, 1);
+  assert.match(event.cut, /^o[1-3]$/);
+  const result = metrics.summary(world, { totals: { decisions: 0, fallbacks: 0 }, brainName: "manual" }, false);
+  assert.equal(result.merge_cut_ins, 1);
+  assert.ok(failures(result).includes("merged out of turn"));
+  assert.equal(report.merge_cut_ins, 1);
+  assert.ok(report.tips.some((t) => /zipper merge/.test(t)));
+});
+
+await test("an idle driver loses the turn until the open lane clears", () => {
+  const short = street();
+  queueOpen(short, 2, 3);
+  placeEgo(short.world, CLOSED, M - 9);
+  assert.ok(runUntil(short, () => short.zone.passed.includes("o2"), 3 * GIVE_UP_S + 10));
+  assert.deepEqual(short.zone.passed, ["o1", "o2"]);
+
+  const ctx = street(),
+    { world, zone } = ctx;
+  const first = car(ctx, OPEN, M - 20, "o1");
+  placeEgo(world, CLOSED, M - 0.5);
+  assert.ok(runUntil(ctx, () => zone.passed.includes("o1"), GIVE_UP_S + 8));
+  assert.deepEqual(zone.passed, ["o1"]);
   assert.ok(world.t > GIVE_UP_S, `${world.t.toFixed(1)} s`);
-  // (and with nobody else coming in the open lane, it has its turn again, and is let in)
-  await run(ctx, { limit: world.t + 10, idle: true, until: () => frontOf(ctx.fleet.vehicles[0]) > M + 60 });
-  assert.equal(zone.turn, "closed");
-  assert.equal(zone.grant, "ego");
+  assert.ok(runUntil(ctx, () => frontOf(first) > M + 60, 10));
+  assertFields(zone, { turn: "closed", grant: "ego" });
 });
 
-await test("the HUD: lane closed ahead, wait your turn, your turn, and letting one in", async () => {
+await test("the HUD follows the approach, wait, grant and crossing", () => {
   const ctx = street(),
     { world, zone } = ctx;
-  drive(world, CLOSED, M - 60);
-  step({ ...ctx, autopilot: { enabled: false, step() {} } });
+  placeEgo(world, CLOSED, M - 60);
+  step(ctx);
   assert.match(laneClosureNotice(world).text, /RIGHT LANE CLOSED AHEAD · STAY IN LANE TO THE MERGE · TAKE TURNS/);
   car(ctx, OPEN, M - 3, "o1");
   zone.last = "closed";
-  drive(world, CLOSED, M - 2);
-  step({ ...ctx, autopilot: { enabled: false, step() {} } });
+  placeEgo(world, CLOSED, M - 2);
+  step(ctx);
   assert.match(laneClosureNotice(world).text, /WAIT YOUR TURN/);
-  zone.last = "open";
-  zone.grant = "ego";
+  assert.ok(runUntil(ctx, () => zone.grant === "ego", 10));
   assert.match(laneClosureNotice(world).text, /YOUR TURN · MERGE NOW/);
-  const ctx2 = street();
-  car(ctx2, CLOSED, M - 0.5, "c1");
-  ctx2.zone.last = "open";
-  drive(ctx2.world, OPEN, M - LET_IN_M - 6);
-  step({ ...ctx2, autopilot: { enabled: false, step() {} } });
-  assert.match(laneClosureNotice(ctx2.world).text, /LET ONE CAR IN/);
+  placeEgo(world, CLOSED, M + 1.5);
+  step(ctx);
+  assert.equal(zone.grant, null);
+  assert.equal(buildSnapshot(world).lane_closure.wait, false);
+  assert.equal(laneClosureNotice(world), null);
 });
 
-await test("free drive: one closure at a time, put up out of sight 150 to 450 m away, packed up once it has stood its time and the car is away; none, and no random draws, when off", async () => {
-  setWeather("dry");
+await test("a visible warning sign prevents placement and retirement releases only the crew's bays", () => {
+  const map = eastBlock(260),
+    world = new World(map, { parked: 1, pedestrians: 0, closures: 1 }),
+    lc = world.laneClosures;
+  world.placeOnLane(map.lane("e_out", OPEN), 20);
+  const approach = world.ego.clone();
+  // Draw m = 136 from the permitted [40, 152] m.
+  let draws = 0;
+  lc.random = () => {
+    draws++;
+    return 6 / 7;
+  };
+  const bays = world.parked.slots.filter((b) => b.edge === "e_out" && b.x > 136 && b.x < 224),
+    cars = bays.map((b) => b.occupant);
+  assert.ok(bays.length > 1 && cars.every(Boolean));
+  assert.ok(lc.spawn() === null);
+  assert.equal(draws, 40, "20 proposals, no stay draw");
+  assert.equal(lc.zones.length, 0);
+  assert.ok(bays.every((b, i) => b.occupant === cars[i] && !b.reserved));
+
+  world.placeOnLane(map.lane("s_in", 0), 160);
+  const z = lc.spawn();
+  assert.equal(z?.signs.ahead[0], 56);
+  assert.equal(z.x, 180);
+  assert.ok(world.visibility.canSee(approach, ...z.signs.ahead));
+  assert.ok(!world.visibility.canSee(approach, ...z.signs.merge));
+  assert.ok(!world.visibility.canSee(approach, z.x, z.y));
+  assert.equal(draws, 43, "first hidden proposal gets a stay");
+  assert.ok(bays.every((b) => !b.occupant && b.reserved?.owner === z.closure));
+  reserveSlot(map, bays[0], world.ego);
+  lc.retire(z);
+  assert.ok(bays[0].reserved?.owner === world.ego);
+  assert.ok(bays.slice(1).every((b) => b.reserved === null));
+});
+
+await test("free drive places one hidden closure 150 to 450 m away and clears it on expiry", () => {
   const world = new World(CAL, { seed: 4, parked: 0, pedestrians: 0, closures: LANE_CLOSURE_COUNT });
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
-  world.npcs = fleet.vehicles;
-  const L = CAL.lane("e328", 1);
-  world.placeOnLane(L, 20);
-  const ctx = { world, fleet, autopilot: { enabled: false, step() {} } };
-  for (let i = 0; i < 60 * 30 && !world.laneClosures.zones.length; i++) step(ctx);
-  const z = world.laneClosures.zones[0];
-  assert.ok(z, "one stands");
-  const d = Math.hypot(z.x - world.ego.x, z.y - world.ego.y);
-  assert.ok(d > 100 && d < 500, `${d.toFixed(0)} m`);
+  world.placeOnLane(CAL.lane("e328", 1), 20);
+  const ctx = { world, fleet, autopilot: { enabled: false } };
+  assert.ok(runUntil(ctx, () => world.laneClosures.zones.length > 0, 30));
   assert.equal(world.laneClosures.zones.length, 1);
+  const [z] = world.laneClosures.zones;
+  const d = Math.hypot(z.x - world.ego.x, z.y - world.ego.y);
+  assert.ok(d >= 150 && d <= 450 && !world.laneClosures.seen(z), `${d.toFixed(0)} m`);
+  assert.ok(z.left >= 240 && z.left <= 480);
   z.left = 0;
-  // (far off and out of sight: the lane furthest from it)
-  const away = [...CAL.lanes.values()].sort(
-    (a, b) => Math.hypot(b.pts[0][0] - z.x, b.pts[0][1] - z.y) - Math.hypot(a.pts[0][0] - z.x, a.pts[0][1] - z.y),
-  )[0];
+  const away = CAL.laneList.find((lane) => Math.hypot(lane.pts[0][0] - z.x, lane.pts[0][1] - z.y) > 200);
   world.placeOnLane(away, 2);
   assert.ok(Math.hypot(z.x - world.ego.x, z.y - world.ego.y) > 150 && !world.laneClosures.seen(z));
   step(ctx);
   assert.ok(!world.laneClosures.zones.includes(z), "packed up");
   assert.ok(!world.parked.list.includes(z.closure));
-  const off = new World(CAL, { seed: 4, parked: 0, pedestrians: 0 }),
-    before = off.laneClosures.random();
-  const off2 = new World(CAL, { seed: 4, parked: 0, pedestrians: 0 });
-  for (let i = 0; i < 120; i++)
-    stepWorld(
-      { world: off2, fleet: new NpcFleet(off2, { count: 0, bikes: 0 }), autopilot: { enabled: false, step() {} } },
-      1 / 60,
-      0,
-    );
-  assert.equal(off2.laneClosures.zones.length, 0);
-  assert.equal(off2.laneClosures.random(), before, "its random stream untouched");
 });
 
-await test("a checkpoint keeps the closure and whose turn it is", async () => {
-  const ctx = street(),
-    { world, fleet } = ctx;
-  car(ctx, CLOSED, M - 0.5, "c1");
-  car(ctx, OPEN, M - 1, "o1");
-  car(ctx, OPEN, M - 8.5, "o2");
-  drive(world, CLOSED, M - 20);
-  const autopilot = new Autopilot(world, {});
-  autopilot.setBrain("rules");
-  autopilot.setEnabled(true);
-  const c = { world, fleet, autopilot },
+await test("a return to the same closure takes a fresh turn, once per visit even across rewind", () => {
+  const ctx = { ...street(), setDrive() {}, clock: {} };
+  const { world, zone } = ctx,
     recorder = new DriveRecorder();
-  for (let i = 0; i < 60 * 3; i++) {
-    step(c);
-    if (autopilot.firing) await autopilot.firing;
+  placeEgo(world, CLOSED, M - 1);
+  step(ctx);
+  placeEgo(world, CLOSED, M + 1.5);
+  step(ctx);
+  assert.deepEqual(zone.passed, ["ego"]);
+  placeEgo(world, CLOSED, zone.to + 20);
+  const first = car(ctx, OPEN, M - 1, "o1", { v: 4 });
+  assert.ok(runUntil(ctx, () => frontOf(first) > M + 15, 8));
+  assert.equal(zone.merger, null);
+  car(ctx, OPEN, M - 15, "o2");
+  car(ctx, CLOSED, M - 12, "c1");
+  placeEgo(world, CLOSED, M - 1);
+  step(ctx);
+  assert.equal(zone.grant, "ego");
+  placeEgo(world, CLOSED, M + 1.5);
+  step(ctx);
+  assert.deepEqual(zone.passed, ["ego", "o1", "ego"]);
+  assertFields(zone, { merger: "ego", head: "c1", turn: "open" });
+  recorder.record(ctx, true);
+  placeEgo(world, CLOSED, zone.to + 20);
+  step(ctx);
+  assert.equal(zone.merger, null);
+  recorder.restore(0, ctx);
+  step(ctx);
+  const [restored] = world.laneClosures.zones;
+  assert.equal(restored.merger, "ego");
+  assert.deepEqual(restored.passed, ["ego", "o1", "ego"]);
+});
+
+await test("rewind restores a nearly expired grant and reproduces the next four seconds of turns and crossings", () => {
+  const ctx = { ...street(), setDrive() {}, clock: {} };
+  const { world, zone } = ctx,
+    recorder = new DriveRecorder();
+  zone.last = "closed";
+  car(ctx, OPEN, M - 1, "o1", { v: 3 });
+  car(ctx, OPEN, M - 10, "o2");
+  placeEgo(world, CLOSED, M - 0.5);
+  assert.ok(runUntil(ctx, () => zone.grant === "ego" && zone.idle > GIVE_UP_S - 0.05, 15));
+  const idle = zone.idle;
+  assert.ok(idle < GIVE_UP_S);
+  recorder.record(ctx, true);
+  function trace(saveSkip = false) {
+    const [z] = world.laneClosures.zones;
+    const ticks = [];
+    for (let i = 0; i < 4 * 60; i++) {
+      const previous = z.skip;
+      step(ctx);
+      if (saveSkip && z.skip && !previous) recorder.record(ctx, true);
+      ticks.push([world.tick, z.changes, z.turn, z.grant, z.skip, z.passed.join(), ...world.events.map((e) => e.type)]);
+    }
+    return ticks;
   }
-  recorder.record({ world, fleet, autopilot, drive: null, clock: {} }, true);
-  const saved = { passed: [...world.laneClosures.zones[0].passed], last: world.laneClosures.zones[0].last };
-  for (let i = 0; i < 60 * 4; i++) {
-    step(c);
-    if (autopilot.firing) await autopilot.firing;
-  }
-  recorder.restore(0, { world, fleet, autopilot, setDrive() {}, clock: {} });
+  const expected = trace(true);
+  assert.deepEqual(zone.passed, ["o1", "o2"]);
+  recorder.restore(0, ctx);
   const z = world.laneClosures.zones[0];
-  assert.deepEqual([...z.passed], saved.passed);
-  assert.equal(z.last, saved.last);
+  assert.deepEqual(z.passed, ["o1"]);
+  assertFields(z, { last: "open", turn: "closed", grant: "ego" });
+  assert.equal(z.idle, idle);
   assert.ok(world.laneClosures.world === world, "the restored lane closures point at the World");
   assert.ok(world.parked.list.includes(z.closure));
+  assert.deepEqual(trace(), expected);
+  recorder.restore(1, ctx);
+  const [skipped] = world.laneClosures.zones;
+  assertFields(skipped, { skip: "ego", turn: "open", grant: null });
+  assert.deepEqual(skipped.passed, ["o1"]);
+  step(ctx);
+  assert.equal(skipped.turn, "open");
 });
 
-await test("the challenge, closed loop: Rules and the cautious agent stay in the closed lane to the merge point and merge after the third car in the open lane, clean", async () => {
+await test("Rules and cautious finish Take turns cleanly behind the third open car", async () => {
   const challenge = CHALLENGES.find((c) => c.id === "zipper");
-  assert.equal(challenge.map, "calgary");
-  assert.equal(challenge.title, "Take turns");
+  assertFields(challenge, { map: "calgary", title: "Take turns" });
+  const map = fixtureMap(names.calgary, { utc });
   for (const brain of ["rules", "cautious"]) {
-    let arrived = false;
-    const ctx = setupChallenge(CAL, challenge, {
-      brain,
-      onEvent: (e) => {
-        if (e.type === "arrived") arrived = true;
-      },
-    });
-    const { world, autopilot } = ctx,
-      z = world.laneClosures.zones[0],
-      events = [];
-    assert.equal(CAL.edges.get(world.route.edges[0]).name, "14 Avenue SW");
+    const { ctx, run } = challengeDrive(map, challenge, brain);
+    const { world } = ctx,
+      z = world.laneClosures.zones[0];
+    assert.equal(map.edges.get(world.route.edges[0]).name, "14 Avenue SW");
     assert.equal(world.route.edges[0], z.edge);
-    const score = new DriveScore(world, {
-      title: challenge.title,
-      map: challenge.map,
-      driver: brain,
-      route: world.route,
-    });
-    while (world.t < 120 && autopilot.enabled && !arrived) {
-      const road = step(ctx);
-      score.record(world, road, 1 / 60);
-      if (autopilot.firing) await autopilot.firing;
-      events.push(...world.events);
-    }
-    const v = world.violations,
-      i = z.passed.indexOf("ego");
+    const score = new DriveScore(world, { driver: brain, route: world.route });
+    const arrived = await run({ limit: 120, score }, () => checkClear(world));
+    const v = world.violations;
     assert.ok(arrived, `${brain} arrives`);
     assert.equal(
       v.collisions + v.red_lights_run + v.stop_signs_run + v.failed_to_yield + (v.merge_cut_ins || 0),
@@ -657,7 +679,7 @@ await test("the challenge, closed loop: Rules and the cautious agent stay in the
       `${brain}: ${JSON.stringify(v)}`,
     );
     assert.deepEqual(
-      z.passed.slice(0, i + 1),
+      z.passed.slice(0, 6),
       [
         "challenge_queue_1",
         "challenge_merging_1",
@@ -668,13 +690,9 @@ await test("the challenge, closed loop: Rules and the cautious agent stay in the
       ],
       z.passed.join(" "),
     );
-    assert.ok(!events.some((e) => e.type === "merged_early" || e.type === "took_merge_turn"));
     const report = score.snapshot();
-    assert.equal(report.merge_cut_ins, 0);
-    assert.equal(report.early_merges, 0);
-    assert.equal(report.wrong_way_s ?? 0, 0);
+    assertFields(report, { merge_cut_ins: 0, early_merges: 0, wrong_way_s: 0 });
   }
 });
 
-console.log(`${checks} lane closure checks passed`);
 process.exit(0);

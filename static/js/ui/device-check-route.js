@@ -40,7 +40,8 @@ export class CheckLoop {
   // Route (map/route.js), or null where the car is not on the loop.
   lap({ x, y, psi }) {
     const near = this.map.nearestLane(x, y, psi);
-    const first = near && this.at.get(near.lane.edge);
+    if (!near) return null;
+    const first = this.at.get(near.lane.edge);
     if (first === undefined) return null;
     const chain = this.lanes.slice(first).concat(this.lanes.slice(0, first));
     const { s } = projectPoint(chain[0].pts, chain[0].cum, [x, y]);

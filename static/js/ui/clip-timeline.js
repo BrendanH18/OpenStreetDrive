@@ -1,6 +1,6 @@
 // Only the labels count from the drive's zero. Seeking, trimming and the cuts all use recorder
 // time, even when the ruler shows only a few seconds of a two-minute recording.
-import { clamp, h } from "../common.js";
+import { actionButton, clamp, h, svgNode } from "../common.js";
 import { edgeTime, MAX_CLIP_SECONDS, trimEdit } from "./clip-edit.js";
 import { clipIcon } from "./clip-icons.js";
 import { checkpointAt, clockText } from "./replay-moments.js";
@@ -16,17 +16,11 @@ export const clipTime = (t) => {
 // One path for the life of the editor. It stretches with the ruler, but its stroke stays the
 // same weight on a phone as on a desktop.
 function speedTrace(trace, share) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("class", "clip-trace");
-  svg.setAttribute("viewBox", "0 0 1000 100");
-  svg.setAttribute("preserveAspectRatio", "none");
+  const svg = svgNode("svg", { class: "clip-trace", viewBox: "0 0 1000 100", preserveAspectRatio: "none" });
   if (trace[0]?.t === trace.at(-1)?.t) return svg;
   const peak = trace.reduce((top, { speed }) => Math.max(top, speed), 8);
   const points = trace.map(({ t, speed }) => `${share(t) * 1000},${94 - (speed / peak) * 76}`);
-  const line = document.createElementNS(ns, "polyline");
-  line.setAttribute("points", `0,100 ${points.join(" ")} 1000,100`);
-  svg.append(line);
+  svg.append(svgNode("polyline", { points: `0,100 ${points.join(" ")} 1000,100` }));
   return svg;
 }
 
@@ -61,17 +55,11 @@ export class ClipTimeline {
       h("i", { class: "clip-moment", "data-kind": kind, style: { left: percent(this.share(t)) } }),
     );
     if (this.span > MAX_CLIP_SECONDS) {
-      this.zoom = h(
-        "button",
-        {
-          type: "button",
-          class: "icon-button",
-          "aria-label": "Zoom to clip",
-          "data-tip": true,
-          onclick: () => this.toggleZoom(),
-        },
-        clipIcon("zoomIn"),
-      );
+      this.zoom = actionButton(clipIcon("zoomIn"), () => this.toggleZoom(), {
+        class: "icon-button",
+        "aria-label": "Zoom to clip",
+        "data-tip": true,
+      });
     }
     this.track = h(
       "div",

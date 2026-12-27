@@ -1,9 +1,10 @@
 // Arena replay can use historical partial recordings. Publication requires a complete bundle.
+import { replayDrifted } from "../static/js/bench/report.js";
 import { driverKind, ModelRecording } from "../static/js/brain/recording.js";
 import { CHALLENGES, COMPOUND_DRIVES } from "../static/js/lab/challenges.js";
 import { ROAD_TESTS } from "../static/js/lab/road-tests.js";
 import { LOCAL_RECORDING_FORMAT, LocalRecording } from "./local_recording.mjs";
-import { isArenaSet, isId, isRecord, isTrack } from "./recording_artifacts.mjs";
+import { isArenaSet, isId, isRecord, isTrack, manifestPackIssue } from "./recording_artifacts.mjs";
 
 export const sameArenaTrack = (result, arena) => (result.track ?? "guarded") === (arena.track ?? "guarded");
 
@@ -53,9 +54,15 @@ const ARENA_REPORT_FIELDS = [
 ];
 
 export function arenaReportDrive(result) {
-  return Object.fromEntries(
+  const row = Object.fromEntries(
     ARENA_REPORT_FIELDS.filter((field) => result[field] !== undefined).map((field) => [field, result[field]]),
   );
+  // An exact replay must still match its tape field for field. Keep the warning on drifted rows.
+  if (replayDrifted(result)) {
+    const { mode, exact, same_result } = result.model_recording;
+    row.model_recording = { mode, exact, same_result };
+  }
+  return row;
 }
 
 export function parseArenaTape(value) {
@@ -71,6 +78,8 @@ export function parseArenaTape(value) {
   if (!isRecord(header.maps)) throw new Error("The Arena recording needs a map fingerprint table.");
   const planned = new Set(arena.ids);
   if (!Object.keys(results).length) throw new Error("The Arena recording has no finished drives.");
+  if (manifestPackIssue(header.manifest, Object.values(results)))
+    throw new Error("The recorded pack version disagrees with the manifest.");
   for (const [id, result] of Object.entries(results)) {
     if (!planned.has(id)) throw new Error(`Result ${id} is outside the recording's drive plan.`);
     if (result.challenge !== id) throw new Error(`Result ${id} identifies a different challenge.`);

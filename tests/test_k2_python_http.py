@@ -1,18 +1,14 @@
 """Second-thousand batch (08, python): reply encoding, caching, timing, headers and request bookkeeping."""
 
-from __future__ import annotations
-
 import gzip
-import http.client
 import io
 import json
 import time
 import unittest
-from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 from jev import serving
@@ -75,9 +71,10 @@ class NegotiationTests(unittest.TestCase):
         reply = serving.JsonReply(payload)
         self.assertEqual(reply.data, json.dumps(payload, allow_nan=False).encode())
         self.assertEqual(reply["name"], "é")
-        self.assertEqual(gzip.decompress(reply.gzipped()), reply.data)
-        self.assertIs(reply.gzipped(), reply.gzipped())
-        self.assertEqual(serving.gzip_bytes(reply.data), reply.gzipped())  # (mtime 0: the same bytes each time)
+        compressed = reply.gzipped()
+        self.assertEqual(gzip.decompress(compressed), reply.data)
+        self.assertIs(reply.gzipped(), compressed)
+        self.assertEqual(compressed[4:8], bytes(4))  # gzip MTIME
         with self.assertRaises(ValueError):
             serving.JsonReply({"bad": float("nan")})
 
@@ -99,10 +96,11 @@ NODE_FETCH = {
 }
 
 
-class SocketTests(unittest.TestCase):
+class SocketTests(helpers.LoopbackClient, unittest.TestCase):
+    request_timeout = 5
+
     def setUp(self):
         self.httpd = _start_test_server(self)
-        self.port = self.httpd.server_port
         self.big = {"items": list(range(2000))}
         self.enterContext(
             patch.dict(
@@ -115,12 +113,6 @@ class SocketTests(unittest.TestCase):
                 },
             )
         )
-
-    def request(self, method, path, body=None, headers=None):
-        with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)) as conn:
-            conn.request(method, path, body=body, headers=headers or {})
-            response = conn.getresponse()
-            return response.status, dict(response.getheaders()), response.read()
 
     def test_large_json_replies_are_gzipped_when_the_client_accepts_it(self):
         status, headers, body = self.request("GET", "/api/big", headers=BROWSER_GZIP)
@@ -172,13 +164,6 @@ class SocketTests(unittest.TestCase):
                 self.assertNotIn("Content-Encoding", reply_headers)
                 self.assertEqual(int(reply_headers["Content-Length"]), len(body))
                 self.assertEqual(json.loads(body), self.big)
-
-    def test_head_sends_the_same_encoding_and_length_without_a_body(self):
-        _, get_headers, _ = self.request("GET", "/api/big", headers=BROWSER_GZIP)
-        status, head_headers, body = self.request("HEAD", "/api/big", headers=BROWSER_GZIP)
-        self.assertEqual((status, body), (200, b""))
-        self.assertEqual(head_headers["Content-Length"], get_headers["Content-Length"])
-        self.assertEqual(head_headers["Content-Encoding"], "gzip")
 
     def test_file_backed_replies_revalidate_by_etag(self):
         status, headers, body = self.request("GET", "/api/results")

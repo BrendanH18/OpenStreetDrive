@@ -1,49 +1,19 @@
 import json
-import math
-import tempfile
 import unittest
-from pathlib import Path
 
-import helpers  # noqa: F401
+import helpers
 from jev.config import MAPS_DIR, PRESET_BBOXES
-from jev.osm.bridges import MIN_SPAN_M, bridges_from_osm, bridges_path, build_bridges, is_bridge, load_bridges
+from jev.osm.bridges import MIN_SPAN_M, bridges_from_osm, build_bridges, is_bridge, load_bridges
 from jev.osm.pack import pack_path
-from jev.osm.parse import OsmData
 from jev.osm.project import Projection
+from test_streets import cached_street_layer
 
 ORIGIN = {"lat": 52.124, "lon": -106.661}
 PROJ = Projection(ORIGIN["lat"], ORIGIN["lon"])
 
 
 def street(eid="e0", frm="n1", to="n2", pts=((0, 0), (200, 0)), **extra):
-    length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
-    return {
-        "id": eid,
-        "from": frm,
-        "to": to,
-        "pts": [list(p) for p in pts],
-        "length": length,
-        "lanes": 1,
-        "lane_width": 3.5,
-        "oneway": False,
-        "name": "Test Street",
-        "asphalt": [-3.5, 3.5],
-        **extra,
-    }
-
-
-def osm_with(*ways):
-    """OSM data whose ways are given as metre polylines ([(x, y), ...], tags)."""
-    osm, nid = OsmData(), 100
-    for wid, (pts, tags) in enumerate(ways, start=1):
-        ids = []
-        for x, y in pts:
-            lat, lon = PROJ.to_latlon(x, y)
-            osm.add_node(nid, lat, lon)
-            ids.append(nid)
-            nid += 1
-        osm.add_way(wid, ids, tags)
-    return osm
+    return helpers.street(eid, frm, to, pts, lane_width=3.5, asphalt=[-3.5, 3.5]) | extra
 
 
 BRIDGE = {"highway": "tertiary", "bridge": "yes", "name": "Test Bridge"}
@@ -62,7 +32,7 @@ class TagTests(unittest.TestCase):
 
 class SpanTests(unittest.TestCase):
     def build(self, edges, *ways):
-        return bridges_from_osm(osm_with(*ways), {"origin": ORIGIN, "edges": edges, "name": "test"})
+        return bridges_from_osm(helpers.osm_from_ways(PROJ, ways), {"origin": ORIGIN, "edges": edges, "name": "test"})
 
     def test_the_stretch_on_the_bridge_each_way(self):
         e0 = street()
@@ -92,15 +62,9 @@ class SpanTests(unittest.TestCase):
 
 class LayerTests(unittest.TestCase):
     def test_build_uses_the_raw_download_and_caches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            maps = Path(tmp)
-            bbox = PRESET_BBOXES["saskatoon"]
-            self.assertIsNone(build_bridges(bbox, maps, {"edges": []}))
-            path = bridges_path(maps, bbox)
-            self.assertTrue(path.name.endswith(".bridges.v1.json"))
-            path.write_text(json.dumps({"bridges_version": "1", "spans": [{"edge": "e1"}]}))
-            self.assertEqual(build_bridges(bbox, maps, {"edges": []})["spans"], [{"edge": "e1"}])
-            self.assertEqual(load_bridges(bbox, maps)["spans"], [{"edge": "e1"}])
+        layer = cached_street_layer(self, "bridges", build_bridges, load_bridges, ([(0, 0), (100, 0)], BRIDGE))
+        spans = [(s["edge"], s["name"]) for s in layer["spans"]]
+        self.assertEqual(spans, [("e0", "Test Bridge"), ("e1", "Test Bridge")])
 
     def test_every_preset_has_a_committed_layer_on_its_pack(self):
         for name, bbox in PRESET_BBOXES.items():

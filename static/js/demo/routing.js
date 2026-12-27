@@ -129,8 +129,12 @@ export function browserRoute(map, from, to, options = {}) {
   const goal = map.nearestLane(to.x, to.y, null, 150);
   if (!goal) return null;
   if (closed?.has(goal.lane.edge)) return null;
-  if (start.lane.edge === goal.lane.edge && goal.s > start.s + 2)
+  if (start.lane.edge === goal.lane.edge && goal.s >= start.s) {
+    if (goal.s <= start.s + 2) return null;
     return routeFromLanes(map, [start.lane], start.s, goal.s);
+  }
+  // A trip back to an earlier point on the starting edge enters it a second time.
+  const terminal = Symbol("goal");
   // The frontier is a binary heap ordered by distance, then by when the edge joined the frontier. That
   // is the edge a scan of the frontier in insertion order would pick (the first of the nearest), so
   // the route is the one the scan found, in O(log n) a step instead of O(n).
@@ -139,40 +143,37 @@ export function browserRoute(map, from, to, options = {}) {
     joined = new Map([[start.lane.edge, 0]]),
     frontier = new Frontier();
   frontier.push(0, 0, start.lane.edge);
-  let found = false,
-    order = 1;
+  let order = 1;
   for (;;) {
     const entry = frontier.pop();
-    if (!entry) break;
+    if (!entry) return null;
     const current = entry.id;
     // (a stale entry: the edge has left the frontier, or was pushed again with a shorter distance)
     if (joined.get(current) !== entry.order || distances.get(current) !== entry.cost) continue;
     joined.delete(current);
-    if (current === goal.lane.edge && current !== start.lane.edge) {
-      found = true;
-      break;
-    }
+    if (current === terminal) break;
     for (const next of map.successors(current)) {
       if (restrictions && turnBanned(map, current, next, { hour, weekday })) continue;
       if (closed?.has(next)) continue;
       const turn = Math.abs(map.turnAngle(current, next));
       if (turn > SHARP_TURN) continue;
-      const edge = map.edges.get(next);
-      const cost = distances.get(current) + edge.length + turn * 8;
-      if (cost < (distances.get(next) ?? Infinity)) {
-        distances.set(next, cost);
-        parents.set(next, current);
-        if (!joined.has(next)) joined.set(next, order++);
-        frontier.push(cost, joined.get(next), next);
+      const state = next === goal.lane.edge ? terminal : next;
+      const length = state === terminal ? goal.s : map.edges.get(next).length;
+      const cost = entry.cost + length + turn * 8;
+      if (cost < (distances.get(state) ?? Infinity)) {
+        distances.set(state, cost);
+        parents.set(state, current);
+        if (!joined.has(state)) joined.set(state, order++);
+        frontier.push(cost, joined.get(state), state);
       }
     }
   }
-  if (!found) return null;
   const ids = [goal.lane.edge];
-  while (ids.at(-1) !== start.lane.edge) {
-    const parent = parents.get(ids.at(-1));
-    if (parent == null || ids.length >= map.edges.size) return null;
-    ids.push(parent);
+  let state = terminal;
+  while (state !== start.lane.edge) {
+    state = parents.get(state);
+    if (state == null || ids.length > map.edges.size) return null;
+    ids.push(state);
   }
   ids.reverse();
   // Each edge's lane as the server router picks it (jev/routing.py `_lane_index`): the leftmost

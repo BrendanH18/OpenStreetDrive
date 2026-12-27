@@ -1,18 +1,25 @@
 """Publication input validation and byte-preserving generation."""
 
+import gzip
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
 from scripts import build_results as pub
 
 BENCH = pub.RUNS / "20261121-075044-rules.json"
 REPLAY = pub.RUNS / "20261121-075524-jev.json"
 ARENA = pub.RESULTS / "2026-11-21/rules-arena.json"
+MODEL_TAPE = {
+    "format": "jev-model-recording/1",
+    "header": {"driver": "llm:a"},
+    "results": {"demo": {}},
+    "drives": {"demo": {"decide": [{"response": None}]}},
+}
 
 
 def replace(data, path, value):
@@ -24,88 +31,85 @@ def replace(data, path, value):
 
 class InputFilesTest(TestCase):
     def test_json_input_diagnostics(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "input.json"
-            path.write_text('{"label":"é"}', encoding="utf-8-sig")
-            self.assertEqual(pub.read_json(path)["label"], "é")
-            for data, error in [
-                ('{"inner":{"seed":3,"seed":4}}', "duplicate JSON key 'seed'"),
-                ('{"time_s":NaN}', "invalid JSON number NaN"),
-                ('{"time_s":Infinity}', "invalid JSON number Infinity"),
-                ('{"time_s":-Infinity}', "invalid JSON number -Infinity"),
-            ]:
-                path.write_text(data)
-                with self.subTest(data=data), self.assertRaisesRegex(ValueError, f"input.json: {error}"):
-                    pub.read_json(path)
-            path.write_bytes(b"\xff")
-            with self.assertRaisesRegex(ValueError, "input.json: .*decode"):
+        path = helpers.temp_dir(self) / "input.json"
+        path.write_text('{"label":"é"}', encoding="utf-8-sig")
+        self.assertEqual(pub.read_json(path)["label"], "é")
+        for data, error in [
+            ('{"inner":{"seed":3,"seed":4}}', "duplicate JSON key 'seed'"),
+            ('{"time_s":NaN}', "invalid JSON number NaN"),
+            ('{"time_s":Infinity}', "invalid JSON number Infinity"),
+            ('{"time_s":-Infinity}', "invalid JSON number -Infinity"),
+        ]:
+            path.write_text(data)
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, f"input.json: {error}"):
                 pub.read_json(path)
+        path.write_bytes(b"\xff")
+        with self.assertRaisesRegex(ValueError, "input.json: .*decode"):
+            pub.read_json(path)
 
     def test_suite_definition_rejects_corrupt_frozen_settings(self):
         v1 = pub.CANONICAL["v1"]
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            path = root / "v1.json"
-            for keys, value, error in [
-                (("version",), "v2", "version disagrees"),
-                (("defined_from",), "bad", "invalid defined_from"),
-                (("maps",), {}, "missing suite map"),
-                (("maps", "kitsilano"), "bad", "invalid suite map fingerprint"),
-                (("arena", "drives"), [], "missing suite arena drives"),
-                (("arena", "drives", "door-zone"), [], "invalid suite arena drive"),
-                (("arena", "drives", "door-zone", "map"), "wrong", "unknown suite map"),
-                (("arena", "drives", "door-zone", "seed"), True, "invalid suite arena seed"),
-                (("arena", "drives", "door-zone", "version"), 0, "invalid suite arena version"),
-                (("bench", "config"), [], "missing suite benchmark config"),
-                (("bench", "config", "map"), "other", "unknown suite benchmark map"),
-                (("bench", "config", "features"), "other", "invalid suite benchmark preset"),
-                (("bench", "config", "mode"), "realtime", "must be lockstep"),
-                (("bench", "config", "seed"), -1, "invalid suite benchmark seed"),
-                (("bench", "config", "npcs"), -1, "invalid suite benchmark traffic count"),
-                (("bench", "config", "count"), 0, "invalid suite benchmark route count"),
-                (("bench", "weathers"), ["dry", "dry"], "invalid suite weather list"),
-                (("bench", "weathers"), ["ice"], "invalid suite weather list"),
-                (("bench", "ids"), ["s1-1"], "invalid suite benchmark route IDs"),
-                (("bench", "route_sha"), "wrong", "invalid suite benchmark route fingerprint"),
-                (("bench", "heldout"), [], "missing suite held-out plan"),
-                (("bench", "heldout", "seeds"), [101, 101], "invalid suite held-out seed list"),
-                (("bench", "heldout", "seeds"), [1, 101], "invalid suite held-out seed list"),
-                (("bench", "heldout", "count"), 0, "invalid suite held-out route count"),
-                (("bench", "heldout", "route_sha"), "", "invalid suite held-out route fingerprint"),
-            ]:
-                definition = deepcopy(v1)
-                replace(definition, keys, value)
-                path.write_text(pub.render(definition))
-                with self.subTest(keys=keys, value=value), self.assertRaisesRegex(ValueError, error):
-                    pub.load_suite_definitions(root)
-            path.unlink()
-            with self.assertRaisesRegex(ValueError, "suite v1 is required"):
+        root = helpers.temp_dir(self)
+        path = root / "v1.json"
+        for keys, value, error in [
+            (("version",), "v2", "version disagrees"),
+            (("defined_from",), "bad", "invalid defined_from"),
+            (("maps",), {}, "missing suite map"),
+            (("maps", "kitsilano"), "bad", "invalid suite map fingerprint"),
+            (("arena", "drives"), [], "missing suite arena drives"),
+            (("arena", "drives", "door-zone"), [], "invalid suite arena drive"),
+            (("arena", "drives", "door-zone", "map"), "wrong", "unknown suite map"),
+            (("arena", "drives", "door-zone", "seed"), True, "invalid suite arena seed"),
+            (("arena", "drives", "door-zone", "version"), 0, "invalid suite arena version"),
+            (("bench", "config"), [], "missing suite benchmark config"),
+            (("bench", "config", "map"), "other", "unknown suite benchmark map"),
+            (("bench", "config", "features"), "other", "invalid suite benchmark preset"),
+            (("bench", "config", "mode"), "realtime", "must be lockstep"),
+            (("bench", "config", "seed"), -1, "invalid suite benchmark seed"),
+            (("bench", "config", "npcs"), -1, "invalid suite benchmark traffic count"),
+            (("bench", "config", "count"), 0, "invalid suite benchmark route count"),
+            (("bench", "weathers"), ["dry", "dry"], "invalid suite weather list"),
+            (("bench", "weathers"), ["ice"], "invalid suite weather list"),
+            (("bench", "ids"), ["s1-1"], "invalid suite benchmark route IDs"),
+            (("bench", "route_sha"), "wrong", "invalid suite benchmark route fingerprint"),
+            (("bench", "heldout"), [], "missing suite held-out plan"),
+            (("bench", "heldout", "seeds"), [101, 101], "invalid suite held-out seed list"),
+            (("bench", "heldout", "seeds"), [1, 101], "invalid suite held-out seed list"),
+            (("bench", "heldout", "count"), 0, "invalid suite held-out route count"),
+            (("bench", "heldout", "route_sha"), "", "invalid suite held-out route fingerprint"),
+        ]:
+            definition = deepcopy(v1)
+            replace(definition, keys, value)
+            path.write_text(pub.render(definition))
+            with self.subTest(keys=keys, value=value), self.assertRaisesRegex(ValueError, error):
                 pub.load_suite_definitions(root)
-            (root / "v01.json").write_text("{}")
-            with self.assertRaisesRegex(ValueError, "numbered suite filename"):
-                pub.load_suite_definitions(root)
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "suite v1 is required"):
+            pub.load_suite_definitions(root)
+        (root / "v01.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "numbered suite filename"):
+            pub.load_suite_definitions(root)
 
     def test_submission_identifies_invalid_metadata(self):
         base = {"format": "jev-published-submission/1", "submitter": "team", "recording_sha256": "a" * 64, "report": {}}
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for day, name, changes, error in [
-                ("2026-02-30", "run", {}, "submission date"),
-                ("2026-02-28", "Run", {}, "invalid submission filename"),
-                ("2026-02-28", "run", {"format": "jev-published-submission/9"}, "unsupported format"),
-                ("2026-02-28", "run", {"submitter": "Other Team"}, "invalid submitter ID"),
-                ("2026-02-28", "run", {"recording_sha256": "a" * 16}, "invalid recording SHA-256"),
-                ("2026-02-28", "run", {"report": None}, "missing report object"),
-                ("2026-02-28", "run", {}, "recording is missing"),
-            ]:
-                path = root / day / f"{name}.json"
-                path.parent.mkdir(exist_ok=True)
-                path.write_text(pub.render({**base, **changes}))
-                with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
-                    pub._read_submission_source(path)
-            path.write_text("[]")
-            with self.assertRaisesRegex(ValueError, "expected an object"):
+        root = helpers.temp_dir(self)
+        for day, name, changes, error in [
+            ("2026-02-30", "run", {}, "submission date"),
+            ("2026-02-28", "Run", {}, "invalid submission filename"),
+            ("2026-02-28", "run", {"format": "jev-published-submission/9"}, "unsupported format"),
+            ("2026-02-28", "run", {"submitter": "Other Team"}, "invalid submitter ID"),
+            ("2026-02-28", "run", {"recording_sha256": "a" * 16}, "invalid recording SHA-256"),
+            ("2026-02-28", "run", {"report": None}, "missing report object"),
+            ("2026-02-28", "run", {}, "recording is missing"),
+        ]:
+            path = root / day / f"{name}.json"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(pub.render({**base, **changes}))
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 pub._read_submission_source(path)
+        path.write_text("[]")
+        with self.assertRaisesRegex(ValueError, "expected an object"):
+            pub._read_submission_source(path)
 
 
 class ManifestTest(TestCase):
@@ -259,13 +263,10 @@ class ManifestTest(TestCase):
             (CalledProcessError(1, "node", stderr="TypeError: invalid input"), "TypeError: invalid input"),
             (CompletedProcess("node", 0, stdout="bad\n"), "Node returned an invalid benchmark route fingerprint"),
         ]:
-            run = (
-                patch.object(pub.subprocess, "run", side_effect=result)
-                if isinstance(result, Exception)
-                else patch.object(pub.subprocess, "run", return_value=result)
-            )
-            with self.subTest(error=error), run, self.assertRaisesRegex(ValueError, error):
-                pub.bench_route_fingerprint([])
+            with self.subTest(error=error), patch.object(pub.subprocess, "run", side_effect=[result]) as run:
+                with self.assertRaisesRegex(ValueError, error):
+                    pub.bench_route_fingerprint([])
+                self.assertEqual(run.call_args.kwargs["timeout"], 30)
 
 
 class ResultRowsTest(TestCase):
@@ -281,6 +282,7 @@ class ResultRowsTest(TestCase):
             ("flagged_choices", -1),
             ("decisions", False),
             ("model_decisions", -1),
+            ("partial_decisions", -1),
             ("local_decisions", "2"),
             ("fallback_decisions", -1),
             ("model_share", 2),
@@ -339,38 +341,65 @@ class ResultRowsTest(TestCase):
         with self.assertRaisesRegex(ValueError, "invalid driven-corridor score measurements"):
             pub.published_drive({**row, "comparison_score_inputs": "wrong"})
 
-    def test_verdict_totals_ignore_missing_decision_counts(self):
-        shares = pub.shares([{"decisions": 2, "model_share": 0.5, "model_decisions": 1}, {"model_decisions": None}])
-        self.assertEqual(shares["model_decisions"], 1)
-        self.assertEqual(shares["model_share"], 0.5)
+    def test_historical_shares_are_weighted_by_decisions(self):
+        rows = [
+            {"id": "long", "pass": True, "decisions": 4, "model_share": 0.75},
+            {"id": "short", "pass": True, "decisions": 1, "model_share": 0},
+        ]
+        pub.check_result_rows(rows, "id")
+        self.assertEqual(pub.shares(rows)["model_share"], 0.6)
 
 
 class TapeTest(TestCase):
     def test_reading_bad_tape_names_its_path_and_field(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "tape.json"
-            for data, error in [
-                ([], "recording must be an object"),
-                ({"header": []}, "needs a header object"),
-                ({"header": {}, "results": []}, "needs a results object"),
-                ({"header": {}, "results": {}, "drives": []}, "needs a drives object"),
-                ({"header": {}, "results": {"a": []}, "drives": {}}, "results need drive IDs"),
-            ]:
-                with self.subTest(data=data), self.assertRaisesRegex(ValueError, f"tape.json: .*{error}"):
-                    path.write_text(pub.render(data))
-                    pub.recording_facts(path)
+        path = helpers.temp_dir(self) / "tape.json"
+        for data, error in [
+            ([], "recording must be an object"),
+            ({"header": []}, "needs a header object"),
+            ({"header": {}, "results": []}, "needs a results object"),
+            ({"header": {}, "results": {}, "drives": []}, "needs a drives object"),
+            ({"header": {}, "results": {"a": []}, "drives": {}}, "results need drive IDs"),
+        ]:
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, f"tape.json: .*{error}"):
+                path.write_text(pub.render(data))
+                pub.recording_facts(path)
 
     def test_recording_cache_allows_bom_and_invalidates_same_size_replacement(self):
         with TemporaryDirectory() as tmp, patch.dict(pub._FACTS, clear=True):
             path = Path(tmp) / "tape.json"
-            path.write_text('{"header":{"driver":"a"},"results":{},"drives":{}}', encoding="utf-8-sig")
+            path.write_text(pub.render(MODEL_TAPE), encoding="utf-8-sig")
+            packed = path.with_name("tape.json.gz")
+            packed.write_bytes(gzip.compress(path.read_bytes()))
+            self.assertEqual(pub.read_recording(packed)["header"], MODEL_TAPE["header"])
             first = pub.recording_facts(path)
+            self.assertEqual(first["answered"], ([], None, 0))
             self.assertIs(pub.recording_facts(path), first)
             other = path.with_name("new.json")
-            other.write_bytes(path.read_bytes().replace(b'"a"', b'"b"'))
+            other.write_bytes(path.read_bytes().replace(b'"llm:a"', b'"llm:b"'))
             other.replace(path)
-            self.assertEqual(pub.recording_facts(path)["header"]["driver"], "b")
+            self.assertEqual(pub.recording_facts(path)["header"]["driver"], "llm:b")
             self.assertEqual(len(pub._FACTS), 1)
+
+    def test_recording_reader_checks_each_request_and_outcome(self):
+        path = helpers.temp_dir(self) / "tape.json"
+        for drive, error in [
+            (3, "invalid recording drive"),
+            ({" ": [{"timeout": True}]}, "empty request key"),
+            ({"decide": 3}, "expected a call array"),
+            ({"decide": []}, "nonempty call array"),
+            ({"decide": [3]}, "expected an object"),
+            ({"decide": [{}]}, "exactly one recorded outcome"),
+            ({"decide": [{"response": None, "timeout": True}]}, "exactly one recorded outcome"),
+            ({"decide": [{"timeout": False}]}, "timeout must be true"),
+            ({"decide": [{"cancelled": False}]}, "cancelled must be true"),
+            ({"decide": [{"error": {"message": 1}}]}, "error with a message"),
+            ({"decide": [{"response": {}, "raw_response": False}]}, "invalid raw_response"),
+            ({"decide": [{"timeout": True, "raw_response": True}]}, "invalid raw_response"),
+        ]:
+            path.write_text(pub.render(dict(MODEL_TAPE, drives={"demo": drive})))
+            for read in (pub.read_recording, pub.recording_facts):
+                with self.subTest(drive=drive, reader=read.__name__), self.assertRaisesRegex(ValueError, error):
+                    read(path)
 
     def test_response_diagnostics_point_to_the_call(self):
         for response, error in [
@@ -388,13 +417,6 @@ class TapeTest(TestCase):
                 self.assertRaisesRegex(ValueError, f"demo.*, decide call 1: .*{error}"),
             ):
                 pub.answered_by(tape)
-        for drive, error in [
-            (3, "invalid recording drive"),
-            ({"decide": 3}, "expected a call array"),
-            ({"decide": [3]}, "expected an object"),
-        ]:
-            with self.subTest(drive=drive), self.assertRaisesRegex(ValueError, error):
-                pub.answered_by({"drives": {"demo": drive}})
 
     def test_provider_cost_is_used_only_with_complete_usage(self):
         first = {"meta": {"model": "one"}, "trace": {"response": {"usage": {"cost": 1.25}}}}
@@ -437,12 +459,12 @@ class OutputFilesTest(TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [first])
 
     def test_write_has_explicit_utf8_and_keeps_file_mode(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "results.json"
-            path.touch(mode=0o640)
-            pub.write_publication(((path, "é\n"),))
-            self.assertEqual(path.read_bytes(), "é\n".encode())
-            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        path = helpers.temp_dir(self) / "results.json"
+        path.touch()
+        path.chmod(0o640)
+        pub.write_publication(((path, "é\n"),))
+        self.assertEqual(path.read_bytes(), "é\n".encode())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
 
     def test_readme_replace_preserves_crlf_and_literal_replacement_text(self):
         start, end = pub.START, pub.END

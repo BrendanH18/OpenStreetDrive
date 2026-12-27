@@ -1,55 +1,23 @@
 import json
 import math
-import tempfile
 import unittest
-from pathlib import Path
 
-import helpers  # noqa: F401
+from helpers import osm_from_ways, street
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm import fetch
+from jev.osm.audit_schema import LAYER_SCHEMAS
 from jev.osm.pack import pack_path
-from jev.osm.parks import MIN_AREA_M2, build_parks, kind_of, load_parks, parks_from_osm, parks_path
-from jev.osm.parse import OsmData, parse_xml
+from jev.osm.parks import MIN_AREA_M2, build_parks, kind_of, load_parks, parks_from_osm
+from jev.osm.parse import parse_xml
 from jev.osm.project import Projection
+from test_streets import cached_street_layer
 
 ORIGIN = {"lat": 45.414, "lon": -75.6975}
 PROJ = Projection(ORIGIN["lat"], ORIGIN["lon"])
 
 
-def street(eid="e0", frm="n1", to="n2", pts=((0, 0), (200, 0)), **extra):
-    length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
-    return {
-        "id": eid,
-        "from": frm,
-        "to": to,
-        "pts": [list(p) for p in pts],
-        "length": length,
-        "lanes": 1,
-        "lane_width": 3.3,
-        "oneway": False,
-        "name": "Test Street",
-        "asphalt": [-5.5, 5.5],
-        **extra,
-    }
-
-
 def box(x0, y0, x1, y1):
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
-
-
-def osm_with(*ways):
-    """OSM data whose ways are given as metre polylines ([(x, y), ...], tags); a closed one shares its
-    first node with its last."""
-    osm, nid = OsmData(), 100
-    for wid, (pts, tags) in enumerate(ways, start=1):
-        ids = []
-        for x, y in pts[:-1] if pts[0] == pts[-1] else pts:
-            lat, lon = PROJ.to_latlon(x, y)
-            osm.add_node(nid, lat, lon)
-            ids.append(nid)
-            nid += 1
-        osm.add_way(wid, ids + ([ids[0]] if pts[0] == pts[-1] else []), tags)
-    return osm
 
 
 PARK = {"leisure": "park", "name": "Test Park"}
@@ -87,7 +55,8 @@ class TagTests(unittest.TestCase):
 
 class SpanTests(unittest.TestCase):
     def build(self, edges, *ways):
-        return parks_from_osm(osm_with(*ways), {"origin": ORIGIN, "edges": edges, "name": "test"})
+        osm = osm_from_ways(PROJ, ways, share_closing_node=True)
+        return parks_from_osm(osm, {"origin": ORIGIN, "edges": edges, "name": "test"})
 
     def test_a_park_beside_the_street_on_its_right_and_left(self):
         # (y < 0 is right of an edge running east; its twin running west has it on its left)
@@ -142,15 +111,13 @@ class SpanTests(unittest.TestCase):
 
 class LayerTests(unittest.TestCase):
     def test_build_uses_the_raw_download_and_caches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            maps = Path(tmp)
-            bbox = (-75.708, 45.407, -75.687, 45.421)
-            self.assertIsNone(build_parks(bbox, maps, {"edges": []}))
-            path = parks_path(maps, bbox)
-            self.assertTrue(path.name.endswith(".parks.v1.json"))
-            path.write_text(json.dumps({"parks_version": "1", "areas": [], "spans": [{"edge": "e1"}]}))
-            self.assertEqual(build_parks(bbox, maps, {"edges": []})["spans"], [{"edge": "e1"}])
-            self.assertEqual(load_parks(bbox, maps)["spans"], [{"edge": "e1"}])
+        # Simplification would collapse this clipped park outline to two points.
+        outline = [[0, 0], [50, 50], [100, 100]]
+        road = ([(0, 5), (100, 105)], {"highway": "residential"})
+        layer = cached_street_layer(self, "parks", build_parks, load_parks, (outline, PARK), road)
+        self.assertEqual([(a["closed"], a["rings"]) for a in layer["areas"]], [(False, [outline])])
+        self.assertEqual([(s["left"], s["right"]) for s in layer["spans"]], [(None, "w1"), ("w1", None)])
+        self.assertEqual(list(LAYER_SCHEMAS["parks"].check(layer, "$")), [])
 
     def test_bundled_layers_match_their_packs(self):
         for name, bbox in PRESET_BBOXES.items():

@@ -1,4 +1,6 @@
 // Snowbanks (sim/snowbanks.js) as a feature record (sim/features/index.js, docs/feature-interface.md).
+import { drivingNotice, waitStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { snowbankNotice } from "../snowbanks.js";
 import { r1 } from "../../common.js";
 import {
@@ -79,51 +81,33 @@ export default {
     snap.snowbank?.narrowing?.wait ? eligible.find((c) => c.id === "wait_for_oncoming_narrowing") : null,
   key: "snowbanks",
   view: () => import("../../render/snowbanks.js"),
-  coach: {
-    init: () => ({
-      snowbanks: false,
-      snowbankConflicts: 0,
-    }),
+  coach: incidentCoach({
     seen: "snowbanks",
-    events: {
-      snowbank_conflict(score, ev) {
-        score.snowbankConflicts++;
-        score.incident(
-          "snowbank_conflict",
-          ev.reason === "oncoming_inside"
-            ? "Drove into the stretch narrowed by snowbanks with an oncoming car already in it"
-            : ev.reason === "forced_to_stop"
-              ? "Drove into the stretch narrowed by snowbanks in front of an oncoming car too close to stop"
-              : "Drove into the stretch narrowed by snowbanks out of turn",
-          { with: ev.with, narrowing: ev.narrowing },
-        );
-      },
+    counter: "snowbankConflicts",
+    event: "snowbank_conflict",
+    message: (ev) =>
+      ev.reason === "oncoming_inside"
+        ? "Drove into the stretch narrowed by snowbanks with an oncoming car already in it"
+        : ev.reason === "forced_to_stop"
+          ? "Drove into the stretch narrowed by snowbanks in front of an oncoming car too close to stop"
+          : "Drove into the stretch narrowed by snowbanks out of turn",
+    details: (ev) => ({ with: ev.with, narrowing: ev.narrowing }),
+    report: "snowbank_conflicts",
+    reportOrder: 15,
+    deductions: [{ at: "legality", order: 2, weight: 20 }],
+    tip: {
+      at: "afterMerge",
+      order: 11,
+      text: "Where snowbanks push the parked cars out and leave room for only one car, take turns: whoever is already in the narrow stretch, or got to it first, goes first. Wait at your end until the oncoming car is through, and keep to the middle, slowly, when it is your turn.",
     },
-    reports: [
-      {
-        at: "end",
-        order: 15,
-        read: (score) => (score.snowbanks ? { snowbank_conflicts: score.snowbankConflicts } : {}),
-      },
-    ],
-    deductions: [{ at: "legality", order: 2, counter: "snowbankConflicts", weight: 20 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 11,
-        when: (score) => score.snowbankConflicts,
-        text: "Where snowbanks push the parked cars out and leave room for only one car, take turns: whoever is already in the narrow stretch, or got to it first, goes first. Wait at your end until the oncoming car is through, and keep to the middle, slowly, when it is your turn.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 11,
-    duration: 2500,
-    read: (world, autopilot) =>
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    11,
+    (world, autopilot) =>
       world.snowbanks?.enabled ? snowbankNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+    waitStyle,
+  ),
   eventBadges: {
     snowbank_conflict: (event) =>
       event.reason === "oncoming_inside"
@@ -335,7 +319,7 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "wait_for_oncoming_narrowing" && snap.snowbank?.narrowing?.wait)
-        return `clear, waits ${Math.max(0, r1(snap.snowbank.narrowing.bumper_to_stop_m - c.sim.progress_m))} m ahead, short of the stretch narrowed by snowbanks, for the oncoming car's turn`;
+        return `clear, ends ${r1(c.sim.progress_m)} m ahead, yielding to the oncoming car at the snowbanks`;
       return null;
     },
   },

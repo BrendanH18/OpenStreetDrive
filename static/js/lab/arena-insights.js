@@ -2,8 +2,9 @@
 // drives-by-agents matrix, what a decision trace mostly chose and where two agents first chose
 // differently, an attempt against its baseline, time estimates, a shareable setup, and exports.
 // Pure functions of saved results; the arena page (lab/arena.js) draws them.
-import { rng } from "../common.js";
+import { r1, rng } from "../common.js";
 import { arenaOutcome } from "./arena-view.js";
+import { fold } from "./text.js";
 
 // How many attempts ended each way, for the chips above the table.
 export function outcomeCounts(results) {
@@ -148,6 +149,32 @@ export function eventsCsv(events) {
   };
 }
 
+const finishEvent = (result) =>
+  result.events?.findLast((e) => ["arrived", "timeout", "stopped", "simulation_error"].includes(e.type));
+
+// Older exports kept signal cues in the trace clock. The cues and drive durations use tenths
+// of a second. In lockstep the first decision is made at the start or one tick later.
+export function elapsedAttempt(result) {
+  const finish = finishEvent(result);
+  const excessMs = Math.round((finish?.at_s - result.time_s) * 1000);
+  if (!(excessMs > 50)) return result;
+  // Arrival is reported before the last step increments the drive clock.
+  const offset = (excessMs + (finish.type === "arrived" ? Math.round(1000 / 60) : 0)) / 1000;
+  const first = result.decisions_trace?.[0]?.at_s;
+  const origin = r1(result.mode === "lockstep" && Math.abs(first - offset) < 0.1 ? first : offset);
+  if (origin > first || origin > result.events[0].at_s) return result;
+  const elapsed = (time) => Math.round((time - origin) * 1000) / 1000;
+  return {
+    ...result,
+    events: result.events.map((e) => ({ ...e, at_s: elapsed(e.at_s) })),
+    decisions_trace: result.decisions_trace?.map((d) => ({
+      ...d,
+      at_s: elapsed(d.at_s),
+      ...(d.until_s === undefined ? {} : { until_s: elapsed(d.until_s) }),
+    })),
+  };
+}
+
 // Where each event sits along the drive, as a percentage of its duration, for the timeline strip.
 export function timelineMarks(events, duration) {
   const end = Math.max(duration || 0, ...events.map((e) => e.at_s), 0);
@@ -195,12 +222,14 @@ export function attemptDiff(r, before) {
   };
 }
 
-// The first moment two attempts at the same drive had different choices in force: the time, and
-// each one's choice then. Null when the traces agree for as long as both run (or either is empty).
-export function firstDivergence(mine, theirs) {
+const recordedUntil = (trace) => trace.at(-1).until_s ?? trace.at(-1).at_s;
+
+// The first different choices in force in the shared interval. With no known drive end,
+// stop at the earlier last recorded decision.
+export function firstDivergence(mine, theirs, end) {
   if (!mine?.length || !theirs?.length) return null;
   const at = (trace, time) => trace.findLast((d) => d.at_s <= time) ?? null;
-  const end = Math.min(mine.at(-1).until_s ?? mine.at(-1).at_s, theirs.at(-1).until_s ?? theirs.at(-1).at_s);
+  end ??= Math.min(recordedUntil(mine), recordedUntil(theirs));
   const times = [...new Set([...mine, ...theirs].map((d) => d.at_s))].filter((t) => t <= end).sort((a, b) => a - b);
   for (const time of times) {
     const a = at(mine, time),
@@ -216,6 +245,27 @@ export function firstDivergence(mine, theirs) {
   return null;
 }
 export const choiceText = (choice) => `${(choice.chosen_id || "no manoeuvre").replaceAll("_", " ")} (${choice.motion})`;
+
+export function traceComparisonText(result, other, name) {
+  const mine = result.decisions_trace,
+    theirs = other.decisions_trace;
+  if (!mine?.length || !theirs?.length) return `No decision trace to compare with ${name}.`;
+  const through = (r) => {
+    const last = recordedUntil(r.decisions_trace);
+    if (r.trace_truncated) return last;
+    const finish = finishEvent(r);
+    return Math.max(last, finish?.at_s ?? r.time_s ?? 0);
+  };
+  const start = Math.max(mine[0].at_s, theirs[0].at_s),
+    end = Math.min(through(result), through(other));
+  const note = result.trace_truncated || other.trace_truncated ? " A trace was truncated." : "";
+  if (start > end) return `No overlapping recorded decisions with ${name}.${note}`;
+  const split = firstDivergence(mine, theirs, end);
+  if (split)
+    return `First differs from ${name} at ${split.at_s} s: chose ${choiceText(split.mine)}, ${name} chose ${choiceText(split.theirs)}.${note}`;
+  const span = start === end ? `at ${start} s` : `from ${start} s to ${end} s`;
+  return `Recorded choices matched ${name} ${span}.${note}`;
+}
 
 // What an agent's passes cost: dollars per clean arrival, or null when it paid nothing or passed none.
 export function costPerPass(rows) {
@@ -270,11 +320,6 @@ export function simRate(r) {
   return { wall_s: r.wall_ms / 1000, rate: (r.time_s * 1000) / r.wall_ms };
 }
 
-const fold = (value) =>
-  String(value ?? "")
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
 // The drives whose title, ID, map, place, hazard, difficulty or weather has every search word.
 export function matchDrives(drives, query, place = () => "") {
   const terms = fold(query).trim().split(/\s+/).filter(Boolean);
@@ -420,22 +465,20 @@ export function runMarks(run, { running = false } = {}) {
   return { columns: [...columns.values()], agents };
 }
 
-// Where the agents of an evaluation part ways: the drives one passed and another failed, each with every
-// agent's attempt. With one agent, or where all fail alike, `failed` lists the drives nobody passed.
+// A split needs two different outcomes. A shared failure needs a finished attempt from every driver.
 export function outcomeDifferences(results) {
   const { rows } = resultMatrix(results);
-  const list = (keep) =>
-    rows.filter(keep).map((row) => ({
-      challenge: row.challenge,
-      track: row.track,
-      results: row.cells.filter((r) => r && !r.stopped),
-    }));
-  const finished = (row) => row.cells.filter((r) => r && !r.stopped);
-  return {
-    split: list((row) => row.split),
-    failed: list((row) => finished(row).length > 0 && finished(row).every((r) => !r.pass)),
-    drives: rows.filter((row) => finished(row).length).length,
-  };
+  const out = { split: [], failed: [], partial: [], drives: 0 };
+  for (const { challenge, track, cells, split } of rows) {
+    const finished = cells.filter((r) => r && !r.stopped);
+    if (!finished.length) continue;
+    const entry = { challenge, track, results: finished };
+    out.drives++;
+    if (split) out.split.push(entry);
+    if (finished.length < cells.length) out.partial.push(entry);
+    else if (finished.every((r) => !r.pass)) out.failed.push(entry);
+  }
+  return out;
 }
 
 // The result in a sentence, differences first: "Rules passed 4 of 4 and Cautious starter 3 of 4. They
@@ -448,9 +491,15 @@ export function verdictText(results, label = (id) => id) {
   const names = done.map(tally);
   const all = names.length < 2 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   if (done.length < 2) return `${all} drives.`;
-  const { split, failed } = outcomeDifferences(results);
+  const { split, failed, partial, drives } = outcomeDifferences(results);
   const s = (n) => `${n} drive${n === 1 ? "" : "s"}`;
-  if (split.length) return `${all}. They disagree on ${s(split.length)}.`;
+  if (split.length) {
+    const coverage = partial.length ? ` Only some drivers finished ${s(partial.length)}.` : "";
+    return `${all}. They disagree on ${s(split.length)}.${coverage}`;
+  }
+  if (partial.length === drives) return `${all}. No drive has a result from every driver.`;
+  if (partial.length)
+    return `${all}. They finished ${s(drives - partial.length)} in common and failed ${failed.length} of those.`;
   return `${all}. ${failed.length ? `They failed the same ${s(failed.length)}` : "No drive tells them apart"}.`;
 }
 
@@ -458,11 +507,12 @@ export function verdictText(results, label = (id) => id) {
 export function savedRunSummary(run, label = (id) => id) {
   const { columns, agents } = runMarks(run);
   const made = Date.parse(run.created_at);
+  const track = run.plan?.track ?? (run.results.some((r) => r.track === "open") ? "open" : "guarded");
   return {
     title: run.label || (Number.isFinite(made) ? new Date(made).toLocaleString() : "Evaluation"),
     made: run.label && Number.isFinite(made) ? new Date(made).toLocaleString() : null,
     drives: columns.length,
-    track: run.results.some((r) => r.track === "open") ? "open track" : "guarded track",
+    track: `${track} track`,
     status: run.status && run.status !== "complete" ? run.status : null,
     agents: agents.map((agent) => ({ name: label(agent.id), passed: agent.passed, done: agent.done })),
   };

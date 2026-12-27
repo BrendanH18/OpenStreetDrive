@@ -6,6 +6,8 @@
 // Read-only: it changes nothing but lazily computed bounding boxes. Every issue is plain data:
 // { code, level ("error", "warning" or "note"), object (a path of names), detail }.
 import * as THREE from "three";
+import { imageSize, materialTextures } from "./gpu-memory.js";
+import { geometryTriangles, meshInstances, visibleInTree } from "./scene-census.js";
 
 // The coplanar ground orders of render/scene.js (kept here as numbers so this module can be loaded
 // without the scene, its textures and its shader patches).
@@ -56,6 +58,8 @@ const box = new THREE.Box3();
 
 function uniformIssue(value) {
   if (typeof value === "number") return !Number.isFinite(value);
+  if (ArrayBuffer.isView(value)) return finiteArray(value) >= 0;
+  if (Array.isArray(value)) return value.some(uniformIssue);
   if (value?.isVector2 || value?.isVector3 || value?.isVector4 || value?.isColor)
     return !value.toArray().every(Number.isFinite);
   return false;
@@ -93,7 +97,7 @@ export function inspectScene(scene, { view = null, maxTextureSize = 0, cascades 
   let lamps = 0;
   scene.traverse((object) => {
     if (finiteArray(object.matrixWorld.elements) >= 0) add("nan_transform", object, "world matrix is not finite");
-    if ((object.isPointLight || object.isSpotLight) && object.visible && object.intensity > 0) lamps++;
+    if ((object.isPointLight || object.isSpotLight) && object.intensity > 0 && visibleInTree(object)) lamps++;
     if (object.isInstancedMesh) {
       const room = object.instanceMatrix?.count ?? 0;
       if (object.count > 0 && room > object.count * INSPECT.spareBatch && room - object.count > 256)
@@ -113,8 +117,24 @@ export function inspectScene(scene, { view = null, maxTextureSize = 0, cascades 
       else if (room > used * INSPECT.spareBatch && room - used > 256)
         add("batch_spare", object, `${used} of ${room} instances`);
     }
+    if (object.material)
+      for (const material of [object.material].flat()) {
+        if (!material || checkedMaterials.has(material)) continue;
+        checkedMaterials.add(material);
+        for (const [name, uniform] of Object.entries(material.uniforms ?? {}))
+          if (uniformIssue(uniform?.value)) add("nan_uniform", object, `uniform ${name}`);
+        if (maxTextureSize > 0)
+          for (const texture of materialTextures(material)) {
+            if (checkedTextures.has(texture)) continue;
+            checkedTextures.add(texture);
+            const [width, height] = imageSize(texture);
+            const side = Math.max(width, height);
+            if (side > maxTextureSize) add("oversize_texture", object, `${side} px (limit ${maxTextureSize})`);
+          }
+      }
     if (!object.isMesh) return;
     meshes++;
+    const shown = visibleInTree(object);
     const geometry = object.geometry;
     if (geometry) {
       let bad = checkedGeometry.get(geometry);
@@ -125,27 +145,8 @@ export function inspectScene(scene, { view = null, maxTextureSize = 0, cascades 
         checkedGeometry.set(geometry, bad);
       }
       if (bad >= 0) add("nan_geometry", object, `position[${bad}] is not finite`);
-      const vertices = geometry.attributes?.position?.count ?? 0;
-      const drawn = geometry.index ? geometry.index.count : vertices;
-      const nothing =
-        (object.isInstancedMesh && object.count === 0) ||
-        (!object.isBatchedMesh && (drawn === 0 || geometry.drawRange.count === 0));
-      if (nothing && object.visible && object.layers.mask !== 0)
+      if (shown && !object.isBatchedMesh && (meshInstances(object) === 0 || geometryTriangles(geometry) === 0))
         add("empty_draw", object, "visible with nothing to draw");
-    }
-    for (const material of [object.material].flat()) {
-      if (!material || checkedMaterials.has(material)) continue;
-      checkedMaterials.add(material);
-      for (const [name, uniform] of Object.entries(material.uniforms ?? {}))
-        if (uniformIssue(uniform?.value)) add("nan_uniform", object, `uniform ${name}`);
-      if (maxTextureSize > 0)
-        for (const value of Object.values(material)) {
-          if (!value?.isTexture || checkedTextures.has(value)) continue;
-          checkedTextures.add(value);
-          const image = value.image ?? value.source?.data;
-          const side = Math.max(image?.width ?? 0, image?.height ?? 0);
-          if (side > maxTextureSize) add("oversize_texture", object, `${side} px (limit ${maxTextureSize})`);
-        }
     }
     const order = object.renderOrder;
     // A coplanar ground layer: the grass base alone writes depth, the rest sit on it by polygon
@@ -163,7 +164,7 @@ export function inspectScene(scene, { view = null, maxTextureSize = 0, cascades 
       }
       if (object.castShadow) add("ground_layer", object, `casts a shadow${at}`);
     }
-    if (!object.frustumCulled && order > GROUND_ORDERS.sky && object.visible)
+    if (!object.frustumCulled && order > GROUND_ORDERS.sky && shown)
       add("never_culled", object, "drawn in every pass whether in view or not");
     if (
       geometry &&

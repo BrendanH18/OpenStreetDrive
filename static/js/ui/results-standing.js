@@ -1,6 +1,7 @@
 // The top of the leaderboard (ui/results.js): who drives best, every drive side by side, and the drives
 // that caught drivers out, to watch or to try. The numbers are lab/results-standing.js's.
-import { appUrl, h } from "../common.js";
+import { plural } from "../spelling.js";
+import { actionButton, appUrl, h } from "../common.js";
 import { moneyText } from "../lab/results.js";
 import {
   STANDING_TRACKS,
@@ -18,7 +19,6 @@ const TRACK_TEXT = {
   open: "The driver may pick a move that breaks a road rule, and has to live with it.",
   challenges: "A safety filter takes away every move that breaks a road rule before the driver chooses.",
 };
-const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const andList = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 function measure(label, value, note, bar = null) {
@@ -62,16 +62,10 @@ function driverRow(driver, { open, mostFlags, mostCost, openDriver }) {
       h(
         "h3",
         {},
-        h(
-          "button",
-          {
-            type: "button",
-            class: "driver-card-link",
-            title: "Every published run of this driver",
-            onclick: () => openDriver(driver.id),
-          },
-          driver.name,
-        ),
+        actionButton(driver.name, () => openDriver(driver.id), {
+          class: "driver-card-link",
+          title: "Every published run of this driver",
+        }),
       ),
       h("small", {}, driver.kindText),
     ),
@@ -191,7 +185,7 @@ export function standingPanel(data, version, { state, openDriver, driveTitle, ma
             "div",
             { class: "segmented", role: "group", "aria-label": "Track" },
             STANDING_TRACKS.map(([id, label]) =>
-              h("button", { type: "button", "aria-pressed": String(id === suite), onclick: () => onTrack(id) }, label),
+              actionButton(label, () => onTrack(id), { "aria-pressed": String(id === suite) }),
             ),
           )
         : null,
@@ -307,16 +301,10 @@ export function troubleCards(trouble, { driveTitle, driveText, mapName, watchLin
           { class: "trouble-actions" },
           entry.replay ? watchLink(entry.replay, { class: "toggle", label: `Watch ${entry.watched.name}` }) : null,
           tryLink(entry.id, title, "toggle"),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "text-button",
-              "aria-label": `Every result: ${title}`,
-              onclick: () => openDrive(entry.failed[0].suite, entry.id),
-            },
-            "Every result",
-          ),
+          actionButton("Every result", () => openDrive(entry.failed[0].suite, entry.id), {
+            class: "text-button",
+            "aria-label": `Every result: ${title}`,
+          }),
         ),
       );
     }),

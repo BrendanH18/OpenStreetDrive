@@ -1,11 +1,8 @@
-// Road furniture in few draws: turn-restriction signs and their hours plates from shared atlas pages
-// (one face mesh per page, one post mesh for all), and every regulatory sign's posts and backs merged
-// into one mesh each.
 import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
 const THREE = await import("three");
-const { buildRestrictions, ATLAS_W, ATLAS_H_MAX } = await import("../static/js/render/turn-restrictions.js");
+const { buildRestrictions, view, ATLAS_W, ATLAS_H_MAX } = await import("../static/js/render/turn-restrictions.js");
 const { buildRoads, signFaceAtlas, SIGN_CELL } = await import("../static/js/render/roads.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 
@@ -27,15 +24,22 @@ const straight = (id, x0, y0, x1, y1) => {
 // 1. Turn restrictions: one face mesh and one post mesh, whatever the number of signs.
 {
   const edges = new Map(["a", "b", "c"].map((id, i) => [id, straight(id, 0, i * 40, 100, i * 40)]));
-  const map = { edges };
-  const records = [
-    { from: "a", kind: "no_left_turn" },
-    { from: "a", kind: "no_u_turn" }, // stacked on the same post
-    { from: "a", kind: "no_left_turn" }, // a duplicate: drawn once
-    { from: "b", kind: "no_right_turn_on_red" },
-    { from: "c", kind: "only_straight_on", condition: { start: 420, end: 540, days: [0, 1, 2, 3, 4] } },
-  ];
-  const group = buildRestrictions(map, records);
+  const condition = { start: 420, end: 540, days: [0, 1, 2, 3, 4] };
+  const map = {
+    edges,
+    restrictions: [
+      { from: "missing", kind: "no_left_turn" },
+      { from: "a", kind: "no_left_turn" },
+      { from: "a", kind: "no_u_turn" }, // stacked on the same post
+      { from: "a", kind: "no_left_turn" }, // a duplicate: drawn once
+      { from: "c", kind: "only_straight_on", condition },
+    ],
+    redTurns: [
+      { from: "missing", kind: "no_right_turn_on_red" },
+      { from: "b", kind: "no_right_turn_on_red" },
+    ],
+  };
+  const group = view.mount.run({ scene: new THREE.Scene(), world: { restrictions: true, redTurnSigns: true }, map });
   const meshes = group.children.filter((o) => o.isMesh);
   assert.equal(meshes.length, 2, "one face mesh and one post mesh");
   const faces = group.getObjectByName("turn-restriction-faces");
@@ -45,6 +49,10 @@ const straight = (id, x0, y0, x1, y1) => {
   assert.equal(faces.geometry.getAttribute("position").count, 5 * 4, "a quad each");
   assert.equal(faces.material.side, THREE.DoubleSide);
   const atlas = faces.material.map;
+  const printed = (mesh) => mesh.material.map.image.trace.filter(([op]) => op === "fillText").map(([, text]) => text);
+  const hours = "7:00-9:00 MON-FRI";
+  assert.deepEqual(printed(faces), [hours, "ON RED"]);
+  assert.equal(atlas.colorSpace, THREE.SRGBColorSpace);
   assert.equal(atlas.image.width, ATLAS_W);
   assert.equal(atlas.anisotropy, 8, "filtered like the street-name plates");
   // One shelf holds them all (cells of 128 or 256 texels plus 4 of padding each side), and the page
@@ -72,6 +80,7 @@ const straight = (id, x0, y0, x1, y1) => {
     4 * new THREE.CylinderGeometry(0.035, 0.035, 1, 6).getAttribute("position").count,
   );
   assert.equal(posts.matrixAutoUpdate, false);
+
   // Many signs open more pages, each one draw.
   const many = [];
   for (let i = 0; i < 400; i++)
@@ -84,7 +93,18 @@ const straight = (id, x0, y0, x1, y1) => {
   assert.ok(big.userData.pages > 1, `pages: ${big.userData.pages}`);
   const bigFaces = big.children.filter((o) => o.name === "turn-restriction-faces");
   assert.equal(bigFaces.length, big.userData.pages);
-  assert.ok(bigFaces.every((mesh) => mesh.material.map.image.height <= ATLAS_H_MAX));
+  for (const mesh of bigFaces) {
+    assert.ok(mesh.material.map.image.height <= ATLAS_H_MAX);
+    assert.equal(mesh.material.map.colorSpace, THREE.SRGBColorSpace);
+  }
+  assert.equal(
+    bigFaces.reduce((n, mesh) => n + mesh.geometry.getAttribute("position").count / 4, 0),
+    800,
+  );
+  const days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+  const time = (m) => new Date(m * 60000).toISOString().slice(11, 16).replace(/^0/, "");
+  const labels = many.map((_, i) => `${time(i)}-${time(i + 60)} ${days[i % 7]}`);
+  assert.deepEqual(bigFaces.flatMap(printed).sort(), labels.sort(), "each schedule printed once across all pages");
   assert.equal(big.children.filter((o) => o.name === "turn-restriction-posts").length, 1);
   assert.equal(buildRestrictions(map, []).children.length, 0, "no records, nothing drawn");
 }
@@ -149,12 +169,26 @@ const straight = (id, x0, y0, x1, y1) => {
   const atlas = root.userData.atlas;
   assert.equal(atlas.image.width, 2048);
   assert.equal(atlas.image.height, 2 * 128, "ten labels fill two rows of eight, not sixteen rows");
-  const board = root.children.find((o) => o.geometry.getAttribute("signUv"));
-  const uv = board.geometry.getAttribute("signUv");
-  for (let i = 0; i < board.count; i++) {
-    assert.ok(uv.getY(i) > 0 && uv.getY(i) + uv.getW(i) < 1, "inside the trimmed page");
-    // (a street board is 46 texels tall, less the half-texel insets)
-    assert.ok(Math.abs(uv.getW(i) * atlas.image.height - 45) < 1e-6);
+  const boards = root.children.filter((o) => o.geometry.getAttribute("signUv"));
+  assert.deepEqual(
+    boards.map((board) => board.count),
+    [9, 1],
+    "the last label starts the next 250 m chunk",
+  );
+  const pose = new THREE.Matrix4();
+  let label = 0;
+  for (const board of boards) {
+    const uv = board.geometry.getAttribute("signUv");
+    for (let i = 0; i < board.count; i++, label++) {
+      board.getMatrixAt(i, pose);
+      assert.equal(pose.elements[12], plates[label].x);
+      // A 240 x 46 board centred in a 256 x 128 cell, inset by half a texel. UVs start at the bottom.
+      assert.deepEqual(
+        [uv.getX(i) * 2048, uv.getY(i) * 256, uv.getZ(i) * 2048, uv.getW(i) * 256],
+        [(label % 8) * 256 + 8.5, label < 8 ? 169.5 : 41.5, 239, 45],
+        `Street ${label}`,
+      );
+    }
   }
   // A full page stays as it is; a canvas without drawImage keeps the whole page.
   const full = { used: 128, canvas: { width: 2048, height: 2048 } };
@@ -166,5 +200,3 @@ const straight = (id, x0, y0, x1, y1) => {
   assert.equal(page.canvas.height, 2048);
   globalThis.document.createElement = realCreate;
 }
-
-console.log("Road furniture batching checks passed.");

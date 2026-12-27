@@ -29,26 +29,28 @@ def compare_audits(current, reference):
 def render(audits, references=None, *, machine=False):
     reports = []
     lines = []
+    total_issues = 0
     for audit in audits:
         reference = references[audit.area] if references is not None else None
         differences = compare_audits(audit, reference) if reference is not None else []
         ok = audit.ok and (reference is None or reference.ok) and not differences
         report = {**asdict(audit), "ok": ok}
+        sources = [("", audit)]
         if reference is not None:
+            sources.append(("reference ", reference))
             report["reference"] = asdict(reference)
             report["differences"] = [asdict(issue) for issue in differences]
         reports.append(report)
+        issues = sum(len(item.issues) for _, result in sources for item in result.artifacts) + len(differences)
+        total_issues += issues
         if machine:
             continue
 
-        issues = sum(len(item.issues) for item in audit.artifacts) + len(differences)
         lines.append(
             f"{audit.area} {'PASS' if ok else 'FAIL'} ({len(audit.artifacts)} file"
             f"{'' if len(audit.artifacts) == 1 else 's'}, {issues} issue{'' if issues == 1 else 's'})"
         )
-        for label, result in (("", audit), ("reference ", reference)):
-            if result is None:
-                continue
+        for label, result in sources:
             for item in result.artifacts:
                 counts = ", ".join(f"{n} {key}" for key, n in sorted(item.counts.items()))
                 detail = f" ({counts})" if counts else ""
@@ -63,7 +65,7 @@ def render(audits, references=None, *, machine=False):
         "maps": len(reports),
         "failed": sum(not report["ok"] for report in reports),
         "files": sum(len(audit.artifacts) for audit in audits),
-        "issues": sum(len(item.issues) for audit in audits for item in audit.artifacts),
+        "issues": total_issues,
     }
     if machine:
         return json.dumps({"ok": ok, "summary": summary, "maps": reports}, indent=2), ok

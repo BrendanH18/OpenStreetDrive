@@ -1,7 +1,3 @@
-// Photo-mode tools (static/js/ui/photo-mode.js) and display choices (a11y-settings.js): crop boxes
-// for the square, 4:5 and 2.39:1 guides, the 2× save size and its limit, the stamp, the timers, time
-// jumps and keys, and the body classes and scale each accessibility choice sets.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_photo.mjs
 import assert from "node:assert/strict";
 
 globalThis.window = new EventTarget();
@@ -40,19 +36,31 @@ for (const guide of Object.keys(CROPS)) assert.ok(Object.hasOwn(GUIDES, guide), 
 assert.equal(GUIDES.cinema, "2.39:1 crop");
 // The 2× size, unless the buffer would pass the GPU limit.
 assert.equal(saveScale(2, 1920, 1080), 2);
-assert.equal(saveScale(2, MAX_SAVE_PX / 2 + 1, 1080), 1);
+assert.equal(MAX_SAVE_PX, 8192);
+for (const [long, scale] of [
+  [4096, 2],
+  [4097, 1],
+]) {
+  assert.equal(saveScale(2, long, 1080), scale);
+  assert.equal(saveScale(2, 1080, long), scale);
+}
 assert.equal(saveScale(1, 1920, 1080), 1);
 assert.equal(saveScale(3, 1920, 1080), 1, "only the offered sizes");
 
-// A failed render or target resize must still return the live view to its original scale.
-for (const failAt of ["resize", "render"]) {
+// Three floors the scaled CSS dimensions. A failed resize or render must also restore the live ratio.
+for (const [width, ratio, saved, failAt] of [
+  [384, 1.25, 960, "resize"],
+  [2729, 1.5, 8187, "render"],
+  [2731, 1.5, 4096, "render"], // doubling requires 8193 px although the live buffer is only 4096.
+]) {
   const ratios = [];
   let resizes = 0;
   const view = {
     renderer: {
-      domElement: { width: 480, height: 300 },
-      getPixelRatio: () => 1.25,
-      setPixelRatio: (ratio) => ratios.push(ratio),
+      domElement: { width: Math.floor(width * ratio), height: 300 },
+      getSize: () => ({ x: width, y: 300 / ratio }),
+      getPixelRatio: () => ratio,
+      setPixelRatio: (value) => ratios.push(value),
     },
     resize() {
       if (++resizes === 1 && failAt === "resize") throw new Error("resize");
@@ -61,17 +69,31 @@ for (const failAt of ["resize", "render"]) {
       throw new Error("render");
     },
   };
-  const photo = { view, scaleSelect: { value: "2" }, cropCheck: {}, stampCheck: {}, frameSelect: {} };
+  const photo = {
+    view,
+    scaleSelect: { value: "2" },
+    cropCheck: {},
+    stampCheck: {},
+    frameSelect: {},
+    guide: {},
+    sizeNote: {},
+  };
+  assert.equal(PhotoMode.prototype.showSize.call(photo).width, saved);
   assert.throws(() => PhotoMode.prototype.compose.call(photo), new RegExp(failAt));
-  assert.deepEqual(ratios, [2.5, 1.25]);
-  assert.equal(resizes, 2);
+  assert.deepEqual(ratios, saved === view.renderer.domElement.width ? [] : [2 * ratio, ratio]);
+  assert.equal(resizes, ratios.length);
 }
 // The stamp, timers, jumps and keys.
 assert.equal(stampText("Kitsilano, Vancouver", 19.5), "Kitsilano, Vancouver · 19:30");
 assert.equal(stampText("", 7), "07:00");
 assert.equal(stampText("Grid", NaN), "Grid");
 assert.deepEqual([...TIMERS], [0, 3, 10]);
-for (const [name] of TIME_JUMPS) assert.ok(Number.isFinite(TIME_PRESETS[name]), `${name} is a time preset`);
+const jumps = TIME_JUMPS.map(([name]) => name);
+assert.deepEqual(jumps, ["dawn", "noon", "golden", "dusk", "night"]);
+assert.deepEqual(
+  jumps.map((name) => TIME_PRESETS[name]),
+  [7.1, 13.2, 18.3, 19.2, 22.5],
+);
 assert.equal(GALLERY_SIZE, 6);
 for (const key of ["[", "]", ",", "."]) assert.ok(!SHORTCUT_KEYS.includes(key), `${key} is free outside photo mode`);
 assert.ok(PHOTO_KEYS.includes("r") && PHOTO_KEYS.includes(" "), "R and Space are photo-mode keys there");
@@ -98,5 +120,4 @@ assert.equal(displayState({ motion: "full" }, true).classes["full-motion"], true
 assert.deepEqual([...MOTION_CHOICES], ["system", "reduce", "full"]);
 assert.deepEqual(STEER_RAMPS, { off: 0, short: 0.25, long: 0.5 });
 
-console.log("Photo crops, save size, stamp, timers, jumps and keys, and the display choices passed.");
 process.exit(0);

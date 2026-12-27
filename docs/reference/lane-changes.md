@@ -16,6 +16,12 @@ there is room. Abandoning a change already under way is offered but costs more, 
 a change unless finishing it is no longer safe. Decision models and LLMs see the lanes and the gaps beside the car, and the
 situation tells them when a change is on offer.
 
+When a siren sounds during a required return to the right, the driver can start the return
+while braking if this is the last chance before the junction and the gap is clear. The car
+stops at the pull-over position inside its original lane. Once the emergency vehicle passes,
+the driver checks the gap again before continuing. A vehicle alongside can keep the car
+waiting even on a green light. See `scripts/test_emergency_lane_return.mjs`.
+
 Before a turn the router takes the turn lane on the last block, so its route line slides across
 the lanes at the junction before that block. The car does not follow that slide. From 150 m before
 it, the turn lane counts as the route's lane, so the car signals and changes into it with the same

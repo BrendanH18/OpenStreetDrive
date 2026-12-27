@@ -6,6 +6,8 @@
 //   const r = await import(new URL("js/brain/decision-review.js", document.baseURI));
 //   console.log(r.reviewMarkdown(trace.entries(), log.counterTimeline()))
 
+import { appliedAt, countsAsCall, decisionAt, executedPrediction, requireEntries } from "./decision-trace.js";
+
 // A Jev decision is kept under this many input tokens (AGENTS.md, docs/model-results.md).
 export const INPUT_TOKEN_BUDGET = 5500;
 
@@ -17,16 +19,6 @@ const round = (value, places = 3) => {
 const tally = (table, key) => {
   table[key] = (table[key] ?? 0) + 1;
 };
-
-function requireEntries(entries, what) {
-  if (!Array.isArray(entries))
-    throw new TypeError(`${what} takes a decision trace's entries (trace.entries(), or a saved export's entries)`);
-  for (const [i, entry] of entries.entries())
-    if (!entry || typeof entry !== "object" || !Array.isArray(entry.predictions) || !Array.isArray(entry.offered))
-      throw new TypeError(`${what}: entry ${i} is not a decision trace entry (it has no predictions or offer)`);
-  return entries;
-}
-const executedPrediction = (entry) => entry.predictions.find((p) => p.id === entry.executedId) ?? null;
 
 // The runs of consecutive entries for which `test` holds: from which decision to which, when, how many and
 // how long (to the decision after the run, where there is one).
@@ -159,12 +151,13 @@ export function reviewWindow(entries, simMs, { beforeMs = 5000, afterMs = 2000 }
   if (!finite(simMs)) throw new TypeError("reviewWindow takes a sim time in milliseconds");
   if (!finite(beforeMs) || beforeMs < 0 || !finite(afterMs) || afterMs < 0)
     throw new RangeError("reviewWindow beforeMs and afterMs must be milliseconds of 0 or more");
-  let inEffect = null;
-  for (const entry of entries) if (finite(entry.simMs) && entry.simMs <= simMs) inEffect = entry.sequence;
   return {
     simMs,
-    inEffect,
-    entries: entries.filter((e) => finite(e.simMs) && e.simMs >= simMs - beforeMs && e.simMs <= simMs + afterMs),
+    inEffect: decisionAt(entries, simMs)?.sequence ?? null,
+    entries: entries.filter((entry) => {
+      const at = appliedAt(entry);
+      return finite(at) && at >= simMs - beforeMs && at <= simMs + afterMs;
+    }),
   };
 }
 
@@ -211,8 +204,7 @@ export function spendSummary(entries, { inputTokenBudget = INPUT_TOKEN_BUDGET } 
   const over = [];
   for (const entry of entries) {
     const s = entry.spend;
-    // (a decision made in the car carries a spend of zeros: no request went out, so it is no call)
-    if (!s || !(s.inputTokens > 0 || s.outputTokens > 0 || s.costUsd > 0)) continue;
+    if (!s || !countsAsCall(s)) continue;
     calls++;
     input += s.inputTokens ?? 0;
     output += s.outputTokens ?? 0;
@@ -248,8 +240,7 @@ export function incidentReview(entries, incidents) {
   return incidents.map((incident, i) => {
     if (!incident || !finite(incident.t)) throw new TypeError(`incidentReview: incident ${i} has no sim time \`t\``);
     const atMs = incident.t * 1000;
-    let entry = null;
-    for (const e of entries) if (finite(e.simMs) && e.simMs <= atMs) entry = e;
+    const entry = decisionAt(entries, atMs);
     const ran = entry ? executedPrediction(entry) : null;
     return {
       t: incident.t,
@@ -257,7 +248,7 @@ export function incidentReview(entries, incidents) {
       decision: entry
         ? {
             sequence: entry.sequence,
-            ageMs: round(atMs - entry.simMs, 1),
+            ageMs: round(atMs - appliedAt(entry), 1),
             decidedBy: entry.decidedBy,
             reason: entry.reason,
             executedId: entry.executedId,

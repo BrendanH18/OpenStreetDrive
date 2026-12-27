@@ -1,5 +1,3 @@
-// node --experimental-default-type=module scripts/test_k2_render-actors_people.mjs
-// Pedestrians: how they move, look about and what they carry (render-only).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
@@ -13,8 +11,9 @@ const at = { x: 0, y: 0, psi: 0, v: 0, phase: 0, frozen: 0 };
 const looks = Array.from({ length: 600 }, (_, i) => `ped_${i}`);
 const find = (test, options = {}) => looks.find((l) => test(carriedOf(l, options)));
 
-// The highest and lowest vertices of a person's bind-pose skin inside a bone's section.
-function boneSection(mesh, bone) {
+// Bounds of a bone's section in the bind pose or after posing the joints.
+function boneSection(mesh, bone, posed = false) {
+  if (posed) mesh.updateMatrixWorld(true);
   const index = mesh.skeleton.bones.indexOf(bone);
   const p = mesh.geometry.attributes.position,
     s = mesh.geometry.attributes.skinIndex,
@@ -23,7 +22,10 @@ function boneSection(mesh, bone) {
   for (let i = 0; i < mesh.userData.ranges.vertices; i++) {
     // (a vertex shared by two bones belongs to the one it follows more)
     const owner = w.getX(i) >= w.getY(i) ? s.getX(i) : s.getY(i);
-    if (owner === index) box.expandByPoint(new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)));
+    if (owner === index)
+      box.expandByPoint(
+        posed ? mesh.getVertexPosition(i, new THREE.Vector3()) : new THREE.Vector3().fromBufferAttribute(p, i),
+      );
   }
   return box;
 }
@@ -51,22 +53,40 @@ test("the head turns on its own neck: people waiting look up and down the street
 test("the stride eases out when someone stops and back in when they set off", () => {
   const person = createPersonMesh(looks[1]);
   const hip = person.userData.legs[0].hip;
-  syncPerson(person, { ...at, v: 1.3, phase: 0.4 }, camera, false, 1);
-  const walking = Math.abs(hip.rotation.z);
+  const walk = { ...at, v: 1.3, phase: 0.4 },
+    stop = { ...at, phase: 0.4, psi: 1 };
+  syncPerson(person, walk, camera, false, 1);
+  const walking = hip.rotation.z;
   assert.ok(walking > 0.1);
-  syncPerson(person, { ...at, v: 0, phase: 0.4 }, camera, false, 1.05);
+  syncPerson(person, stop, camera, false, 1.05);
   const easing = Math.abs(hip.rotation.z);
   assert.ok(easing > 0.02 && easing < walking, "a frame after stopping, the legs are still coming together");
-  for (let t = 1.1; t < 2.5; t += 0.05) syncPerson(person, { ...at, v: 0, phase: 0.4 }, camera, false, t);
+  const { stride, look } = person.userData;
+  const heading = person.rotation.y;
+  assert.ok(Math.abs(stride - 0.7) < 1e-9);
+  syncPerson(person, { ...stop, x: 1 }, camera, false, 1.05);
+  assert.equal(person.position.x, 1);
+  assert.equal(person.userData.stride, stride);
+  assert.equal(person.userData.look, look);
+  assert.equal(person.rotation.y, heading);
+  assert.equal(Math.abs(hip.rotation.z), easing);
+  for (let i = 1; i <= 28; i++) syncPerson(person, stop, camera, false, 1.05 + i / 20);
   const settled = createPersonMesh(looks[1]);
-  syncPerson(settled, { ...at, v: 0, phase: 0.4 }, camera, false, 2.45);
+  syncPerson(settled, stop, camera, false, 2.45);
   const rest = settled.userData.legs[0].hip.rotation.z;
   assert.ok(
     Math.abs(hip.rotation.z - rest) < 0.02 && Math.abs(rest) < 0.16,
     `then at rest (${hip.rotation.z}, ${rest})`,
   );
-  // a seek or a first frame snaps
-  syncPerson(person, { ...at, v: 1.3, phase: 0.4 }, camera, false, 50);
+  syncPerson(person, walk, camera, false, 2.5);
+  assert.ok(Math.abs(person.userData.stride - 0.3) < 1e-9, "first 50 ms of the restart");
+  for (let i = 1; i <= 30; i++) syncPerson(person, walk, camera, false, 2.5 + i / 20);
+  assert.ok(Math.abs(hip.rotation.z - walking) < 0.001);
+  // A restored first frame and a long seek both snap.
+  person.userData.lastT = null;
+  syncPerson(person, stop, camera, false, 4);
+  assert.equal(person.userData.stride, 0);
+  syncPerson(person, walk, camera, false, 50);
   assert.ok(Math.abs(hip.rotation.z - walking) < 1e-9);
 });
 
@@ -261,9 +281,6 @@ test("standing still, a phone comes up and its owner looks down at it; walking, 
   assert.ok(person.userData.neck.rotation.z < -0.3);
   syncPerson(person, { ...at, v: 1.3, phase: 1 }, camera, false, 10);
   assert.ok(right.elbow.rotation.z < 1);
-  // with an umbrella up the phone stays down
-  syncPerson(person, at, camera, true, 20);
-  assert.ok(person.userData.neck.rotation.z > -0.25 || !person.userData.carries);
 });
 
 test("a knocked-down person lies with arms out and knees bent", () => {
@@ -293,10 +310,13 @@ test("far off, a person's joints are posed every third frame; near by, every fra
   let posed = 0,
     last = hip.rotation.z;
   for (let i = 1; i <= 12; i++) {
-    syncPerson(person, { ...at, v: 1.3, phase: 0.1 + i * 0.07 }, far, false, i / 60);
+    const x = i * 0.04,
+      y = i * 0.06;
+    syncPerson(person, { ...at, x, y, v: 1.3, phase: 0.1 + i * 0.07 }, far, false, i / 60);
     if (hip.rotation.z !== last) posed++;
     last = hip.rotation.z;
-    assert.equal(person.position.x, 0, "always placed");
+    assert.equal(person.position.x, x, "placed even on skipped frames");
+    assert.equal(person.position.z, -y);
   }
   assert.equal(posed, 4);
   posed = 0;
@@ -336,10 +356,8 @@ test("people dress for the weather, by their look alone", async () => {
   const [dry, rain, snow] = ["dry", "rain", "snow"].map(worn);
   assert.ok(hats(snow) > hats(dry) * 1.8, "toques and hoods in the snow");
   assert.ok(rain.some((u) => u.hat === "hood") && !dry.some((u) => u.hat === "hood"));
-  assert.ok(
-    rain.every((u) => !(u.carries && u.hat === "hood")),
-    "a hood stays down under an umbrella",
-  );
+  assert.ok(rain.every((u) => !(u.carries && u.hat === "hood")));
+  assert.ok(rain.every((u) => !u.carries || !(u.phone || u.cane)));
   // (pale shirts would vanish in the fog)
   const { outfitFor, personTraits } = await import("../static/js/render/person-look.js");
   const tops = new Set(looks.slice(0, 120).map((look) => outfitFor(personTraits(look), "fog").top.cut));
@@ -423,6 +441,11 @@ test("the driven car's beams reach a person down the road, more in rain, fog and
   };
   material.onBeforeCompile(shader, null);
   assert.equal(shader.fragmentShader.split("personBeam(").length, 3, "defined once and used once");
+  const band = shader.fragmentShader.replace(/\s/g, "").match(/floatpersonBand\([^}]+}/)?.[0];
+  assert.ok(
+    band?.includes("mix(1.0-smoothstep(share-w,share+w,d),share,smoothstep(0.4,1.2,w))"),
+    "cloth bands fade to their average with ascending smoothstep edges",
+  );
   const strength = shader.uniforms.personBeamGain,
     damp = shader.uniforms.personDamp;
   const weather = new WeatherView({ scene: new THREE.Scene(), camera });

@@ -15,6 +15,7 @@ from typing import Callable, Tuple
 
 from .. import geometry as g
 from . import fetch
+from .audit_schema import PACK_SCHEMA
 from .buildings import extract_buildings
 from .cache import decode_json, write_json
 from .controls import attach_controls
@@ -22,12 +23,35 @@ from .graph import RoadGraph, build_graph
 from .parse import OsmData
 from .project import Projection
 
-PACK_VERSION = "6"
+PACK_VERSION = "7"
 Bbox = Tuple[float, float, float, float]
 
 
-def pack_path(maps_dir: Path, bbox: Bbox) -> Path:
+def pack_path(maps_dir: Path, bbox: Bbox, *, include_service: bool = False) -> Path:
+    if include_service:
+        maps_dir = maps_dir / "service"
     return maps_dir / ("%s.v%s.pack.json" % (fetch.cache_key(bbox), PACK_VERSION))
+
+
+def load_pack(
+    bbox: Bbox, maps_dir: Path, *, include_service: bool = False, log: Callable[[str], None] = lambda m: None
+) -> dict | None:
+    """Read a complete cached street pack without fetching or rebuilding it."""
+    path = pack_path(maps_dir, bbox, include_service=include_service)
+    if not path.is_file():
+        return None
+    try:
+        cached = decode_json(path.read_bytes())
+    except (OSError, ValueError, RecursionError) as err:
+        log("map: rebuilding unreadable pack %s (%s)" % (path.name, err))
+        return None
+    if not _is_pack(cached) or (not include_service and any(e["cls"] == "service" for e in cached["edges"])):
+        log("map: rebuilding %s because it is not a complete v%s pack" % (path.name, PACK_VERSION))
+        return None
+    if fetch.cache_key(cached["bbox"]) != fetch.cache_key(bbox):
+        log(f"map: rebuilding {path.name} because its bbox does not match")
+        return None
+    return cached
 
 
 def build_pack(
@@ -41,26 +65,13 @@ def build_pack(
     load_osm: Callable[[], OsmData] | None = None,
 ) -> dict:
     """Cached pack for a bbox. Raises fetch.FetchError when the map cannot be downloaded."""
-    path = pack_path(maps_dir, bbox)
-    if path.is_file() and not force:
-        try:
-            cached = decode_json(path.read_bytes())
-        except (OSError, ValueError, RecursionError) as err:
-            log("map: rebuilding unreadable pack %s (%s)" % (path.name, err))
-        else:
-            if _is_pack(cached):
-                if fetch.cache_key(cached["bbox"]) == fetch.cache_key(bbox):
-                    return cached
-                log(f"map: rebuilding {path.name} because its bbox does not match")
-            else:
-                log("map: rebuilding %s because it is not a complete v%s pack" % (path.name, PACK_VERSION))
-    if load_osm is not None:
-        osm = load_osm()
-        started = time.perf_counter()
-    else:
-        xml_path = fetch.fetch_osm_xml(bbox, maps_dir, log=log)
-        started = time.perf_counter()
-        osm = fetch.read_xml(xml_path)
+    if not force:
+        cached = load_pack(bbox, maps_dir, include_service=include_service, log=log)
+        if cached is not None:
+            return cached
+    path = pack_path(maps_dir, bbox, include_service=include_service)
+    osm = load_osm() if load_osm is not None else fetch.fetch_osm(bbox, maps_dir, log=log)[1]
+    started = time.perf_counter()
     pack = pack_from_osm(osm, bbox, include_service=include_service, name=fetch.cache_key(bbox))
     if not pack["lanes"]:
         raise fetch.FetchError("The OSM extract has no connected drivable streets for this bounding box.")
@@ -76,7 +87,7 @@ def build_pack(
             len(pack["buildings"]),
         )
     )
-    maps_dir.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     if before_publish is not None:
         before_publish()
     write_json(path, pack)
@@ -86,31 +97,23 @@ def build_pack(
 def _is_pack(data) -> bool:
     if not isinstance(data, dict) or data.get("pack_version") != PACK_VERSION:
         return False
-    arrays = ("nodes", "edges", "lanes", "intersections", "stops", "buildings")
-    for field in (*arrays, *(key for key in ("yields", "roundabouts") if key in data)):
-        records = data.get(field)
-        if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
-            return False
-    origin, bbox, extent = data.get("origin"), data.get("bbox"), data.get("extent")
-
-    def coordinates(values, size):
-        return isinstance(values, list) and len(values) == size and all(type(x) in (float, int) for x in values)
-
-    if not (coordinates(bbox, 4) and coordinates(extent, 4) and isinstance(origin, dict)):
+    if any(PACK_SCHEMA.check(data, "$")):
         return False
-    west, south, east, north = bbox
-    lon, lat = origin.get("lon"), origin.get("lat")
+    west, south, east, north = data["bbox"]
+    x0, y0, x1, y1 = data["extent"]
+    nodes = {node["id"] for node in data["nodes"]}
+    counts = {edge["id"]: edge["lanes"] for edge in data["edges"]}
+    lanes = {(lane["edge"], lane["idx"]) for lane in data["lanes"]}
     return (
         -180 <= west < east <= 180
         and -90 <= south < north <= 90
-        and extent[0] < extent[2]
-        and extent[1] < extent[3]
-        and type(lon) in (float, int)
-        and -180 <= lon <= 180
-        and type(lat) in (float, int)
-        and -90 <= lat <= 90
-        and isinstance(data.get("stats"), dict)
-        and bool(data["edges"] and data["lanes"])
+        and x0 < x1
+        and y0 < y1
+        and len(nodes) == len(data["nodes"])
+        and all(e["from"] in nodes and e["to"] in nodes and e["from"] != e["to"] for e in data["edges"])
+        and len(counts) == len(data["edges"])
+        and len(lanes) == len(data["lanes"]) == sum(counts.values())
+        and all(idx < counts.get(eid, 0) for eid, idx in lanes)
     )
 
 

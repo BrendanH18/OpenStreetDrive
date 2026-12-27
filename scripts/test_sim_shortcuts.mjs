@@ -1,10 +1,6 @@
-// Node 22: node --experimental-default-type=module scripts/test_sim_shortcuts.mjs
-// The simulation's hot loops skip work whose result is already known: names, distances, turns, bends and lists
-// kept from the step before. Each shortcut gives what the plain way gives, to the last bit: seeded drives, saved
-// benchmarks and model recordings depend on every one of them. (The projections onto a line have a check of their
-// own, scripts/test_polyline_index.mjs, and what keeps the vehicles quick to read, scripts/test_sim_speed.mjs.)
 import assert from "./safe_assert.mjs";
 import { drive, map } from "./k2_sim_brain_fixture.mjs";
+import { test } from "./named_checks.mjs";
 import { rng } from "../static/js/common.js";
 import { cellKey, laneKey } from "../static/js/map/keys.js";
 import { cumulative, headingAt, pointAt, projectPoint } from "../static/js/map/mapdata.js";
@@ -27,10 +23,6 @@ const wrong = (count, differs) => {
   let n = 0;
   for (let k = 0; k < count; k++) if (differs(k)) n++;
   return n;
-};
-const test = (name, fn) => {
-  fn();
-  console.log(`✓ ${name}`);
 };
 
 test("grid cells and lanes keep the names they always had", () => {
@@ -105,11 +97,11 @@ test("a line's index has its points, lengths and turns as the plain functions do
       const same = ["distance", "s", "lateral", "index", "heading"].every((key) => Object.is(spot[key], found[key]));
       if (!same || spot.point[0] !== found.point[0] || spot.point[1] !== found.point[1]) bad++;
       if (spot.beyond(6) !== found.distance > 6) bad++;
-      // No two segments of a stretch head further apart than it turns in all.
       const from = Math.floor(random() * index.segments),
         to = from + Math.floor(random() * (index.segments - from));
-      const apart = Math.abs(wrap(index.headings[to] - index.headings[from]));
-      if (apart > index.swing(from, to) + 1e-9) bad++;
+      let turn = 0;
+      for (let i = from; i < to; i++) turn += Math.abs(wrap(index.headings[i + 1] - index.headings[i]));
+      if (!(Math.abs(index.swing(from, to) - turn) < 1e-9)) bad++;
     }
   }
   assert.equal(bad, 0);
@@ -245,7 +237,7 @@ function plainPolygonOverlap(box, pts, margin) {
   return within;
 }
 
-test("bodies touch buildings and each other just where they did", () => {
+test("body and building contacts agree with polygon clipping", () => {
   const box = (x, y) => ({
     center: [x, y],
     heading: random() < 0.2 ? (Math.floor(random() * 4) * Math.PI) / 2 : between(-4, 4),
@@ -269,7 +261,6 @@ test("bodies touch buildings and each other just where they did", () => {
     if (k % 7 === 0) pts[0] = [x + Math.cos(a.heading) * a.halfLength, y + Math.sin(a.heading) * a.halfLength];
     const hit = plainPolygonOverlap(a, pts, margin);
     if (hit) touching++;
-    // Two boxes: apart if their middles are further apart than both half lengths, whatever their corners do.
     const b = box(x + between(-14, 14), y + between(-14, 14)),
       corners = [
         [1, 1],
@@ -278,22 +269,14 @@ test("bodies touch buildings and each other just where they did", () => {
         [-1, 1],
       ].map(([u, v]) => {
         const c = Math.cos(b.heading),
-          s = Math.sin(b.heading);
-        return [
-          b.center[0] + u * b.halfLength * c - v * b.halfWidth * s,
-          b.center[1] + u * b.halfLength * s + v * b.halfWidth * c,
-        ];
+          s = Math.sin(b.heading),
+          l = b.halfLength + margin / 2,
+          w = b.halfWidth + margin / 2;
+        return [b.center[0] + u * l * c - v * w * s, b.center[1] + u * l * s + v * w * c];
       });
-    const boxes = obbOverlap(a, b, 0),
-      apart = Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]) > a.halfLength + b.halfLength + 0.01;
-    // (boxes that overlap by a hair may round either way, so only a margin's difference counts)
-    const grown = (by) => ({ ...a, halfLength: a.halfLength + by, halfWidth: a.halfWidth + by });
-    const right = apart
-      ? !boxes
-      : boxes
-        ? plainPolygonOverlap(grown(1e-6), corners, 0)
-        : !plainPolygonOverlap(grown(-1e-6), corners, 0);
-    return obbPolygonOverlap(a, pts, margin) !== hit || !right;
+    const boxes = obbOverlap(a, b, margin);
+    const tolerance = boxes ? 1e-6 : -1e-6;
+    return obbPolygonOverlap(a, pts, margin) !== hit || plainPolygonOverlap(a, corners, margin + tolerance) !== boxes;
   });
   assert.equal(touching > 5000 && touching < 55000, true);
   assert.equal(bad, 0);
@@ -335,7 +318,7 @@ test("the sun is where the clock and the map have it, kept or not", () => {
 // a drive in which paths grow, are cut and are planned again and cars park and pull out.
 test("what a driver's path and the parked cars keep stays true through a drive", () => {
   const bad = { way: 0, bend: 0, place: 0, beside: 0, close: 0, near: 0 },
-    seen = { paths: 0, changed: 0, beside: 0, turns: 0 };
+    seen = { paths: 0, changed: 0, beside: 0, excluded: 0, turns: 0 };
   const lists = new Map();
   let revision = world.parked.revision;
   for (let tick = 0; tick < 60 * 60; tick++) {
@@ -367,7 +350,7 @@ test("what a driver's path and the parked cars keep stays true through a drive",
       if (!Object.is(path.headingAt(s), headingAt(path.pts, path.cum, s))) bad.place++;
       const index = polylineIndex(path.pts, path.cum),
         beside = parkedBeside(index, parked, n.x, n.y, undefined, true),
-        close = new Set(closeBeside(index, featureObstacle));
+        expected = [];
       for (const b of beside) {
         const { car } = b,
           p = projectPoint(path.pts, path.cum, [car.x, car.y]),
@@ -375,9 +358,11 @@ test("what a driver's path and the parked cars keep stays true through a drive",
         middleBeside(index, b);
         seen.beside++;
         if (b.s !== p.s || b.lateral !== p.lateral || b.midS !== m.s || b.midLateral !== m.lateral) bad.beside++;
-        if (!close.has(b) && (Math.abs(p.lateral) <= 4 || car.spec.width > 2.6 || featureObstacle(car)?.long))
-          bad.close++;
+        if (Math.abs(p.lateral) <= 4 || car.spec.width > 2.6 || featureObstacle(car)?.long) expected.push(car.id);
+        else seen.excluded++;
       }
+      const close = closeBeside(index, featureObstacle);
+      if (close.length !== expected.length || close.some(({ car }, i) => car.id !== expected[i])) bad.close++;
     }
     // The table of the grid's cells, against the cells looked up by name.
     const { x, y } = world.ego;
@@ -395,6 +380,7 @@ test("what a driver's path and the parked cars keep stays true through a drive",
   }
   assert.deepEqual(bad, { way: 0, bend: 0, place: 0, beside: 0, close: 0, near: 0 });
   assert.equal(seen.paths > 100 && seen.changed > 0 && seen.beside > 5000 && seen.turns > 5000, true);
+  assert.ok(seen.excluded > 0, "the close list omits distant narrow cars");
 });
 
 process.exit(0);

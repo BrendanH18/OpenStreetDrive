@@ -1,8 +1,3 @@
-// The practice library, drive history and road test helpers added in the second-thousand batch
-// (lab-arena): progress, option counts, recency, streaks and the "Published models" filter; history
-// verdicts, personal bests, last tries, day groups, trends and summaries; and the examiner's sheet as
-// text, its allowance, clean categories and directions. Pure functions; no server, no DOM.
-// node --experimental-default-type=module scripts/test_k2_lab-arena_practice.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHALLENGES } from "../static/js/lab/challenges.js";
@@ -58,7 +53,10 @@ const records = {
   ...record(first, true, "2026-11-27T10:00:00Z"),
   ...record(second, false, "2026-11-20T10:00:00Z"),
 };
-const NOW = Date.parse("2026-11-28T12:00:00Z");
+const NOW = new Date(2026, 10, 28, 12).getTime();
+const midnight = new Date(2026, 10, 28).getTime();
+const lastNight = new Date(midnight - 1).toISOString();
+const today = new Date(midnight).toISOString();
 
 test("Library progress counts untried, attempted and clean completions", () => {
   assert.deepEqual(libraryProgress(CHALLENGES, records), {
@@ -74,6 +72,10 @@ test("City, province and skill options count their challenges and your completio
   const total = [...cities.values()].reduce((n, e) => n + e.total, 0);
   assert.equal(total, CHALLENGES.length);
   assert.equal(cities.get(challengeCity(first)).completed >= 1, true);
+  assert.deepEqual(Object.fromEntries(optionCounts([first, second, third], "province", records)), {
+    "British Columbia": { total: 2, completed: 1 },
+    Québec: { total: 1, completed: 0 },
+  });
   assert.equal(optionCountText("Ottawa", { total: 8, completed: 0 }), "Ottawa (8)");
   assert.equal(optionCountText("Ottawa", { total: 8, completed: 3 }), "Ottawa (3/8)");
   assert.equal(optionCountText("Nowhere", undefined), "Nowhere");
@@ -84,8 +86,8 @@ test("City, province and skill options count their challenges and your completio
 
 test("Last tried reads as today, yesterday, days ago or a date", () => {
   const day = 86_400_000;
-  assert.equal(lastTriedText(new Date(NOW - 3600_000).toISOString(), NOW), "Last tried today");
-  assert.equal(lastTriedText(new Date(NOW - day).toISOString(), NOW), "Last tried yesterday");
+  assert.equal(lastTriedText(today, NOW), "Last tried today");
+  assert.equal(lastTriedText(lastNight, NOW), "Last tried yesterday");
   assert.equal(lastTriedText(new Date(NOW - 5 * day).toISOString(), NOW), "Last tried 5 days ago");
   assert.match(lastTriedText(new Date(NOW - 30 * day).toISOString(), NOW), /^Last tried \S/);
   assert.equal(lastTriedText("not a date", NOW), null);
@@ -109,6 +111,7 @@ test("The practice streak counts days in a row ending today or yesterday", () =>
 });
 
 test("The Published models filter keeps drives a model failed, or those you then beat", () => {
+  const progress = { ...records, ...record(third, true, today) };
   const failed = new Map([
     [first.id, "Jev failed"],
     [second.id, "Claude Haiku failed"],
@@ -118,13 +121,13 @@ test("The Published models filter keeps drives a model failed, or those you then
     [first.id, second.id],
   );
   assert.deepEqual(
-    filterChallenges(CHALLENGES, { ai: "beaten" }, records, failed).map((c) => c.id),
+    filterChallenges(CHALLENGES, { ai: "beaten" }, progress, failed).map((c) => c.id),
     [first.id],
   );
   assert.equal(filterChallenges(CHALLENGES, { ai: "model-failed" }, records, null).length, 0);
   assert.equal(filterChallenges(CHALLENGES, {}, records).length, CHALLENGES.length);
   assert.deepEqual(
-    beatenChallenges(CHALLENGES, records, failed).map((c) => c.id),
+    beatenChallenges(CHALLENGES, progress, failed).map((c) => c.id),
     [first.id],
   );
 });
@@ -161,9 +164,10 @@ test("History verdicts come from the challenge's own audit", () => {
   assert.equal(historyVerdict({ config: { challenge: "four-way-stop" } }, byId, challengeFailures), null);
   const list = [drive({}), drive({ collisions: 1 }), drive({ config: null })];
   const verdictOf = (r) => historyVerdict(r, byId, challengeFailures);
-  assert.equal(filterByVerdict(list, "pass", verdictOf).length, 1);
-  assert.equal(filterByVerdict(list, "fail", verdictOf).length, 1);
-  assert.equal(filterByVerdict(list, "", verdictOf).length, 3);
+  const selected = (kind) => filterByVerdict(list, kind, verdictOf).map((r) => list.indexOf(r));
+  assert.deepEqual(selected("pass"), [0]);
+  assert.deepEqual(selected("fail"), [1]);
+  assert.deepEqual(selected(""), [0, 1, 2]);
 });
 
 test("History search finds a drive by its challenge ID and grade", () => {
@@ -199,7 +203,6 @@ test("The report compares with your latest earlier try at the same drive", () =>
 });
 
 test("History groups under day headings and draws its score trend oldest first", () => {
-  const today = new Date(NOW).toISOString();
   const yesterday = new Date(NOW - 86_400_000).toISOString();
   const groups = dayGroups(
     [drive({ started_at: today }), drive({ started_at: today }), drive({ started_at: yesterday })],
@@ -278,6 +281,8 @@ test("This attempt is set beside your recorded best in words", () => {
     "2 fewer automatic failures than your best.",
   );
   assert.equal(bestComparison(sheet, null), null);
+  const over = { ...sheet, demerits: 12, fails: [{ reason: "demerits" }] };
+  assert.equal(bestComparison(over, { pass: false, demerits: 11, fails: 1 }), "1 more demerit than your best.");
 });
 
 test("The banner says which direction is shown and the one after it", () => {
@@ -301,7 +306,16 @@ test("Filter chips name every filter in use but the sort", () => {
 });
 
 test("The progress CSV lists every challenge and road test with its status", () => {
-  const rows = progressCsvRows(CHALLENGES, records, ROAD_TESTS, {});
+  const road = ROAD_TESTS.at(-1);
+  const rows = progressCsvRows(CHALLENGES, records, ROAD_TESTS, {
+    [road.id]: {
+      version: road.version,
+      attempts: 3,
+      passes: 2,
+      best: { at: lastNight, pass: true, demerits: 2, fails: 0 },
+      last_at: today,
+    },
+  });
   assert.equal(rows.length, CHALLENGES.length + ROAD_TESTS.length);
   assert.ok(rows.every((row) => row.length === PROGRESS_CSV_HEADERS.length));
   assert.deepEqual(rows[0], [
@@ -317,7 +331,17 @@ test("The progress CSV lists every challenge and road test with its status", () 
   ]);
   assert.deepEqual(rows[1].slice(4, 8), ["attempted", 2, "no", null]);
   assert.deepEqual(rows[2].slice(4, 8), ["untried", 0, null, null]);
-  assert.deepEqual(rows.at(-1).slice(0, 2), ["road-test", ROAD_TESTS.at(-1).id]);
+  assert.deepEqual(rows.at(-1), [
+    "road-test",
+    road.id,
+    road.title,
+    "Toronto",
+    "passed",
+    3,
+    2,
+    "pass, 2 demerits",
+    today,
+  ]);
 });
 
 test("Practise next prefers an attempted challenge in the same city, then any attempted, then untried", () => {
@@ -346,7 +370,11 @@ test("History filters by when, sorts by lowest score or most events, and steps b
     drive({ started_at: at(24 * 20), score: 70, incidents: [{}] }),
     drive({ started_at: at(24 * 40), qualified: false }),
   ];
-  assert.equal(filterByWhen(list, "today", NOW).length, 1);
+  const eitherSide = [drive({ started_at: lastNight }), drive({ started_at: today }), list[0]];
+  assert.deepEqual(
+    filterByWhen(eitherSide, "today", NOW).map((r) => r.started_at),
+    [today, at(1)],
+  );
   assert.equal(filterByWhen(list, "week", NOW).length, 2);
   assert.equal(filterByWhen(list, "month", NOW).length, 3);
   assert.equal(filterByWhen(list, "", NOW).length, 4);

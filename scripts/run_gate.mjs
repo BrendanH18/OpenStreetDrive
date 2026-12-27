@@ -10,13 +10,14 @@
 // so a gate cannot pass by measuring nothing. Scores are the display scores (bench/scores.js),
 // computed when the gate runs.
 import { markdownCell, markdownTable } from "../static/js/bench/report.js";
-import { wilsonInterval } from "../static/js/bench/stats.js";
-import { commaList, isMain, parseOptions, readJson } from "./cli_tools.mjs";
+import { rawWilsonInterval } from "../static/js/bench/stats.js";
+import { commaList, isMain, parseOptions, readJson, runCliSync, showHelp } from "./cli_tools.mjs";
 import { driveKey } from "./compare_runs.mjs";
 import {
   appendText,
   decisionShares,
   filterReports,
+  loadReport,
   loadReports,
   recordedTotal,
   requireSameRun,
@@ -57,16 +58,18 @@ export const THRESHOLDS = Object.freeze([
 ]);
 const NAMES = THRESHOLDS.map(([name]) => name);
 
-// The numbers a gate reads from one described report (run_groups.mjs `describeReport`).
-export function gateMeasures(entry) {
+// Compare rates at full precision. Scores and dollar amounts retain their published units.
+function rawMeasures(entry) {
   const results = entry.report.results.filter((result) => !result.stopped);
-  const passed = results.filter((result) => result.pass).length;
-  const interval = wilsonInterval(passed, results.length);
+  const passed = results.filter((result) => result.pass === true).length;
+  const interval = rawWilsonInterval(passed, results.length);
   const scores = savedScores(results) ?? {};
   const km = recordedTotal(results, "distance_m") / 1000;
   const violations = violationCount(results);
   const decisions = recordedTotal(results, "decisions");
   const flagged = recordedTotal(results, "flagged_choices");
+  const cost = recordedTotal(results, "cost_usd");
+  const extraCost = entry.report.summary?.additional_attempt_cost_usd ?? 0;
   return {
     drives: results.length,
     passed,
@@ -78,15 +81,25 @@ export function gateMeasures(entry) {
     margin: scores.margin,
     time_lost_s_per_km: scores.time_lost_s_per_km,
     violations,
-    // (arena results keep no distance: the rate is then unmeasured, not zero)
-    violations_per_km: violations !== null && km > 0 ? round(violations / km, 2) : null,
+    violations_per_km: violations !== null && km > 0 ? violations / km : null,
     safety_brakes: recordedTotal(results, "safety_brakes"),
-    ...decisionShares(results),
-    cost_usd: round(recordedTotal(results, "cost_usd") ?? NaN, 6),
+    ...decisionShares(results, { raw: true }),
+    cost_usd: cost !== null && Number.isFinite(extraCost) && extraCost >= 0 ? round(cost + extraCost, 6) : null,
     flagged_choices: flagged,
-    flags_per_decision: flagged !== null && decisions > 0 ? round(flagged / decisions, 4) : null,
+    flags_per_decision: flagged !== null && decisions > 0 ? flagged / decisions : null,
   };
 }
+
+const displayed = (m) => ({
+  ...m,
+  pass_rate: round(m.pass_rate),
+  pass_low: round(m.pass_low),
+  violations_per_km: round(m.violations_per_km, 2),
+  model_share: round(m.model_share),
+  fallback_share: round(m.fallback_share),
+  flags_per_decision: round(m.flags_per_decision, 4),
+});
+export const gateMeasures = (entry) => displayed(rawMeasures(entry));
 
 // Check a gate's thresholds ({ "min-score": 60, ... }) for unknown names and values that are not
 // numbers of at least 0; returns them keyed by option name.
@@ -106,18 +119,24 @@ export function gateThresholds(given) {
 // Hold one described report to `thresholds`. A stopped run fails unless `allowStopped`; a held-out
 // run is gated like any other (the gate reads aggregates only).
 export function gateReport(entry, thresholds, { allowStopped = false, requirePass = [] } = {}) {
-  const measures = gateMeasures(entry);
+  const raw = rawMeasures(entry);
+  const measures = displayed(raw);
   const checks = THRESHOLDS.filter(([name]) => thresholds[name] !== undefined).map(([name, kind, , read]) => {
-    const value = read(measures);
+    const value = read(raw);
     const limit = thresholds[name];
-    const ok = value !== null && value !== undefined && (kind === "min" ? value >= limit : value <= limit);
-    return { threshold: name, limit, value: value ?? null, ok };
+    const meets = (v) => v != null && (kind === "min" ? v >= limit : v <= limit);
+    const ok = meets(value);
+    const shown = read(measures);
+    return { threshold: name, limit, value: (meets(shown) === ok ? shown : value) ?? null, ok };
   });
-  if (entry.stopped && !allowStopped)
+  if (!measures.drives) checks.unshift({ threshold: "complete", limit: null, value: "no completed drives", ok: false });
+  else if (entry.stopped && !allowStopped)
     checks.unshift({ threshold: "complete", limit: null, value: entry.stopped, ok: false });
   if (requirePass.length) {
     if (entry.heldout) throw new Error("--require-pass names routes: a held-out run is gated on its totals only.");
-    const passed = new Set(entry.report.results.filter((result) => result.pass).map(driveKey(entry.kind)));
+    const passed = new Set(
+      entry.report.results.filter((result) => !result.stopped && result.pass === true).map(driveKey(entry.kind)),
+    );
     const missing = requirePass.filter((id) => !passed.has(id));
     checks.push({
       threshold: "require-pass",
@@ -201,7 +220,7 @@ export function gateMarkdown(gates) {
 
 const USAGE = [
   "Usage: node --experimental-default-type=module scripts/run_gate.mjs [thresholds] [options] REPORT [REPORT...]",
-  "  REPORT                saved bench_node.mjs or arena_node.mjs --json reports (.json or .json.gz) or a directory",
+  "  REPORT                saved benchmark or arena report (.json or .json.gz), a directory, or - for stdin",
   ...THRESHOLDS.map(([name, , what]) => `  --${`${name} <N>`.padEnd(26)}${what}`),
   "  --gate <file>             a JSON object of thresholds (underscores for dashes); the command line overrides it",
   "  --require-pass <id,id>    these routes or challenges must pass",
@@ -226,12 +245,11 @@ const VALUED = [...NAMES, ...FILTERS, "gate", "require-pass", "no-worse-than", "
 export function main(argv) {
   const { options, paths } = splitCli(argv, VALUED);
   const parsed = parseOptions(options, VALUED, ["allow-stopped", "any-conditions", "markdown"]);
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const { args } = parsed;
   if (!paths.length) throw new Error("Name at least one saved report. Use --help for usage.");
+  if ([...paths, args["no-worse-than"]].filter((path) => path === "-").length > 1)
+    throw new Error("Only one report can come from stdin.");
   if (args.markdown && args.json === "-") throw new Error("Choose either --markdown or --json - for stdout.");
   let fromFile = {};
   if (args.gate) {
@@ -239,10 +257,10 @@ export function main(argv) {
     if (!fromFile || typeof fromFile !== "object" || Array.isArray(fromFile))
       throw new Error(`${args.gate} must hold a JSON object of thresholds.`);
   }
-  const reference = args["no-worse-than"] ? loadReports([args["no-worse-than"]]) : [];
-  if (reference.some((entry) => entry.stopped)) throw new Error(`${reference[0].name} stopped early.`);
+  const reference = args["no-worse-than"] ? loadReport(args["no-worse-than"], args) : null;
+  if (reference?.stopped) throw new Error(`${reference.name} stopped early.`);
   // (a looser threshold given beside it never loosens what the reference reached)
-  const thresholds = strictest(reference.length ? gateThresholds(gateFrom(reference)) : {}, {
+  const thresholds = strictest(reference ? gateThresholds(gateFrom([reference])) : {}, {
     ...gateThresholds(fromFile),
     ...gateThresholds(
       Object.fromEntries(NAMES.filter((name) => args[name] !== undefined).map((name) => [name, args[name]])),
@@ -251,18 +269,10 @@ export function main(argv) {
   const requirePass = commaList("require-pass", args["require-pass"]) ?? [];
   if (!Object.keys(thresholds).length && !requirePass.length && !args["write-gate"])
     throw new Error(`Give at least one threshold: ${NAMES.map((name) => `--${name}`).join(", ")}.`);
-  const loaded = loadReports(paths);
-  const selected = filterReports(loaded, {
-    driver: args.driver,
-    map: args.map,
-    weather: args.weather,
-    features: args.features,
-    track: args.track,
-    suite: args.suite,
-  });
+  const selected = filterReports(loadReports(paths, args), args);
   if (!selected.length) throw new Error("No loaded report matches the requested filters.");
-  requireWholeHeldout([...selected, ...reference]);
-  if (reference.length && !args["any-conditions"]) for (const entry of selected) requireSameRun(entry, reference[0]);
+  requireWholeHeldout(reference ? [...selected, reference] : selected);
+  if (reference && !args["any-conditions"]) for (const entry of selected) requireSameRun(entry, reference);
   if (args["write-gate"]) {
     const stopped = selected.filter((entry) => entry.stopped);
     if (stopped.length) throw new Error(`${stopped.map((entry) => entry.name).join(", ")} stopped early.`);
@@ -281,11 +291,4 @@ export function main(argv) {
   return gates.every((gate) => gate.ok) ? 0 : 1;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

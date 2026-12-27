@@ -14,9 +14,11 @@ from pathlib import Path
 from zlib import error as GzipError
 
 if __package__:
+    from . import build_results as publication
     from . import replay_evidence as evidence
     from .inspect_run import heldout
 else:
+    import build_results as publication
     import replay_evidence as evidence
     from inspect_run import heldout
 
@@ -34,15 +36,20 @@ ACTIONS = {
 CHANGES = ("new-drift", "persistent-drift", "recovered", "stable", "unmeasured")
 
 
-def is_heldout(config: dict, ids) -> bool:
-    # Some historical headers serialized numeric settings as strings.
-    if not isinstance(config, dict):
-        raise ValueError("invalid benchmark conditions")
-    seeds = [config.get("seed")]
-    if isinstance(config.get("seeds"), list):
-        seeds.extend(config["seeds"])
-    normalized = {**config, "seeds": [int(s) if isinstance(s, str) and s.isdecimal() else s for s in seeds]}
-    return heldout(normalized, ({"id": drive} for drive in ids))
+def valid_answer_tables(recording: dict) -> bool:
+    local = recording["format"] == publication.LOCAL_RECORDING_FORMAT
+    for table in recording["drives"].values():
+        if not isinstance(table, dict):
+            return False
+        for key, outcomes in table.items():
+            if not key.strip() or not isinstance(outcomes, list) or not outcomes:
+                return False
+            for outcome in outcomes:
+                try:
+                    publication.recorded_outcome(outcome, "recording", local=local)
+                except ValueError:
+                    return False
+    return True
 
 
 def tape_roster(entry: dict, root: Path) -> tuple[str | None, list[str], str | None]:
@@ -58,8 +65,8 @@ def tape_roster(entry: dict, root: Path) -> tuple[str | None, list[str], str | N
     except (EOFError, OSError, ValueError, GzipError):
         return digest, [], "unreadable-recording"
     if not isinstance(recording, dict) or recording.get("format") not in (
-        "jev-model-recording/1",
-        "jev-local-recording/1",
+        publication.MODEL_RECORDING_FORMAT,
+        publication.LOCAL_RECORDING_FORMAT,
     ):
         return digest, [], "invalid-recording"
     header, results, queues = (recording.get(field) for field in ("header", "results", "drives"))
@@ -69,16 +76,29 @@ def tape_roster(entry: dict, root: Path) -> tuple[str | None, list[str], str | N
     config = header.get("bench" if bench else "arena")
     if not isinstance(config, dict):
         return digest, [], "runner-mismatch"
-    if bench and (is_heldout(config, results) or is_heldout(header, queues)):
-        return digest, [], "held-out"
+    manifest = header.get("manifest", {})
+    if not isinstance(manifest, dict):
+        return digest, [], "publication-mismatch"
+    if bench:
+        suite = manifest.get("suite", {})
+        if not isinstance(suite, dict) or not isinstance(suite.get("config", {}), dict):
+            return digest, [], "publication-mismatch"
+        if (
+            heldout(config, results.values(), ids=results)
+            or heldout(header, ids=queues)
+            or heldout(suite.get("config", {}))
+        ):
+            return digest, [], "held-out"
     driver = entry["cohorts"]["driver"]
     recorded_driver = driver.split(":", 2)[-1] if driver.startswith("submission:") else driver
-    manifest = header.get("manifest", {})
+    version = entry["cohorts"]["suite_version"]
     if (
         header.get("driver") != recorded_driver
         or header.get("engine") != f"node v{entry['cohorts']['node']}"
         or config.get("track", "guarded") != entry["cohorts"]["track"]
-        or not isinstance(manifest, dict)
+        or header.get("suite_version", publication.LEGACY_SUITE) != version
+        or manifest.get("suite_version", publication.LEGACY_SUITE) != version
+        or ("manifest" in header and manifest.get("source_dirty") is not False)
         or manifest.get("source_commit", entry["cohorts"]["source_commit"]) != entry["cohorts"]["source_commit"]
     ):
         return digest, [], "publication-mismatch"
@@ -91,6 +111,8 @@ def tape_roster(entry: dict, root: Path) -> tuple[str | None, list[str], str | N
         or any(not evidence.DRIFT_IDS.fullmatch(drive) or ", " in drive for drive in ids)
     ):
         return digest, [], "roster-mismatch"
+    if not valid_answer_tables(recording):
+        return digest, [], "invalid-recording"
     if bench:
         scenarios = recording.get("scenarios")
         if (
@@ -115,6 +137,8 @@ def tape_roster(entry: dict, root: Path) -> tuple[str | None, list[str], str | N
             or row.get("pass") is not (drive not in entry["failed_ids"])
         ):
             return digest, [], "verdict-mismatch"
+        if row.get("suite_version") != header.get("suite_version"):
+            return digest, [], "publication-mismatch"
     return digest, sorted(ids), None
 
 
@@ -162,8 +186,12 @@ def plan(index, root, observations, main_commit, *, previous=None, previous_comm
         if row.get("recording")
         and publications[row["recording"]]["runner"] == "bench_node.mjs"
         and (
-            is_heldout(row, publications[row["recording"]]["drive_ids"] or ())
-            or is_heldout(((row.get("manifest") or {}).get("suite") or {}).get("config") or {}, ())
+            heldout(
+                row,
+                row["drives"] if isinstance(row.get("drives"), list) else (),
+                ids=publications[row["recording"]]["drive_ids"] or (),
+            )
+            or heldout(((row.get("manifest") or {}).get("suite") or {}).get("config") or {})
         )
     }
     report = {

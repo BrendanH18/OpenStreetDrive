@@ -3,9 +3,8 @@
 // sun or the sky's glare by day, in streaks where the road looks wet though it is not raining. Its
 // edges are ragged and feathered into the dry road round it.
 //
-// It is coplanar ground (render/scene.js LAYER): on the `patch` layer, above the asphalt and below the
-// markings, which show through it; nothing below y = 0. It is shown while its patches lie on the road
-// (the world's conditions favour ice), and rebuilt when a challenge places its own.
+// The transparent glaze draws after the opaque markings despite its lower patch layer.
+// Rebuild it when a challenge places its own patches.
 
 import * as THREE from "three";
 import { rng } from "../common.js";
@@ -37,17 +36,25 @@ function strip(p, P, C, I) {
     ends = [random() * 1.5, random() * 1.5];
   const rows = Math.max(2, Math.ceil(p.len / STEP_M) + 1),
     base = P.length / 3;
+  let i = 0;
   for (let r = 0; r < rows; r++) {
-    const s = Math.min(p.len, r * STEP_M),
-      q = pointAtOf(p, s),
-      h = headingOf(p, s);
+    const s = Math.min(p.len, r * STEP_M);
+    // At a bend the row still faces along the incoming segment.
+    while (i + 2 < p.cum.length && p.cum[i + 1] < s) i++;
+    const seg = p.cum[i + 1] - p.cum[i],
+      t = seg > 0 ? (s - p.cum[i]) / seg : 0,
+      dx = p.pts[i + 1][0] - p.pts[i][0],
+      dy = p.pts[i + 1][1] - p.pts[i][1],
+      qx = p.pts[i][0] + dx * t,
+      qy = p.pts[i][1] + dy * t,
+      h = Math.atan2(dy, dx);
     const sx = Math.sin(h),
       sy = -Math.cos(h);
     for (let c = 0; c <= COLUMNS; c++) {
       const u = c / COLUMNS,
         lat = p.lo + (p.hi - p.lo) * u,
-        x = q[0] + sx * lat,
-        y = q[1] + sy * lat;
+        x = qx + sx * lat,
+        y = qy + sy * lat;
       // (feathered at its sides and ragged ends, thicker in streaks)
       const side = Math.min(1, Math.min(lat - p.lo, p.hi - lat) / FEATHER_M);
       const end = Math.min(
@@ -63,21 +70,9 @@ function strip(p, P, C, I) {
     for (let c = 0; c < COLUMNS; c++) {
       const i = base + r * (COLUMNS + 1) + c,
         j = i + COLUMNS + 1;
-      I.push(i, j, i + 1, i + 1, j, j + 1);
+      I.push(i, i + 1, j, i + 1, j + 1, j);
     }
 }
-const pointAtOf = (p, s) => {
-  let i = 0;
-  while (i + 2 < p.cum.length && p.cum[i + 1] < s) i++;
-  const seg = p.cum[i + 1] - p.cum[i],
-    t = seg > 0 ? (s - p.cum[i]) / seg : 0;
-  return [p.pts[i][0] + (p.pts[i + 1][0] - p.pts[i][0]) * t, p.pts[i][1] + (p.pts[i + 1][1] - p.pts[i][1]) * t];
-};
-const headingOf = (p, s) => {
-  let i = 0;
-  while (i + 2 < p.cum.length && p.cum[i + 1] < s) i++;
-  return Math.atan2(p.pts[i + 1][1] - p.pts[i][1], p.pts[i + 1][0] - p.pts[i][0]);
-};
 
 // A dark, clear glaze: a mirror-smooth surface that darkens the asphalt a little and catches specular
 // light, the headlights' and the sun's, at a glancing angle.
@@ -132,10 +127,10 @@ export class IceView {
         g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
         g.setAttribute("color", new THREE.Float32BufferAttribute(C, 4));
         g.setIndex(I);
-        g.computeVertexNormals();
         // (normals up: the strip is flat on the road)
-        const n = g.getAttribute("normal");
-        for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+        const normals = new Float32Array(P.length);
+        for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+        g.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
         this.group.add(groundLayer(new THREE.Mesh(g, this.material), LAYER.patch + 0.25));
       }
     }

@@ -1,11 +1,6 @@
-// Your drive beside the published drivers', third-thousand additions (you-vs-models): where you stand
-// on time and score, what the published verdicts say about the drive, shared failures, the open track,
-// the other published drivers, duration bars, the score's parts, and the comparison as text and CSV.
-// Published rows here are made up for the check; no server, no browser.
-// node --experimental-default-type=module scripts/test_k3_you-vs-models_versus.mjs
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
-import { blobs, copied } from "./k3_you-vs-models_dom.mjs";
+import { copied, downloadCsv } from "./k3_you-vs-models_dom.mjs";
 
 const { driveScores } = await import("../static/js/bench/scores.js");
 const { comparisonHeadline, listWords } = await import("../static/js/lab/drive-history.js");
@@ -68,16 +63,18 @@ const data = {
     run("rules", "2026-11-21", drive(true, 60, { comparison_score_inputs: inputs(60) })),
     run("rules", "2026-11-11", drive(true, 61)),
     run("rules", "2026-11-20", drive(true, 62, { flagged_choices: 2 }), { suite: "open", track: "open" }),
-    run("jev", "2026-11-11", drive(true, 64.5)),
+    run("jev", "2026-11-11", drive(true, 64.5, { comparison_score_inputs: { ...inputs(64.5), method: "other" } })),
     run("llm:claude-haiku-5-5", "2026-11-20", drive(false, 80), { failed: [{ id: "c1", failures: ["red light"] }] }),
     run("llm:other", "2026-11-12", drive(true, 70.4)),
     run("llm:absent", "2026-11-12", drive(true, 50, { map_sha: "another" })),
   ],
 };
 const config = { challenge: "c1", map: "m", version: 1, pack: "6", map_sha: "abc" };
-const mine = inputs(58.2);
-const you = { pass: true, time_s: 58.2, score: driveScores(mine).score, inputs: mine, reasons: [] };
+const mine = { ...inputs(58.2), min_ttc_s: 2.5 };
+const scores = driveScores(mine);
+const you = { pass: true, time_s: mine.time_s, score: scores.score, inputs: mine, reasons: [] };
 const model = versusModel(data, config, you, METHOD);
+const failed = versusModel(data, config, { ...you, pass: false, reasons: ["red light", "timeout"] }, METHOD);
 
 test("Lists read as a sentence, in the headline too", () => {
   assert.equal(listWords(["A"]), "A");
@@ -142,7 +139,6 @@ test("You are placed among the clean arrivals on time and among the measured on 
   // (the failed published drive's time is left out; only Rules has a score to compare)
   assert.deepEqual(model.timeStanding, { rank: 1, of: 3 });
   assert.equal(model.scoreStanding.of, 2);
-  const failed = versusModel(data, config, { ...you, pass: false, reasons: ["red light", "timeout"] }, METHOD);
   assert.equal(failed.timeStanding, null);
 });
 
@@ -152,7 +148,6 @@ test("The published verdicts describe the drive, and a shared failure is named",
   assert.equal(difficultyText([{ pass: false }, { pass: false }]), "No published driver listed passed this drive.");
   assert.equal(difficultyText([{ pass: true }, { pass: null }]), null);
   assert.deepEqual(model.shared, []);
-  const failed = versusModel(data, config, { ...you, pass: false, reasons: ["red light", "timeout"] }, METHOD);
   assert.deepEqual(failed.shared, [{ label: "Claude Haiku 5.5", reasons: ["red light"] }]);
   assert.equal(sharedFailureText(failed.shared), "Failed the same way: Claude Haiku 5.5 (red light).");
   assert.equal(sharedFailureText([]), null);
@@ -184,11 +179,11 @@ test("Durations become bars and the score its parts", () => {
   assert.equal(model.bars.at(-1).share, 1);
   assert.equal(model.bars[0].share, 58.2 / 80);
   assert.deepEqual(durationBars([{ label: "You", time_s: 10 }]), []);
-  const parts = scoreParts(mine);
-  assert.deepEqual(Object.keys(parts), ["progress", "pace", "comfort", "margin"]);
-  assert.equal(parts.progress, 100);
+  const { pace, comfort, margin } = scores;
+  assert.deepEqual(model.you.parts, { progress: 100, pace, comfort, margin });
   assert.equal(scoreParts(null), null);
-  assert.deepEqual(model.you.parts, parts);
+  assert.equal(model.rows[0].score, driveScores(inputs(60)).score);
+  assert.equal(model.rows[1].score, null, "Jev measured with a different method");
   assert.equal(model.rows[1].parts, null);
   // (no shared method, no score or parts on either side)
   const plain = versusModel(data, config, you, null);
@@ -214,6 +209,7 @@ test("The comparison is copied as text and exported as CSV", () => {
   );
   assert.deepEqual(rows[0].slice(0, 4), ["You", "manual", "pass", "58.2"]);
   assert.deepEqual(rows[2], ["Rules", "open", "pass", "62.0", null, "", 2, null, "2026-11-20"]);
+  assert.deepEqual(rows[3].slice(7), ["jev-1.14.0", "2026-11-11"]);
   assert.deepEqual(rows[4], [
     "Claude Haiku 5.5",
     "guarded",
@@ -226,9 +222,19 @@ test("The comparison is copied as text and exported as CSV", () => {
     "2026-11-20",
   ]);
   assert.deepEqual(rows[5], ["Other Model", "guarded", "pass", "70.4", null, "", null, "other-1", "2026-11-12"]);
-  const missing = versusModel({ ...data, rows: data.rows.filter((r) => r.driver !== "jev") }, config, you, METHOD);
-  assert.equal(versusCsvRows(data, missing).find((row) => row[0] === "Jev")[2], "no matching published drive");
-  assert.match(versusText("Door zone", missing), /Jev: no matching published drive/);
+  const openOnly = {
+    ...data,
+    rows: data.rows.filter((r) => r.driver !== "rules" || r.track === "open" || r.suite_version === "custom"),
+  };
+  const missing = versusModel(openOnly, config, you, METHOD);
+  assert.equal(missing.rows[0].matched, false);
+  assert.deepEqual(missing.open, model.open);
+  const csv = versusCsvRows(openOnly, missing);
+  assert.deepEqual(csv[1].slice(0, 3), ["Rules", "guarded", "no matching published drive"]);
+  assert.deepEqual(csv[2], rows[2]);
+  const summary = versusText("Door zone", missing);
+  assert.match(summary, /Rules: no matching published drive/);
+  assert.match(summary, /Open track: Rules passed with 2 flagged choices/);
 });
 
 test("The comparison's extras are drawn under the table, with working Copy and Export", async () => {
@@ -245,16 +251,21 @@ test("The comparison's extras are drawn under the table, with working Copy and E
   assert.equal(bars.length, 4);
   assert.equal(bars.filter((bar) => bar.has("failed")).length, 1);
   assert.equal(bars[0].find((n) => n.tag === "i").style.width, "73%");
-  assert.equal(node.one("comparison-parts").all((n) => n.tag === "li").length, 2);
+  const parts = node.one("comparison-parts").all((n) => n.tag === "li");
+  const rules = driveScores(inputs(60));
+  assert.deepEqual(
+    parts.map((li) => li.textContent),
+    [
+      `You: progress 100%, pace ${scores.pace}, comfort ${scores.comfort}, margin ${scores.margin}`,
+      `Rules: progress 100%, pace ${rules.pace}, comfort ${rules.comfort}, margin ${rules.margin}`,
+    ],
+  );
   // (no extra table rows or headers: the browser suite counts the table's own)
   assert.equal(node.all((n) => ["table", "tbody", "th", "a"].includes(n.tag)).length, 0);
   await node.button("Copy comparison").listeners.click();
   assert.equal(copied.at(-1), versusText("Door zone", model));
   assert.equal(node.one("comparison-copy-status").textContent, "Comparison copied.");
-  const before = blobs.length;
-  node.button("Export CSV").listeners.click();
-  assert.equal(blobs.length, before + 1);
-  const csv = await blobs.at(-1).text();
+  const csv = await downloadCsv(node.button("Export CSV"), "jev-comparison-c1.csv");
   assert.match(csv, /^﻿?Driver,Track,Verdict,Duration s,Benchmark score,Failures,Flagged choices,Model,Published\r\n/);
   assert.match(csv, /Rules,open,pass,62\.0,,,2,,2026-11-20/);
   assert.equal(node.one("comparison-copy-status").textContent, "Comparison exported as CSV.");
@@ -279,13 +290,21 @@ test("The glance names every matched driver, says each measure in words and hide
   assert.equal(spread([0.5, 0.5, 0.49, 0.9]).get("you"), 0.5);
   for (const gap of [0.038, 0.08])
     for (const ats of [
+      [1 / 31, 0, 1], // scores 70 (you), 69 and 100
+      [30 / 31, 1, 0], // the same times, with quicker further right
       [0.5, 0.5, 0.49, 0.9],
       [0.98, 0.99, 0.985, 1],
       [0, 0, 0, 0],
       [1, 1, 1, 1],
       [0.1, 0.04, 0.05, 0.12],
     ]) {
-      const marks = [...spread(ats, gap).values()].sort((a, b) => a - b);
+      const placed = spread(ats, gap);
+      const order = ids.slice(0, ats.length).sort((a, b) => placed.get(a) - placed.get(b));
+      assert.deepEqual(
+        order.map((id) => ats[ids.indexOf(id)]),
+        ats.toSorted((a, b) => a - b),
+      );
+      const marks = order.map((id) => placed.get(id));
       assert.ok(marks[0] >= -1e-9 && marks.at(-1) <= 1 + 1e-9, `on the scale: ${marks.join()}`);
       assert.ok(
         marks.every((at, i) => !i || at - marks[i - 1] > gap - 1e-6),

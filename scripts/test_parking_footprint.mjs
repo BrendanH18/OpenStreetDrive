@@ -1,72 +1,73 @@
-// Parked cars near a bend: the bay check (`bayIntrusion`) places a car square in the middle of its bay,
-// but the car actually parked there is jittered along the kerb, sideways and in heading, and on the
-// inside of a bend that can carry its body past the 0.3 m limit into the travel lane although its bay
-// passed. The placed car's own footprint is checked too; a car that fails it is not placed (its bay
-// stays empty for traffic to park in), and it still makes its draws and uses its number, so every
-// other car keeps its place and number.
-// node --experimental-default-type=module scripts/test_parking_footprint.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, projectPoint } = await import("../static/js/map/mapdata.js");
-const { ParkedCars } = await import("../static/js/sim/parking.js");
+// Check the jittered car at a bend. Skipping a bad placement still consumes its random draws and
+// identifier.
+import assert from "./safe_assert.mjs";
+import { cityKeys, fixtureMap } from "./drive_lab_maps.mjs";
+import { projectPoint } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
 
 const LIMIT_M = 0.3;
-// How far a parked car's real body (its OBB) reaches past the parking lane into the travel lanes.
-function reach(map, car) {
-  const e = map.edges.get(car.edge),
-    o = car.obb(),
-    right = car.curb === "right";
+// Project the four corners independently of the parking lane's admission tests.
+function reach(map, { edge, curb }, corners) {
+  const e = map.edges.get(edge),
+    right = curb === "right";
   const inner = right ? e.asphalt[1] - e.parking[1] : e.asphalt[0] + e.parking[0];
   let worst = -Infinity;
-  for (const [a, b] of [
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1],
-  ]) {
-    const x = o.center[0] + Math.cos(o.heading) * a * o.halfLength + Math.sin(o.heading) * b * o.halfWidth;
-    const y = o.center[1] + Math.sin(o.heading) * a * o.halfLength - Math.cos(o.heading) * b * o.halfWidth;
-    const q = projectPoint(e.pts, e.cum, [x, y]);
+  for (const corner of corners) {
+    const q = projectPoint(e.pts, e.cum, corner);
     worst = Math.max(worst, right ? inner - q.lateral : q.lateral - inner);
   }
   return worst;
 }
 
-let over = 0,
-  cars = 0,
+let cars = 0,
+  crossings = 0,
   emptied = 0,
+  worstBay = -Infinity,
   worst = -Infinity;
-for (const file of fs
-  .readdirSync("data/maps")
-  .filter((f) => f.endsWith(".v6.pack.json"))
-  .sort()) {
-  const map = new MapData(JSON.parse(fs.readFileSync(`data/maps/${file}`)));
+for (const file of cityKeys) {
+  const map = fixtureMap(file, { layers: ["crossings"] });
   for (const seed of [1, 7]) {
-    const parked = new ParkedCars(map, { seed, density: 1 });
+    const { parked, crowd } = new World(map, { seed, parked: 1, pedestrians: 0, pxo: true });
+    // Check the jittered bodies against the actual sidewalk-to-sidewalk path, including the far kerb.
+    for (const { id, ends } of crowd.marked) {
+      const [x, y] = ends[1],
+        [a, b] = ends[-1];
+      const stripe = {
+        center: [(x + a) / 2, (y + b) / 2],
+        heading: Math.atan2(b - y, a - x),
+        halfLength: Math.hypot(b - y, a - x) / 2,
+        halfWidth: 1.5,
+      };
+      for (const car of parked.near(...stripe.center, stripe.halfLength + 5))
+        assert.equal(obbOverlap(stripe, car.obb()), false, `${file} seed ${seed}: ${car.id} blocks ${id}`);
+      crossings++;
+    }
+    const slots = new Set(parked.slots);
+    let empty = 0;
+    for (const slot of parked.slots) {
+      // A slot records the rear axle of a car parked square in the bay, even when it is empty.
+      const nominal = new Vehicle(slot.x, slot.y, slot.psi);
+      worstBay = Math.max(worstBay, reach(map, slot, nominal.corners()));
+      if (!slot.occupant) empty++;
+    }
     const ids = new Set();
     for (const car of parked.list) {
-      const r = reach(map, car);
-      worst = Math.max(worst, r);
-      if (r > LIMIT_M + 1e-9) over++;
+      assert.ok(slots.has(car.slot) && car.slot.occupant === car, `${file} seed ${seed}: ${car.id} owns its bay`);
+      worst = Math.max(worst, reach(map, car, car.corners()));
       ids.add(car.id);
       cars++;
     }
     assert.equal(ids.size, parked.list.length, `${file} seed ${seed}: car numbers stay unique`);
-    // With every bay filled, an empty bay is one whose car was left out for its footprint alone; it
-    // still used its number, so the highest number covers every bay.
-    const empty = parked.slots.filter((slot) => !slot.occupant).length;
     assert.equal(parked.list.length + empty, parked.slots.length, `${file} seed ${seed}: one car per bay, or none`);
-    const top = Math.max(...parked.list.map((c) => Number(c.id.slice("parked_".length))));
-    assert.ok(top >= parked.slots.length, `${file} seed ${seed}: a car left out still uses its number`);
     emptied += empty;
   }
 }
-assert.equal(
-  over,
-  0,
-  `no parked car reaches more than ${LIMIT_M} m into a travel lane (${over} of ${cars} did; worst ${worst.toFixed(3)} m)`,
-);
+assert.ok(crossings > 0, "tested marked crossing layers");
+assert.ok(Number.isFinite(worst) && Number.isFinite(worstBay), "measured both parked cars and nominal bays");
+assert.ok(worstBay <= LIMIT_M + 1e-9, `a nominal bay reaches ${worstBay} m into a travel lane`);
+assert.ok(worst <= LIMIT_M + 1e-9, `a parked car reaches ${worst} m into a travel lane`);
 assert.ok(emptied > 0, "some bays that pass the bay check are left empty for their car's footprint");
 
 console.log(

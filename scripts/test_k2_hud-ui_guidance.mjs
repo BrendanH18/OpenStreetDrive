@@ -1,6 +1,3 @@
-// Route guidance and cluster readouts (ui/guidance.js): arrival estimates, turn wording, the speeding
-// levels, the steady speed figure, the set speed and limit changes, without a browser.
-// node --experimental-default-type=module scripts/test_k2_hud-ui_guidance.mjs
 import assert from "node:assert/strict";
 import {
   arrivalClock,
@@ -18,13 +15,7 @@ import {
   turnApproach,
   turnImminent,
 } from "../static/js/ui/guidance.js";
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
+import { test } from "./named_checks.mjs";
 
 test("the arrival estimate blends speed with most of the limit and never assumes walking pace", () => {
   assert.equal(Math.round(etaSeconds(1000, 10, 13.9)), 109);
@@ -156,5 +147,3 @@ test("a turn close behind the next one is named under it", () => {
   assert.equal(thenLine(null, 200), "");
   assert.equal(thenLine(turns, Number.NaN), "");
 });
-
-console.log(`${passed} passed`);

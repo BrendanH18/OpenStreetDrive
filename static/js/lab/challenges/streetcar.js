@@ -11,7 +11,7 @@ import { CAR, STREETCAR } from "../../sim/vehicle.js";
 import { busStopFront } from "../../sim/bus.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { doorPoints } from "../../sim/streetcar.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import { frontWithin, streetScenario, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "streetcar",
@@ -27,66 +27,56 @@ export const challenge = {
   description:
     "A Bathurst Street streetcar has opened its doors in the lane to your left. Passengers have to cross your lane to board or get off.",
   lesson:
-    "Stop at least 2 m behind the rear doors in this Ontario drive. Hold until people have boarded or reached the kerb, then check the path in front of you.",
+    "Stop at least 2 m behind the rear doors in this Ontario drive. Wait for everyone to board or reach the kerb and for the doors to close. Check that your path is clear before moving.",
 };
 
 const TRAM_START_M = 75,
   RIDER_TRIGGER_M = 10,
   RIDER_MPS = 1.4,
   RIDER_ABOARD_S = 4;
-const tramSiteCache = new WeakMap();
-function tramSites(map, street) {
-  if (!tramSiteCache.has(map)) {
-    const sites = [];
-    (map.transit?.routes || []).forEach(
-      (route) =>
-        route.mode === "tram" &&
-        route.runs.forEach((run, runIndex) => {
-          for (const stop of run.stops) {
-            const k = run.edges.indexOf(stop.edge),
-              e = map.edges.get(stop.edge),
-              front = busStopFront(map, stop.edge, stop.s, STREETCAR.length);
-            if (k < 0 || !e || front === null || e.lanes < 2 || (run.lane ?? 0) >= e.lanes - 1) continue;
-            const lengths = run.edges.map((id) => map.edges.get(id).length);
-            let at =
-                lengths.slice(0, k).reduce((a, l) => a + l, 0) +
-                front -
-                STREETCAR.length -
-                TRAM_START_M -
-                (CAR.length - CAR.rearOverhang),
-              j = 0;
-            if (at < 3) continue;
-            while (j < k && at > lengths[j]) at -= lengths[j++];
-            if (j < k || map.zoneSpans.has(stop.edge)) continue;
-            const lane = map.lane(run.edges[j], map.edges.get(run.edges[j]).lanes - 1);
-            if (!lane || lane.idx <= (run.lane ?? 0)) continue;
-            sites.push({
-              lane,
-              startS: (at * lane.length) / Math.max(1, lengths[j]),
-              streetcar: { route: route.id, run: runIndex, stop: stop.id, edge: stop.edge, front },
-            });
-          }
-        }),
-    );
-    sites.sort(
-      (a, b) => a.streetcar.stop.localeCompare(b.streetcar.stop) || a.streetcar.route.localeCompare(b.streetcar.route),
-    );
-    tramSiteCache.set(map, sites);
-  }
-  const sites = tramSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+function tramSites(map) {
+  const sites = [];
+  (map.transit?.routes || []).forEach(
+    (route) =>
+      route.mode === "tram" &&
+      route.runs.forEach((run, runIndex) => {
+        for (const stop of run.stops) {
+          const k = run.edges.indexOf(stop.edge),
+            e = map.edges.get(stop.edge),
+            front = busStopFront(map, stop.edge, stop.s, STREETCAR.length);
+          if (k < 0 || !e || front === null || e.lanes < 2 || (run.lane ?? 0) >= e.lanes - 1) continue;
+          const lengths = run.edges.map((id) => map.edges.get(id).length);
+          let at =
+              lengths.slice(0, k).reduce((a, l) => a + l, 0) +
+              front -
+              STREETCAR.length -
+              TRAM_START_M -
+              (CAR.length - CAR.rearOverhang),
+            j = 0;
+          if (at < 3) continue;
+          while (j < k && at > lengths[j]) at -= lengths[j++];
+          if (j < k || map.zoneSpans.has(stop.edge)) continue;
+          const lane = map.lane(run.edges[j], map.edges.get(run.edges[j]).lanes - 1);
+          if (!lane || lane.idx <= (run.lane ?? 0)) continue;
+          sites.push({
+            lane,
+            startS: (at * lane.length) / Math.max(1, lengths[j]),
+            streetcar: { route: route.id, run: runIndex, stop: stop.id, edge: stop.edge, front },
+          });
+        }
+      }),
+  );
+  sites.sort(
+    (a, b) => a.streetcar.stop.localeCompare(b.streetcar.stop) || a.streetcar.route.localeCompare(b.streetcar.route),
+  );
+  return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const tram = pick(
-      tramSites(map, challenge.street),
-      random,
-      "This map has no streetcar stop on a street with another lane going its way beside the track.",
-    );
-    return { lane: tram.lane, startS: tram.startS, fields: { streetcar: tram.streetcar } };
-  });
+export const scenario = streetScenario(
+  tramSites,
+  "This map has no streetcar stop on a street with another lane going its way beside the track.",
+  ({ lane, startS, streetcar }) => ({ lane, startS, fields: { streetcar } }),
+);
 
 // The streetcar standing at its stop, doors open, held there until its rider is aboard; and the rider
 // at the curb abreast of its rear doors, who will walk out to them across the lane beside it without

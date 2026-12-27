@@ -111,10 +111,10 @@ Moved the three features onto the registry, including fleet behavior, sensing, m
 107. Reject stray notice fields before a feature loads. Validated by: scripts/test_5k_registry-b_contracts.mjs.
 108. Reject unsupported prompt descriptor fields. Validated by: scripts/test_5k_registry-b_contracts.mjs.
 109. Check the allowed nested field names for each kind of coaching entry. Validated by: scripts/test_5k_registry-b_contracts.mjs.
-110. Reject a sparse priority list so every element describes a candidate. Validated by: scripts/test_5k_registry-b_contracts.mjs.
-111. Detect multiple owners for a priority candidate ID. Validated by: scripts/test_5k_registry-b_contracts.mjs.
-112. Detect multiple owners for a replay marker ID. Validated by: scripts/test_5k_registry-b_contracts.mjs.
-113. Require a trace threshold for threshold-based replay markers. Validated by: scripts/test_5k_registry-b_contracts.mjs.
+110. Reject a sparse priority list so every element describes a candidate. Validated by: scripts/test_5k_registry-a_schema.mjs.
+111. Detect multiple owners for a priority candidate ID. Validated by: scripts/test_5k_registry-a_schema.mjs.
+112. Detect multiple owners for a replay marker ID. Validated by: scripts/test_5k_registry-a_schema.mjs.
+113. Require a trace threshold for threshold-based replay markers. Validated by: scripts/test_5k_registry-a_schema.mjs.
 114. Reject simultaneous counter-event and threshold-event modes for a metric. Validated by: scripts/test_5k_registry-b_contracts.mjs.
 115. Disallow simultaneous seen-flag and enabled-option reporting for a metric. Validated by: scripts/test_5k_registry-b_contracts.mjs.
 116. Require finite nonnegative initial audit counters. Validated by: scripts/test_5k_registry-b_contracts.mjs.
@@ -131,11 +131,11 @@ Moved the three features onto the registry, including fleet behavior, sensing, m
 127. Document the lane-control and shared-corridor contracts for simultaneous restrictions. Validated by: uv run --locked python -m unittest discover -s tests -p test_doc_links.py.
 128. Document optional detours and committed manoeuvre choices so future features can preserve candidate order. Validated by: uv run --locked python -m unittest discover -s tests -p test_doc_links.py.
 129. Update the three feature reference pages with the relevant record and user-facing option behavior. Validated by: uv run --locked python -m unittest discover -s tests -p test_doc_links.py.
-130. Reject symbol-named feature properties because no core hook can dispatch them. Validated by: scripts/test_5k_registry-b_contracts.mjs.
-131. Reject nonenumerable feature properties that an ordinary record scan would skip. Validated by: scripts/test_5k_registry-b_contracts.mjs.
+130. Reject symbol-named feature properties because no core hook can dispatch them. Validated by: scripts/test_5k_registry-a_schema.mjs.
+131. Reject nonenumerable feature properties that an ordinary record scan would skip. Validated by: scripts/test_5k_registry-a_schema.mjs.
 132. Reject symbol keys in a feature’s exported data map. Validated by: scripts/test_5k_registry-b_contracts.mjs.
 133. Reject hidden snapshot defaults that would never be copied into a snapshot. Validated by: scripts/test_5k_registry-b_contracts.mjs.
-134. Reject a null slot on a placed hook instead of silently treating it as the final stage. Validated by: scripts/test_5k_registry-b_contracts.mjs.
+134. Reject a null slot on a placed hook instead of silently treating it as the final stage. Validated by: scripts/test_5k_registry-a_schema.mjs.
 135. Require enabled-option metrics to be backed by a World option. Validated by: scripts/test_5k_registry-b_contracts.mjs.
 136. Require enabled-option metrics to use a boolean option instead of a placement count. Validated by: scripts/test_5k_registry-b_contracts.mjs.
 137. Require coaching deduction categories to appear at the stage that uses them. Validated by: scripts/test_5k_registry-b_contracts.mjs.
@@ -159,7 +159,7 @@ Moved the three features onto the registry, including fleet behavior, sensing, m
 155. Add a regression check for “Release a plow prediction latch before evaluating another candidate”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.
 156. Add a regression check for “Use projected plow motion to distinguish shrinking and growing headway”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.
 157. Add a regression check for “Keep hard braking eligible when its predicted plow headway shrinks”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.
-158. Add a regression check for “Accept the exact metre of zipper stop overshoot”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.
+158. Add a regression check for “Count a zipper stop overshoot as through at exactly one metre”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.
 159. Add a regression check for “Preserve the separate let-in overshoot threshold”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.
 160. Add a regression check for “Prioritize a violated zipper hold over an early lane change”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.
 161. Add a regression check for “Classify a lane change after merging differently from a premature merge”. Validated by: scripts/test_5k_registry-b_dispatch.mjs.

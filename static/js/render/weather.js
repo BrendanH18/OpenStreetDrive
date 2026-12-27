@@ -3,6 +3,7 @@
 // `userData.surface`; snow settles on whatever faces up (a shader tweak), so roofs, lawns, and the
 // tops of trees and parked cars turn white while walls stay as they are.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { makeRain, makeSnow, makeSplashes, tintPrecipitation, updatePrecipitation } from "./weather-particles.js";
 import { SNOW_WAKES, SnowWake, TireSpray } from "./tire-spray.js";
@@ -75,6 +76,30 @@ const snowUniforms = new WeakMap();
 // (cars.js) does not bring the last drive's with it.
 const movingSnow = { value: 0 };
 
+export function leafMaterial(cut, roughness, retention) {
+  return snowable(
+    new THREE.MeshStandardMaterial({
+      ...cut,
+      vertexColors: true,
+      roughness,
+      // Alpha to coverage turns the cutout edge into a partial-coverage edge wherever the target is
+      // multisampled (Low draws to the antialiased canvas, High to a multisampled scene target). The
+      // view switches it off on single-sample targets (see SceneView.applyCoverage).
+      alphaToCoverage: true,
+      // Alpha chooses the covered MSAA samples. Each covered sample
+      // replaces the colour but keeps the sky or street's opaque alpha.
+      // Otherwise a PNG still shows through to the page along every leaf.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.ZeroFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+    }),
+    "leaf",
+    retention,
+  );
+}
+
 // Make a material able to show snow on its upward faces; the amount is a uniform set later. Snow
 // on fixed surfaces lies in drifts and bare patches (world-space noise), thinnest where the cover
 // is lightest (plowed roads), rather than as an even whitewash. The same materials are lit at night
@@ -86,10 +111,8 @@ export function snowable(material, surface, retention = 1) {
   const uniform = MOVING.has(surface) ? movingSnow : { value: 0 };
   snowUniforms.set(material, uniform);
   material.userData.snow = uniform;
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  const key = `snow-night-${surface === "car" ? "car" : "fixed"}${DEWY.has(surface) ? "-dew" : ""}`;
+  extendShader(material, key, (shader) => {
     shader.uniforms.uSnow = uniform;
     Object.assign(shader.uniforms, nightLights);
     shader.uniforms.skyCloudCover = lighting.clouds;
@@ -173,9 +196,7 @@ export function snowable(material, surface, retention = 1) {
           #endif`,
         )}\n${NIGHT_LIGHT_FRAGMENT}`,
       );
-  };
-  material.customProgramCacheKey = () =>
-    `snow-night-${surface === "car" ? "car" : "fixed"}${DEWY.has(surface) ? "-dew" : ""}-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
@@ -196,15 +217,22 @@ export class WeatherView {
   apply(name) {
     this.name = Object.hasOwn(PRESETS, name) ? name : "dry";
     const P = PRESETS[this.name];
-    const v = this.view;
+    this.applySurfaces(this.view.scene);
+    movingSnow.value = (P.snow ?? 0) * SNOW_COVER.car;
+    setPersonWeather(this.name);
+    this.setParticles(P.particles || null);
+  }
+
+  applySurfaces(root) {
+    const P = PRESETS[this.name];
     const updated = new Set();
     // (scenery that changes its shapes with the weather does so first: it may add materials)
     const changing = [];
-    v.scene.traverse((o) => {
+    root.traverse((o) => {
       if (o.userData?.onWeather) changing.push(o);
     });
     for (const o of changing) o.userData.onWeather(this.name);
-    v.scene.traverse((o) => {
+    root.traverse((o) => {
       if (o.userData?.snowOnly) o.visible = !!P.snow;
       if (o.userData?.noSnow) o.visible = !P.snow;
       const mats = !o.material ? [] : Array.isArray(o.material) ? o.material : [o.material];
@@ -227,24 +255,24 @@ export class WeatherView {
             : 0;
       }
     });
-    movingSnow.value = (P.snow ?? 0) * SNOW_COVER.car;
-    setPersonWeather(this.name);
-    this.setParticles(P.particles || null);
+  }
+
+  // SnowWake borrows the flakes' mesh. Only the rain spray has a mesh of its own.
+  ownedParticles() {
+    if (this.snow) return [this.snow];
+    return this.rain ? [this.rain, this.spray, this.splash] : [];
   }
 
   setParticles(kind) {
     const quality = Object.hasOwn(PARTICLES, this.view.quality) ? this.view.quality : "high";
     if (((kind === "rain" && this.rain) || (kind === "snow" && this.snow)) && this.quality === quality) return;
     this.quality = quality;
-    for (const k of ["rain", "snow", "spray", "splash"]) {
-      if (this[k]) {
-        const { mesh } = this[k];
-        mesh.removeFromParent();
-        mesh.geometry.dispose();
-        mesh.material.dispose();
-        this[k] = null;
-      }
+    for (const { mesh } of this.ownedParticles()) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
     }
+    this.rain = this.snow = this.spray = this.splash = null;
     if (kind === "rain") {
       this.rain = makeRain(PARTICLES[quality].rain);
       this.splash = makeSplashes(PARTICLES[quality].splash);
@@ -269,18 +297,15 @@ export class WeatherView {
   // Drops, flakes and spray take the light of the sky they fall through: dim at night (except
   // where a lamp or headlight catches them) and cooler under a grey sky.
   tint() {
-    const a = this.view.atmosphere;
-    if (!a) return;
-    for (const effect of [this.rain, this.snow, this.spray, this.splash]) if (effect) tintPrecipitation(effect, a);
+    this.atmosphere = this.view.atmosphere;
+    if (!this.atmosphere) return;
+    for (const effect of this.ownedParticles()) tintPrecipitation(effect, this.atmosphere);
   }
 
   update(dt) {
     // a quality change while it rains or snows redraws the particles at the new count
     if (this.kind && this.view.quality && this.view.quality !== this.quality) this.setParticles(this.kind);
-    if (this.view.atmosphere !== this.atmosphere) {
-      this.atmosphere = this.view.atmosphere;
-      this.tint();
-    }
+    if (this.view.atmosphere !== this.atmosphere) this.tint();
     const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
     const effect = this.rain ?? this.snow;
     if (effect) updatePrecipitation(effect, step, this.view.camera, this.view.mirrors?.active);

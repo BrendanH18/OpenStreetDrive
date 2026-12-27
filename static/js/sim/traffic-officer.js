@@ -37,7 +37,7 @@ import { reserveSlot } from "./parking.js";
 // drive, only once the car has come up to a junction an officer governs and seen them
 // (`World.officersSeen`). With the option off nothing here is computed and no random number is drawn.
 
-import { rng } from "../common.js";
+import { r1, rng } from "../common.js";
 import { ParkedVehicle } from "./traffic-vehicle.js";
 import { CAR, POLICE_CAR } from "./vehicle.js";
 import { amberStoppingDistance } from "./amber.js";
@@ -153,6 +153,15 @@ export function officerSite(map, inter) {
 // the line, negative past it) }, or null. The driven car goes by its route where it follows one.
 export function approachOf(world, inter, v) {
   const map = world.map;
+  if (v.path?.segs) {
+    // A contraflow rider uses the signal on its axis, with a stop line on its own path.
+    const { path, spec } = v;
+    const front = path.s + spec.length - spec.rearOverhang;
+    const seg = path.segs.find((g) => g.control && g.line >= front - 1 && g.sEnd > path.s - 1);
+    if (seg?.control.type !== "signal" || seg.control.id !== inter.id) return null;
+    const edge = seg.control.ref;
+    return { edge, group: map.edges.get(edge).control.group, toLine: seg.line - front };
+  }
   if (v === world.ego && world.route) {
     const route = world.route,
       p = route.project(v.x, v.y, route.hint);
@@ -176,7 +185,7 @@ export function approachOf(world, inter, v) {
 // Everyone on wheels near junction `o` (the driven car, traffic and cyclists; not trains).
 function movers(world, o) {
   const out = [];
-  for (const v of [world.ego, ...(world.npcs || [])]) {
+  for (const v of [world.ego, ...(world.npcs || []), ...(world.contraflow?.riders || [])]) {
     if (!v || v.rail || v.parked) continue;
     if (Math.abs(v.x - o.x) > WAIT_LOOK_M + 40 || Math.abs(v.y - o.y) > WAIT_LOOK_M + 40) continue;
     out.push(v);
@@ -342,9 +351,9 @@ function parkCruiser(world, o, inter) {
   return null;
 }
 
-// Put an officer at junction `interId`: `wave` the group to wave first (by default the one with the green
-// now, or "A"), `phase` "clear" to start holding everyone (the default) or the group waved now, `left` how
-// long they stay (for good, by default: a challenge's). Returns the officer, or null.
+// Put an officer at junction `interId`: `phase` "clear" to start holding everyone (the default) or the
+// group waved now. After an initial hold, `wave` goes first ("A" if present, otherwise "B", by default).
+// `left` is how long they stay (for good by default, as in a challenge). Returns the officer, or null.
 export function placeOfficer(world, interId, { wave = null, phase = "clear", left = Infinity, holdUntil = 0 } = {}) {
   const state = world.officers,
     map = world.map,
@@ -466,8 +475,6 @@ function stepPhase(world, o, inter) {
     const a = approachOf(world, inter, v);
     if (a && a.toLine > -0.5) late = true;
   }
-  // (a contraflow cyclist, not in world.npcs, still in the box holds it too: sim/contraflow.js)
-  for (const r of world.contraflow?.riders || []) if (inBox(o, r)) return;
   if (late && since < CLEAR_MAX_S) return;
   o.phase = o.next;
   o.phaseSince = t;
@@ -487,7 +494,6 @@ export function officerSensing(world, c, frontS) {
   const toLine = c.sRoute - frontS;
   if (toLine > NOTICE_M || !world.visibility.canSee(world.ego, o.x, o.y)) return null;
   const direction = officerDirection(world, world.ego, c.edge);
-  const r1 = (x) => Math.round(x * 10) / 10;
   return {
     id: o.id,
     direction,

@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { pointAt, headingAt } from "../map/mapdata.js";
+import { analyzeStreets } from "../map/scenery.js";
 import { GeoBuilder } from "./geo.js";
-import { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, roadFrame, streetAge } from "./road-surface.js";
+import { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltAttributes, asphaltMaterial } from "./roads.js";
 import { paintBlend, paintMaterial } from "./road-marks.js";
-import { GUTTER } from "../map/streets.js";
 import { groundLayer, LAYER } from "./scene.js";
 import { once } from "./textures.js";
 
@@ -43,31 +43,31 @@ function stencilTexture() {
 export function buildBusLanes(map) {
   const group = new THREE.Group();
   group.name = "bus-lanes";
+  if (!map.buslanes?.length) return group;
+  const byEdge = new Map();
+  for (const street of analyzeStreets(map).streets) {
+    byEdge.set(street.edge.id, street);
+    if (street.twin) byEdge.set(street.twin.id, street);
+  }
   const surface = new GeoBuilder({ attributes: ROAD_ATTRIBUTES });
   const stencils = [];
-  for (const { edge, lane: index } of map.buslanes ?? []) {
+  for (const { edge, lane: index } of map.buslanes) {
     const lane = map.lane(edge, index);
-    if (!lane) continue;
-    const road = lane.edgeRef;
-    const width = road.lane_width * 0.92;
-    // The tint follows a single lane's centreline. Give it the road's
-    // wheel paths and gutter distances, so that the same snow settles
-    // on both layers and the tint never fills in a worn track.
-    const age = streetAge(road);
-    // (and its place in the street, so the road's cracks, patches and stains show through the colour)
-    const frame = roadFrame(road, null),
-      stretch = road.cum?.at(-1) > 0 && lane.length > 0 ? road.cum.at(-1) / lane.length : 1;
-    const attrs = (lat, s) => {
-      const across = (lane.offset ?? 0) + lat;
-      return {
-        aLane: [0.5 + lat / road.lane_width, 0, 1],
-        aCurb: road.asphalt ? [across - road.asphalt[0] + GUTTER, road.asphalt[1] - across + GUTTER] : [99, 99],
-        aAge: age,
-        aRoad: frame(s * stretch),
-      };
-    };
-    if (lane.length > 8)
-      surface.ribbon(lane.pts, -width / 2, width / 2, 0, { from: 4, to: lane.length - 4, scale: ASPHALT_TILE, attrs });
+    if (!lane || lane.length <= 8) continue;
+    const width = lane.edgeRef.lane_width * 0.92;
+    // Cut the tint from the same ribbon as the road. A lane on the reverse
+    // edge lies to its left, but the stencil still faces along the lane.
+    const street = byEdge.get(edge),
+      road = street?.edge ?? lane.edgeRef,
+      offset = (lane.offset ?? 0) * (street?.twin?.id === edge ? -1 : 1);
+    const attrs = asphaltAttributes(road, street?.twin);
+    const centre = road.pts ? offset : 0;
+    surface.ribbon(road.pts ?? lane.pts, centre - width / 2, centre + width / 2, 0, {
+      from: 4,
+      to: (road.cum?.at(-1) ?? lane.length) - 4,
+      scale: ASPHALT_TILE,
+      attrs: road.pts ? attrs : (lat, s) => ({ ...attrs(offset + lat, s), aLane: [0.5 + lat / road.lane_width, 0, 1] }),
+    });
     for (let s = 20; s < lane.length - 10; s += 45) {
       const [x, y] = pointAt(lane.pts, lane.cum, s);
       stencils.push({ x, y, heading: headingAt(lane.pts, lane.cum, s), width });

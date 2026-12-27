@@ -1,10 +1,7 @@
 // The drive report's history list (ui/drive-report.js): which kind of drive each saved report is, how
 // the list filters and sorts, and its CSV export. Pure functions of the saved reports, checked in Node.
-const norm = (value) =>
-  String(value || "")
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
+import { dayNumber as day } from "./day.js";
+import { fold } from "./text.js";
 
 // "road-test", "challenge" or "free". `byId` finds an authored drive (lab/challenges.js challengeById).
 export function driveKind(report, byId) {
@@ -30,7 +27,10 @@ const startedAt = (r) => {
 };
 
 export function filterHistory(history, { query = "", type = "", city = "", driver = "" } = {}, byId = () => null) {
-  const terms = norm(query).trim().split(/\s+/).filter(Boolean);
+  const terms = fold(query || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   return history.filter((r) => {
     const kind = driveKind(r, byId);
     // (road tests are challenges too: the "challenge" filter keeps both, "road-test" only them)
@@ -40,7 +40,7 @@ export function filterHistory(history, { query = "", type = "", city = "", drive
     if (city && r.map !== city) return false;
     if (driver && r.driver !== driver) return false;
     if (!terms.length) return true;
-    const hay = norm(
+    const hay = fold(
       `${r.title} ${r.map} ${r.driver} ${r.status} ${r.config?.challenge ?? ""} ${r.config?.challenge?.replaceAll("-", " ") ?? ""} ${r.qualified && r.grade ? `grade ${r.grade}` : ""}`,
     );
     return terms.every((t) => hay.includes(t));
@@ -126,12 +126,10 @@ export function comparisonHeadline(yours, theirs) {
   const measured = theirs.filter((t) => typeof t.pass === "boolean");
   const passed = measured.filter((t) => t.pass).length;
   const you = yours === null ? "Your verdict is unavailable" : yours ? "You passed" : "You did not pass";
-  if (!measured.length) return `${you}. No published driver has this drive yet.`;
+  if (!measured.length) return `${you}. No published results match this drive.`;
   const beat = yours === true ? measured.filter((t) => !t.pass).map((t) => t.label) : [];
   return `${you}. ${passed} of ${measured.length} published driver${measured.length === 1 ? "" : "s"} passed${beat.length ? `; you passed where ${listWords(beat)} did not` : ""}.`;
 }
-
-// ---- Second-thousand batch (lab-arena): verdicts, personal bests, last tries, day groups and trends ----
 
 // The verdict of a saved challenge drive from the challenge's own audit (lab/practice.js
 // challengeFailures, passed in): "pass", "fail" or null for a free drive or an older report.
@@ -143,6 +141,7 @@ export function historyVerdict(report, byId, failuresOf) {
   return failed.length ? { pass: false, failures: failed } : { pass: true, failures: [] };
 }
 export const verdictText = (v) => (!v ? null : v.pass ? "Passed" : `Failed: ${v.failures.join(", ")}`);
+export const cleanArrival = (report, passed) => passed === true && !(report.resets > 0);
 
 // The drive history narrowed by verdict ("pass" or "fail"), after filterHistory.
 export function filterByVerdict(history, verdict, verdictOf) {
@@ -153,8 +152,12 @@ export function filterByVerdict(history, verdict, verdictOf) {
   });
 }
 
-// Which drive a report repeats: the same challenge, or for a free drive the same map and title.
-const driveOf = (r) => (r?.config?.challenge ? `challenge:${r.config.challenge}` : `free:${r?.map}|${r?.title}`);
+// A map or a challenge can change under the same name. Only eligible manual drives have a fingerprint.
+const driveOf = (r) => {
+  const { challenge, version, map, pack } = r?.config ?? {};
+  return JSON.stringify(challenge ? [challenge, version, map, pack] : [null, r?.title, map ?? r?.map, pack]);
+};
+export { driveOf, startedAt };
 
 // The best qualified score of each drive, as the set of reports holding it (the earliest on a tie).
 export function personalBests(saved) {
@@ -218,10 +221,6 @@ export function previousAttemptText(change) {
 
 // The history split under day headings: "Today", "Yesterday", or the date, in list order.
 export function dayGroups(history, now = Date.now()) {
-  const day = (t) => {
-    const d = new Date(t);
-    return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
-  };
   const today = day(now);
   const groups = [];
   for (const r of history) {

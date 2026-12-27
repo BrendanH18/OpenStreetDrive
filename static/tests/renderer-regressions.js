@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { atmosphereFor, lighting } from "../js/render/atmosphere.js";
-import { BallView } from "../js/render/ball-chase.js";
+import { BallView, view as ballFeature } from "../js/render/ball-chase.js";
 import { IceView } from "../js/render/black-ice.js";
 import { CinematicCamera } from "../js/render/cinematic-camera.js";
 import { GeoBuilder, planarUV } from "../js/render/geo.js";
@@ -53,7 +53,7 @@ function geometryChecks(check) {
   );
   check(
     "Use the requested polygon height for points with extra coordinates",
-    poly.pos.filter((_, i) => i % 3 === 1).every((y) => y === 2),
+    poly.pos.length === 9 && [1, 4, 7].every((i) => poly.pos[i] === 2),
   );
   const concave = new GeoBuilder();
   concave.polygon([
@@ -191,6 +191,7 @@ function cameraChecks(check) {
     "Clear stored hood movement when camera motion is disabled",
     rig.cameraPitch === 0 && rig.cameraRoll === 0 && camera.up.y === 1,
   );
+  check("Holding a camera pose clears the previous cut", !rig.cameraCut);
   rig.setCamera("top");
   rig.updateCamera(ego, 0);
   check("Cover north-up alignment of the overhead camera", key(camera.up.toArray()) === "0,0,-1");
@@ -198,7 +199,7 @@ function cameraChecks(check) {
   rig.updateCamera({ ...ego, spec: { length: 4.5, rearOverhang: 0 } }, 0); // (a longer vehicle is seen from further back)
   check(
     "Snap directly to a distant camera when changing modes on a paused frame",
-    camera.position.x === ego.x - 28 && camera.position.y === 17,
+    rig.cameraCut && camera.position.x === ego.x - 28 && camera.position.y === 17,
   );
 }
 
@@ -436,14 +437,14 @@ function minimapChecks(check) {
   {
     const [left, top, right, bottom] = minimap.pxBounds();
     const [x0, y0, x1, y1] = map.extent;
-    const picked = minimap.pickKeyboard(right, bottom) && minimap.pickKeyboard(left, top);
+    const picked = minimap.pick(right, bottom) && minimap.pick(left, top);
     const [east, south] = clicks.at(-2);
     const [west, north] = clicks.at(-1);
     check(
       "Keyboard destinations at the map's projected edges stay inside its extent",
       picked && east <= x1 && south >= y0 && west >= x0 && north <= y1,
     );
-    check("Keyboard destinations in the letterbox are ignored", !minimap.pickKeyboard(left - 1, top));
+    check("Keyboard destinations in the letterbox are ignored", !minimap.pick(left - 1, top));
     clicks.length = 1;
   }
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
@@ -515,6 +516,7 @@ function minimapChecks(check) {
     !drive.expanded && clicks.at(-1).every((v) => close(v, 87.5)) && clicks.length === previousPicks + 1,
   );
   modeButton.click();
+  check("The map button opens the overview without rerouting", drive.expanded && clicks.length === previousPicks + 1);
   canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   check("Escape closes the overview without rerouting", !drive.expanded && clicks.length === previousPicks + 1);
   // West 8th in Kitsilano continues beyond the rectangle of the map extract.
@@ -553,6 +555,8 @@ function minimapChecks(check) {
   const blank = pixel(...margin);
   drive.draw({
     ...frame,
+    destination: [100, 392],
+    remaining: 1200,
     route: {
       pts: [
         [100, 100],
@@ -573,11 +577,11 @@ function minimapChecks(check) {
       fx > 0 &&
       fx < drive.pxBounds()[0] &&
       pixel(Math.floor(fx), Math.floor(fy)) === "76,194,255,255" &&
-      !drive.pickKeyboard(fx, fy),
+      !drive.pick(fx, fy),
   );
   check(
     "The original map is still selectable after following a street past the edge",
-    drive.pickKeyboard(...drive.toPx(100, 100)) && clicks.at(-1).every((v) => close(v, 100)),
+    drive.pick(...drive.toPx(100, 100)) && clicks.at(-1).every((v) => close(v, 100)),
   );
   drive.draw(frame);
   check("Normal map framing returns with the next route", drive.pxBounds()[0] === 0);
@@ -701,13 +705,24 @@ function actorChecks(check) {
     mesh.scale.y === 1 && close(mesh.quaternion.z, -Math.sin(0.05)),
   );
   ball.phase = "carried";
-  ball.child = { x: 300, y: 0, psi: Math.PI / 2 };
+  ball.child = { id: "kid_ball_fixture", x: 300, y: 0, psi: Math.PI / 2 };
   syncAt(camera, 300, 2, 0);
-  balls.update(world, camera);
-  check(
-    "Cull a carried ball by its actual position in the child's hands",
-    mesh.visible && close(mesh.position.z, -0.24),
-  );
+  const people = new Map();
+  const carriedAt = (x, z) => {
+    ballFeature.mount.frame(balls, { world, camera, people });
+    return mesh.visible && close(mesh.position.x, x) && close(mesh.position.y, 0.55) && close(mesh.position.z, z);
+  };
+  check("Cull the carried ball at the child's hands before the child mesh arrives", carriedAt(300, -0.24));
+  const child = new THREE.Group();
+  people.set(ball.child.id, child);
+  child.position.x = 299.625;
+  child.rotation.y = Math.PI / 2;
+  check("Keep the carried ball with the child midway through a 0.75 m step", carriedAt(299.625, -0.24));
+  child.position.set(300, 0, -0.375);
+  child.rotation.y = 0;
+  check("Follow the rendered child's turn", carriedAt(300.24, -0.375));
+  child.visible = false;
+  check("Ignore a culled child's stale pose", carriedAt(300, -0.24));
   let disposed = false;
   mesh.material.addEventListener("dispose", () => {
     disposed = true;
@@ -739,10 +754,28 @@ function actorChecks(check) {
   ice.sync(iceWorld);
   const sheet = ice.group.children[0];
   const alpha = sheet.geometry.getAttribute("color");
+  const icePoints = sheet.geometry.getAttribute("position"),
+    iceNormals = sheet.geometry.getAttribute("normal"),
+    corners = sheet.geometry.index.array;
+  const triangle = new THREE.Triangle(),
+    face = new THREE.Vector3(),
+    shading = new THREE.Vector3();
+  const lowSun = atmosphereFor(18.3).key.dir;
+  let lit = true;
+  for (let i = 0; i < corners.length; i += 3) {
+    triangle.setFromAttributeAndIndices(icePoints, corners[i], corners[i + 1], corners[i + 2]).getNormal(face);
+    for (let j = i; j < i + 3; j++) {
+      shading.fromBufferAttribute(iceNormals, corners[j]);
+      lit &&= face.y > 0 && face.dot(shading) > 0 && shading.dot(lowSun) > 0;
+    }
+  }
+  check("Face the ice and its lighting normals up toward the low sun", corners.length > 0 && lit);
   check("Cover feathered black-ice margins and a visible patch interior", alpha.getW(0) === 0 && alpha.getW(30) > 0);
   check(
-    "Cover coplanar ice below road markings with depth testing",
-    sheet.renderOrder < LAYER.marking &&
+    "Blend transparent ice over opaque road markings on the coplanar patch layer",
+    sheet.renderOrder > LAYER.patch &&
+      sheet.renderOrder < LAYER.marking &&
+      sheet.material.transparent &&
       sheet.material.depthTest &&
       !sheet.material.depthWrite &&
       sheet.geometry.getAttribute("position").getY(4) === 0,
@@ -772,40 +805,26 @@ function actorChecks(check) {
     "Keep closure barricades visible when the decorative tent edge is missing",
     barricade.children.length === 1 && key(barricade.children[0].position.toArray()) === "3,0,-5",
   );
-  const resources = new Set();
-  let releases = 0;
-  barricade.traverse((child) => {
-    if (child.isMesh && !resources.has(child.geometry)) {
-      resources.add(child.geometry);
-      child.geometry.addEventListener("dispose", () => releases++);
-    }
-  });
-  // (an end's parts merge into a mesh per material: find the lamps and a sign face by material)
-  // (a part with no other of its material, a lone sign, stays where it was built: search the whole end)
-  const endParts = [];
-  barricade.children[0].traverse((child) => child.isMesh && endParts.push(child));
-  const lamp = endParts.find((child) => child.material.emissive?.getHex() === 0xffa000).material;
+  const parts = barricade.getObjectsByProperty("isMesh", true);
+  const releases = new Map(parts.map(({ geometry }) => [geometry, 0]));
+  for (const geometry of releases.keys())
+    geometry.addEventListener("dispose", () => releases.set(geometry, releases.get(geometry) + 1));
+  const lamp = parts.find((child) => child.material.emissive?.getHex() === 0xffa000).material;
   const on = lamp.emissiveIntensity;
   closures.sync(closureWorld, 0.75);
   check("Cover the visible on and off phases of closure lamps", on > 0 && lamp.emissiveIntensity === 0);
-  const signFace = (closureMesh) => {
-    let face = null;
-    closureMesh.children[0].traverse((child) => {
-      if (!face && child.isMesh && child.material.alphaTest > 0 && child.material.map) face = child;
-    });
-    return face.material;
-  };
-  const sign = signFace(barricade);
+  const signFace = (meshes) => meshes.find((m) => m.material.alphaTest > 0 && m.material.map).material;
+  const sign = signFace(parts);
   closureWorld.roadClosures.list = [{ ...closure, id: 2 }];
   closures.sync(closureWorld);
   const other = Array.from(closures.meshes.values())[0];
   check(
     "Share reusable sign materials across successive road closures",
-    signFace(other) === sign && sign.alphaTest > 0 && sign.depthWrite,
+    signFace(other.getObjectsByProperty("isMesh", true)) === sign && sign.depthWrite,
   );
   check(
     "Release each removed road closure geometry once despite shared cone parts",
-    releases === resources.size && !barricade.parent,
+    releases.size > 0 && [...releases.values()].every((n) => n === 1) && !barricade.parent,
   );
   closureWorld.roadClosures.list = [];
   closures.sync(closureWorld);

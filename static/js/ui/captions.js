@@ -103,13 +103,16 @@ export class Captions {
     if (this.queue.clear()) this.render();
   }
 
-  // Once a frame: take down captions whose sound has stopped.
+  // Compare the final order once per frame: ongoing sounds can each move to the back on every refresh.
   tick() {
-    if (this.queue.expire(this.now())) this.render();
+    if (this.queue.expire(this.now())) return this.render();
+    let i = 0;
+    for (const id of this.queue.items.keys()) if (id !== this.shown[i++].id) return this.render();
   }
 
   render() {
     const items = this.enabled ? this.queue.list() : [];
+    this.shown = items;
     this.el.hidden = !items.length;
     this.el.replaceChildren(
       ...items.map((item) => h("p", { class: "sound-caption", "data-caption": item.id }, `[${item.text}]`)),

@@ -6,10 +6,10 @@ import {
   challengeNeighbourhood,
   challengeProvince,
   filterChallenges,
-  importPracticeBackup,
   practiceStatus,
   roadTestRecord,
   roadTestStatus,
+  validatePracticeBackup,
 } from "../static/js/lab/practice.js";
 import { ROAD_TESTS } from "../static/js/lab/road-tests.js";
 import { driveLink } from "../static/js/lab/share.js";
@@ -81,11 +81,8 @@ function entryFor(id, option) {
 
 function readBackup(file) {
   if (!file) return { practice: {}, roadTests: {} };
-  const storage = new Map();
-  return importPracticeBackup(readJson(file, { maxBytes: MAX_BACKUP_BYTES }), {
-    getItem: (key) => storage.get(key) ?? null,
-    setItem: (key, value) => storage.set(key, value),
-  });
+  const { practice, road_tests: roadTests } = validatePracticeBackup(readJson(file, { maxBytes: MAX_BACKUP_BYTES }));
+  return { practice, roadTests };
 }
 
 function getProgress({ kind, drive }, backup) {

@@ -107,7 +107,10 @@ export function captureBrowserReplay() {
         signals: signals.map(({ at }) => at),
         choices,
         frames,
-        events: result.events.map(({ at_s, message }) => ({ t: elapsed(at_s), message })),
+        events: result.events.map(({ at_s, message }) => ({
+          t: result.elapsed_trace === 1 ? at_s : elapsed(at_s),
+          message,
+        })),
       };
     },
   };

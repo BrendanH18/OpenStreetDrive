@@ -1,6 +1,14 @@
 // High-beam headlights (sim/high-beams.js) as a feature record (sim/features/index.js,
 // docs/feature-interface.md).
-import { GLARE_THRESHOLD_S, auditHighBeams, beamChoice, headlights, wellLit } from "../high-beams.js";
+import {
+  GLARE_DECIMALS,
+  GLARE_THRESHOLD_S,
+  auditHighBeams,
+  beamChoice,
+  glareExceeded,
+  headlights,
+  wellLit,
+} from "../high-beams.js";
 
 export default {
   key: "highBeams",
@@ -15,7 +23,7 @@ export default {
         score.highBeamsSeen = true;
         score.glareSeconds = Math.max(0, (world.violations.glare_seconds || 0) - (score.baseline.glare_seconds || 0));
       }
-      if (score.glareSeconds > 0.8 && !score.glareRecorded) {
+      if (glareExceeded(score.glareSeconds) && !score.glareRecorded) {
         score.glareRecorded = true;
         score.incident("glare", "Failed to dip high beams");
       }
@@ -24,7 +32,8 @@ export default {
       {
         at: "end",
         order: 0,
-        read: (score, round) => (score.highBeamsSeen ? { glare_seconds: round(score.glareSeconds, 2) } : {}),
+        read: (score, round) =>
+          score.highBeamsSeen ? { glare_seconds: round(score.glareSeconds, GLARE_DECIMALS) } : {},
       },
     ],
     deductions: [{ at: "safety", order: 2, counter: "glareSeconds", weight: 5 }],
@@ -32,7 +41,7 @@ export default {
       {
         at: "afterFollowing",
         order: 0,
-        when: (score) => score.glareSeconds > 0.8,
+        when: (score) => glareExceeded(score.glareSeconds),
         text: "Dip high beams for oncoming and leading vehicles, fog and snow.",
       },
     ],
@@ -45,7 +54,7 @@ export default {
     failure: "failed to dip high beams",
     label: "Failed to dip high beams",
     category: "right_of_way",
-    decimals: 2,
+    decimals: GLARE_DECIMALS,
     threshold: GLARE_THRESHOLD_S,
     traceType: "glare",
   },

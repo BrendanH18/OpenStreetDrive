@@ -32,11 +32,10 @@
 // drive, only once a tailgater has followed the car (`World.tailgatersSeen`). With the option off
 // nothing here is computed and no random number is drawn.
 
-import { rng } from "../common.js";
+import { r1, rng } from "../common.js";
 import { CAR, comfort } from "./vehicle.js";
 import { behindInLane, FOLLOWING_STANDSTILL_M } from "./following.js";
 import { amberStoppingDistance } from "./amber.js";
-import { approachPhase, movementSignal } from "./signals.js";
 import { controlAt } from "./features/index.js";
 import { isEmergency, isEmergencyVehicle } from "./emergency.js";
 import { isPlow } from "./snow-plow.js";
@@ -162,6 +161,13 @@ export function tailgaterThreat(_world, observer, others) {
   return best;
 }
 
+// Traffic and the brake audit sample at different points in a step. Either can see a brief threat.
+function observeTailgater(world) {
+  const threat = tailgaterThreat(world, world.ego, world.npcs);
+  if (threat) world.tailgatersSeen = true;
+  return threat;
+}
+
 // Make traffic car `n` a tailgater: its tailgating driver and its hurry, and its phase (for edging,
 // peeking and flashing), from the feature's stream.
 export function commitTailgater(world, n) {
@@ -213,7 +219,7 @@ export function manageTailgaters(world, fleet, dt) {
   const state = world.tailgaters,
     ego = world.ego;
   // (whether any vehicle is tailgating the car now, by the one test: for the coach, sim/drive-score.js)
-  state.behind = !!tailgaterThreat(world, ego, world.npcs);
+  state.behind = !!observeTailgater(world);
   if (state.easing) {
     const n = fleet.vehicles.find((v) => v.id === state.easing);
     if (n) n.tgPeek = ease(n.tgPeek || 0, 0, TAIL_PEEK_MPS * dt);
@@ -232,7 +238,6 @@ export function manageTailgaters(world, fleet, dt) {
     while (state.hist.length > 2 && state.hist[1][0] <= world.t - TAIL_REACT_S - TAIL_JUDGE_S) state.hist.shift();
     const gap = behindInLane(ego, n, TAIL_PICK_M);
     tg.close = gap !== null && n.v >= TAIL_THREAT_MIN_MPS && Math.max(0, gap) / n.v < TAIL_THREAT_S;
-    if (tg.close) world.tailgatersSeen = true;
     tg.lostFor = gap === null ? tg.lostFor + dt : 0;
     const passed = ego.toLocal(n.x, n.y).ahead - n.spec.rearOverhang > ego.spec.length - ego.spec.rearOverhang;
     if (passed || tg.lostFor > TAIL_LOST_S || world.t - tg.since > TAIL_MAX_S) {
@@ -354,8 +359,7 @@ export function brakingNeed(world, ego = world.ego, s = null) {
         if (d > NEED_LOOK_M) break;
         const ctl = controlAt(world, c.control, c.edge);
         if (ctl.type === "signal") {
-          const inter = world.map.intersections.get(ctl.id);
-          const light = inter ? movementSignal(approachPhase(inter, c.edge, world.t), c.turn || "straight") : "red";
+          const light = world.map.intersections.has(ctl.id) ? world.light(ctl.id, c.edge, c.turn || "straight") : "red";
           if (light === "red" || light === "flashing_red" || (light === "yellow" && d >= amberStoppingDistance(ego)))
             need(d - 0.5, light === "yellow" ? "amber light" : "red light");
         } else if (ctl.type === "stop" && !(world.egoStop?.controlId === ctl.id && world.egoStop.completed))
@@ -403,7 +407,7 @@ export function auditTailgaters(world) {
     call.need = need.decel;
     call.why = need.why;
   }
-  const threat = tailgaterThreat(world, ego, world.npcs);
+  const threat = observeTailgater(world);
   if (threat) call.threat = { id: threat.vehicle.id ?? null, headway_s: Math.round(threat.headway_s * 100) / 100 };
   if (
     world.t - call.since + 1e-9 < BRAKE_CHECK_HOLD_S ||
@@ -428,7 +432,6 @@ export function tailgaterSensing(world, seen, s = null) {
   const threat = tailgaterThreat(world, world.ego, seen);
   if (!threat) return null;
   const o = threat.vehicle,
-    r1 = (x) => Math.round(x * 10) / 10,
     need = brakingNeed(world, world.ego, s);
   return {
     id: o.id ?? null,

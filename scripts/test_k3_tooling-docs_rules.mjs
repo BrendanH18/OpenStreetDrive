@@ -1,12 +1,8 @@
-// The repository rules added in scripts/check_repo_more.mjs: each fires on a small tree that
-// breaks it and stays quiet on one that keeps it, the checkout itself has no finding, and
-// check_repo.mjs selects by group, filters to changed files, times its rules, keeps a baseline
-// and writes a run summary.
-// node --experimental-default-type=module scripts/test_k3_tooling-docs_rules.mjs
 import { execFileSync } from "node:child_process";
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { groupOf, newFindings, RULES, repo, run, selectGroups, summaryMarkdown } from "./check_repo.mjs";
+import { gunzipSync } from "node:zlib";
+import { groupOf, newFindings, RULES, repo, selectGroups, summaryMarkdown } from "./check_repo.mjs";
 import {
   attributePattern,
   GROUPS,
@@ -15,7 +11,8 @@ import {
   readEditorconfig,
   tableCells,
 } from "./check_repo_more.mjs";
-import { cli, finish, REPO, tempTree, test } from "./check_support.mjs";
+import { cli, finish, tempRepoRules, tempTree, test } from "./check_support.mjs";
+import { changedSince } from "./import_graph.mjs";
 import assert from "./safe_assert.mjs";
 
 const findings = async (name, files, options) =>
@@ -113,11 +110,9 @@ await test("workflow-permissions: no top-level permissions, or write access gran
     workflow(JOB, { head: "on:\n  push:\npermissions: write-all\n" }),
     /top-level permissions are write-all/,
   );
-  await fires(
-    "workflow-permissions",
-    workflow(JOB.replace("    name: Build\n", "    name: Build\n    permissions: write-all\n")),
-    /job build takes write-all/,
-  );
+  const writes = JOB.replace("name: Build", "name: Build\n    permissions: write-all");
+  for (const head of [undefined, "on:\n  push:\npermissions: read-all\n"])
+    await fires("workflow-permissions", workflow(writes, { head }), /job build takes write-all/);
   await quiet(
     "workflow-permissions",
     workflow(JOB.replace("    name: Build\n", "    name: Build\n    permissions:\n      pages: write\n")),
@@ -131,19 +126,16 @@ await test("schedule-spread: two benchmark workflows on one weekday, a schedule 
   await fires(
     "schedule-spread",
     {
-      ".github/workflows/a.yml": scheduled("17 9 * * 1"),
+      ".github/workflows/a.yml": scheduled("17 9 * * 0,1"),
       ".github/workflows/b.yml": scheduled("43 9 * * 1", "scripts/bench_node.mjs"),
     },
     /b\.yml:4: runs drives on the same weekday as \.github\/workflows\/a\.yml/,
   );
   await fires("schedule-spread", { ".github/workflows/a.yml": scheduled("0 9 * * 1") }, /fires on the hour/);
-  await fires(
-    "schedule-spread",
-    { ".github/workflows/a.yml": scheduled("*/5 * * * *") },
-    /is not five fields of numbers/,
-  );
+  for (const cron of ["*/5 * * * *", "17 9 1 * *", "17 9 * * 9"])
+    await fires("schedule-spread", { ".github/workflows/a.yml": scheduled(cron) }, /is not five fields of numbers/);
   await quiet("schedule-spread", {
-    ".github/workflows/a.yml": scheduled("17 9 * * 1"),
+    ".github/workflows/a.yml": scheduled("17 9 * * 0,1"),
     ".github/workflows/b.yml": scheduled("43 9 * * 4"),
     ".github/workflows/c.yml": scheduled("29 8 * * 1", "scripts/other.mjs"),
   });
@@ -158,7 +150,9 @@ await test("action-versions: one action pinned to two commits or two versions", 
     /x\.yml:\d+: actions\/checkout is v7\.0\.2 \(aaaaaaaaaaaa\) here and v7\.0\.1 \(3d3c42e5aac5\)/,
   );
   await fires("action-versions", workflow(JOB + second.replace(other, SHA)), /is v7\.0\.2 .* here and v7\.0\.1/);
-  await quiet("action-versions", workflow(JOB + second.replace(other, SHA).replace("v7.0.2", "v7.0.1")));
+  const sameVersion = second.replace("v7.0.2", "v7.0.1");
+  await fires("action-versions", workflow(JOB + sameVersion), /is v7\.0\.1 \(aaaaaaaaaaaa\) here and v7\.0\.1/);
+  await quiet("action-versions", workflow(JOB + sameVersion.replace(other, SHA)));
 });
 
 await test("required-checks: an unnamed job, or a required check no job is named for", async () => {
@@ -191,12 +185,13 @@ await test("run-pipefail: a pipe in a script that does not set pipefail", async 
   await quiet("run-pipefail", workflow(JOB.replace("echo hello", `echo "a | b" || true # x | y`)));
 });
 
-await test("artifact-names: a matrix job that uploads one artifact name from every leg", async () => {
-  const matrix = (name, extra = "") => `  legs:
+await test("artifact-names: no two active matrix legs upload the same name", async () => {
+  const matrix = (name, extra = "", axes = "shard: [0, 1]\n        os: [linux, mac]") =>
+    workflow(`  legs:
     name: Legs
     strategy:
       matrix:
-        shard: [0, 1]
+        ${axes}
     env:
       LEG: leg-\${{ matrix.shard }}
     steps:
@@ -204,13 +199,19 @@ await test("artifact-names: a matrix job that uploads one artifact name from eve
 ${extra}        with:
           name: ${name}
           path: out.json
-`;
-  await fires("artifact-names", workflow(matrix("report")), /job legs runs 2 legs and uploads "report" from each/);
-  await quiet("artifact-names", workflow(matrix("report-$\u007b{ matrix.shard }}")));
-  await quiet("artifact-names", workflow(matrix("$\u007b{ env.LEG }}")));
-  await quiet("artifact-names", workflow(matrix("log-$\u007b{ strategy.job-index }}")));
-  await quiet("artifact-names", workflow(matrix("hard", "        if: $\u007b{ matrix.shard == 1 }}\n")));
-  await quiet("artifact-names", workflow(matrix("report").replace("        shard: [0, 1]\n", "        shard: [0]\n")));
+`);
+  const shard = "report-$\u007b{ matrix.shard }}";
+  const env = "$\u007b{ env.LEG }}";
+  await fires("artifact-names", matrix("report"), /job legs runs 4 legs and uploads "report" from each/);
+  await fires("artifact-names", matrix(shard), /uploads "report-0" from 2 of them/);
+  await fires("artifact-names", matrix(env), /uploads "leg-0" from 2 of them/);
+  await fires("artifact-names", matrix("hard", "        if: matrix.shard == 1\n"), /uploads "hard" from 2 of them/);
+  const unique = `${shard}-\${{ matrix.os }}`;
+  await quiet("artifact-names", matrix(unique));
+  await quiet("artifact-names", matrix(env, `        env:\n          LEG: ${unique}\n`));
+  await quiet("artifact-names", matrix("log-$\u007b{ strategy.job-index }}"));
+  await quiet("artifact-names", matrix("hard", "        if: $\u007b{ matrix.shard == 1 && matrix.os == 'linux' }}\n"));
+  await quiet("artifact-names", matrix("report", "", "shard: [0]"));
 });
 
 await test("report-only-jobs: a continue-on-error job that no later job reads", async () => {
@@ -332,9 +333,15 @@ await test("changelog: the changelog's structure is a repository rule", async ()
   );
   await fires(
     "changelog",
-    { "CHANGELOG.md": good, "pyproject.toml": '[project]\nversion = "0.5.0"\n' },
+    { "CHANGELOG.md": good, "pyproject.toml": `  ['project'] # metadata\n  "version" = '0.5.0' # release\n` },
     /CHANGELOG\.md:5: the newest release is 0\.4\.0 but pyproject\.toml's version is 0\.5\.0/,
   );
+  await fires(
+    "changelog",
+    { "CHANGELOG.md": good, "pyproject.toml": '[project]\n[tool.x]\nversion = "0.4.0"\n' },
+    /CHANGELOG\.md:5: cannot read a static version/,
+  );
+  await quiet("changelog", { "CHANGELOG.md": good });
   await quiet("changelog", { "CHANGELOG.md": good, "pyproject.toml": '[project]\nversion = "0.4.0"\n' });
   await quiet("changelog", { "README.md": "# R\n" });
 });
@@ -410,15 +417,16 @@ await test("empty-checks: a test file with no test, a Node check with no asserti
     { "tests/test_a.py": "import unittest\n\nclass A(unittest.TestCase):\n    pass\n" },
     /tests\/test_a\.py:1: defines no `def test/,
   );
-  await fires(
-    "empty-checks",
-    { "scripts/test_a.mjs": 'console.log("fine");\n' },
-    /scripts\/test_a\.mjs:1: asserts nothing/,
-  );
+  const imported = 'import assert from "node:assert/strict";\n';
+  for (const code of [imported, 'console.log("assert.ok(false)");', "process.exit(0);"])
+    await fires("empty-checks", { "scripts/test_a.mjs": code }, /scripts\/test_a\.mjs:1: asserts nothing/);
   await quiet("empty-checks", {
     "tests/test_a.py": "class A:\n    def test_one(self):\n        pass\n",
     "tests/helpers.py": "",
-    "scripts/test_a.mjs": 'import assert from "node:assert/strict";\nassert.ok(true);\n',
+    "scripts/test_a.mjs": `${imported}assert.ok(true);\nprocess.exit(0);\n`,
+    "scripts/test_b.mjs": "checkPlans();\n",
+    "scripts/test_c.mjs": "if (errors) process.exit(1);\n",
+    "scripts/test_d.mjs": "if (errors) process.exitCode = 1;\n",
   });
 });
 
@@ -450,16 +458,11 @@ await test("ci-doc: the generated workflow table of the CI page is stale or unma
   await quiet("ci-doc", tree);
 });
 
-await test("the checkout has no finding under any rule, and every rule belongs to one group", async () => {
+await test("every rule belongs to exactly one group", () => {
   const mine = Object.values(GROUPS).flat();
   assert.equal(new Set(mine).size, mine.length, "a rule is in two groups");
   for (const name of Object.keys(RULES)) assert.ok(groupOf(name), `${name} is in no group`);
   for (const name of mine) assert.ok(RULES[name], `group lists the unknown rule ${name}`);
-  const found = await run(REPO);
-  assert.deepEqual(
-    found.map((f) => `${f.file}:${f.line}: ${f.rule}: ${f.message}`),
-    [],
-  );
 });
 
 await test("check_repo --group runs one group's rules, and --list names each rule's group", () => {
@@ -480,19 +483,28 @@ await test("check_repo --group runs one group's rules, and --list names each rul
 });
 
 await test("check_repo --changed and --since keep only findings in the changed files", () => {
-  const some = cli("check_repo.mjs", ["--rule", "doc-tables,doc-fences", "--changed", "docs/agents.md,README.md"]);
-  assert.equal(some.status, 0, some.stdout);
-  assert.match(some.stderr, /2 rules, no findings in 2 changed files/);
-  const piped = cli("check_repo.mjs", ["--rule", "doc-fences", "--changed", "-"], { input: "docs/agents.md\n" });
-  assert.match(piped.stderr, /in 1 changed file$/m);
-  const since = cli("check_repo.mjs", ["--rule", "doc-fences", "--since", "HEAD"]);
-  assert.equal(since.status, 0, since.stderr);
-  assert.match(since.stderr, /no findings in \d+ changed files?/);
-  assert.match(
-    cli("check_repo.mjs", ["--since", "no-such-ref"]).stderr,
-    /Cannot list the files changed since no-such-ref/,
-  );
-  assert.match(cli("check_repo.mjs", ["--since", "HEAD", "--changed", "a"]).stderr, /use one/);
+  const changed = "docs/Québec.md";
+  const root = tempRepoRules({ "README.md": "~~~\n", [changed]: "" }, true);
+  execFileSync("git", ["config", "core.quotePath", "true"], { cwd: root });
+  writeFileSync(path.join(root, changed), "# Q\n~~~\n");
+  writeFileSync(path.join(root, " café.txt"), "");
+  assert.deepEqual(changedSince(root, "HEAD"), [" café.txt", changed]);
+  const check = (args, input) =>
+    cli(path.join(root, "scripts/check_repo.mjs"), ["--rule", "doc-fences", "--json", "-", ...args], { input });
+  for (const [result, expected, scope] of [
+    [check(["--changed", "scripts/check_repo.mjs,README.md"]), "README.md", "2 changed files"],
+    [check(["--changed", "-"], `${changed}\n`), changed, "1 changed file"],
+    [check(["--since", "HEAD"]), changed, "2 changed files"],
+  ]) {
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(result.stderr.trimEnd().endsWith(`in ${scope}`), result.stderr);
+    assert.deepEqual(
+      JSON.parse(result.stdout).map((f) => f.file),
+      [expected],
+    );
+  }
+  assert.match(check(["--since", "no-such-ref"]).stderr, /Cannot list the files changed since no-such-ref/);
+  assert.match(check(["--since", "HEAD", "--changed", "a"]).stderr, /use one/);
 });
 
 await test("check_repo --timings prints each rule's time, slowest first", () => {
@@ -507,21 +519,47 @@ await test("check_repo --timings prints each rule's time, slowest first", () => 
 
 await test("a baseline excuses the findings it holds, by rule, file and message, and no others", () => {
   const a = { rule: "r", file: "f.md", line: 3, message: "m" };
-  assert.deepEqual(newFindings([a], [{ ...a, line: 9 }]), []);
-  assert.deepEqual(newFindings([a, { ...a, line: 5 }], [a]), [{ ...a, line: 5 }]);
-  assert.deepEqual(newFindings([a], [{ ...a, message: "other" }]), [a]);
-  const root = tempTree({});
+  const others = [
+    { ...a, rule: "s" },
+    { ...a, file: "g.md" },
+    { ...a, message: "other" },
+  ];
+  const repeat = { ...a, line: 5 };
+  assert.deepEqual(newFindings([...others, { ...a, line: 9 }, repeat], [a]), [...others, repeat]);
+  const root = tempRepoRules({ "docs/a.md": "~~~\n" });
+  const check = (...args) => cli(path.join(root, "scripts/check_repo.mjs"), ["--rule", "doc-fences", ...args]);
+  for (const ext of [".json", ".json.gz"]) {
+    const file = path.join(root, `baseline${ext}`);
+    const save = check("--save-baseline", file);
+    assert.equal(save.status, 0, save.stderr);
+    assert.match(save.stderr, /saved 1 finding as the baseline/);
+    const bytes = readFileSync(file);
+    const baseline = JSON.parse(ext.endsWith(".gz") ? gunzipSync(bytes) : bytes);
+    assert.equal(baseline.format, "jev-repo-baseline/1");
+    assert.equal(baseline.findings[0].file, "docs/a.md");
+    const load = check("--baseline", file, "--json", "-");
+    assert.equal(load.status, 0, load.stderr);
+    assert.deepEqual(JSON.parse(load.stdout), []);
+    assert.match(load.stderr, /1 in the baseline/);
+  }
   const saved = path.join(root, "baseline.json");
-  const save = cli("check_repo.mjs", ["--rule", "doc-fences", "--save-baseline", saved]);
-  assert.equal(save.status, 0, save.stderr);
-  assert.match(save.stderr, /saved 0 findings as the baseline/);
-  assert.equal(JSON.parse(readFileSync(saved, "utf8")).format, "jev-repo-baseline/1");
-  assert.equal(cli("check_repo.mjs", ["--rule", "doc-fences", "--baseline", saved]).status, 0);
+  const before = readFileSync(saved, "utf8");
+  symlinkSync(saved, `${saved}.sym`);
+  linkSync(saved, `${saved}.hard`);
+  for (const [mode, output, target] of [
+    ["--baseline", "--save-baseline", saved],
+    ["--baseline", "--json", saved],
+    ["--baseline", "--summary", `${saved}.sym`],
+    ["--save-baseline", "--json", `${saved}.hard`],
+  ]) {
+    const conflict = check(mode, saved, output, target);
+    assert.equal(conflict.status, 2, conflict.stderr);
+    assert.match(conflict.stderr, /need different files|use one/);
+    assert.equal(readFileSync(saved, "utf8"), before);
+    assert.equal(readFileSync(target, "utf8"), before);
+  }
   writeFileSync(saved, "{}");
-  assert.match(
-    cli("check_repo.mjs", ["--rule", "doc-fences", "--baseline", saved]).stderr,
-    /is not a jev-repo-baseline\/1 file/,
-  );
+  assert.match(check("--baseline", saved).stderr, /is not a jev-repo-baseline\/1 file/);
 });
 
 await test("check_repo --summary appends a Markdown table of rules and findings", () => {

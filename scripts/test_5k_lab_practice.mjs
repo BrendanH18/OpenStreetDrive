@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { challengeConfig } from "../static/js/lab/challenge-config.js";
 import {
@@ -60,9 +60,14 @@ const backup = (practice = {}, road_tests = {}) => ({ format: PRACTICE_BACKUP_FO
 
 function storage(initial = {}) {
   const records = new Map(Object.entries(initial));
+  const writes = [];
   return {
+    writes,
     getItem: (key) => records.get(key) ?? null,
-    setItem: (key, value) => records.set(key, value),
+    setItem(key, value) {
+      writes.push(key);
+      records.set(key, value);
+    },
     removeItem: (key) => records.delete(key),
   };
 }
@@ -132,24 +137,28 @@ test("progress counts saturate at the largest exactly representable integer", ()
   const report = { ...goodReport, started_at: nextStart };
   savePractice(challenge, report, s);
   saveRoadTest(challenge, report, sheet, s);
-  assert.equal(readPractice(s).records[challenge.id]?.attempts, max);
-  assert.equal(readRoadTests(s).records[challenge.id]?.attempts, max);
-  assert.equal(readRoadTests(s).records[challenge.id]?.passes, max);
+  const progress = readPractice(s).records[challenge.id];
+  const exam = readRoadTests(s).records[challenge.id];
+  assertFields(progress, { attempts: max, completed: true, last_at: nextStart });
+  assertFields(exam, { attempts: max, passes: max, last_at: nextStart });
 });
 test("a practice best score requires a clean completion", () => {
   assert.throws(() => importPracticeBackup(backup({ [challenge.id]: { ...practice, best_score: 90 } }), storage()));
 });
-test("the road-test best must agree with whether the driver has passed", () => {
+test("a road-test best must agree with its pass count, failures and latest attempt", () => {
   for (const record of [
     { ...road, passes: 0 },
     { ...road, best: { ...road.best, pass: false } },
+    { ...road, best: { ...road.best, fails: 1 } },
+    { ...road, best: { ...road.best, at: nextStart } },
   ]) {
-    assert.throws(() => importPracticeBackup(backup({}, { [challenge.id]: record }), storage()));
+    const records = { [challenge.id]: record };
+    const s = storage();
+    assert.throws(() => importPracticeBackup(backup({}, records), s), /road_tests.*invalid entry/);
+    assert.equal(s.writes.length, 0);
+    s.setItem(ROAD_TEST_KEY, JSON.stringify(records));
+    assert.equal(readRoadTests(s).records[challenge.id], undefined);
   }
-});
-test("the road-test best cannot be dated later than the latest attempt", () => {
-  const inconsistent = { ...road, best: { ...road.best, at: nextStart } };
-  assert.throws(() => importPracticeBackup(backup({}, { [challenge.id]: inconsistent }), storage()));
 });
 test("noncanonical IDs are rejected consistently", () => {
   const invalid = { ...challenge, id: "road--closed" };
@@ -158,11 +167,11 @@ test("noncanonical IDs are rejected consistently", () => {
   assert.throws(() => importPracticeBackup(backup({ [invalid.id]: practice }), storage()));
 });
 test("malformed examiner sheets cannot make progress unreadable", () => {
-  for (const changes of [{ fails: null }, { pass: "true" }, { demerits: -1 }]) {
+  for (const changes of [{ fails: null }, { fails: ["collision"] }, { pass: "true" }, { demerits: -1 }]) {
     const s = storage();
     const result = saveRoadTest(challenge, goodReport, { ...sheet, ...changes }, s);
     assert.equal(result.outcome, null);
-    assert.equal(s.getItem(ROAD_TEST_KEY), null);
+    assert.equal(s.writes.length, 0);
   }
 });
 test("backup errors identify the invalid record and its collection", () => {
@@ -179,10 +188,9 @@ test("a byte-identical backup neither asks for confirmation nor writes to storag
   const data = backup({ [challenge.id]: practice }, { [challenge.id]: road });
   const s = storage();
   importPracticeBackup(data, s);
-  s.setItem = () => {
-    throw new Error("No write expected");
-  };
+  s.writes.length = 0;
   assert.equal(importPracticeBackup(data, s)?.roadTestCount, 1);
+  assert.equal(s.writes.length, 0);
 });
 test("practice debrief distinguishes completed and incomplete attempts when storage fails", () => {
   assert.match(
@@ -214,14 +222,9 @@ test("backup validation happens before asking to replace existing progress", () 
 test("replacing a backup leaves an unchanged companion collection untouched", () => {
   const s = storage();
   importPracticeBackup(backup({}, { [challenge.id]: road }), s);
-  const wrote = [];
-  const setItem = s.setItem;
-  s.setItem = (key, value) => {
-    wrote.push(key);
-    setItem(key, value);
-  };
+  s.writes.length = 0;
   importPracticeBackup(backup({ [challenge.id]: practice }, { [challenge.id]: road }), s);
-  assert.equal(wrote.join(","), PRACTICE_KEY);
+  assert.equal(s.writes.join(","), PRACTICE_KEY);
 });
 
 test("native progress works without Web Locks and a refused lock cannot trigger an unlocked write", async () => {
@@ -236,6 +239,7 @@ test("native progress works without Web Locks and a refused lock cannot trigger 
     const snapshot = await exportPracticeBackup();
     assert.equal(snapshot.practice[challenge.id].attempts, 1);
     assert.equal(snapshot.road_tests[challenge.id].passes, 1);
+    assert.equal((await resetPractice()).available, false);
     await assert.rejects(
       importPracticeBackup(backup(), undefined, () => true),
       /requires browser Web Locks/,

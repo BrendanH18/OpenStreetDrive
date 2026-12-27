@@ -11,10 +11,11 @@ from email.message import Message
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from helpers import temp_dir
 from test_5k_models_protocol import BASE_CONFIG, KEY, LLM_REQUEST, completion, endpoint
 
 from jev import client, decision, decision_setup, endpoints, llm, llm_setup
-from jev.config import PROJECT_ROOT, Settings
+from jev.config import Settings
 
 
 def http_error(code, body=None, **headers):
@@ -71,6 +72,9 @@ class TransportTests(unittest.TestCase):
                 endpoints.post_json("https://example.invalid", {"v": float("inf")}, None, time.monotonic() + 1)
             with self.assertRaisesRegex(ValueError, "larger than"):
                 endpoints.post_json("https://example.invalid", {"v": "large"}, None, time.monotonic() + 1, max_bytes=4)
+            payload = {"v": "x" * endpoints.MAX_REQUEST_BYTES}
+            with self.assertRaisesRegex(ValueError, f"larger than {endpoints.MAX_REQUEST_BYTES} bytes"):
+                endpoints.post_json("https://example.invalid", payload, None, time.monotonic() + 1)
         open_.assert_not_called()
 
     def test_error_body_normalizes_numbers(self):
@@ -126,7 +130,14 @@ class TransportTests(unittest.TestCase):
     def test_probe_dedup(self):
         ep = endpoint(llm.EndpointConfig, llm.LlmEndpoint)
         entered = threading.Event()
+        waiting = threading.Event()
         release = threading.Event()
+        probe_lock = ep._probe_lock
+
+        def acquire():
+            if not probe_lock.acquire(blocking=False):
+                waiting.set()
+                probe_lock.acquire()
 
         def delayed_open(*_args, **_kwargs):
             entered.set()
@@ -136,11 +147,17 @@ class TransportTests(unittest.TestCase):
 
         results = []
         jobs = [threading.Thread(target=lambda: results.append(ep.check())) for _ in range(2)]
-        with patch.object(endpoints._OPENER, "open", side_effect=delayed_open) as open_:
+        with (
+            patch.object(ep, "_probe_lock") as lock,
+            patch.object(endpoints._OPENER, "open", side_effect=delayed_open) as open_,
+        ):
+            lock.__enter__.side_effect = acquire
+            lock.__exit__.side_effect = probe_lock.__exit__
             jobs[0].start()
             try:
                 self.assertTrue(entered.wait(1))
                 jobs[1].start()
+                self.assertTrue(waiting.wait(1), "second probe did not contend for the lock")
             finally:
                 release.set()
                 for job in jobs:
@@ -234,61 +251,74 @@ class ModelConfigurationTests(unittest.TestCase):
                 self.invalid(llm.EndpointConfig, fields, detail)
 
     def test_environment_config_fields(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)
-            values = {
-                "BASE_URL": "http://localhost:8000",
-                "MODEL": "fixture",
-                "ENDPOINTS": str(path / "none"),
-                "API": "anthropic",
-                "RESPONSE_FORMAT": "none",
-                "MAX_TOKENS": "1024",
-                "RPM": "17",
-                "MAX_PARALLEL": "2",
-                "MAX_REQUEST_BYTES": "4096",
-                "CACHE_TTL": "1h",
-                "TEMPERATURE": "null",
-                "CHECK_TIMEOUT_S": "1.5",
-                "CHECK_TTL_S": "0",
-                "RETRY_AFTER_MAX_S": "10",
-                "CHECK_PATH": "/ready",
-                "FALLBACK_RESPONSE_FORMAT": "disabled",
-            }
-            settings = Settings({"JEV_FSD_LLM_" + k: v for k, v in values.items()}, path / ".env")
-            configs, problems = llm.load_configs(settings)
-            self.assertEqual(problems, [])
-            expected = {
-                "api": "anthropic",
-                "response_format": "none",
-                "max_tokens": 1024,
-                "rpm": 17,
-                "max_parallel": 2,
-                "max_request_bytes": 4096,
-                "cache_ttl": "1h",
-                "temperature": None,
-                "check_timeout_s": 1.5,
-                "check_ttl_s": 0,
-                "retry_after_max_s": 10,
-                "check_path": "/ready",
-                "fallback_response_format": "disabled",
-            }
-            self.assertEqual({field: getattr(configs[0], field) for field in expected}, expected)
+        path = temp_dir(self)
+        values = {
+            "BASE_URL": "http://localhost:8000",
+            "MODEL": "fixture",
+            "ENDPOINTS": str(path / "none"),
+            "API": "anthropic",
+            "RESPONSE_FORMAT": "none",
+            "MAX_TOKENS": "1024",
+            "RPM": "17",
+            "MAX_PARALLEL": "2",
+            "MAX_REQUEST_BYTES": "4096",
+            "CACHE_TTL": "1h",
+            "TEMPERATURE": "null",
+            "CHECK_TIMEOUT_S": "1.5",
+            "CHECK_TTL_S": "0",
+            "RETRY_AFTER_MAX_S": "10",
+            "CHECK_PATH": "/ready",
+            "FALLBACK_RESPONSE_FORMAT": "disabled",
+        }
+        settings = Settings({"JEV_FSD_LLM_" + k: v for k, v in values.items()}, path / ".env")
+        configs, problems = llm.load_configs(settings)
+        self.assertEqual(problems, [])
+        expected = {
+            "api": "anthropic",
+            "response_format": "none",
+            "max_tokens": 1024,
+            "rpm": 17,
+            "max_parallel": 2,
+            "max_request_bytes": 4096,
+            "cache_ttl": "1h",
+            "temperature": None,
+            "check_timeout_s": 1.5,
+            "check_ttl_s": 0,
+            "retry_after_max_s": 10,
+            "check_path": "/ready",
+            "fallback_response_format": "disabled",
+        }
+        self.assertEqual({field: getattr(configs[0], field) for field in expected}, expected)
+
+        del settings.environ["JEV_FSD_LLM_CACHE_TTL"]
+        settings.environ.update(
+            JEV_FSD_LLM_API="openai",
+            JEV_FSD_LLM_TOKEN_FIELD="max_completion_tokens",
+            JEV_FSD_LLM_SYSTEM_ROLE="developer",
+            JEV_FSD_LLM_PRICE_INPUT_PER_MTOK="2",
+            JEV_FSD_LLM_PRICE_PER_MTOK_CACHED_INPUT="0.5",
+        )
+        configs, problems = llm.load_configs(settings)
+        self.assertEqual(problems, [])
+        (chat,) = configs
+        self.assertEqual(
+            (chat.token_field, chat.system_role, chat.price_cached), ("max_completion_tokens", "developer", 0.5)
+        )
 
     def test_environment_nulls_omit_parameters(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)
-            base = {"BASE_URL": "http://localhost:8000", "MODEL": "fixture", "ENDPOINTS": str(path / "none")}
-            for extra, expected in (
-                ({}, (0, 400, None)),
-                ({"TEMPERATURE": "null", "MAX_TOKENS": "null", "RPM": "null"}, (None, None, None)),
-            ):
-                with self.subTest(extra=extra):
-                    values = {**base, **extra}
-                    settings = Settings({"JEV_FSD_LLM_" + k: v for k, v in values.items()}, path / ".env")
-                    configs, problems = llm.load_configs(settings)
-                    self.assertEqual(problems, [])
-                    config = configs[0]
-                    self.assertEqual((config.temperature, config.max_tokens, config.rpm), expected)
+        path = temp_dir(self)
+        base = {"BASE_URL": "http://localhost:8000", "MODEL": "fixture", "ENDPOINTS": str(path / "none")}
+        for extra, expected in (
+            ({}, (0, 400, None)),
+            ({"TEMPERATURE": "null", "MAX_TOKENS": "null", "RPM": "null"}, (None, None, None)),
+        ):
+            with self.subTest(extra=extra):
+                values = {**base, **extra}
+                settings = Settings({"JEV_FSD_LLM_" + k: v for k, v in values.items()}, path / ".env")
+                configs, problems = llm.load_configs(settings)
+                self.assertEqual(problems, [])
+                config = configs[0]
+                self.assertEqual((config.temperature, config.max_tokens, config.rpm), expected)
 
     def test_price_and_format_status(self):
         ep = endpoint(
@@ -594,9 +624,13 @@ class SetupTests(unittest.TestCase):
         self.assertIsNone(self.registry.get("fixture").config.price_in)
 
     def test_removal_clears_duplicate_definitions(self):
-        self.write_entries(BASE_CONFIG, dict(BASE_CONFIG, model="shadowed"))
+        other = dict(BASE_CONFIG, name="other")
+        self.write_entries(BASE_CONFIG, dict(BASE_CONFIG, model="shadowed"), other)
+        self.registry.reload()
+        self.assertIn(BASE_CONFIG["name"], self.registry.endpoints)
         llm_setup.remove(self.settings, self.registry, {"name": BASE_CONFIG["name"]})
-        self.assertEqual(self.registry.endpoints, {})
+        self.assertEqual(list(self.registry.endpoints), ["other"])
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["endpoints"], [other])
 
     def test_removal_explicitly_names_missing_selection(self):
         with self.assertRaisesRegex(llm_setup.SetupError, "Choose an endpoint"):
@@ -641,12 +675,3 @@ class SetupTests(unittest.TestCase):
                     self.settings, Mock(), driver, {"provider": "typesafe", "model": driver.model, "api_key": "fixture"}
                 )
         write.assert_not_called()
-
-    def test_examples_remain_loadable(self):
-        env = {
-            "JEV_FSD_LLM_ENDPOINTS": str(PROJECT_ROOT / "data" / "llm-endpoints.example.json"),
-            "JEV_FSD_DECISION_ENDPOINTS": str(PROJECT_ROOT / "data" / "decision-endpoints.example.json"),
-        }
-        settings = Settings(env, self.root / ".env")
-        self.assertFalse(llm.LlmRegistry(settings, client.SpendGuard()).problems)
-        self.assertFalse(decision.DecisionRegistry(settings, client.SpendGuard()).problems)

@@ -1,21 +1,24 @@
-import { addBeaconSpill, REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE, syncBeaconSpill } from "./actor-details.js";
 import {
-  rollWheels,
-  flashPhase,
-  followAnimation,
-  syncBrakeMaterial,
-  syncHeadMaterial,
-  syncBodySway,
-} from "./actor-motion.js";
+  addBeaconSpill,
+  printedFaces,
+  REFLECT_AMBER,
+  REFLECT_RED,
+  REFLECT_WHITE,
+  syncBeaconSpill,
+} from "./actor-details.js";
+import { flashPhase, followAnimation, syncBodySway } from "./actor-motion.js";
+import { headlampTemplate, syncCommercialVehicle } from "./vehicle-common.js";
+import { addWiper } from "./vehicle-parts.js";
 import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
+  addBusBlinkers,
   addContact,
   addTruckWheels,
   bare,
   block,
   box,
-  brakeLamp,
   Coach,
   detail,
   Fittings,
@@ -65,13 +68,7 @@ const shared = {
   armLampOn: new THREE.MeshStandardMaterial({ color: 0xff2a1a, emissive: 0xff1a0a, emissiveIntensity: 7 }),
   glass: coachGlass(CABIN),
   inside: coachGlass(CABIN, true),
-  head: new THREE.MeshStandardMaterial({
-    color: 0xdfe6ee,
-    emissive: 0xfff1dc,
-    emissiveIntensity: 0.6,
-    roughness: 0.1,
-    metalness: 0.4,
-  }),
+  head: headlampTemplate,
   blink: new THREE.MeshBasicMaterial({ color: 0xffa21a }),
 };
 shareActorResources(Object.values(shared));
@@ -105,7 +102,6 @@ function stopSign() {
   stopMaterial = new THREE.MeshStandardMaterial({
     map: texture,
     roughness: 0.5,
-    side: THREE.DoubleSide,
     emissive: 0x000000,
   });
   shareActorResources([stopMaterial]);
@@ -295,18 +291,7 @@ function schoolBusShapes() {
   f.add(bus.patch("front", -1.12, 1.12, 1.62, 2.44, { lift: 0.005, round: 0.1 }), BLACK, 0.35);
   for (const side of [-1, 1]) {
     glass.push(bus.patch("front", side * 0.02, side * 1.08, 1.68, 2.4, { lift: 0.01, round: 0.08 }));
-    f.add(
-      bus.line(
-        "front",
-        [
-          [side * 0.6, 1.7],
-          [side * 0.3, 2.12],
-        ],
-        0.02,
-        { lift: 0.028 },
-      ),
-      BLACK,
-    );
+    addWiper(f, bus, [side * 0.6, 1.7], [side * 0.3, 2.12], 0.02, 0.028, BLACK);
   }
   f.add(hood.patch("front", -0.5, 0.5, 0.84, 1.28, { lift: 0.008, round: 0.05, cols: 4 }), BLACK, 0.4);
   for (let y = 0.9; y < 1.26; y += 0.075)
@@ -424,17 +409,10 @@ export function createSchoolBusMesh(id = "school_bus") {
     xh = COWL,
     xf = XF,
     w = spec.width;
-  const g = new THREE.Group();
-  g.name = `school-bus-${id}`;
-  const body = new THREE.Group();
-  g.add(body);
   const shapes = model("school-bus", schoolBusShapes);
-  const add = addCoachwork(body, shapes, shared.glass);
+  const { g, body, add } = createCoachwork(`school-bus-${id}`, shapes, shared.glass);
   add(shapes.bumpers, carMaterials.part, "bumpers", false);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "brake-lamps", false);
+  const lights = addDrivingLights(add, shapes, shared.head);
   // the entrance door, curb side (+Z), just behind the front wheel
   add(shapes.doorway, shared.inside, "doorway", false);
   const door = add(shapes.door, shared.glass, "door", false);
@@ -453,11 +431,11 @@ export function createSchoolBusMesh(id = "school_bus") {
   const arm = new THREE.Group();
   arm.position.set(xh - 1.7, 1.75, -(w / 2 + 0.03));
   const plate = new THREE.Mesh(
-    new THREE.CircleGeometry(0.24, 8).rotateZ(Math.PI / 8).translate(-0.3, 0, 0),
+    printedFaces(new THREE.CircleGeometry(0.24, 8, Math.PI / 8)).translate(-0.3, 0, 0),
     stopSign(),
   );
   plate.name = "stop-arm";
-  const hinge = new THREE.Mesh(block(0.34, 0.055, 0.045, -0.15, 0, 0), shared.black);
+  const hinge = new THREE.Mesh(block(0.12, 0.055, 0.045, -0.04, 0, 0), shared.black);
   hinge.name = "stop-arm-linkage";
   arm.add(hinge, plate);
   // two red lamps on the stop arm's sign, top and bottom, flashing in turn while it is out
@@ -486,19 +464,13 @@ export function createSchoolBusMesh(id = "school_bus") {
   gate.rotation.y = Math.PI / 2;
   body.add(gate);
   // indicators front and rear at each corner
-  const blinkers = {};
-  for (const side of ["left", "right"]) {
-    const lens = add(shapes.blinkers[side], shared.blink, "turn-indicator", false);
-    lens.visible = false;
-    blinkers[side] = [lens];
-  }
+  const blinkers = addBusBlinkers(add, shapes, shared.blink);
   addContact(g, spec);
   const wheels = addTruckWheels(g, spec, TIRE);
   g.userData = {
-    head,
+    ...lights,
     body,
     wheelbase: spec.wheelbase,
-    schoolBus: true,
     wheels,
     tire: TIRE,
     spin: 0,
@@ -509,9 +481,6 @@ export function createSchoolBusMesh(id = "school_bus") {
     gate,
     swing: 0,
     blinkers,
-    brake,
-    prevV: null,
-    brakeLevel: 0,
     open: 0,
     // (its flashing warning lamps wash the road round it, amber then red, as a beacon's do)
     spill: addBeaconSpill(g, spec.length + 4, spec.width + 5, spec.length / 2 - spec.rearOverhang),
@@ -528,12 +497,8 @@ export function warningWash(lights, t) {
 const WASH = { amber: 0xffa21a, red: 0xff2414 };
 
 export function syncSchoolBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
-  mesh.position.set(vehicle.x, 0, -vehicle.y);
-  mesh.rotation.y = vehicle.psi;
-  const u = mesh.userData,
-    sb = vehicle.school || {};
-  syncHeadMaterial(u.head, lightsOn);
-  rollWheels(u, vehicle, dt, u.tire);
+  const u = syncCommercialVehicle(mesh, vehicle, dt, lightsOn, replay, mesh.userData.tire);
+  const sb = vehicle.school || {};
   syncBodySway(u, u.body, vehicle, dt, { pitchPer: 0.003, rollPer: 0.007, pivot: [u.wheelbase / 2, 1.1] });
   // the door slides in and back over half a second
   u.open = followAnimation(u.open, Number(!!vehicle.doors), dt, 4);
@@ -557,7 +522,6 @@ export function syncSchoolBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay
   const blink = flashPhase(t, 0.8) < 0.45 / 0.8;
   for (const m of u.blinkers.left) m.visible = blink && vehicle.signal === "left";
   for (const m of u.blinkers.right) m.visible = blink && vehicle.signal === "right";
-  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
 }
 
 export const view = {

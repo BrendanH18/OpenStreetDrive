@@ -1,7 +1,3 @@
-// Settings and garage helpers without a browser: the free-drive switch list uses each feature's own
-// query flag (ui/hud.js), City life's groups, labels, sentences, presets, filter and counts
-// (ui/feature-groups.js), and the garage's spec line and comparisons (ui/garage.js).
-// node --experimental-default-type=module scripts/test_k2_hud-ui_settings.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FEATURES } from "../static/js/sim/features/index.js";
@@ -21,13 +17,7 @@ import {
   switchTip,
 } from "../static/js/ui/feature-groups.js";
 import { PAINT_NAMES, paintName, specDelta, specLine } from "../static/js/ui/garage.js";
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
+import { test } from "./named_checks.mjs";
 
 const switches = freeDriveSwitchList();
 const flags = switches.map(([flag]) => flag);
@@ -35,6 +25,7 @@ const featureFlags = new Set(FEATURES.map((f) => f.flag ?? f.key.toLowerCase()))
 
 test("every switch is a feature's own query flag, listed once", () => {
   assert.equal(new Set(flags).size, flags.length);
+  assert.ok(flags.every((flag) => flag === flag.toLowerCase()));
   assert.deepEqual(
     flags.filter((flag) => !featureFlags.has(flag)),
     [],
@@ -71,8 +62,9 @@ test("every switch falls in a named group, and groups keep their order", () => {
     groups.reduce((n, g) => n + g.items.length, 0),
     switches.length,
   );
-  const grouped = new Set(FEATURE_GROUPS.flatMap((g) => g.flags));
-  assert.equal(new Set(FEATURE_GROUPS.flatMap((g) => g.flags)).size, FEATURE_GROUPS.flatMap((g) => g.flags).length);
+  const listed = FEATURE_GROUPS.flatMap((g) => g.flags);
+  const grouped = new Set(listed);
+  assert.equal(grouped.size, listed.length);
   assert.deepEqual(
     flags.filter((flag) => !grouped.has(flag)),
     [],
@@ -119,13 +111,14 @@ test("each preset is its own set of switches, and is known again from them", () 
       [],
       preset.id,
     );
+    const expected = (preset.id === "everything" ? flags : preset.flags).toSorted();
     const on = presetFlags(preset, flags);
-    sets.add([...on].sort().join());
+    assert.deepEqual(on.toSorted(), expected, preset.id);
+    sets.add(expected.join());
     assert.equal(presetOf(on, flags)?.id, preset.id);
     assert.equal(presetOf(on.slice(1), flags), null, `${preset.id} less a switch`);
   }
   assert.equal(sets.size, CITY_PRESETS.length);
-  assert.equal(presetFlags(CITY_PRESETS[0], flags).length, flags.length);
 });
 
 test("a preset the weather or the hour would hide says so", () => {
@@ -168,5 +161,3 @@ test("the garage names its paints and compares cars by size, mass, power and dri
   assert.equal(specDelta(sedan, sedan), "");
   for (const model of VEHICLE_MODELS) assert.ok(specLine(model, PAINT_COLORS[0]).includes(model.name));
 });
-
-console.log(`${passed} passed`);

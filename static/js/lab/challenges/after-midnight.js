@@ -4,6 +4,7 @@
 // releaseThrough).
 import { flashMain } from "../../sim/night-flash.js";
 import {
+  byLaneEdge,
   ONCOMING_TRIGGER_M,
   laneScenario,
   pick,
@@ -57,7 +58,7 @@ function nightSites(map) {
       });
     }
   }
-  return sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
+  return sites.sort(byLaneEdge);
 }
 
 export const scenario = (map, challenge) =>

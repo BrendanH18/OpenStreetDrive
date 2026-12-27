@@ -1,15 +1,9 @@
-// Node 22: pure following policy and a real-physics sudden-braking check.
 import assert from "node:assert/strict";
-import { CAR, Vehicle } from "../static/js/sim/vehicle.js";
-import { setWeather } from "../static/js/sim/weather.js";
+import { CAR, G, Vehicle } from "../static/js/sim/vehicle.js";
+import { setWeather, WEATHER } from "../static/js/sim/weather.js";
 import { followingPolicy, FOLLOWING_STANDSTILL_M } from "../static/js/sim/following.js";
+import { test } from "./named_checks.mjs";
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 const ego = (v, spec = CAR, a = 0) => ({ v, spec, a });
 const policy = (v, speed, gap = 30, spec = CAR) => followingPolicy(ego(v, spec), { speed, gap_m: gap });
 
@@ -91,11 +85,15 @@ test("more physical room never lowers the speed ceiling", () => {
     }
 });
 test("the stopping ceiling obeys its reaction and braking envelope", () => {
+  const speed = 10;
   for (const weather of ["dry", "rain", "snow"]) {
     setWeather(weather);
-    const p = policy(15, 0, 30),
+    const p = policy(15, speed, FOLLOWING_STANDSTILL_M + 1),
       v = p.safe_speed_mps;
-    assert.equal(v * p.reaction_s + (v * v) / (2 * p.braking_mps2) <= 27 + 1e-9, true);
+    const leadStop = speed ** 2 / (2 * Math.min(CAR.maxBrake, WEATHER[weather].mu * G));
+    const stop = v * p.reaction_s + v ** 2 / (2 * p.braking_mps2);
+    assert.ok(v > 0 && v < speed - 2, `${weather}: braking limits the speed before gap recovery does`);
+    assert.ok(Math.abs(stop - leadStop - 1) < 1e-9, `${weather}: one metre of closing room`);
   }
 });
 test("a real car stops behind a suddenly braking leader from its target gap", () => {
@@ -121,4 +119,3 @@ test("a real car stops behind a suddenly braking leader from its target gap", ()
   }
 });
 setWeather("dry");
-console.log(`${checks} following policy checks passed`);

@@ -6,14 +6,21 @@
 // A car waits PARK_FOLLOW_M behind the car, out of the way; once the car's front is PARK_TRIGGER_M from
 // the space, it sets off at the street's limit and comes up behind the car as it slows and stops to
 // reverse in. It has to keep back while the car reverses in, and go by once it is in.
-import { pointAt, headingAt } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
+import { pointAt } from "../../map/mapdata.js";
+import { CAR } from "../../sim/vehicle.js";
 import { curbOffset } from "../../sim/roadside.js";
 import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, stepAuthored } from "./shared/kit.js";
+import {
+  byLaneEdge,
+  blockPlan,
+  frontWithin,
+  streetScenario,
+  parkCar,
+  stepAuthored,
+  thawCars,
+  placeTrafficCar,
+} from "./shared/kit.js";
 
 export const challenge = {
   id: "parallel-park",
@@ -40,45 +47,26 @@ const SPACE_M = 6.8,
   PARK_PAST_M = 25,
   PARK_FOLLOW_M = 22,
   PARK_TRIGGER_M = 45;
-const parkSiteCache = new WeakMap();
-function parkingSites(map, street) {
-  if (!parkSiteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang,
-      row = PARK_CARS * (CAR.length + PARK_CAR_GAP_M);
-    for (const e of map.edges.values()) {
-      if (!e.parking?.[1] || e.ring || e.oneway || e.lanes !== 1 || e.control) continue;
-      const a = PARK_START_M + front + PARK_FOLLOW_M + 8,
-        b = a + SPACE_M;
-      if (b + Math.max(row, PARK_PAST_M) + 4 > e.length) continue;
-      if (!legalStretches(map, e).some(([lo, hi]) => lo <= a - row - 0.5 && hi >= b + row + 0.5)) continue;
-      if (!straightKerb(e, a - row - 2, b + row + 2)) continue;
-      const lane = map.lane(e.id, e.lanes - 1),
-        k = lane.length / e.length;
-      sites.push({
-        lane,
-        startS: (a - PARK_START_M - front) * k,
-        goalS: (b + PARK_PAST_M) * k,
-        space: { edge: e.id, a, b },
-      });
-    }
-    sites.sort((x, y) => String(x.space.edge).localeCompare(String(y.space.edge)));
-    parkSiteCache.set(map, sites);
+function parkingSites(map) {
+  const sites = [],
+    front = CAR.length - CAR.rearOverhang,
+    row = PARK_CARS * (CAR.length + PARK_CAR_GAP_M);
+  for (const e of map.edges.values()) {
+    if (!e.parking?.[1] || e.ring || e.oneway || e.lanes !== 1 || e.control) continue;
+    const a = PARK_START_M + front + PARK_FOLLOW_M + 8,
+      b = a + SPACE_M;
+    if (b + Math.max(row, PARK_PAST_M) + 4 > e.length) continue;
+    if (!legalStretches(map, e).some(([lo, hi]) => lo <= a - row - 0.5 && hi >= b + row + 0.5)) continue;
+    if (!straightKerb(e, a - row - 2, b + row + 2)) continue;
+    sites.push(blockPlan(map, e, a - PARK_START_M - front, b + PARK_PAST_M, { parking: { edge: e.id, a, b } }));
   }
-  const sites = parkSiteCache.get(map),
-    on = sites.filter((s) => s.lane.edgeRef.name === street);
-  return on.length ? on : sites;
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const park = pick(
-      parkingSites(map, challenge.street),
-      random,
-      "This map has no straight block of a two-way street with one lane each way and a parking lane, long enough to park on.",
-    );
-    return { lane: park.lane, startS: park.startS, extend: 0, goalS: park.goalS, fields: { parking: park.space } };
-  });
+export const scenario = streetScenario(
+  parkingSites,
+  "This map has no straight block of a two-way street with one lane each way and a parking lane, long enough to park on.",
+);
 
 // The cars parked either side of the space (see parkingSites), staying put, and the car that will come
 // up behind, waiting until the car comes up to the space.
@@ -96,38 +84,19 @@ function placeParking(world, fleet, { edge, a, b }, seed) {
     for (let rear = b; rear + CAR.length <= hi; rear += step) if (rear >= lo) rears.push(rear);
   }
   for (const [i, rear] of [...new Set(rears)].sort((x, y) => x - y).entries()) {
-    const s = rear + CAR.rearOverhang,
-      p = pointAt(e.pts, e.cum, s),
-      h = headingAt(e.pts, e.cum, s);
-    const car = new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0);
-    Object.assign(car, {
-      id: `challenge_parked_${i + 1}`,
-      color: colors[i % colors.length],
-      style: [0, 3, 1, 5, 2, 4][i % 6],
-      curb: "right",
-      edge,
-      stay: true,
-    });
-    world.parked.add(car);
+    parkCar(world, e, rear + CAR.rearOverhang, lat, i + 1, colors[i % colors.length], [0, 3, 1, 5, 2, 4][i % 6]);
   }
   const lane = map.lane(edge, e.lanes - 1),
     k = lane.length / e.length,
     front = CAR.length - CAR.rearOverhang;
-  const s = (a - PARK_START_M - front - PARK_FOLLOW_M) * k,
-    p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
-  Object.assign(car, {
+  const s = (a - PARK_START_M - front - PARK_FOLLOW_M) * k;
+  const car = placeTrafficCar(map, fleet, lane, s, {
     id: "challenge_follower",
     color: 0xb0b5b9,
     v0: e.limit,
     driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5 + random() * 0.3, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
     frozen: 1e6,
-    waiting: 0,
   });
-  car.path.start(edge, lane.idx, s);
-  fleet.vehicles.push(car);
   return { followerIds: [car.id], at: pointAt(e.pts, e.cum, a) };
 }
 
@@ -139,10 +108,5 @@ export const step = (world, fleet) =>
   stepAuthored(world, fleet, {
     trigger: frontWithin(PARK_TRIGGER_M),
     // (the car behind sets off up the street)
-    release: (_world, fleet, state) => {
-      for (const id of state.followerIds || []) {
-        const car = fleet.vehicles.find((v) => v.id === id);
-        if (car) car.frozen = 0;
-      }
-    },
+    release: (_world, fleet, state) => thawCars(fleet, state.followerIds),
   });

@@ -1,14 +1,16 @@
 // The frozen input definition used by the Node writers and the publication builder.
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import v1 from "../data/suites/v1.json" with { type: "json" };
 import v2 from "../data/suites/v2.json" with { type: "json" };
 import v3 from "../data/suites/v3.json" with { type: "json" };
 import v4 from "../data/suites/v4.json" with { type: "json" };
 import v5 from "../data/suites/v5.json" with { type: "json" };
-import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
+import v6 from "../data/suites/v6.json" with { type: "json" };
+import { CUSTOM_SUITE, LEGACY_SUITE } from "../static/js/bench/suite-version.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { readJson } from "./cli_tools.mjs";
+import { isMain, markdownCell as cell, readJson } from "./cli_tools.mjs";
+import { isRecord, manifestPackIssue } from "./recording_artifacts.mjs";
+import { benchSelectionIssue } from "./run_manifest.mjs";
 
 function freeze(value) {
   if (value && typeof value === "object") {
@@ -28,8 +30,9 @@ function freeze(value) {
 // v3's conditions (docs/validation/other-maps-soak-2026-12-06.md).
 // v5 has the same members: the third round of city fixes of 7 December 2026 changed results under
 // v4's conditions (docs/validation/city-faults-round-3-2026-12-07.md).
-export const SUITES = freeze({ v1, v2, v3, v4, v5 });
-export const activeSuite = SUITES.v5;
+// v6 uses pack v7, revised routing and corrected traffic, stopping and yield behavior.
+export const SUITES = freeze({ v1, v2, v3, v4, v5, v6 });
+export const activeSuite = SUITES.v6;
 export const suiteDefinition = (version) => (Object.hasOwn(SUITES, version) ? SUITES[version] : null);
 export const submissionSuiteMatches = (declared, eligible) =>
   declared === CUSTOM_SUITE || (suiteDefinition(declared) !== null && declared === eligible);
@@ -46,12 +49,23 @@ export const mergeDefinition = (header) =>
 export const authoredDrive = (challenge) => ({
   map: challenge.map,
   seed: challenge.seed,
-  version: challenge.version || 1,
+  version: challenge.version === undefined ? 1 : challenge.version,
 });
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const versionFor = (issues, canonical) => (issues.length ? CUSTOM_SUITE : canonical.version);
 const issue = (path, expected, actual) => ({ path, expected: expected ?? null, actual: actual ?? null });
+
+export function suiteLabelIssues({ manifest, suite_version: label }, results) {
+  const issues = [];
+  if (manifest?.format === "jev-run-manifest/2" && (label === undefined || label === LEGACY_SUITE))
+    issues.push(issue("suite_version", "numbered or custom", label));
+  if (manifest && manifest.suite_version !== label)
+    issues.push(issue("manifest.suite_version", label, manifest.suite_version));
+  const mismatch = results?.find((row) => isRecord(row) && row.suite_version !== label);
+  if (mismatch) issues.push(issue("results.suite_version", label, mismatch.suite_version));
+  return issues;
+}
 
 export function arenaSuiteIssues({ set, drives, maps }, results, canonical = activeSuite) {
   const issues = [];
@@ -129,13 +143,36 @@ export function benchSuiteIssues(
   check(
     "results.ids",
     expected,
-    results.filter((result) => !result?.stopped).map((result) => result?.id),
+    results.map((result) => (result?.stopped ? null : result?.id)),
   );
   return issues;
 }
 
 export function benchSuiteVersion(metadata, results, canonical = activeSuite) {
   return versionFor(benchSuiteIssues(metadata, results, canonical), canonical);
+}
+
+// These declarations must agree even for a deliberately partial run, such as a hard city leg.
+export function reportProvenanceIssues(report) {
+  const { manifest, config, results } = report;
+  const { format, suite } = manifest;
+  const versioned = format === "jev-run-manifest/2";
+  const legacy = format === "jev-run-manifest/1" && report.suite_version === undefined;
+  const issues = [];
+  if (suite.kind === "bench" && config && (suite.config !== undefined || versioned) && !same(config, suite.config))
+    issues.push(issue("config", suite.config, config));
+  const pack = manifestPackIssue(manifest, results, suite.config === undefined ? config : undefined);
+  if (pack) issues.push(pack);
+  if (format !== undefined && !versioned && !legacy)
+    issues.push(issue("manifest.format", "jev-run-manifest/2", format));
+  // Older no-format fixtures give the suite on the report alone.
+  if (versioned || manifest.suite_version !== undefined || results.some((row) => row?.suite_version !== undefined))
+    issues.push(...suiteLabelIssues(report, results));
+  if (versioned && suite.kind === "bench") {
+    const selection = benchSelectionIssue(suite);
+    if (selection) issues.push(issue(`manifest.suite.${selection.field}`, selection.message, suite[selection.field]));
+  }
+  return issues;
 }
 
 // An artifact may be custom even when its drives match, for example when it was produced
@@ -149,7 +186,6 @@ export function explainSuite(report) {
   if (suite.kind === "bench") {
     if (!suite.config) throw new Error("Benchmark manifest is missing its config.");
     issues = benchSuiteIssues({ ...suite, map_sha: maps[suite.config.map]?.fingerprint }, report.results, canonical);
-    if (report.config && !same(report.config, suite.config)) issues.push(issue("config", suite.config, report.config));
   } else if (suite.kind === "arena") {
     issues = arenaSuiteIssues(
       { ...suite, maps: Object.fromEntries(Object.entries(maps).map(([id, map]) => [id, map?.fingerprint])) },
@@ -157,6 +193,7 @@ export function explainSuite(report) {
       canonical,
     );
   } else throw new Error(`Unknown suite kind "${suite.kind}".`);
+  issues.push(...reportProvenanceIssues(report));
   if (suite.only) issues.push(issue("manifest.suite.only", false, suite.only));
   if (report.stopped) issues.push(issue("stopped", false, report.stopped));
   return {
@@ -169,10 +206,6 @@ export function explainSuite(report) {
 // The explanations as a Markdown table for a validation record: each report's declared and
 // eligible suite and the first issues that keep it from a numbered one.
 export function explanationsMarkdown(explanations, { issues = 5 } = {}) {
-  const cell = (text) =>
-    String(text)
-      .replace(/[\r\n]+/g, " ")
-      .replaceAll("|", "&#124;");
   const lines = ["| Report | Declared | Eligible | Qualifies | Issues |", "|---|---|---|---|---|"];
   for (const [file, e] of explanations) {
     if (e.error) {
@@ -189,7 +222,7 @@ export function explanationsMarkdown(explanations, { issues = 5 } = {}) {
   return `${lines.join("\n")}\n`;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({
       options: {

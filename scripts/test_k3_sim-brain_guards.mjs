@@ -1,22 +1,10 @@
-// Node 22: node --experimental-default-type=module scripts/test_k3_sim-brain_guards.mjs
-// Bad inputs to the simulation and the autopilot that used to fail far from their cause, or not at all,
-// and now say what is wrong: manual controls that are missing, a lane span by a fraction of a lane, an
-// autopilot without a World, free-drive options given a plain object, a profiler report cut to no rows and
-// a hash of something that is not text. Each with the valid call beside it, which behaves as before.
-import { performance } from "node:perf_hooks";
 import assert from "./safe_assert.mjs";
-const { drive, run, state, started } = await import("./k2_sim_brain_fixture.mjs");
+import { testAsync as test } from "./named_checks.mjs";
+const { drive, run, state } = await import("./k2_sim_brain_fixture.mjs");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { freeDriveOptions } = await import("../static/js/sim/free-drive.js");
 const { StepProfiler } = await import("../static/js/sim/step-profile.js");
 const { hashString, worldFingerprint } = await import("../static/js/sim/determinism.js");
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 const ctx = drive(),
   twin = drive();
@@ -36,18 +24,24 @@ await test("World.stepManual says it needs the controls", () => {
 
 await test("a reset puts a car that left the streets far behind back on the nearest one", () => {
   const { world } = drive({ city: false, npcs: 0 });
-  const { x, y } = world.ego;
+  const { ego, map, events } = world;
+  const { x, y } = ego;
   world.resetToLane();
-  assert.ok(Math.hypot(world.ego.x - x, world.ego.y - y) < 80, "a car on a street stays by it");
+  assert.ok(Math.hypot(ego.x - x, ego.y - y) < 80, "a car on a street stays by it");
   // Straight out from the map's western edge, further than any lane's 80 m.
-  const west = Math.min(...[...world.map.lanes.values()].flatMap((lane) => lane.pts.map((p) => p[0])));
-  world.ego.x = west - 900;
-  world.ego.v = 12;
-  assert.equal(world.map.nearestLane(world.ego.x, world.ego.y, null, 80), null);
+  const west = Math.min(...[...map.lanes.values()].flatMap((lane) => lane.pts.map((p) => p[0])));
+  ego.x = west - 900;
+  ego.v = 12;
+  assert.ok(!map.nearestLane(ego.x, ego.y, null, 80));
+  const { point, heading } = map.nearestLane(ego.x, ego.y, null, 1e6);
+  ego.psi = heading + Math.PI;
+  const before = events.length;
   world.resetToLane();
-  assert.equal(world.map.roadDistance(world.ego.x, world.ego.y).distance, 0);
-  assert.equal(world.ego.v, 0);
-  assert.equal(world.events.at(-1).type, "reset");
+  assert.deepEqual([ego.x, ego.y, ego.psi], [...point, heading]);
+  assert.equal(map.roadDistance(ego.x, ego.y).distance, 0);
+  assert.equal(ego.v, 0);
+  assert.equal(events.length, before + 1);
+  assert.equal(events.at(-1).type, "reset");
 });
 
 await test("Route.laneSpan refuses a fraction of a lane", () => {
@@ -109,5 +103,4 @@ await test("the guarded drive plays out as its twin", async () => {
   assert.equal(worldFingerprint(ctx.world), worldFingerprint(twin.world));
 });
 
-console.log(`${checks} checks passed in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(0);

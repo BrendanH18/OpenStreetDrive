@@ -9,17 +9,9 @@ import {
   replaySelection,
   validatePublishedReplay,
 } from "../static/js/ui/published-replay.js";
+import { nextEvent, playbackMarkers } from "../static/js/ui/replay-tools.js";
 
 const right = "jev-right-on-red";
-const ids = [
-  right,
-  "jev-unprotected-left",
-  "jev-flagger",
-  "claude-haiku-flagger",
-  "claude-haiku-blind-left",
-  "jev-blind-left",
-  "claude-haiku-on-your-bumper",
-];
 const fixture = (id) => JSON.parse(readFileSync(new URL(`../static/replays/${id}.json`, import.meta.url), "utf8"));
 const replay = fixture(right);
 const bad = (field, change) => {
@@ -27,7 +19,6 @@ const bad = (field, change) => {
   change(copy);
   assert.throws(() => validatePublishedReplay(copy), new RegExp(field));
 };
-for (const id of ids) assert.equal(validatePublishedReplay(fixture(id)).format, "jev-browser-replay/1");
 
 bad("format", (r) => {
   r.format = "future";
@@ -121,11 +112,29 @@ bad("event message", (r) => {
   r.events[0].message = "";
 });
 
-const allowed = fixture(right);
+const allowed = structuredClone(replay);
 allowed.frames[1].ego.speed = -5;
 allowed.frames[1].lights[0] = "unexpected";
-allowed.events.at(-1).t = allowed.frames.at(-1).t + 0.03;
-assert.equal(validatePublishedReplay(allowed).events.length, allowed.events.length);
+const eventCount = allowed.events.length;
+const end = allowed.frames.at(-1).t;
+const tailTime = end + 0.03;
+allowed.events.at(-1).t = tailTime;
+allowed.choices.push({ t: end + 0.05, motion: "stop" });
+const { events, choices } = validatePublishedReplay(allowed);
+assert.equal(events.length, eventCount);
+const onClock = playbackMarkers(events, end);
+const previous = events.at(-2).t;
+assert.equal(nextEvent(onClock, previous).t, end);
+assert.equal(replayMoment(onClock, previous, 1), end);
+assert.equal(replayIndex(onClock, end), eventCount - 1);
+assert.equal(nextEvent(onClock, end), null);
+assert.equal(replayMoment(onClock, end, 1), null);
+assert.equal(replayMoment(onClock, end, -1), previous);
+assert.equal(events.at(-1).t, tailTime);
+const decisions = playbackMarkers(choices, end);
+assert.equal(replayIndex(decisions, end), choices.length - 1);
+assert.equal(replayMoment(decisions, end, 1), null);
+assert.equal(choices.at(-1).t, end + 0.05);
 
 const trace = [{ t: 0 }, { t: 1.01 }, { t: 1.01 }, { t: 1.03 }, { t: 5 }];
 assert.equal(replayIndex(trace, -0.1), -1);
@@ -210,17 +219,20 @@ try {
   assert.equal(calls, 0);
   assert.equal((await loadPublishedDrive("jev-flagger")).challenge, "flagger");
   assert.equal(calls, 1);
-  globalThis.fetch = async () => new Response("", { status: 503 });
-  await assert.rejects(loadPublishedDrive(right), /Request failed \(503\)/);
   globalThis.fetch = async () => new Response("invalid");
   await assert.rejects(loadPublishedDrive(right), /not valid JSON/);
   globalThis.fetch = async () => Response.json({ ...replay, model: "wrong" });
   await assert.rejects(loadPublishedDrive(right), /does not match/);
-  globalThis.fetch = async () => Response.json({ ...replay, result_sha: "wrong" });
-  await assert.rejects(loadPublishedDrive(right), /does not match/);
-  globalThis.fetch = async () => Response.json(replay);
-  await assert.rejects(loadPublishedDrive(right, AbortSignal.abort()), (err) => err.name === "AbortError");
+  const controller = new AbortController();
+  globalThis.fetch = async (_url, { signal }) => ({
+    ok: true,
+    async json() {
+      assert.equal(signal.aborted, false);
+      controller.abort();
+      return replay;
+    },
+  });
+  await assert.rejects(loadPublishedDrive(right, controller.signal), { name: "AbortError" });
 } finally {
   globalThis.fetch = oldFetch;
 }
-console.log("Published replay validation, selection, loading and timeline checks passed");

@@ -1,20 +1,9 @@
-// The driven car waiting for a contraflow cyclist coming out of the street it turns into, far along a
-// long route (sim/features/contraflow.js). Avenue Duluth Est, Montréal (e10, one-way) meets Avenue Laval
-// (e84, one-way away from it, a painted contraflow lane on the driver's left) at n31777085, and goes on
-// as e11. A rider coming down Laval stops at its sign and turns left onto Duluth, joining Duluth's lane
-// just short of the junction. The car turning left into Laval waits for it short of the junction
-// (entryHold). It located the junction by summed edge lengths, which drift from the route's polyline at
-// every rounded corner: 15 streets into the route the wait was metres too far on, in the rider's way out.
-// The rider waited for the car to clear its crossing, the car for the rider, until the drive timed out
-// with an ambulance stuck behind (Montréal city, seed 2, s2-1). Checks:
-// - the route drifts, and the wait the summed lengths give is in the rider's way out: it never gets by;
-// - the car's wait is located on the polyline, short of the junction, and the rider gets by it there;
-// - closed loop, the car waits for the rider, lets it out and turns into Laval, with no failure.
-// node --experimental-default-type=module scripts/test_contraflow_exit.mjs
+// Montréal, Duluth Est e10 into Laval e84. A long approach exposes drift between edge lengths and the
+// route polyline as a cyclist comes out against traffic.
 import assert from "./safe_assert.mjs";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet } = await import("../static/js/sim/npc.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
@@ -27,35 +16,7 @@ const { Route } = await import("../static/js/map/route.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-function loadMap(key) {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-}
-const MTL = loadMap("bb9df59633e0");
+const MTL = fixtureMap(names.montreal);
 const DULUTH = "e10",
   LAVAL = "e84",
   BEYOND = "e11";
@@ -95,7 +56,9 @@ function world() {
     MTL,
     w.ego.spec,
   );
-  w.destination = w.route.polyline?.at(-1) ?? null;
+  w.destination = w.route.endPoint();
+  const goal = MTL.lane(LAVAL, 0);
+  assert.equal(Route.distanceBetween(w.destination, pointAt(goal.pts, goal.cum, 40)), 0);
   return w;
 }
 const LAVAL_AT = EDGES.indexOf(LAVAL);
@@ -112,20 +75,20 @@ function egoAt(w, s, v = 0) {
 // A rider coming down Laval `away` metres short of the junction, turning onto Duluth beyond it.
 function rider(w, away = 40, v = 4.5) {
   const n = w.contraflow.place({ edge: LAVAL, at: MTL.edges.get(LAVAL).length - away, v, v0: 4.5 });
-  assert.ok(n, "a rider on Laval");
+  assert.ok(n !== null, "a rider on Laval");
   assert.equal(n.path.segs[1]?.id, BEYOND, "it turns onto Duluth beyond the junction");
   return n;
 }
-// Ride the rider alone for up to `seconds`: whether it got onto Duluth, and whether it touched the car.
-function rideOut(w, n, seconds = 30) {
+// Give the same rider 30 seconds to get onto Duluth without touching the car.
+function rideOut(w, n) {
   const beyond = n.path.segs[1].sStart + 3;
-  let touched = false;
-  for (let t = 0; t < seconds && n.path.s < beyond && !n.gone; t += DT) {
-    w.contraflow.ride(n, DT);
+  for (let k = 0; k < 30 * 60 && n.path.s < beyond; k++) {
+    w.contraflow.step(DT);
     w.t += DT;
-    if (obbOverlap(n.obb(), w.ego.obb(), 0)) touched = true;
+    assert.ok(!n.gone && w.contraflow.riders.includes(n), "the same rider stays on the street");
+    assert.equal(obbOverlap(n.obb(), w.ego.obb(), 0), false, "the rider stays clear of the car");
   }
-  return { out: n.path.s >= beyond, touched };
+  return n.path.s >= beyond;
 }
 const snapOf = (w) => {
   w._road = w.roadInfo();
@@ -150,12 +113,15 @@ await test("15 streets on, summed edge lengths put Laval metres past where the r
   assert.ok(Math.hypot(x - node.x, y - node.y) < 3, "the polyline's start of Laval is at the junction");
 });
 
-await test("a car waiting where the summed lengths put the wait is in the rider's way out: it never gets by", () => {
+await test("a car waiting at the summed lengths blocks the rider until it moves clear", () => {
   const w = world();
   egoAt(w, entryHold(MTL, LAVAL, w.route.edgeStarts[LAVAL_AT]));
-  const { out, touched } = rideOut(w, rider(w, 12, 3));
-  assert.equal(touched, false, "never touches the car");
-  assert.equal(out, false, "still waiting for the car to clear its way");
+  const n = rider(w, 12, 3);
+  assert.equal(rideOut(w, n), false, "still waiting for the car to clear its way");
+  const gap = n.path.segs[0].line - (n.path.s + n.spec.length - n.spec.rearOverhang);
+  assert.ok(n.v < 0.2 && gap >= 0 && gap < 3, `waiting ${gap} m short of the line after 30 s`);
+  egoAt(w, entryHold(MTL, LAVAL, w.route.laneEdgeStarts()[LAVAL_AT]));
+  assert.equal(rideOut(w, n), true, "the waiting rider turns onto Duluth");
 });
 
 await test("the car waits short of the junction on the route's polyline, and the rider gets by it there", () => {
@@ -170,9 +136,7 @@ await test("the car waits short of the junction on the route's polyline, and the
     `waits at ${cf.stop_s_route.toFixed(2)}, ${(onLine - cf.stop_s_route).toFixed(2)} m short of Laval`,
   );
   egoAt(w, cf.stop_s_route);
-  const { out, touched } = rideOut(w, n);
-  assert.equal(touched, false, "never touches the car");
-  assert.equal(out, true, "turns onto Duluth");
+  assert.equal(rideOut(w, n), true, "turns onto Duluth");
 });
 
 await test("closed loop: the car stopped at its wait lets the rider out, then turns into Laval", async () => {
@@ -209,5 +173,4 @@ await test("closed loop: the car stopped at its wait lets the rider out, then tu
   assert.equal(v.collisions + v.failed_to_yield + (v.contraflow_conflicts || 0), 0, JSON.stringify(v));
 });
 
-console.log(`${checks} checks passed`);
 process.exit(0);

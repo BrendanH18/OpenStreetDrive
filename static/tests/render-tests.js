@@ -2,7 +2,7 @@
 // await import('/tests/render-tests.js').then(m => m.runRenderTests())
 import * as THREE from "three";
 import { checkWeatherDraws, runRendererRegressions } from "./renderer-regressions.js";
-import { checkDarkStreet, runRenderLightTests } from "./render-light-tests.js";
+import { checkDarkStreet, checkWebGL, runRenderLightTests } from "./render-light-tests.js";
 import { chunkLOD } from "../js/render/lod.js";
 import { createCarMesh, addHeadlights, buildParkedCars, hideParkedCar, restoreParkedCar } from "../js/render/cars.js";
 import { CAR } from "../js/sim/vehicle.js";
@@ -17,13 +17,39 @@ import { CITY_STYLES, buildCityIdentity } from "../js/render/city-identity.js";
 import { multiDrawAvailable, setMultiDraw } from "../js/render/batching.js";
 import { runRenderPipelineTests } from "./render-pipeline-tests.js";
 
-export function runRenderTests() {
-  const results = [];
-  const check = (name, ok) => results.push({ name, ok: !!ok });
-  // The fixtures below check the instanced chunk layout; render-pipeline-tests.js covers the
-  // multi-draw batches the live scene uses where the browser supports them.
+// Only the parked and tree fixtures need the fallback layout. Keep the live scene on its own path.
+function instancedFixtures(car, neighbor) {
   const multiDraw = multiDrawAvailable();
   setMultiDraw(false);
+  try {
+    return {
+      parked: buildParkedCars([car, neighbor]),
+      parkedVariants: buildParkedCars(
+        Array.from({ length: 8 }, (_, style) => ({ x: style * 5, y: 0, psi: 0, color: car.color, style })),
+      ),
+      trees: buildTrees({
+        extent: [1000, 500, 1080, 580],
+        roundabouts: new Map(),
+        roadDistance: () => ({ distance: 20 }),
+      }),
+    };
+  } finally {
+    setMultiDraw(multiDraw);
+  }
+}
+
+const reportTo = (results) => (name, ok, detail) => results.push({ name, ok: !!ok, detail });
+
+export function runRenderTests() {
+  const results = [];
+  const check = reportTo(results);
+  const probe = [],
+    pending = [1281, 1282, 0];
+  checkWebGL(reportTo(probe), { NO_ERROR: 0, getError: () => pending.shift() }, "in a failed frame");
+  check(
+    "renderer failures report every queued WebGL error",
+    probe.length === 1 && probe[0].ok === false && probe[0].detail?.errors?.join() === "1281,1282",
+  );
   const camera = new THREE.PerspectiveCamera();
   const at = (x, y, z) => {
     camera.position.set(x, y, z);
@@ -56,7 +82,8 @@ export function runRenderTests() {
     const mesh = createCarMesh(0x3377aa, "ego", model.id),
       u = mesh.userData;
     carFixtures.push(mesh);
-    silhouettes.add(mesh.getObjectByName("bodywork").geometry);
+    const geometry = mesh.getObjectByName("bodywork").geometry;
+    silhouettes.add(geometry);
     const expectedWheels = [
       [model.spec.wheelbase, model.spec.track / 2],
       [model.spec.wheelbase, -model.spec.track / 2],
@@ -65,13 +92,12 @@ export function runRenderTests() {
     ];
     check(
       `${model.id} wheel centres match its physical axles and track`,
-      u.wheels.every(
-        ({ pivot }, i) =>
-          Math.abs(pivot.position.x - expectedWheels[i][0]) < 1e-8 &&
-          Math.abs(pivot.position.z - expectedWheels[i][1]) < 1e-8,
-      ),
+      u.wheels.length === expectedWheels.length &&
+        expectedWheels.every(([x, z], i) => {
+          const position = u.wheels[i]?.pivot.position;
+          return position && Math.abs(position.x - x) < 1e-8 && Math.abs(position.z - z) < 1e-8;
+        }),
     );
-    const geometry = mesh.getObjectByName("bodywork").geometry;
     geometry.computeBoundingBox();
     const bounds = geometry.boundingBox;
     check(
@@ -81,9 +107,10 @@ export function runRenderTests() {
         Math.abs(bounds.max.y - model.height) < 0.07,
     );
     // Collision width is the body width; exterior mirrors add at most 13 cm on either side.
+    const halfWidth = model.spec.width / 2;
     check(
       `${model.id} body width stays within its mirrors`,
-      bounds.max.z * 2 >= model.spec.width && bounds.max.z * 2 < model.spec.width + 0.27,
+      [-bounds.min.z, bounds.max.z].every((reach) => reach >= halfWidth && reach < halfWidth + 0.135),
     );
     check(
       `${model.id} geometry has finite positions`,
@@ -136,12 +163,13 @@ export function runRenderTests() {
 
   const car = { x: 1020, y: -540, psi: 0.7, color: 0x3377aa, style: 0 };
   const neighbor = { ...car, x: 1030 }; // (the same look, so the two share a chunk)
-  const parked = buildParkedCars([car, neighbor]);
+  const { parked, parkedVariants, trees } = instancedFixtures(car, neighbor);
   parked.updateMatrixWorld(true);
   const lod = parked.children[0];
   const matrix = new THREE.Matrix4(),
     worldMatrix = new THREE.Matrix4();
   const expected = new THREE.Matrix4().makeRotationY(car.psi).setPosition(car.x, 0, -car.y);
+  const expectedPaint = new THREE.Color(car.color);
   for (const [level, group] of [lod.full, lod.shell, lod.distant].entries()) {
     at(car.x - [0, 60, 180][level], 3, -car.y);
     lod.update(camera);
@@ -156,7 +184,11 @@ export function runRenderTests() {
     );
     const color = new THREE.Color();
     body.getColorAt(slot, color);
-    check(`parked level ${level} preserves paint`, Math.abs(color.r - new THREE.Color(car.color).r) < 1e-6);
+    check(
+      `parked level ${level} preserves paint`,
+      ["r", "g", "b"].every((channel) => Math.abs(color[channel] - expectedPaint[channel]) < 1e-6),
+      { rgb: color.toArray() },
+    );
   }
   at(car.x, 3, -car.y);
   lod.update(camera);
@@ -195,9 +227,6 @@ export function runRenderTests() {
   check(
     "distant parked geometry removes at least half the triangles",
     triangles(lod.distant) < triangles(lod.full) / 2,
-  );
-  const parkedVariants = buildParkedCars(
-    Array.from({ length: 8 }, (_, style) => ({ x: style * 5, y: 0, psi: 0, color: 0x3377aa, style })),
   );
   const styles = parkedVariants.children.filter((chunk) => chunk.isLOD);
   check(
@@ -247,11 +276,6 @@ export function runRenderTests() {
   chunk.update(camera);
   check("detail returns when camera approaches", chunk.getCurrentLevel() === 0);
 
-  const trees = buildTrees({
-    extent: [1000, 500, 1080, 580],
-    roundabouts: new Map(),
-    roadDistance: () => ({ distance: 20 }),
-  });
   check("tree fixture contains foliage", trees.userData.count > 0);
   const treeChunks = trees.children.filter((tree) => tree.levels); // (and Low's switch, far-detail.js)
   check(
@@ -384,15 +408,22 @@ export function runRenderTests() {
     "wet main pass reuses fresh reflection-pass shadows",
     calls.length === 2 && calls[0] === true && calls[1] === false && renderer.shadowMap.autoUpdate === true,
   );
+  const failure = new Error("test render failure");
+  let duringPost, caught;
   view.post.render = () => {
-    throw new Error("test render failure");
+    duringPost = renderer.shadowMap.autoUpdate;
+    throw failure;
   };
   try {
     SceneView.prototype.render.call(view, 0);
-  } catch {
-    /* verify state restoration below */
+  } catch (error) {
+    caught = error;
   }
-  check("render errors restore shadow updates", renderer.shadowMap.autoUpdate);
+  check(
+    "render errors restore shadow updates",
+    caught === failure && duringPost === false && renderer.shadowMap.autoUpdate === true,
+    { duringPost, caught: caught?.message },
+  );
   check("reflection camera cannot independently select detail", registration.sceneryLODs.has(lod) && !lod.autoUpdate);
 
   const savedReflection = {
@@ -646,56 +677,39 @@ export function runRenderTests() {
     const quality = live.quality,
       wet = lighting.wet.value,
       gl = live.renderer.getContext();
-    const earlierErrors = [];
-    for (let i = 0; i < 10; i++) {
-      const error = gl.getError();
-      if (error === gl.NO_ERROR) break;
-      earlierErrors.push(error);
-    }
-    check(
-      `WebGL is clean before quality transitions (${earlierErrors.join(", ") || "no errors"})`,
-      earlierErrors.length === 0,
-    );
+    checkWebGL(check, gl, "before quality transitions");
     const coverageEdges = [];
     live.scene.traverse((o) => {
       if (o.material?.userData?.coverageEdges) coverageEdges.push(o.material);
     });
-    const coverage = {},
-      mirrorSamples = {},
-      sceneSamples = {};
+    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
     try {
       lighting.wet.value = 1;
       for (const [i, quality] of ["high", "ultra", "high", "low"].entries()) {
         live.setQuality(quality);
-        coverage[quality] = coverageEdges.map((m) => m.alphaToCoverage);
-        mirrorSamples[quality] = live.reflection.rt.samples;
-        sceneSamples[quality] = live.post ? live.post.sceneRT.samples : 0;
-        // setQuality reapplies the atmosphere, so re-enable wet sampling for each case.
-        lighting.wet.value = 1;
+        // Leaf edges need multisampling in both colour passes. Low draws directly to the canvas.
+        const visit = `quality transition ${i} (${quality})`;
+        const coverage = quality !== "low" || !!gl.getContextAttributes()?.antialias;
+        const expected = quality === "low" ? 0 : samples;
+        const mirror = live.reflection.rt.samples,
+          scene = live.post?.sceneRT.samples ?? 0;
+        const wrong = coverageEdges.filter((m) => m.alphaToCoverage !== coverage).length;
+        check(
+          `leaf coverage matches both colour targets after ${visit}`,
+          coverageEdges.length > 0 && !wrong && samples > 0 && scene === expected && mirror === expected,
+          { coverage, wrong, expected, scene, mirror },
+        );
         live.render(0);
-        check(`wet WebGL frame after quality transition ${i} (${quality})`, gl.getError() === gl.NO_ERROR);
+        checkWebGL(check, gl, `after the wet frame at ${visit}`);
       }
     } finally {
       live.setQuality(quality);
       lighting.wet.value = wet;
     }
-    // Alpha to coverage on a single-sample target turns leaf edges into sparkling specks. Ultra's
-    // depth prepass lets its colour pass stay multisampled like High's. The wet-road mirror pass
-    // draws the same leaves, so it must be multisampled exactly when they use it.
-    check(
-      "leaf edges use alpha to coverage only on multisampled targets, Ultra and the mirror pass included",
-      coverageEdges.length > 0 &&
-        coverage.high.every(Boolean) &&
-        coverage.ultra.every(Boolean) &&
-        coverage.low.every((on) => on === !!gl.getContextAttributes().antialias) &&
-        mirrorSamples.high > 0 &&
-        mirrorSamples.high === sceneSamples.high &&
-        mirrorSamples.ultra === sceneSamples.ultra &&
-        sceneSamples.ultra > 0,
-    );
     checkWeatherDraws(live.renderer, check);
     runRenderLightTests(check, live.renderer);
     checkDarkStreet(check, live);
+    checkWebGL(check, gl, "after restoring the dark street");
   }
 
   // Dispose fixture buffers; materials/geometries shared with the live scene stay cached.
@@ -717,7 +731,6 @@ export function runRenderTests() {
   ground.geometry.dispose();
   ground.material.dispose();
   paint.material.dispose();
-  setMultiDraw(multiDraw);
   runRendererRegressions(check);
   runRenderPipelineTests(check);
   return results;

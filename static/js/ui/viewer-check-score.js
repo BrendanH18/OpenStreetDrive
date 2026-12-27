@@ -58,7 +58,7 @@ export const CUES = {
   },
 };
 const RED = /\bred\b|brake light/;
-const SECONDS = /(\d+(?:[.,]\d+)?)\s*(?:s\b|sec|second)/;
+const SECONDS = /(\d+(?:[.,]\d+)?|[.,]\d+)\s*(?:s\b|sec|second)/;
 
 export const REVISION_LABELS = { original: "original", current: "revised" };
 
@@ -233,7 +233,7 @@ export function tallyMarkdown(tally) {
     "",
     `Fields marked unclear: ${share(tally.unclear.original)} for original clips, ${share(tally.unclear.revised)} for revised clips.`,
     time.answers
-      ? `Brake-light times given at the crossing: ${time.answers}, median ${time.median_error_s} s off, ${time.within_half_second} within 0.5 s.`
+      ? `Brake-light timing at the crossing was within 0.5 s in ${time.within_half_second}/${time.answers} answers. The lower median error was ${time.median_error_s} s.`
       : "No brake-light time was given at the crossing.",
     "Cues are keyword matches in the free-text answers. Read the answers before drawing conclusions.",
   );

@@ -25,25 +25,17 @@ PRELOAD_STATUS = {
 def route_table(routes: Mapping, pages: Mapping[str, str], revalidated: Iterable[str]) -> list[dict]:
     """Complete catalog of HTTP routes and HTML pages with methods, caching and auth rules."""
     reval_set = set(revalidated)
-    by_path: dict[str, dict] = {}
-    for (method, path), handler in routes.items():
-        entry = by_path.setdefault(
-            path,
-            {
-                "path": path,
-                "kind": "api",
-                "methods": [],
-                "about": "",
-                "requires_token": False,
-                "cache": "private, no-cache" if path in reval_set else "no-store",
-            },
-        )
-        entry["methods"].append(method)
-        if method == "GET":
-            entry["methods"].append("HEAD")
-        if method not in security.SAFE_METHODS:
-            entry["requires_token"] = True
-        entry["about"] = entry["about"] or serving.describe(handler)
+    by_path = {
+        path: {
+            "path": path,
+            "kind": "api",
+            "methods": entry["methods"],
+            "about": entry["about"],
+            "requires_token": any(method not in security.SAFE_METHODS for method in entry["methods"]),
+            "cache": "private, no-cache" if path in reval_set else "no-store",
+        }
+        for path, entry in serving.api_routes_by_path(routes).items()
+    }
     for path, filename in pages.items():
         by_path[path] = {
             "path": path,
@@ -116,7 +108,8 @@ def audit_all_presets(maps_dir: Path) -> list[dict]:
 def endpoint_health(endpoint) -> dict:
     """One model endpoint's state in a word, with its error share and the latency of its recent answers."""
     stats = endpoint.stats()
-    attempts = stats["calls"] + stats["errors"]
+    # Invalid answers are both billed calls and errors.
+    attempts = stats["calls"] + stats["errors"] - stats.get("invalid_answers", 0)
     error_rate = round(stats["errors"] / attempts, 4) if attempts else 0.0
     cap = getattr(endpoint.config, "max_parallel", None)
     if endpoint.key_state == "missing":

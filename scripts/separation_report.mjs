@@ -14,21 +14,20 @@
 //
 //   node --experimental-default-type=module scripts/separation_report.mjs [--set FILE] [--json OUT.json]
 //     [--markdown] [--check-margin PASSES] REPORT_OR_TAPE_OR_DIR ...
-import { readdirSync, realpathSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { isHeldoutRun } from "../static/js/bench/heldout.js";
-import { markdownCell } from "../static/js/bench/report.js";
+import { markdownCell as cell } from "../static/js/bench/report.js";
 import { SCORES_VERSION } from "../static/js/bench/scores.js";
 import { CUSTOM_SUITE, LEGACY_SUITE, suiteVersion } from "../static/js/bench/suite-version.js";
 import { ModelRecording, RECORDING_FORMAT } from "../static/js/brain/recording.js";
 import { DEFAULT_SET, JUDGMENT_FORMAT } from "./build_judgment_set.mjs";
-import { authoredDrive } from "./canonical_suite.mjs";
-import { isMain, readJson, wholeNumber } from "./cli_tools.mjs";
+import { authoredDrive, suiteLabelIssues } from "./canonical_suite.mjs";
+import { fileIdentity, isMain, readJson, showHelp, wholeNumber } from "./cli_tools.mjs";
 import { arenaReportDrive } from "./arena_tape.mjs";
 import { AUDIT_FIELDS } from "./compare_repeats.mjs";
-import { MAX_RECORDING_BYTES, writeNewJson } from "./recording_artifacts.mjs";
-import { describeReport, driveScore, mapId, savedScores } from "./run_groups.mjs";
+import { manifestPackIssue, MAX_RECORDING_BYTES, writeNewJson } from "./recording_artifacts.mjs";
+import { describeReport, driveScore, mapId, reportFiles, reportNames, savedScores } from "./run_groups.mjs";
 
 export const SEPARATION_FORMAT = "jev-separation-report/1";
 const usage =
@@ -63,43 +62,41 @@ function tapeAsReport(json) {
 }
 
 // What a report and its own tape share: an arena tape keeps fields (result_sha and others) its report
-// drops, so both are compared as the report writer projects them, in drive order.
-function sameRunKey(report, entry, path) {
+// drops, so both are compared as the report writer projects them, keyed by drive ID.
+function sameRunKey(entry) {
   if (entry.kind !== "arena") return entry.content;
-  const results = report.results
-    .map(arenaReportDrive)
-    .sort((a, b) => String(a.challenge).localeCompare(String(b.challenge)));
-  return describeReport({ ...report, results }, basename(path)).content;
+  const results = entry.report.results.map(arenaReportDrive);
+  return describeReport({ ...entry.report, results }, entry.name).content;
 }
 
 // The inputs named by `paths` (files, or directories standing for their .json and .json.gz files by
 // name), each described as run_groups.mjs describes a report.
 export function loadRuns(paths) {
-  const files = paths.flatMap((path) =>
-    statSync(path).isDirectory()
-      ? readdirSync(path)
-          .filter((name) => /\.json(?:\.gz)?$/.test(name) && statSync(join(path, name)).isFile())
-          .sort()
-          .map((name) => join(path, name))
-      : [path],
-  );
-  const runs = files.map((path) => {
+  const files = paths.flatMap((path) => (statSync(path).isDirectory() ? reportFiles(path) : [path]));
+  const names = reportNames(files);
+  const seen = new Set();
+  const runs = files.map((path, i) => {
+    const identity = fileIdentity(path);
+    if (seen.has(identity.path) || seen.has(identity.inode))
+      throw new Error(`${path} is listed twice: list each run once.`);
+    seen.add(identity.path);
+    seen.add(identity.inode);
     const json = readJson(path, { maxBytes: MAX_RECORDING_BYTES });
     try {
       const tape = json?.format === RECORDING_FORMAT;
       const report = tape ? tapeAsReport(json) : json;
-      const entry = describeReport(report, basename(path));
-      return { ...entry, path, tape, same: sameRunKey(report, entry, path) };
+      const entry = describeReport(report, names[i]);
+      // A recording can mark the set only in its header or scenario keys, which the report omits.
+      if (tape && isHeldoutRun(json)) entry.heldout = true;
+      return { ...entry, path, tape, header: tape ? json.header : undefined, same: sameRunKey(entry) };
     } catch (error) {
       throw new Error(`${path}: ${error.message}`, { cause: error });
     }
   });
   // A deterministic driver's repeats play out identically and stay separate runs; only the same
   // file listed twice, or a report beside its own tape, is one run counted twice.
-  const real = files.map((path) => realpathSync(path));
   for (let i = 0; i < runs.length; i++)
     for (let j = 0; j < i; j++) {
-      if (real[i] === real[j]) throw new Error(`${runs[i].path} is listed twice: list each run once.`);
       if (runs[i].tape !== runs[j].tape && runs[i].same === runs[j].same && runs[i].driver === runs[j].driver)
         throw new Error(
           `${runs[j].path} and ${runs[i].path} played out identically: a report and its own tape are one run, so list one of them.`,
@@ -110,6 +107,18 @@ export function loadRuns(paths) {
 
 const trackOf = (entry) =>
   (entry.kind === "bench" ? entry.report.config.track : entry.report.summary.track) ?? "guarded";
+
+// Compound and partial runs are custom even after a suite change. A map name and
+// seed alone cannot distinguish their old and new packs. Older Arena tapes may
+// carry the fingerprints in the header alone. Where both sources exist, check both.
+function arenaMapMatches(set, { report, header }, map) {
+  const expected = set.maps?.[map];
+  if (!expected) return true;
+  const maps = report.manifest?.maps;
+  if (maps && maps[map]?.fingerprint !== expected) return false;
+  if (header?.maps && header.maps[map] !== expected) return false;
+  return Boolean(maps || header?.maps);
+}
 
 // The hard city leg a benchmark report drove, or the reason it drove none.
 function hardCityLeg(set, entry) {
@@ -127,7 +136,11 @@ function hardCityLeg(set, entry) {
   )
     return { reason: "not the hard city slice's routes and settings" };
   const manifest = entry.report.manifest;
-  if (manifest?.maps?.[slice.map]?.fingerprint !== slice.map_sha || manifest?.suite?.route_sha !== slice.route_sha)
+  if (
+    manifest?.maps?.[slice.map]?.fingerprint !== slice.map_sha ||
+    manifest?.suite?.route_sha !== slice.route_sha ||
+    (entry.header?.map_sha !== undefined && entry.header.map_sha !== slice.map_sha)
+  )
     return { reason: "map or route fingerprint differs from the hard city slice" };
   const leg = slice.legs.find(
     (l) => l.weather === config.weather && l.hour === config.hour && l.park === Boolean(config.park),
@@ -140,22 +153,38 @@ function memberResults(set, entry) {
   if (entry.heldout || isHeldoutRun(entry.report))
     return { reason: "held-out run (read only as a whole set, never per route)" };
   if (trackOf(entry) !== set.track) return { reason: `${trackOf(entry)} track (the set is driven on ${set.track})` };
+  const { manifest, results, config } = entry.report;
+  if (manifestPackIssue(manifest, results, config))
+    throw new Error(`${entry.name}: pack version differs from the manifest.`);
+  if (manifest?.format === "jev-run-manifest/2") {
+    const [issue] = suiteLabelIssues(entry.report, results);
+    if (issue) throw new Error(`${entry.name}: inconsistent ${issue.path}.`);
+  }
+  if (set.authored_suite) {
+    const version = suiteVersion(entry.report);
+    const numbered = [CUSTOM_SUITE, LEGACY_SUITE].includes(version) ? undefined : version;
+    for (const label of [numbered, entry.header?.suite_target])
+      if (label !== undefined && label !== set.authored_suite)
+        throw new Error(`${entry.name}: suite ${label} differs from ${set.id}'s ${set.authored_suite}.`);
+  }
   const out = [];
   const skipped = [];
   if (entry.kind === "arena") {
-    for (const result of entry.report.results) {
+    for (const result of results) {
       const member = set.arena.drives[result.challenge];
       if (!member) continue;
       const authored = authoredDrive(result);
       if (authored.map !== member.map || authored.seed !== member.seed || authored.version !== member.version)
         skipped.push(`${result.challenge} (authored differently)`);
+      else if (!arenaMapMatches(set, entry, member.map))
+        skipped.push(`${result.challenge} (missing or different map fingerprint)`);
       else if (result.stopped) skipped.push(`${result.challenge} (stopped)`);
       else out.push({ member: result.challenge, result });
     }
   } else {
     const { leg, reason } = hardCityLeg(set, entry);
     if (!leg) return { reason };
-    for (const result of entry.report.results) {
+    for (const result of results) {
       if (!leg.only.includes(result.id)) continue;
       if (result.stopped) skipped.push(`${leg.id} (stopped)`);
       else out.push({ member: leg.id, result });
@@ -271,7 +300,7 @@ export function separationReport(set, runs, { margin = 1 } = {}) {
     const runCounts = mine.map((id) => observed.get(id).length);
     return {
       driver,
-      runs: new Set([...observed.values()].flatMap((list) => list.map((o) => o.run.name))).size,
+      runs: new Set([...observed.values()].flatMap((list) => list.map((o) => o.run))).size,
       members: mine.length,
       repeats: repeats.length,
       runs_per_member: spread(runCounts),
@@ -376,7 +405,6 @@ export function separationReport(set, runs, { margin = 1 } = {}) {
   };
 }
 
-const cell = (value) => markdownCell(String(value));
 const range = (s, digits = 0) =>
   !s
     ? "—"
@@ -495,15 +523,11 @@ export function main(argv = process.argv.slice(2)) {
     },
     allowPositionals: true,
   });
-  if (values.help) {
-    console.log(usage);
-    return 0;
-  }
+  if (values.help) return showHelp(usage);
   if (!positionals.length) throw new Error(usage);
   if (values.json !== undefined && !/\.json(?:\.gz)?$/.test(values.json))
     throw new Error("--json must end in .json or .json.gz.");
-  const margin =
-    values["check-margin"] === undefined ? 1 : wholeNumber("check-margin", values["check-margin"], 1, { min: 1 });
+  const margin = wholeNumber("check-margin", values["check-margin"], 1, { min: 1 });
   const report = separationReport(readSet(values.set), loadRuns(positionals), { margin });
   if (values.json) writeNewJson(values.json, report, 2);
   if (values.markdown) process.stdout.write(separationMarkdown(report));

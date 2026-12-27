@@ -1,27 +1,20 @@
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { testCli } from "./check_support.mjs";
+import { names } from "./drive_lab_maps.mjs";
 
-const cli = fileURLToPath(new URL("./inspect_tape.mjs", import.meta.url));
 const cwd = mkdtempSync(join(tmpdir(), "jev-inspect-tape-"));
 const save = (name, data) => {
   const text = JSON.stringify(data);
   writeFileSync(join(cwd, name), name.endsWith(".gz") ? gzipSync(text) : text);
   return name;
 };
-const run = (args, input) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", cli, ...args], {
-    cwd,
-    input,
-    encoding: "utf8",
-    timeout: 20_000,
-  });
 function expect(args, status = 0, input) {
-  const result = run(args, input);
+  const result = testCli("inspect_tape.mjs", args, { cwd, input });
   assert.equal(result.status, status, JSON.stringify(result));
   return result;
 }
@@ -73,14 +66,10 @@ try {
   assert.deepEqual(report(["--tape", "-"], 0, gzipSync(JSON.stringify(base))), summary);
   assert.deepEqual(report(["--tape", "base.json.gz"]), summary);
   assert.deepEqual(report(["--tape", "-"], 0, JSON.stringify(base)), summary);
-  assert.equal(summary.provenance.kind, "benchmark");
-  assert.equal(summary.provenance.tape_format, modelFormat);
-  assert.equal(summary.provenance.suite, "legacy");
-  assert.equal(summary.provenance.track, "guarded");
+  assertFields(summary.provenance, { kind: "benchmark", tape_format: modelFormat });
+  assertFields(summary.provenance, { suite: "legacy", track: "guarded" });
   assert.equal(summary.provenance.maps.kitsilano, base.header.map_sha);
-  assert.equal(summary.coverage.complete, true);
-  assert.equal(summary.coverage.passed, 1);
-  assert.equal(summary.coverage.failed, 1);
+  assertFields(summary.coverage, { complete: true, passed: 1, failed: 1 });
   assert.equal(summary.drives[0].cost_usd, 0.125);
   assert.deepEqual(summary.drives[0].totals, {
     requests: 5,
@@ -187,13 +176,20 @@ try {
   save("incomplete.json", incomplete);
   const coverage = report(["--tape", "incomplete.json", "--check", "complete"], 1).coverage;
   assert.deepEqual(coverage.missing, ["s1-2"]);
-  assert.equal(coverage.unlisted, 1);
-  assert.equal(coverage.incomplete, 1);
+  assertFields(coverage, { unlisted: 1, incomplete: 1 });
   assert.match(expect(["--tape", "incomplete.json"]).stdout, /Missing decision table/);
   const unknown = structuredClone(base);
   delete unknown.results["s1-2"].pass;
-  save("unknown.json", unknown);
-  assert.equal(report(["--tape", "unknown.json", "--check", "complete"], 1).coverage.unknown_verdict, 1);
+  for (const count of [2, 1]) {
+    unknown.header.bench.count = count;
+    const args = ["--tape", save("unknown.json", unknown)];
+    const checked = report([...args, "--check", "complete"], 1).coverage;
+    assert.deepEqual([checked.finished, checked.unknown_verdict, checked.complete], [2, 1, false]);
+    const copy = save("copy.json", unknown);
+    assert.equal(report([...args, "--against", copy, "--check", "same"], 1).comparison.matching, true);
+  }
+  unknown.results["s1-2"].pass = true;
+  expect(["--tape", save("extra.json", unknown), "--check", "complete"], 1);
   const orphan = structuredClone(base);
   orphan.header.manifest = { suite: { ids: ["s1-1"] } };
   save("orphan.json", orphan);
@@ -215,11 +211,9 @@ try {
   };
   save("arena.json", arena);
   const arenaSummary = report(["--tape", "arena.json", "--check", "complete"], 1);
-  assert.equal(arenaSummary.provenance.kind, "arena");
-  assert.equal(arenaSummary.provenance.track, "open");
+  assertFields(arenaSummary.provenance, { kind: "arena", track: "open" });
   assert.deepEqual(arenaSummary.coverage.missing, ["two"]);
-  assert.equal(arenaSummary.drives[0].has_scenario, null);
-  assert.equal(arenaSummary.drives[0].result_sha, "1111111111111111");
+  assertFields(arenaSummary.drives[0], { has_scenario: null, result_sha: "1111111111111111" });
   expect(["--tape", "arena.json", "--drive", "one", "--check", "complete"]);
   expect(["--tape", "arena.json", "--drive", "two", "--check", "complete"], 1);
 
@@ -248,28 +242,48 @@ try {
   assert.equal(localDiff.result_matches, true);
   assert.equal(localDiff.unchanged_queues, 1);
 
-  const heldout = structuredClone(base);
-  heldout.drives["s101-1"] = heldout.drives["s1-1"];
-  heldout.header.bench.seed = "101";
-  save("heldout.json", heldout);
-  const heldoutSummary = report(["--tape", "heldout.json"]);
-  assert.equal(heldoutSummary.heldout, true);
-  assert.equal(heldoutSummary.drives, undefined);
-  assert.equal(heldoutSummary.coverage.missing, undefined);
-  assert.doesNotMatch(JSON.stringify(heldoutSummary), /s101-1/);
-  expect(["--tape", "heldout.json", "--requests"], 2);
-  expect(["--tape", "heldout.json", "--drive", "s101-1"], 2);
-  expect([...tape, "--against", "heldout.json"], 2);
-  delete heldout.header.bench.seed;
-  save("heldout-legacy.json", heldout);
-  assert.equal(report(["--tape", "heldout-legacy.json"]).heldout, true);
+  // Relabel only the synthetic records. A reserved seed and legacy keys each suffice on their own.
+  const heldout = (map, ids, seed) => {
+    const rows = (table) => Object.fromEntries(ids.map((id, i) => [id, table[`s1-${i + 1}`]]));
+    return save("heldout.json", {
+      format: modelFormat,
+      header: { ...base.header, map, bench: { map, seed, count: 2 } },
+      results: rows(base.results),
+      scenarios: rows(base.scenarios),
+      drives: rows(base.drives),
+    });
+  };
+  const pair = ["s101-1", "s101-2"];
+  for (const [map, ids, seed] of [
+    ["victoria", ["s1-1", "s1-2"], "101"],
+    ["victoria", ["s101-1"]],
+    ["victoria", ["s101-1", "s101-3"]],
+    ["kitsilano", pair],
+    [names.kitsilano, pair],
+  ]) {
+    const args = ["--tape", heldout(map, ids, seed)];
+    const hidden = report(args);
+    assertFields(hidden, { heldout: true, drives: undefined });
+    assert.equal(hidden.coverage.missing, undefined);
+    assert.deepEqual([hidden.coverage.finished, hidden.coverage.expected], [ids.length, 2]);
+    assert.doesNotMatch(JSON.stringify(hidden), /s\d+-\d+|"passed"|"failed"|"unknown_verdict"/);
+    const text = expect(args).stdout;
+    assert.ok(text.includes(`${ids.length}/2 finished`));
+    assert.doesNotMatch(text, /s\d+-\d+|passed|failed|unknown verdicts/);
+  }
+  const whole = heldout("victoria", pair);
+  const totals = report(["--tape", whole]).coverage;
+  assert.deepEqual([totals.passed, totals.failed, totals.unknown_verdict], [1, 1, 0]);
+  assert.match(expect(["--tape", whole]).stdout, /2\/2 finished · 1 passed · 1 failed/);
+  expect(["--tape", whole, "--requests"], 2);
+  expect(["--tape", whole, "--drive", pair[0]], 2);
+  expect([...tape, "--against", whole], 2);
 
   const published = fileURLToPath(new URL("../data/recordings/jev-open-2026-11-20.json.gz", import.meta.url));
   const committed = report(["--tape", published]);
   assert.equal(committed.provenance.track, "open");
   assert.ok(committed.coverage.finished > 0);
   assert.ok(committed.drives.some((drive) => drive.totals.answers > 0));
-  console.log("Replay inspection covers all tape kinds, request queues, comparisons, plan gates and held-out policy.");
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

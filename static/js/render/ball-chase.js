@@ -30,11 +30,7 @@ function createBallMesh(color) {
       z += pos.getZ(f + k);
     }
     const c = x * y * z > 0 ? a : w;
-    for (let k = 0; k < 3; k++) {
-      col[(f + k) * 3] = c.r;
-      col[(f + k) * 3 + 1] = c.g;
-      col[(f + k) * 3 + 2] = c.b;
-    }
+    for (let k = 0; k < 3; k++) c.toArray(col, (f + k) * 3);
   }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
   const mesh = new THREE.Mesh(
@@ -55,7 +51,7 @@ export class BallView {
 
   // Follow the simulation: each ball out of its gap, rolling (turned through the angle it has rolled
   // since last time, about the axis across its way), at rest, squashed, or carried.
-  update(world, camera) {
+  update(world, camera, people) {
     const balls = world.balls?.enabled ? world.balls.balls : [];
     const here = new Set();
     for (const b of balls) {
@@ -69,8 +65,11 @@ export class BallView {
         this.meshes.set(b.id, m);
       }
       if (b.phase === "carried" && b.child) {
-        const c = b.child;
-        m.position.set(c.x + Math.cos(c.psi) * CARRY_AHEAD, CARRY_Y, -(c.y + Math.sin(c.psi) * CARRY_AHEAD));
+        const child = people?.get(b.child.id);
+        const psi = child?.visible ? child.rotation.y : b.child.psi;
+        const x = child?.visible ? child.position.x : b.child.x;
+        const z = child?.visible ? child.position.z : -b.child.y;
+        m.position.set(x + Math.cos(psi) * CARRY_AHEAD, CARRY_Y, z - Math.sin(psi) * CARRY_AHEAD);
         m.scale.set(1, b.burst ? 0.35 : 1, 1);
       } else if (b.burst) {
         m.scale.set(1.25, 0.3, 1.25);
@@ -107,7 +106,7 @@ export const view = {
     run({ scene, world }) {
       return world.balls?.enabled ? new BallView(scene) : null;
     },
-    frame: (balls, { world, camera }) => balls.update(world, camera),
+    frame: (balls, { world, camera, people }) => balls.update(world, camera, people),
   },
   transientPeople: ["kid_ball_"],
 };

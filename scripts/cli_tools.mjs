@@ -2,8 +2,10 @@
 // on numbers, lists and modes, bounded JSON reading, input and output path checks, and artifact writes.
 import {
   chmodSync,
+  fstatSync,
   lstatSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -11,7 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 
@@ -23,6 +25,40 @@ export function isMain(url, entry = process.argv[1]) {
   } catch {
     return false;
   }
+}
+
+export function runCliSync(run, label) {
+  try {
+    process.exitCode = run();
+  } catch (error) {
+    console.error(label ? `${label}: ${error.message}` : error.message);
+    process.exitCode = 2;
+  }
+}
+
+export function showHelp(text) {
+  console.log(text);
+  return 0;
+}
+
+// Options anywhere among the paths: `valued` options take the next token, `--` ends the options.
+export function splitCli(argv, valued, acceptValue = () => true) {
+  const options = [];
+  const paths = [];
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === "--") {
+      paths.push(...argv.slice(i + 1));
+      break;
+    }
+    if (token === "-h" || (token.startsWith("--") && token.length > 2)) {
+      options.push(token);
+      const next = argv[i + 1];
+      if (valued.includes(token.slice(2)) && next !== undefined && !next.startsWith("--") && acceptValue(next))
+        options.push(argv[++i]);
+    } else paths.push(token);
+  }
+  return { options, paths };
 }
 
 export function parseOptions(argv, names, switches = []) {
@@ -78,6 +114,11 @@ export function annotate(text) {
   return String(text).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 }
 
+export const markdownCell = (value) =>
+  String(value)
+    .replace(/[\r\n]+/g, " ")
+    .replaceAll("|", "&#124;");
+
 // CLI artifacts are UTF-8 JSON, optionally compressed. A BOM from an editor is harmless.
 export function readJson(file, { maxBytes, reviver } = {}) {
   try {
@@ -93,11 +134,23 @@ export function readJson(file, { maxBytes, reviver } = {}) {
   }
 }
 
-function fileIdentity(file) {
+export function readStdin(reviver) {
+  try {
+    const bytes = readFileSync(0);
+    const json = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(json), reviver);
+  } catch (error) {
+    throw new Error(`Cannot read stdin: ${error.message}`, { cause: error });
+  }
+}
+
+const inodeKey = (stats) => `${stats.dev}:${stats.ino}`;
+
+export function fileIdentity(file) {
   // Native realpath follows symlinks before interpreting any subsequent "..".
   if (file.endsWith(sep)) throw new Error(`Expected a file path without a trailing separator: ${file}`);
   const stats = statSync(file, { throwIfNoEntry: false });
-  if (stats) return { path: realpathSync.native(file), inode: `${stats.dev}:${stats.ino}`, stats };
+  if (stats) return { path: realpathSync.native(file), inode: inodeKey(stats), stats };
   const realParent = realpathSync.native(dirname(file));
   if (!statSync(realParent).isDirectory()) throw new Error(`Parent is not a directory: ${dirname(file)}`);
   // A dangling symlink has no inode for its target. Refuse it rather than risk writing through it.
@@ -110,9 +163,14 @@ function checkOutput(option, file, identity) {
   if (identity.stats && !identity.stats.isFile()) throw new Error(`--${option} must name a file: ${file}`);
 }
 
-export function checkFiles(inputs, outputs) {
+export function checkFiles(inputs, outputs, { allowRepeatedInputs = false, stdin = false } = {}) {
   const seenPaths = new Map();
   const seenInodes = new Map();
+  if (stdin) {
+    // Inspect the open descriptor without consuming input or attempting to reopen a pipe.
+    const stats = fstatSync(0);
+    if (stats.isFile()) seenInodes.set(inodeKey(stats), "stdin");
+  }
   for (const [group, output] of [
     [inputs, false],
     [outputs, true],
@@ -122,12 +180,36 @@ export function checkFiles(inputs, outputs) {
       if (!file) throw new Error(`--${option} needs a non-empty path.`);
       const identity = fileIdentity(file);
       const previous = seenPaths.get(identity.path) ?? seenInodes.get(identity.inode);
-      if (previous !== undefined) throw new Error(`--${option} and --${previous} need different files.`);
+      if (previous !== undefined && (output || !allowRepeatedInputs))
+        throw new Error(`--${option} and ${previous} need different files.`);
       if (output) checkOutput(option, file, identity);
-      seenPaths.set(identity.path, option);
-      if (identity.inode) seenInodes.set(identity.inode, option);
+      seenPaths.set(identity.path, `--${option}`);
+      if (identity.inode) seenInodes.set(identity.inode, `--${option}`);
     }
   }
+}
+
+// Resolve .. before joining names so link/../study follows the link. Keep relative report labels.
+export function reportPaths(directory) {
+  const root = directory.split(sep).includes("..") ? realpathSync.native(directory) : directory;
+  const prefix = isAbsolute(directory) ? root : relative(".", root);
+  return readdirSync(root)
+    .filter((name) => /\.json(?:\.gz)?$/.test(name))
+    .sort()
+    .map((name) => join(prefix, name));
+}
+
+// Check every expanded report path, even if the analysis will later filter some of the reports out.
+export function checkAnalysisFiles(files, args, { distinct = false, stdin = false } = {}) {
+  const outputs = {
+    json: args.json === "-" ? null : args.json,
+    "write-gate": args["write-gate"] === "-" ? null : args["write-gate"],
+    summary: args.summary,
+    output: args.output,
+  };
+  if (!distinct && !Object.values(outputs).some(Boolean)) return;
+  const inputs = Object.fromEntries(files.map((path, i) => [`report-${i + 1}`, path]));
+  checkFiles({ ...inputs, gate: args.gate }, outputs, { allowRepeatedInputs: !distinct, stdin });
 }
 
 export function writeArtifact(file, text, { gzip = false } = {}) {
@@ -184,6 +266,15 @@ export async function benchPage(value, { timeoutMs = 10_000, signal } = {}) {
       { cause: error },
     );
   }
+}
+
+export async function reserveStop(api, fail, reserve, id) {
+  const { budget_usd: budget, spent_usd: spent } = (await api("/api/status")).spend || {};
+  // A zero budget disables the spend limit. Refuse to start a reserved run without a limit.
+  if (!Number.isFinite(budget) || budget <= 0 || !Number.isFinite(spent) || spent < 0)
+    fail("--reserve needs a finite server spend limit.");
+  const remaining = budget - spent;
+  return remaining < reserve ? `stopped before ${id}: $${remaining.toFixed(2)} of the budget left` : null;
 }
 
 // The canonical serializer ignores absent object members and preserves array order,

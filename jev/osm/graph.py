@@ -76,14 +76,8 @@ def parse_maxspeed(value: Optional[str], cls: str) -> float:
     return DEFAULT_LIMIT.get(base, 11.2)
 
 
-def _int_tag(tags: dict, key: str) -> Optional[int]:
-    v = tags.get(key)
-    if v is None:
-        return None
-    m = re.match(r"\s*(\d+)", v)
-    if not m:
-        return None
-    digits = m.group(1).lstrip("0") or "0"
+def parse_digits(value: str) -> Optional[int]:
+    digits = value.lstrip("0") or "0"
     if len(digits) > 1024:
         return None
     try:
@@ -92,13 +86,19 @@ def _int_tag(tags: dict, key: str) -> Optional[int]:
         return None
 
 
+def _int_tag(tags: dict, key: str) -> Optional[int]:
+    m = re.match(r"\s*(\d+)", tags.get(key) or "")
+    return parse_digits(m.group(1)) if m else None
+
+
 def lanes_per_direction(tags: dict, oneway: bool) -> Tuple[int, int]:
     """(forward, backward) lane counts."""
     fwd, bwd = _int_tag(tags, "lanes:forward"), _int_tag(tags, "lanes:backward")
     total = _int_tag(tags, "lanes")
     if oneway:
-        n = fwd or total or 1
-        return (min(max(n, 1), MAX_LANES_PER_DIRECTION), 0)
+        reverse = way_direction(tags) == "backward"
+        n = min((bwd if reverse else fwd) or total or 1, MAX_LANES_PER_DIRECTION)
+        return (0, n) if reverse else (n, 0)
     if fwd is None and bwd is None:
         if total:
             fwd = bwd = max(1, (total + 1) // 2)
@@ -172,6 +172,10 @@ def is_drivable(tags: dict, include_service: bool = False) -> bool:
     return True
 
 
+def drivable_node_ids(osm: OsmData) -> set[int]:
+    return {n for w in osm.ways if is_drivable(w["tags"], include_service=False) for n in w["nodes"]}
+
+
 class RoadGraph:
     def __init__(self):
         self.vertices: Dict[str, dict] = {}
@@ -196,10 +200,27 @@ class RoadGraph:
         return g.heading_of(pts[0], pts[1])
 
     def turn(self, edge_in: str, edge_out: str) -> str:
-        return g.classify_turn(g.turn_angle(self.edge_heading_in(edge_in), self.edge_heading_out(edge_out)))
+        return g.classify_turn(self.turn_angle(edge_in, edge_out))
 
     def turn_angle(self, edge_in: str, edge_out: str) -> float:
         return g.turn_angle(self.edge_heading_in(edge_in), self.edge_heading_out(edge_out))
+
+
+def _way_segments(node_ids, usage, osm, proj):
+    cuts = [0]
+    cuts.extend(i for i in range(1, len(node_ids) - 1) if usage[node_ids[i]] >= 2)
+    cuts.append(len(node_ids) - 1)
+    for a, b in zip(cuts, cuts[1:]):
+        ids = node_ids[a : b + 1]
+        points = [proj.to_xy(osm.nodes[n][0], osm.nodes[n][1]) for n in ids]
+        if ids[0] != ids[-1]:
+            yield ids, points, False
+            continue
+        # A loop with no other junction needs a second vertex. Split well away from the first one.
+        split = max(range(1, len(ids)), key=lambda i: g.dist(points[0], points[i]))
+        if ids[split] != ids[0]:
+            yield ids[: split + 1], points[: split + 1], False
+            yield ids[split:], points[split:], True
 
 
 def build_graph(osm: OsmData, proj: Projection, include_service: bool = False) -> RoadGraph:
@@ -214,6 +235,7 @@ def build_graph(osm: OsmData, proj: Projection, include_service: bool = False) -
 
     graph = RoadGraph()
     raw_edges: List[dict] = []
+    loop_tails: List[dict] = []
     for w in ways:
         tags = w["tags"]
         cls = tags["highway"]
@@ -222,8 +244,6 @@ def build_graph(osm: OsmData, proj: Projection, include_service: bool = False) -
             continue
         direction = way_direction(tags)
         fwd_lanes, bwd_lanes = lanes_per_direction(tags, direction != "both")
-        if direction == "backward":
-            fwd_lanes, bwd_lanes = 0, (fwd_lanes or 1)
         lane_w = LANE_WIDTH.get(cls, DEFAULT_LANE_WIDTH)
         limit = parse_maxspeed(tags.get("maxspeed"), cls)
         name = tags.get("name") or tags.get("ref") or ""
@@ -231,17 +251,13 @@ def build_graph(osm: OsmData, proj: Projection, include_service: bool = False) -
         park_left, park_right = parking_sides(tags, cls, direction != "both")
         bike = is_bike_route(tags)
         ring = w["id"] if tags.get("junction") == "roundabout" else None
-        # cut at vertices
-        cut_points = [0]
-        for i in range(1, len(node_ids) - 1):
-            if usage.get(node_ids[i], 0) >= 2:
-                cut_points.append(i)
-        cut_points.append(len(node_ids) - 1)
-        for a, b in zip(cut_points, cut_points[1:]):
-            seg_nodes = node_ids[a : b + 1]
-            projected = [proj.to_xy(osm.nodes[n][0], osm.nodes[n][1]) for n in seg_nodes]
+        for seg_nodes, projected, tail in _way_segments(node_ids, usage, osm, proj):
             pts = g.dedupe_consecutive(projected, 0.05)
-            if len(pts) < 2 or g.polyline_length(pts) < MIN_EDGE_M:
+            if len(pts) < 2:
+                continue
+            # The cut vertices must match their graph nodes, even next to a close shape point.
+            pts[-1] = projected[-1]
+            if g.polyline_length(pts) < MIN_EDGE_M:
                 continue
             node_s = _node_positions(seg_nodes, projected)
             base = {
@@ -255,10 +271,11 @@ def build_graph(osm: OsmData, proj: Projection, include_service: bool = False) -
                 "bike": bike,
                 "ring": ring,
             }
+            # Give the new halves IDs last so splitting an isolated loop won't renumber later streets.
+            edges = loop_tails if tail else raw_edges
             # parking is stored per directed edge as (left, right) of its own direction of travel
-            fwd_park = (park_left, park_right) if direction != "backward" else (park_right, park_left)
             if fwd_lanes:
-                raw_edges.append(
+                edges.append(
                     dict(
                         base,
                         src=seg_nodes[0],
@@ -267,13 +284,12 @@ def build_graph(osm: OsmData, proj: Projection, include_service: bool = False) -
                         lanes=fwd_lanes,
                         forward=True,
                         node_s=node_s,
-                        parking=fwd_park,
-                        offset_base=0.0 if direction != "both" else None,
+                        parking=(park_left, park_right),
                     )
                 )
             if bwd_lanes:
                 rev_len = g.polyline_length(pts)
-                raw_edges.append(
+                edges.append(
                     dict(
                         base,
                         src=seg_nodes[-1],
@@ -283,9 +299,9 @@ def build_graph(osm: OsmData, proj: Projection, include_service: bool = False) -
                         forward=False,
                         parking=(park_right, park_left),
                         node_s={n: rev_len - s for n, s in node_s.items()},
-                        offset_base=None,
                     )
                 )
+    raw_edges.extend(loop_tails)
     graph.stats["ways_drivable"] = len(ways)
     graph.stats["edges_raw"] = len(raw_edges)
 
@@ -408,12 +424,8 @@ def _lane_centerlines(graph: RoadGraph) -> None:
     One-way roads: d_i = (i - (n - 1) / 2) * w (lanes straddle the centerline)."""
     for e in graph.edges.values():
         n, w = e["lanes"], e["lane_width"]
-        lanes = []
-        for i in range(n):
-            d = (i + 0.5) * w if not e["oneway"] else (i - (n - 1) / 2.0) * w
-            lanes.append(g.offset_polyline(e["pts"], d))
-        e["lane_pts"] = lanes
         e["lane_offsets"] = [((i + 0.5) * w if not e["oneway"] else (i - (n - 1) / 2.0) * w) for i in range(n)]
+        e["lane_pts"] = [g.offset_polyline(e["pts"], d) for d in e["lane_offsets"]]
         e["asphalt"] = asphalt_span(e)
 
 
@@ -471,15 +483,20 @@ def _roundabouts(graph: RoadGraph, osm: OsmData, proj: Projection) -> None:
             w = parent[w]
         return w
 
-    owner: Dict[str, int] = {}
-    for way_id, eids in sorted(by_way.items()):
-        for eid in eids:
-            for v in (graph.edges[eid]["from"], graph.edges[eid]["to"]):
-                if v in owner:
-                    a, b = find(owner[v]), find(way_id)
-                    parent[max(a, b)] = min(a, b)
-                else:
-                    owner[v] = way_id
+    def join_at_vertices(way_ids, ends=None):
+        owner: Dict[str, int] = {}
+        for way_id in way_ids:
+            for eid in by_way[way_id]:
+                for v in (graph.edges[eid]["from"], graph.edges[eid]["to"]):
+                    if ends is not None and ends[v] > 2:
+                        continue
+                    if v in owner:
+                        a, b = find(owner[v]), find(way_id)
+                        parent[max(a, b)] = min(a, b)
+                    else:
+                        owner[v] = way_id
+
+    join_at_vertices(sorted(by_way))
     groups: Dict[int, List[int]] = {}
     for way_id in sorted(by_way):
         groups.setdefault(find(way_id), []).append(way_id)
@@ -497,17 +514,7 @@ def _roundabouts(graph: RoadGraph, osm: OsmData, proj: Projection) -> None:
             continue
         for w in way_ids:
             parent[w] = w
-        owner = {}
-        for way_id in way_ids:
-            for eid in by_way[way_id]:
-                for v in (graph.edges[eid]["from"], graph.edges[eid]["to"]):
-                    if ends[v] > 2:
-                        continue
-                    if v in owner:
-                        a, b = find(owner[v]), find(way_id)
-                        parent[max(a, b)] = min(a, b)
-                    else:
-                        owner[v] = way_id
+        join_at_vertices(way_ids, ends)
         for w in way_ids:
             rings.setdefault(find(w), []).append(w)
     graph.roundabouts = []
@@ -551,8 +558,6 @@ def _roundabouts(graph: RoadGraph, osm: OsmData, proj: Projection) -> None:
             e["asphalt"] = (min(inner, outer), max(inner, outer))
             e["ring"] = rid
             vertices.update((e["from"], e["to"]))
-        for eid in eids:
-            graph.edges[eid]["ring_center"] = (cx, cy)
         graph.roundabouts.append(
             {
                 "id": rid,

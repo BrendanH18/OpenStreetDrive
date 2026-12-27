@@ -1,7 +1,4 @@
-// Third-thousand batch, leaderboard and demo: the leaderboard's statistics (static/js/lab/results-stats.js)
-// and your practice beside the models (static/js/lab/results-you.js), on a small hand-made matrix and
-// on the committed results.
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { readFileSync } from "node:fs";
 
 const stats = await import("../static/js/lab/results-stats.js");
@@ -10,6 +7,7 @@ const results = await import("../static/js/lab/results.js");
 
 const pass = (time_s, extra = {}) => ({ pass: true, time_s, failures: [], ...extra });
 const fail = (time_s, failures, extra = {}) => ({ pass: false, time_s, failures, ...extra });
+const fraction = (passed, total) => ({ passed, total });
 const drivers = ["rules", "jev", "haiku"];
 const rows = [
   {
@@ -18,13 +16,22 @@ const rows = [
     cells: [
       pass(10, { s: 80, incident_counts: { collisions: 0, hard_brakes: 2 } }),
       pass(12, { s: 90 }),
-      fail(20, ["collision"], { incident_counts: { collisions: 1, hard_brakes: 1 } }),
+      fail(2, ["collision"], { incident_counts: { collisions: 1, hard_brakes: 1 } }),
     ],
   },
   { id: "b", map: "kits", cells: [pass(30), fail(31, ["red light", "collision"]), fail(32, ["collision"])] },
   { id: "c", map: "ott", cells: [pass(5), pass(5, { incident_counts: { hard_brakes: 3 } }), pass(7)] },
   { id: "d", map: "ott", cells: [fail(40, ["stuck"]), null, pass(9)] },
   { id: "e", map: "ott", cells: [null, null, pass(1)] },
+  {
+    id: "f",
+    map: "ott",
+    cells: [
+      fail(14, ["stuck"], { incident_counts: { hard_brakes: 3 } }),
+      fail(15, ["off road"]),
+      fail(16, ["off road"]),
+    ],
+  },
 ];
 
 // The Wilson interval of a pass fraction.
@@ -42,25 +49,23 @@ const rows = [
   assert.equal(stats.passIntervalText(null), null);
 }
 
-// Competition ranks with ties.
+// Competition ranks by guarded then open pass rate, even when the drivers ran different totals.
 {
-  const f = (passed, total = 62) => ({ passed, total });
   const ranks = stats.rankDrivers([
-    { id: "a", challenges: f(57), open: null },
-    { id: "b", challenges: f(62), open: f(60) },
-    { id: "c", challenges: f(62), open: f(61) },
-    { id: "d", challenges: f(57), open: null },
-    { id: "e", challenges: null, open: f(10) },
+    { id: "a", challenges: fraction(57, 62), open: null },
+    { id: "b", challenges: fraction(62, 62), open: fraction(60, 62) },
+    { id: "c", challenges: fraction(2, 2), open: fraction(2, 2) },
+    { id: "d", challenges: fraction(31, 31), open: fraction(30, 31) },
+    { id: "e", challenges: null, open: fraction(62, 62) },
     { id: "f", challenges: null, open: null },
   ]);
   assert.deepEqual([...ranks].map(([id, entry]) => `${id}:${stats.rankText(entry)}`).sort(), [
-    "a:=3",
-    "b:#2",
+    "a:#4",
+    "b:=2",
     "c:#1",
-    "d:=3",
+    "d:=2",
     "e:#5",
   ]);
-  assert.equal(ranks.has("f"), false);
   assert.equal(stats.rankText(undefined), "");
 }
 
@@ -82,9 +87,9 @@ assert.equal(stats.durationText(-1), "n/a");
 assert.deepEqual(
   stats.matrixTimes(rows, drivers).map((entry) => [entry.driver, entry.timed, entry.total_s, entry.median_s]),
   [
-    ["rules", 4, 85, 20],
-    ["jev", 3, 48, 12],
-    ["haiku", 5, 69, 9],
+    ["rules", 5, 99, 14],
+    ["jev", 4, 63, 13.5],
+    ["haiku", 6, 67, 8],
   ],
 );
 assert.equal(stats.matrixTimes([], drivers)[0].median_s, null);
@@ -92,14 +97,16 @@ assert.equal(stats.matrixTimes([], drivers)[0].median_s, null);
 // The quickest passing driver of a row.
 assert.deepEqual(
   rows.map((row) => stats.fastestIndex(row.cells)),
-  [0, -1, -1, -1, -1],
+  [0, -1, -1, -1, -1, -1],
 );
+assert.equal(stats.fastestIndex([null, ...rows[0].cells.toReversed()]), 3);
 
 // Failure reasons.
 assert.deepEqual(stats.failureTally(rows), [
   { reason: "collision", count: 3, drives: 2 },
+  { reason: "off road", count: 2, drives: 1 },
+  { reason: "stuck", count: 2, drives: 2 },
   { reason: "red light", count: 1, drives: 1 },
-  { reason: "stuck", count: 1, drives: 1 },
 ]);
 assert.equal(stats.failureTally(rows, 1).length, 1);
 
@@ -118,11 +125,11 @@ assert.deepEqual(
     },
     {
       key: "ott",
-      rows: 3,
+      rows: 4,
       cells: [
+        { passed: 1, total: 3 },
         { passed: 1, total: 2 },
-        { passed: 1, total: 1 },
-        { passed: 3, total: 3 },
+        { passed: 3, total: 4 },
       ],
     },
   ],
@@ -134,7 +141,7 @@ assert.equal(stats.groupBreakdown(rows, drivers, () => null).length, 0);
   const incidents = stats.incidentTotals(rows, drivers);
   assert.deepEqual(incidents.kinds, ["collisions", "hard_brakes"]);
   assert.deepEqual(incidents.drivers, [
-    { driver: "rules", drives: 1, counts: { collisions: 0, hard_brakes: 2 } },
+    { driver: "rules", drives: 2, counts: { collisions: 0, hard_brakes: 5 } },
     { driver: "jev", drives: 1, counts: { hard_brakes: 3 } },
     { driver: "haiku", drives: 1, counts: { collisions: 1, hard_brakes: 1 } },
   ]);
@@ -142,7 +149,7 @@ assert.equal(stats.groupBreakdown(rows, drivers, () => null).length, 0);
 }
 
 // Agreement.
-assert.deepEqual(stats.consensus(rows), { all: 1, none: 0, split: 3, compared: 4 });
+assert.deepEqual(stats.consensus(rows), { all: 1, none: 1, split: 3, compared: 5 });
 
 // Lone passes and failures.
 assert.deepEqual(stats.uniqueOutcomes(rows, drivers), [
@@ -154,17 +161,13 @@ assert.deepEqual(stats.uniqueOutcomes(rows, drivers), [
 // Head to head.
 {
   const outcome = stats.headToHead(rows, 0, 1, (cell) => cell.s ?? null);
-  assert.equal(outcome.shared, 3);
-  assert.equal(outcome.both, 2);
-  assert.equal(outcome.neither, 0);
+  assertFields(outcome, { shared: 4, both: 2, neither: 1 });
   assert.deepEqual(outcome.onlyFirst, ["b"]);
   assert.deepEqual(outcome.onlySecond, []);
-  assert.equal(outcome.score_delta, -10);
-  assert.equal(outcome.scored, 1);
-  assert.equal(outcome.time_delta_s, -1);
+  assertFields(outcome, { score_delta: -10, scored: 1, time_delta_s: -1 });
   assert.equal(
     stats.headToHeadText(outcome, "Rules", "Jev"),
-    "3 shared drives · both passed 2 · only Rules passed 1 · only Jev passed 0 · neither passed 0 · mean score −10.0 for Rules · mean time −1.0 s for Rules.",
+    "4 shared drives · both passed 2 · only Rules passed 1 · only Jev passed 0 · neither passed 1 · mean score −10.0 for Rules · mean time −1.0 s for Rules.",
   );
   const none = stats.headToHead([rows[4]], 0, 1);
   assert.equal(stats.headToHeadText(none, "Rules", "Jev"), "Rules and Jev share no measured drive in the rows shown.");
@@ -199,11 +202,10 @@ for (const bad of ["a~a", "a~c", "a~b~c", "a", null]) assert.equal(stats.readPai
 
 // The city grid by weather and by map.
 {
-  const run = (passed, total) => ({ passed, total });
   const grid = [
-    { map: "kits", weather: "dry", cells: [run(12, 12), run(10, 12)] },
-    { map: "kits", weather: "rain", cells: [run(11, 12), null] },
-    { map: "ott", weather: "dry", cells: [run(2, 2), run(1, 2)] },
+    { map: "kits", weather: "dry", cells: [fraction(12, 12), fraction(10, 12)] },
+    { map: "kits", weather: "rain", cells: [fraction(11, 12), null] },
+    { map: "ott", weather: "dry", cells: [fraction(2, 2), fraction(1, 2)] },
   ];
   const { weather, map } = stats.cityBreakdowns(grid, ["rules", "jev"]);
   assert.deepEqual(
@@ -266,7 +268,7 @@ for (const bad of ["a~a", "a~c", "a~b~c", "a", null]) assert.equal(stats.readPai
   assert.equal(you.youVersusText(you.youVersus(rows, () => null)), null);
   assert.deepEqual(
     rows.map((row) => you.beatModel(row, status, isModel)),
-    [true, false, false, false, false],
+    [true, false, false, false, false, false],
   );
   // (Rules failed "d", but Rules is not a model: completing it beats no model)
   assert.equal(you.beatModel(rows[3], status), true);
@@ -284,11 +286,12 @@ for (const bad of ["a~a", "a~c", "a~b~c", "a", null]) assert.equal(stats.readPai
 // The committed results: every statistic runs on the published matrix and agrees with its own totals.
 {
   const data = results.checkResults(JSON.parse(readFileSync(new URL("../data/results.json", import.meta.url), "utf8")));
-  const version = results.defaultSuite(data);
+  const version = "v5";
   const matrix = results.challengeMatrix(data, "challenges", version);
-  assert.ok(matrix.rows.length >= 60 && matrix.drivers.length >= 3);
+  assert.ok(matrix.drivers.length >= 3);
   const agreement = stats.consensus(matrix.rows);
-  assert.equal(agreement.all + agreement.none + agreement.split, agreement.compared);
+  assertFields(agreement, { compared: 62, none: 0 });
+  assert.equal(agreement.all + agreement.split, matrix.rows.length);
   const byMap = stats.groupBreakdown(matrix.rows, matrix.drivers, (row) => row.map);
   assert.equal(
     byMap.reduce((sum, group) => sum + group.rows, 0),
@@ -301,13 +304,14 @@ for (const bad of ["a~a", "a~c", "a~b~c", "a", null]) assert.equal(stats.readPai
       run.driver,
     );
   });
-  const summary = results.summary(data, version);
-  const ranks = stats.rankDrivers(summary.drivers);
-  assert.ok([...ranks.values()].some((entry) => entry.rank === 1));
+  const ranks = stats.rankDrivers(results.summary(data, version).drivers);
   const changes = stats.trackChanges(matrix, results.challengeMatrix(data, "open", version));
-  // (Rules and the cautious agent keep to the unflagged manoeuvres: the open track changes nothing)
-  for (const entry of changes.filter((change) => ["rules", "cautious"].includes(change.driver)))
-    assert.equal(entry.gained.length + entry.lost.length, 0, entry.driver);
+  // Rules and the cautious agent passed the same 62 drives on both tracks in v5.
+  for (const driver of ["rules", "cautious"]) {
+    assert.deepEqual(ranks.get(driver), { rank: 1, tied: true });
+    const change = changes.find((entry) => entry.driver === driver);
+    assert.deepEqual(change, { driver, compared: 62, gained: [], lost: [] });
+  }
   const grid = results.cityGrid(data, version);
   const { weather } = stats.cityBreakdowns(grid.rows, grid.drivers);
   assert.ok(weather.some((group) => group.key === "dry"));
@@ -330,5 +334,3 @@ for (const bad of ["a~a", "a~c", "a~b~c", "a", null]) assert.equal(stats.readPai
   assert.equal(you.newRunsText(you.newRuns(after, store), String), null);
   assert.equal(you.newRuns(after, { getItem: () => "{broken" }).length, 0);
 }
-
-console.log("k3 leaderboard-demo stats: ok");

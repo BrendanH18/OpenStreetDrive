@@ -1,20 +1,12 @@
-// The garage's words, figures and drawings: how each car feels and compares, which way the turntable faces
-// and where the keys take it (ui/garage.js), and the side view shown where there is no 3D
-// (render/car-profile.js). The turntable itself is checked in a browser (scripts/test_browser_pages.py).
-// node --experimental-default-type=module scripts/test_garage.mjs
+// The garage turntable itself runs in scripts/test_browser_pages.py.
 import "./render_actor_test_support.mjs";
 import { VEHICLE_MODELS } from "../static/js/sim/vehicle-models.js";
 import { FEEL, FIRST_TURN, driveShare, facing, garageFigures, turnFor } from "../static/js/ui/garage.js";
+import { test } from "./named_checks.mjs";
 import assert from "./safe_assert.mjs";
 
 const { PROFILE_M, carProfile } = await import("../static/js/render/car-profile.js");
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
 const find = (id) => VEHICLE_MODELS.find((model) => model.id === id);
 
 test("every car has a line on how it feels, and no two share one", () => {
@@ -47,22 +39,37 @@ test("what the lines claim is what the physics has", () => {
 });
 
 test("the bars start at zero, share one scale and mark the other five cars", () => {
-  for (const model of VEHICLE_MODELS) {
-    const figures = garageFigures(model, VEHICLE_MODELS);
+  const measures = VEHICLE_MODELS.map(({ spec }) => ({
+    length: spec.length,
+    power: Math.round(spec.power / 1000),
+    mass: spec.mass,
+  }));
+  for (const [i, model] of VEHICLE_MODELS.entries()) {
+    const figures = garageFigures({ ...model }, VEHICLE_MODELS);
+    const { length, power, mass } = measures[i];
     assert.deepEqual(
-      figures.map((figure) => figure.id),
-      ["length", "power", "mass"],
+      figures.map(({ id, text }) => [id, text]),
+      [
+        ["length", `${length.toFixed(2)} m`],
+        ["power", `${power} kW`],
+        ["mass", `${mass.toLocaleString("en-CA")} kg`],
+      ],
     );
-    for (const { share, others } of figures) {
-      assert.equal(others.length, VEHICLE_MODELS.length - 1);
-      assert.equal(Math.max(share, ...others), 1);
+    for (const { id, share, others } of figures) {
+      const values = measures.map((row) => row[id]);
+      const max = Math.max(...values);
+      const ratios = values.map((value) => value / max);
+      assert.equal(share, ratios[i], `${model.id} ${id}`);
+      assert.deepEqual(others.toSorted(), ratios.filter((_, j) => j !== i).sort(), `${model.id} ${id} markers`);
       assert.ok(Math.min(share, ...others) > 0.2);
     }
-    const length = figures[0];
-    assert.equal(length.text, `${model.spec.length.toFixed(2)} m`);
-    const longest = Math.max(...VEHICLE_MODELS.map((m) => m.spec.length));
-    assert.ok(Math.abs(length.share - model.spec.length / longest) < 1e-9);
   }
+  // The stock cars all have whole kW. The bar uses the same rounding as the label.
+  const compact = find("compact");
+  const tuned = { ...compact, spec: { ...compact.spec, power: 65500 } };
+  const [, power] = garageFigures(tuned, VEHICLE_MODELS);
+  assert.equal(power.text, "66 kW");
+  assert.equal(power.share, 66 / Math.max(...measures.map((row) => row.power)));
 });
 
 test("the wheels that drive are named, with the front's share", () => {
@@ -115,5 +122,3 @@ test("every car has a drawing that fits its room, on the ground, at the scale th
   }
   assert.equal(drawings.size, VEHICLE_MODELS.length);
 });
-
-console.log(`${passed} passed`);

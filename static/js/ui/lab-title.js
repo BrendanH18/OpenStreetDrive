@@ -1,5 +1,5 @@
 // The title screen (ui/lab.js): the game's name over the live street, the ways in, and the line of cities.
-import { appUrl, h } from "../common.js";
+import { actionButton, appUrl, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { challengeArtUrl } from "./challenge-art.js";
 import { conditionsText, placeText } from "./drive-card.js";
@@ -84,9 +84,9 @@ export function titleScreen(lab) {
           { class: "title-notice", role: "alert" },
           h("strong", {}, lab.notice.title),
           h("span", {}, lab.notice.text),
-          h("button", { type: "button", class: "button", onclick: lab.notice.retry }, "Try again"),
+          actionButton("Try again", lab.notice.retry, "button"),
         ),
-      back && continueCard(back),
+      back && continueCard(back, records),
       h(
         "div",
         { class: "title-ways", "data-first": String(!back) },
@@ -151,8 +151,7 @@ export function titleScreen(lab) {
   );
 }
 
-function continueCard({ drive, unfinished, progress }) {
-  const { records } = readPractice();
+function continueCard({ drive, unfinished, progress }, records) {
   const tried = unfinished ? lastTriedText(records[drive.id]?.last_at) : null;
   // (your licence so far: the Practice tab has it in full, ui/licence.js)
   const { name, shown, skills } = licence({
@@ -236,16 +235,10 @@ function cities(lab, place) {
       { class: "title-place" },
       driveIcon("pin"),
       h("strong", {}, place),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "button quiet",
-          "aria-haspopup": "dialog",
-          onclick: (event) => lab.onStreet(event.currentTarget, () => lab.explore()),
-        },
-        "Explore cities",
-      ),
+      actionButton("Explore cities", (event) => lab.onStreet(event.currentTarget, () => lab.explore()), {
+        class: "button quiet",
+        "aria-haspopup": "dialog",
+      }),
     ),
     line,
   );

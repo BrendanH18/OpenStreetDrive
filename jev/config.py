@@ -119,11 +119,8 @@ class Settings:
     def key_source(self) -> Optional[str]:
         if self.api_key is None:
             return None
-        if self.environ.get(KEY_ENV):
-            return "env"
-        if self.file_values.get(KEY_ENV):
-            return "file"
-        return None
+        source = self.source(KEY_ENV)
+        return None if source == "default" else source
 
     @property
     def base_url(self) -> str:
@@ -166,12 +163,7 @@ class Settings:
     def preload(self) -> list:
         """The valid boxes JEV_FSD_PRELOAD names ("victoria; toronto; -79.4,43.6,-79.3,43.7"), at most
         MAX_PRELOAD, without the startup map or repeats."""
-        out = []
-        for part in (self.get("JEV_FSD_PRELOAD") or "").split(";"):
-            bbox = parse_bbox(part)
-            if bbox is not None and bbox != self.bbox and bbox not in out:
-                out.append(bbox)
-        return out[:MAX_PRELOAD]
+        return [bbox for _, bbox, status in self._preload_entries() if status == "queued"]
 
     def source(self, name: str) -> str:
         """Where a setting's value comes from: the process environment, the .env file, or the default."""
@@ -254,32 +246,35 @@ class Settings:
             lines.append(f"{name}={value}")
         return "\n".join(lines)
 
-    def preload_report(self) -> list[dict]:
-        """Status of every entry in JEV_FSD_PRELOAD (queued, skipped_startup, duplicate, invalid, capped)."""
-        raw = self.get("JEV_FSD_PRELOAD") or ""
-        out: list[dict] = []
-        queued: list[Tuple[float, float, float, float]] = []
-        for piece in raw.split(";"):
+    def _preload_entries(self):
+        startup = self.bbox
+        queued = set()
+        for piece in (self.get("JEV_FSD_PRELOAD") or "").split(";"):
             item = piece.strip()
             if not item:
                 continue
             bbox = parse_bbox(item)
             if bbox is None:
-                entry = {"raw": item[:60], "status": "invalid", "bbox": None}
-                close = closest_preset(item)
-                if close:
-                    entry["suggestion"] = close
-                out.append(entry)
-                continue
-            if bbox == self.bbox:
-                out.append({"raw": item[:60], "status": "skipped_startup", "bbox": list(bbox)})
+                status = "invalid"
+            elif bbox == startup:
+                status = "skipped_startup"
             elif bbox in queued:
-                out.append({"raw": item[:60], "status": "duplicate", "bbox": list(bbox)})
+                status = "duplicate"
             elif len(queued) >= MAX_PRELOAD:
-                out.append({"raw": item[:60], "status": "capped", "bbox": list(bbox)})
+                status = "capped"
             else:
-                queued.append(bbox)
-                out.append({"raw": item[:60], "status": "queued", "bbox": list(bbox)})
+                queued.add(bbox)
+                status = "queued"
+            yield item, bbox, status
+
+    def preload_report(self) -> list[dict]:
+        """Status of every named preload, with spelling suggestions for the CLI."""
+        out = []
+        for item, bbox, status in self._preload_entries():
+            entry = {"raw": item[:60], "status": status, "bbox": list(bbox) if bbox else None}
+            if bbox is None and (close := closest_preset(item)):
+                entry["suggestion"] = close
+            out.append(entry)
         return out
 
     @property
@@ -342,16 +337,16 @@ class Settings:
         raw_format = self.get("JEV_FSD_LOG_FORMAT")
         if raw_format is not None and raw_format.strip().lower() not in LOG_FORMATS:
             problems.append("JEV_FSD_LOG_FORMAT must be text or json. Using text.")
-        raw_preload = self.get("JEV_FSD_PRELOAD")
-        if raw_preload:
-            parts = [part.strip() for part in raw_preload.split(";") if part.strip()]
-            for part in parts:
-                if parse_bbox(part) is None:
-                    problems.append(
-                        f"JEV_FSD_PRELOAD names {part[:40]!r}, which is not a map preset or W,S,E,N. Skipping it."
-                    )
-            if len({parse_bbox(p) for p in parts} - {None, self.bbox}) > MAX_PRELOAD:
-                problems.append(f"JEV_FSD_PRELOAD names more than {MAX_PRELOAD} maps. Loading the first {MAX_PRELOAD}.")
+        capped = False
+        for item, _, status in self._preload_entries():
+            if status == "invalid":
+                problems.append(
+                    f"JEV_FSD_PRELOAD names {item[:40]!r}, which is not a map preset or W,S,E,N. Skipping it."
+                )
+            elif status == "capped":
+                capped = True
+        if capped:
+            problems.append(f"JEV_FSD_PRELOAD names more than {MAX_PRELOAD} maps. Loading the first {MAX_PRELOAD}.")
         raw_quiet = self.get("JEV_FSD_QUIET")
         if raw_quiet is not None and raw_quiet.strip().lower() not in QUIET_ON + QUIET_OFF:
             problems.append("JEV_FSD_QUIET must be 1, true, on or yes (or 0, false, off or no). Treating it as on.")
@@ -481,13 +476,3 @@ def bbox_problem(value: object) -> Optional[str]:
     if south >= north:
         return f"south ({south:g}) must be less than north ({north:g}); the order is W,S,E,N"
     return "longitudes run from -180 to 180 and latitudes from -90 to 90; the order is W,S,E,N"
-
-
-def _float(value: Optional[str], default: float) -> float:
-    if value in (None, "") or isinstance(value, bool):
-        return default
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return parsed if math.isfinite(parsed) else default

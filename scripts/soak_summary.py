@@ -475,10 +475,20 @@ SUMMARY_FORMAT = "jev-soak-summary/1"
 COMPARISON_FORMAT = "jev-soak-comparison/1"
 
 
-def failure_key(line: str) -> str:
-    """A failure line's route (its text before the reasons), so a route that fails for another reason
-    still counts as the same failing route."""
-    return line.split(": ", 1)[0]
+def _route_evidence(leg: dict) -> tuple[set[str], set[str]]:
+    """Failed route keys and configurations without full evidence (an empty key means the whole leg)."""
+    routes, incomplete = set(), set()
+    for line in leg.get("failures", []):
+        key, separator, detail = line.partition(": ")
+        if not separator:
+            incomplete.add("")  # Harness failure without route details.
+        elif key.startswith("skipped configurations ("):
+            incomplete.update(detail.split(", "))
+        elif match := re.fullmatch(r"(?:(.+) )?(?:harness error|stopped)", key):
+            incomplete.add(match[1] or "")
+        else:
+            routes.add(key)
+    return routes, incomplete
 
 
 def read_summary(path: Path) -> dict:
@@ -501,7 +511,8 @@ def compare_summaries(previous: dict, current: dict) -> dict:
             if (
                 not isinstance(leg, dict)
                 or not isinstance(leg.get("leg"), str)
-                or not isinstance(leg.get("failures") or [], list)
+                or not isinstance(leg.get("failures", []), list)
+                or any(not isinstance(line, str) or not line.strip() for line in leg.get("failures", []))
             ):
                 raise ValueError(f"the {label} summary's leg {index + 1} is not a leg record")
             if leg["leg"] in names:
@@ -512,39 +523,58 @@ def compare_summaries(previous: dict, current: dict) -> dict:
                 raise ValueError(f"the {label} summary's {field} is not an object")
     before = {leg["leg"]: leg for leg in previous["legs"]}
     after = {leg["leg"]: leg for leg in current["legs"]}
-    failing = lambda leg: leg.get("status") != "passed"  # noqa: E731 (missing and unreadable legs count)
+
+    def failing(leg):
+        return leg.get("status") != "passed"  # Missing and unreadable legs count.
+
+    def observed(keys, gaps):
+        if "" in gaps:
+            return []
+        return sorted(key for key in keys if key.rpartition(" ")[0] not in gaps)
+
+    shared = sorted(before.keys() & after.keys())
+    lost, regained = [], []
     routes = {}
-    for name in sorted(set(before) & set(after)):
-        old = {failure_key(line) for line in before[name].get("failures") or []}
-        new = {failure_key(line) for line in after[name].get("failures") or []}
-        if old != new:
-            routes[name] = {"new": sorted(new - old), "fixed": sorted(old - new)}
-    reasons = {}
-    for reason in sorted(set(previous.get("reasons") or {}) | set(current.get("reasons") or {})):
-        a, b = (previous.get("reasons") or {}).get(reason, 0), (current.get("reasons") or {}).get(reason, 0)
-        if a != b:
-            reasons[reason] = [a, b]
-    categories = {}
-    for key in ("throws", "stuck", "collisions", "audits"):
-        a, b = (previous.get("categories") or {}).get(key, 0), (current.get("categories") or {}).get(key, 0)
-        if a != b:
-            categories[key] = [a, b]
-    coverage = {}
-    for key in ("readable", "missing", "unreadable", "routes"):
-        a, b = (previous.get("coverage") or {}).get(key, 0), (current.get("coverage") or {}).get(key, 0)
-        if a != b:
-            coverage[key] = [a, b]
-    shared = sorted(set(before) & set(after))
+    for name in shared:
+        was_readable = before[name].get("status") in ("passed", "failed")
+        is_readable = after[name].get("status") in ("passed", "failed")
+        if not (was_readable and is_readable):
+            if was_readable:
+                lost.append(name)
+            if is_readable:
+                regained.append(name)
+            continue
+        old, old_gaps = _route_evidence(before[name])
+        new, new_gaps = _route_evidence(after[name])
+        added = observed(new - old, old_gaps)
+        fixed = observed(old - new, new_gaps)
+        if added or fixed:
+            routes[name] = {"new": added, "fixed": fixed}
+
+    def count_changes(section, keys=None):
+        old = previous.get(section) or {}
+        new = current.get(section) or {}
+        changes = {}
+        if keys is None:
+            keys = sorted(old.keys() | new.keys())
+        for key in keys:
+            a, b = old.get(key, 0), new.get(key, 0)
+            if a != b:
+                changes[key] = [a, b]
+        return changes
+
     return {
         "format": COMPARISON_FORMAT,
         "newly_failing_legs": [n for n in shared if failing(after[n]) and not failing(before[n])],
         "fixed_legs": [n for n in shared if failing(before[n]) and not failing(after[n])],
         "new_legs": sorted(set(after) - set(before)),
         "dropped_legs": sorted(set(before) - set(after)),
+        "lost_coverage": lost,
+        "regained_coverage": regained,
         "routes": routes,
-        "reasons": reasons,
-        "categories": categories,
-        "coverage": coverage,
+        "reasons": count_changes("reasons"),
+        "categories": count_changes("categories", CATEGORIES),
+        "coverage": count_changes("coverage", ("readable", "missing", "unreadable", "routes")),
     }
 
 
@@ -556,6 +586,8 @@ def comparison_markdown(comparison: dict, heading="### Since the previous soak")
         ("Legs fixed", comparison["fixed_legs"]),
         ("New legs", comparison["new_legs"]),
         ("Legs no longer run", comparison["dropped_legs"]),
+        ("Lost coverage", comparison.get("lost_coverage")),
+        ("Regained coverage", comparison.get("regained_coverage")),
     )
     for label, names in lists:
         if names:
@@ -567,24 +599,16 @@ def comparison_markdown(comparison: dict, heading="### Since the previous soak")
         if change["fixed"]:
             parts.append("fixed " + ", ".join(escape(r) for r in change["fixed"]))
         out.append(f"- {escape(leg)}: {'; '.join(parts)}.")
-    if comparison["reasons"]:
-        out.append(
-            "- Failure reasons: "
-            + ", ".join(f"{escape(reason)} {a} → {b}" for reason, (a, b) in comparison["reasons"].items())
-            + "."
-        )
-    if comparison.get("categories"):
-        out.append(
-            "- Failure categories: "
-            + ", ".join(f"{key} {a} → {b}" for key, (a, b) in comparison["categories"].items())
-            + "."
-        )
-    if comparison["coverage"]:
-        out.append(
-            "- Coverage: " + ", ".join(f"{key} {a} → {b}" for key, (a, b) in comparison["coverage"].items()) + "."
-        )
+    for label, changes in (
+        ("Failure reasons", comparison["reasons"]),
+        ("Failure categories", comparison.get("categories")),
+        ("Coverage", comparison["coverage"]),
+    ):
+        if changes:
+            detail = ", ".join(f"{escape(key)} {a} → {b}" for key, (a, b) in changes.items())
+            out.append(f"- {label}: {detail}.")
     if len(out) == 2:
-        out.append("Nothing changed: the same legs and routes failed for the same reasons.")
+        out.append("Nothing changed in the failing leg and route IDs or the aggregate counts.")
     return "\n".join(out) + "\n"
 
 
@@ -603,23 +627,22 @@ def main(root: Path, *, workflow=None, json_path: Path | None = None, previous: 
     totals = {"throws": 0, "stuck": 0, "collisions": 0, "audits": 0}
     coverage = Counter()
     reasons = Counter()
+
+    def unreadable(name, detail):
+        warnings.append(f"{name}: {detail}")
+        rows.append((name, "-", escape(detail)))
+        records.append({"leg": name, "status": "unreadable", "detail": detail})
+        coverage["unreadable"] += 1
+
     for name in expected + sorted(set(found) - set(expected)):
         candidates = found.get(name, [])
         if len(candidates) > 1:
-            detail = f"multiple artifacts claim this leg ({', '.join(p.name for p in candidates)})"
-            warnings.append(f"{name}: {detail}")
-            rows.append((name, "-", escape(detail)))
-            records.append({"leg": name, "status": "unreadable", "detail": detail})
-            coverage["unreadable"] += 1
+            unreadable(name, f"multiple artifacts claim this leg ({', '.join(p.name for p in candidates)})")
             continue
         leg = candidates[0] if candidates else None
         reports = [f for f in REPORT_FILES if leg and (leg / f).is_file()]
         if len(reports) > 1:
-            detail = f"multiple report files in one artifact ({', '.join(reports)})"
-            warnings.append(f"{name}: {detail}")
-            rows.append((name, "-", escape(detail)))
-            records.append({"leg": name, "status": "unreadable", "detail": detail})
-            coverage["unreadable"] += 1
+            unreadable(name, f"multiple report files in one artifact ({', '.join(reports)})")
             continue
         if not reports:
             coverage["missing"] += 1
@@ -636,10 +659,7 @@ def main(root: Path, *, workflow=None, json_path: Path | None = None, previous: 
             counts = leg_categories(payload)
             leg_reason_counts = leg_reasons(payload)
         except (OSError, ValueError, EOFError, DeflateError) as err:
-            coverage["unreadable"] += 1
-            rows.append((name, "-", escape(f"unreadable {result}: {err}")))
-            records.append({"leg": name, "status": "unreadable", "detail": f"unreadable {result}: {err}"})
-            warnings.append(f"{name}: unreadable {result}: {err}")
+            unreadable(name, f"unreadable {result}: {err}")
             continue
         for key in totals:
             totals[key] += counts[key]

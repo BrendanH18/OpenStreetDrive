@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import { BIKE, CAR, HERITAGE_STREETCAR, ROAD, Vehicle, comfort, wrapHeading } from "../static/js/sim/vehicle.js";
 
@@ -106,9 +106,7 @@ test("overflowing the integrated pose fails and preserves all motion fields", ()
 test("a near-frictionless straight has no lateral Fiala force and does not poison the pose", () => {
   const car = new Vehicle(0, 0, 0, 10);
   withRoad({ mu: 1e-180 }, () => car.step(DT, { accel: 1 }));
-  assert.equal(car.v, 10);
-  assert.equal(car.r, 0);
-  assert.equal(car.latAccel, 0);
+  assertFields(car, { v: 10, r: 0, latAccel: 0 });
   assert.ok(car.x > 0);
 });
 
@@ -128,8 +126,7 @@ test("each dynamic axle samples its own contact position before the substep", ()
   assert.equal(calls[0].x, 20);
   assert.equal(calls[0].y, 30 + CAR.wheelbase);
   assert.equal(calls[0].kind, "car");
-  assert.equal(calls[1].x, 20);
-  assert.equal(calls[1].y, 30);
+  assertFields(calls[1], { x: 20, y: 30 });
 });
 
 test("the 3 m/s boundary samples grip for every dynamic substep and only once below it", () => {
@@ -151,10 +148,34 @@ test("the 3 m/s boundary samples grip for every dynamic substep and only once be
   );
 });
 
-test("the lighter axle limits low-speed motion on split friction", () => {
-  const car = new Vehicle(0, 0, 0, 2);
-  withRoad({ gripAt: (x) => (x > 1 ? 0.1 : 0.7) }, () => car.step(0.1, { accel: -7 }));
-  assert.equal(car.ax, -0.1 * 9.81);
+test("local grip falls back to the ambient friction at the start of the tick", () => {
+  withRoad({ mu: 0.1 }, () => {
+    const car = new Vehicle(0, 0, 0, 10);
+    const control = car.clone();
+    const brake = { accel: -8 };
+    control.step(0.1, brake);
+    let samples = 0;
+    ROAD.gripAt = () => {
+      if (++samples === 1) ROAD.mu = 0;
+      return null;
+    };
+    car.step(0.1, brake);
+    assertMotion(car, control);
+    assert.ok(car.v < 10);
+    car.step(0.1, brake);
+    assert.equal(car.v, control.v, "the next tick has no braking grip");
+  });
+});
+
+test("the slipperier axle limits low-speed braking on split friction", () => {
+  for (const [front, rear] of [
+    [0.1, 0.7],
+    [0.7, 0.1],
+  ]) {
+    const car = new Vehicle(0, 0, 0, 2);
+    withRoad({ gripAt: (x) => (x > 1 ? front : rear) }, () => car.step(0.1, { accel: -7 }));
+    assert.equal(car.ax, -0.1 * 9.81);
+  }
 });
 
 test("steering actuators limit a step by radians per second even when the target saturates", () => {
@@ -174,8 +195,7 @@ test("jerk limits commanded acceleration before tyre grip is applied", () => {
 test("the actuator supports zero lag and a zero steering limit", () => {
   const car = new Vehicle(0, 0, 0, 0, { ...CAR, accelLag: 0, maxSteer: 0 });
   car.step(0.1, { accel: 0.5, steer: 1 });
-  assert.equal(car.a, 0.5);
-  assert.equal(car.delta, 0);
+  assertFields(car, { a: 0.5, delta: 0 });
 });
 
 test("zero command sheds speed through the rolling drag path", () => {
@@ -198,10 +218,32 @@ test("braking a reversing car to a stop cannot immediately propel it forward", (
   assert.equal(car.v, 0);
 });
 
-test("reverse speed is capped by the selected vehicle's reverse limit", () => {
+test("a long braking step stops at rest without travelling backwards", () => {
+  const car = new Vehicle(0, 0, 0, 3, {
+    ...CAR,
+    cgHeight: 0,
+    frontStiffness: 0,
+    rearStiffness: 0,
+    brakeFront: (CAR.wheelbase - CAR.cgToFront) / CAR.wheelbase,
+  });
+  car.step(1, { accel: -8 });
+  assert.equal(car.v, 0);
+  // 38 forward steps of 10 ms, starting at 3 m/s and ending at 0.04 m/s.
+  assert.ok(Math.abs(car.x - 0.5776) < 1e-12);
+  const stoppedAt = car.x;
+  car.step(1, { accel: -8 });
+  assertFields(car, { x: stoppedAt, v: 0 });
+  car.step(0.1, { accel: -8, reverse: true });
+  assert.ok(car.v < 0);
+});
+
+test("at the reverse speed cap a straight car rolls without slip and left steer turns its nose right", () => {
   const car = new Vehicle(0, 0, 0, -CAR.maxReverse);
   car.step(DT, { accel: -3, reverse: true });
   assert.equal(car.v, -CAR.maxReverse);
+  assertFields(car, { slipping: 0, r: 0, psi: 0 });
+  car.step(DT, { steer: 0.2, reverse: true });
+  assert.ok(car.r < 0 && car.psi < 0);
 });
 
 test("below the sideslip display threshold the getter reports zero", () => {

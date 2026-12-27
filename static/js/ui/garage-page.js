@@ -3,7 +3,7 @@
 // street by main.js's rules. The turntable (render/garage-stage.js) exists while this page is open and no
 // longer; until it is ready, and where there is no 3D, the cars are drawings (render/car-profile.js).
 
-import { h } from "../common.js";
+import { h, setText } from "../common.js";
 import { profilePicture } from "../render/car-profile.js";
 import { FEEL, FIRST_TURN, driveShare, facing, garageFigures, paintName, specDelta, turnFor } from "./garage.js";
 
@@ -15,9 +15,6 @@ const SHARP = 2; // a picture's pixels for each of the page's, so thin seams sta
 const PORTRAIT_GAP_S = 0.05; // (the tiles' pictures are drawn one at a time, so the page stays smooth)
 const RAD = Math.PI / 180;
 
-const setText = (node, text) => {
-  if (node && node.textContent !== text) node.textContent = text;
-};
 const wrap = (deg) => ((deg % 360) + 360) % 360;
 
 export class GaragePage {
@@ -32,7 +29,6 @@ export class GaragePage {
     this.view = on.view ?? null;
     this.relight = on.relight ?? (() => {});
     this.still = on.still ?? (() => false);
-    this.loadStage = on.loadStage ?? (() => import("../render/garage-stage.js"));
     const find = (selector) => root.querySelector(selector);
     this.el = {
       stage: find("#garage-stage"),
@@ -250,7 +246,10 @@ export class GaragePage {
   show(on) {
     if (on === this.open) return;
     this.open = on;
-    if (!on) return this.close();
+    if (!on) {
+      this.held = null;
+      return this.release();
+    }
     this.shown = this.current().model;
     this.idle = 0;
     this.speed = 0;
@@ -262,17 +261,12 @@ export class GaragePage {
     this.measure();
     if (!this.view) return;
     this.view.beforeFrame = (dt) => this.frame(dt);
-    this.loadStage().then(
+    import("../render/garage-stage.js").then(
       ({ GarageStage }) => {
         this.Stage = GarageStage;
       },
       () => this.noStage(),
     );
-  }
-
-  close() {
-    this.held = null;
-    this.release();
   }
 
   // Gives back everything 3D: the turntable, the pictures and the frames they were drawn in.

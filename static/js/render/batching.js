@@ -3,9 +3,9 @@
 // SceneBatch (scene-batch.js) culls each instance against the camera's frustum on its own, and BatchLOD
 // swaps an instance's shape with its distance from the camera, so a batch needs no THREE.LOD per chunk.
 //
-// Without WEBGL_multi_draw Three draws a BatchedMesh one instance at a time, which is far more draw
-// calls than the instanced chunks it replaces. SceneView records whether the extension exists
-// (setMultiDraw) before the scenery is built, and builders keep their instanced layout without it.
+// Without WEBGL_multi_draw Three issues one draw per instance. Our patched renderer can draw a
+// SceneBatch in instanced runs, but each run still costs a call and the shader fallback draws each
+// instance separately. Builders keep their instanced chunks unless setMultiDraw finds the extension.
 import * as THREE from "three";
 import { atOnce } from "../slices.js";
 import { detailLimits, KEEP_M, NEVER } from "./far-detail.js";
@@ -38,15 +38,24 @@ export function splitGroups(geometry) {
       part.setIndex(new THREE.BufferAttribute(index.array.slice(start, start + count), 1));
     } else {
       for (const [name, attribute] of Object.entries(geometry.attributes)) {
-        const { itemSize, normalized } = attribute;
-        const array = new attribute.array.constructor(count * itemSize);
+        // Copy stored values. getComponent would decode normalized integers before the copy.
+        const { array, itemSize, normalized, offset = 0 } = attribute;
+        const stride = attribute.data?.stride ?? itemSize;
+        const values = new array.constructor(count * itemSize);
         for (let i = 0; i < count; i++)
-          for (let k = 0; k < itemSize; k++) array[i * itemSize + k] = attribute.getComponent(start + i, k);
-        part.setAttribute(name, new THREE.BufferAttribute(array, itemSize, normalized));
+          for (let k = 0; k < itemSize; k++) values[i * itemSize + k] = array[(start + i) * stride + offset + k];
+        part.setAttribute(name, new THREE.BufferAttribute(values, itemSize, normalized));
       }
     }
     return part;
   });
+}
+
+function identityIndex(geometry) {
+  const n = geometry.getAttribute("position").count;
+  const array = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+  for (let i = 0; i < n; i++) array[i] = i;
+  return new THREE.BufferAttribute(array, 1);
 }
 
 // Every geometry in a batch needs the same attributes and the same indexing. Keep the attributes
@@ -66,14 +75,7 @@ export function harmonize(geometries) {
   return geometries.map((g) => {
     const view = new THREE.BufferGeometry();
     for (const name of common) view.setAttribute(name, g.getAttribute(name));
-    let index = g.getIndex();
-    if (!index && indexed) {
-      const n = g.getAttribute("position").count;
-      const array = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
-      for (let i = 0; i < n; i++) array[i] = i;
-      index = new THREE.BufferAttribute(array, 1);
-    }
-    if (index) view.setIndex(index);
+    if (indexed) view.setIndex(g.getIndex() ?? identityIndex(g));
     view.boundingSphere = g.userData.culledBy ?? null;
     return view;
   });
@@ -89,15 +91,9 @@ export function conform(target, geometry) {
     view.setAttribute(name, other);
   }
   view.boundingSphere = geometry.userData.culledBy ?? null;
-  let index = geometry.getIndex();
+  const index = geometry.getIndex();
   if (!target.getIndex()) return index ? null : view;
-  if (!index) {
-    const n = geometry.getAttribute("position").count;
-    const array = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
-    for (let i = 0; i < n; i++) array[i] = i;
-    index = new THREE.BufferAttribute(array, 1);
-  }
-  view.setIndex(index);
+  view.setIndex(index ?? identityIndex(geometry));
   return view;
 }
 
@@ -183,8 +179,6 @@ export class BatchBuilder {
     batch.name = this.options.name;
     batch.castShadow = this.options.castShadow;
     batch.receiveShadow = this.options.receiveShadow;
-    // Opaque scenery needs no per-pass depth sort; culling is enough (as the instanced chunks did).
-    batch.sortObjects = false;
     const ids = views.map((view) => batch.addGeometry(view));
     batch.userData.geometryIds = new Map(sources.map((source, i) => [source, ids[i]]));
     for (const { slot, matrix, color } of this.instances) {
@@ -431,6 +425,11 @@ function withoutRanges(index, near, start, count, first) {
   return corners;
 }
 
+// An unchanged attribute sent on High won't be uploaded again after Low has built its index.
+function rememberUpload() {
+  this.sentBytes = this.array.byteLength;
+}
+
 // One plain mesh as a batch of a single instance, for browsers without multi-draw: a far chunk draws
 // another index over the same vertices, or nothing.
 class LoneMesh {
@@ -451,9 +450,14 @@ class LoneMesh {
     });
   }
   boundAs() {}
+  get attributes() {
+    return [this.geometry.index, ...Object.values(this.geometry.attributes)];
+  }
   letGo() {
     if (!this.geometry.boundingBox) this.geometry.computeBoundingBox(); // (which the scene inspection measures)
     letGoOnceSent(this.geometry, this.indices);
+    for (const attribute of this.attributes)
+      if (attribute?.sentBytes && attribute.array.length) attribute.onUploadCallback();
   }
   getGeometryIdAt() {
     return this.shape;
@@ -471,6 +475,27 @@ class LoneMesh {
 }
 
 const IDENTITY = new THREE.Matrix4();
+
+function groupByMaterial(sets, mesh, layout = "") {
+  const key = [
+    layout,
+    mesh.material.id,
+    mesh.renderOrder,
+    mesh.castShadow,
+    mesh.receiveShadow,
+    mesh.layers.mask,
+    mesh.frustumCulled,
+  ].join("|");
+  if (!sets.has(key)) sets.set(key, []);
+  sets.get(key).push(mesh);
+}
+
+// Keep the batch where its first source was, so draw order among equal render orders holds.
+function insertBatch(group, batch, at) {
+  group.add(batch);
+  group.children.pop();
+  group.children.splice(at, 0, batch);
+}
 
 // Merge a group's static, world-space child meshes (the road layers and building walls of every
 // chunk, say) into one BatchedMesh per material and render state. Each source mesh becomes one
@@ -498,8 +523,12 @@ export function batchStaticMeshes(group, kind = "trim") {
   };
   const alone = (mesh) => {
     const lone = new LoneMesh(mesh);
-    // (a kind of its own may change its attributes, as the signals' lamps do)
-    if (!thin(lone, 0, mesh.geometry) && mesh.constructor === THREE.Mesh) lone.letGo();
+    if (thin(lone, 0, mesh.geometry)) {
+      for (const attribute of lone.attributes) attribute?.onUpload(rememberUpload);
+    } else if (mesh.constructor === THREE.Mesh) {
+      // A subclass may change its attributes, as the signals' lamps do.
+      lone.letGo();
+    }
   };
   const register = () => {
     chunks.name = "Far chunks";
@@ -519,16 +548,7 @@ export function batchStaticMeshes(group, kind = "trim") {
     if (Array.isArray(mesh.material) || mesh.matrixAutoUpdate || !mesh.visible || mesh.children.length) continue;
     if (!mesh.matrix.equals(IDENTITY) || mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) continue;
     if (Object.keys(mesh.geometry.morphAttributes).length || mesh.geometry.groups.length > 1) continue;
-    const key = [
-      mesh.material.id,
-      mesh.renderOrder,
-      mesh.castShadow,
-      mesh.receiveShadow,
-      mesh.layers.mask,
-      mesh.frustumCulled,
-    ].join("|");
-    if (!sets.has(key)) sets.set(key, []);
-    sets.get(key).push(mesh);
+    groupByMaterial(sets, mesh);
   }
   for (const [key, meshes] of sets) {
     sets.delete(key); // (so that its meshes can go as soon as they are in the batch, before the next is built)
@@ -563,10 +583,7 @@ export function batchStaticMeshes(group, kind = "trim") {
     for (const mesh of meshes) mesh.removeFromParent();
     const kept = new Set(group.children.map((o) => o.geometry));
     for (const mesh of meshes) if (!kept.has(mesh.geometry)) mesh.geometry.dispose();
-    // Keep the batch where its first source was, so draw order among equal render orders holds.
-    group.add(batch);
-    group.children.splice(group.children.length - 1, 1);
-    group.children.splice(Math.min(at, group.children.length), 0, batch);
+    insertBatch(group, batch, at);
   }
   return register();
 }
@@ -589,20 +606,7 @@ export function mergeInstancedChunks(group) {
       .map(([name, a]) => `${name}/${a.itemSize}/${a.isInstancedBufferAttribute ? "i" : "v"}`)
       .sort()
       .join(",");
-    const key = [
-      shape,
-      attributes,
-      g.index ? "indexed" : "flat",
-      mesh.material.id,
-      mesh.renderOrder,
-      mesh.castShadow,
-      mesh.receiveShadow,
-      mesh.layers.mask,
-      mesh.frustumCulled,
-      !!mesh.instanceColor,
-    ].join("|");
-    if (!sets.has(key)) sets.set(key, []);
-    sets.get(key).push(mesh);
+    groupByMaterial(sets, mesh, `${shape}|${attributes}|${!!g.index}|${!!mesh.instanceColor}`);
   }
   const m = new THREE.Matrix4();
   for (const meshes of sets.values()) {
@@ -647,9 +651,7 @@ export function mergeInstancedChunks(group) {
       mesh.dispose(); // the instance buffers
       if (!shared && mesh.geometry !== geometry) mesh.geometry.dispose();
     }
-    group.add(merged);
-    group.children.splice(group.children.length - 1, 1);
-    group.children.splice(Math.min(at, group.children.length), 0, merged);
+    insertBatch(group, merged, at);
   }
   return group;
 }
@@ -670,16 +672,7 @@ export function mergeByMaterial(root, { keep = () => false } = {}) {
     if (Array.isArray(mesh.material) || mesh.children.length || keep(mesh)) return;
     if (mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || mesh.morphTargetInfluences) return;
     for (let o = mesh; o && o !== root; o = o.parent) if (!o.visible) return;
-    const key = [
-      mesh.material.id,
-      mesh.castShadow,
-      mesh.receiveShadow,
-      mesh.renderOrder,
-      mesh.layers.mask,
-      mesh.frustumCulled,
-    ].join("|");
-    if (!sets.has(key)) sets.set(key, []);
-    sets.get(key).push(mesh);
+    groupByMaterial(sets, mesh);
   });
   const m = new THREE.Matrix4();
   const emptied = new Set();

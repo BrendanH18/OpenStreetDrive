@@ -23,6 +23,7 @@
 //     (World.calmingSeen).
 
 import { wayOf } from "./path-way.js";
+import { current as weather } from "./weather.js";
 
 export const DEVICES = {
   hump: { name: "speed hump", length: 3.7, height: 0.08, mps: 30 / 3.6, flat: 0 },
@@ -69,8 +70,7 @@ export const approachSpeed = (mps, ahead, decel = CALM_DECEL) => Math.sqrt(mps *
 
 // The speed a driver on an NPC path (sim/npc.js) keeps to for the devices ahead of its front, its
 // spec's, within CALM_LOOK_M: down to each one's speed (see CALM_DECEL) from CALM_EARLY_NPC_M short of
-// it until its rear is over. `scaleTo`: the
-// weather's speed factor.
+// it until its rear is over. `weatherSpeed` is the weather's speed factor.
 export function pathCalmLimit(map, path, front, spec, rear, weatherSpeed = 1) {
   let v = Infinity;
   const { calmingSpans } = map;
@@ -161,10 +161,11 @@ export function liftAt(map, x, y) {
 const NOTICE_M = 50;
 export function calmingNotice(world) {
   if (!world.calming || !world.route) return null;
-  const ego = world.ego,
+  const { ego } = world,
+    { length, rearOverhang } = ego.spec,
     p = world.route.project(ego.x, ego.y, world.route.hint);
   if (!p || p.distance > 4) return null;
-  const c = calmingAhead(world.route, p.s, ego.spec.length - ego.spec.rearOverhang, ego.spec.rearOverhang);
+  const c = calmingAhead(world.route, p.s, length - rearOverhang, rearOverhang, weather.speed);
   if (!c || c.starts_in_m > NOTICE_M) return null;
   const kmh = Math.round(c.speed_mps * 3.6),
     slow = ego.v > c.speed_mps + 0.5;

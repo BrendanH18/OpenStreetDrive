@@ -1,3 +1,4 @@
+import { incidentCoach } from "../incident-coach.js";
 import { rng } from "../../common.js";
 import { CREW_CLEAR_M, CREW_PASS_MPS, CollectionTrucks, TRUCK_NAME, crewNear, isTruck } from "../collection-truck.js";
 import { cornerWait } from "../corner-sweep.js";
@@ -6,35 +7,25 @@ import { PED } from "../pedestrians.js";
 export default {
   key: "collection",
   view: () => import("../../render/collection-truck.js"),
-  coach: {
-    init: () => ({
-      crewPasses: 0,
-      collected: false,
-    }),
+  coach: incidentCoach({
     seen: "collected",
-    events: {
-      crew_close_pass(score, ev) {
-        score.crewPasses++;
-        score.incident("crew_close_pass", "Passed a garbage crew worker too close", {
-          worker: ev.worker,
-          clearance_m: ev.clearance_m,
-          kmh: ev.kmh,
-        });
-      },
+    counter: "crewPasses",
+    event: "crew_close_pass",
+    message: () => "Passed a garbage crew worker too close",
+    details: (ev) => ({
+      worker: ev.worker,
+      clearance_m: ev.clearance_m,
+      kmh: ev.kmh,
+    }),
+    report: "crew_close_passes",
+    reportOrder: 5,
+    deductions: [{ at: "safety", order: 0, weight: 20 }],
+    tip: {
+      at: "afterFollowing",
+      order: 3,
+      text: "Behind a garbage truck at work, wait well back while its crew is in the street, and go round only when they are at the kerb and the oncoming lane is clear, slowly, with room to spare.",
     },
-    reports: [
-      { at: "end", order: 5, read: (score) => (score.collected ? { crew_close_passes: score.crewPasses } : {}) },
-    ],
-    deductions: [{ at: "safety", order: 0, counter: "crewPasses", weight: 20 }],
-    tips: [
-      {
-        at: "afterFollowing",
-        order: 3,
-        when: (score) => score.crewPasses,
-        text: "Behind a garbage truck at work, wait well back while its crew is in the street, and go round only when they are at the kerb and the oncoming lane is clear, slowly, with room to spare.",
-      },
-    ],
-  },
+  }),
   property: "crewPassed",
   defaultCount: 1,
   seen: "collectionSeen",

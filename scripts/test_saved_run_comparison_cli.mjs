@@ -1,6 +1,6 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
-import { closeSync, linkSync, openSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ const temp = mkdtempSync(join(tmpdir(), "jev-saved-comparison-"));
 const config = { brain: "rules", map: "kitsilano", weather: "dry", seed: 1 };
 const route = (id, attributes = {}) => ({ id, pass: true, time_s: 30, ...attributes });
 const bench = (results, extra = {}) => ({ config, results, ...extra });
-const arena = (result) => ({ summary: { brain: "rules", set: "all" }, results: [result] });
+const arena = (...results) => ({ summary: { brain: "rules", set: "all" }, results });
 const save = (path, report) => writeFileSync(join(temp, path), JSON.stringify(report));
 const run = (args, input) =>
   spawnSync(process.execPath, ["--experimental-default-type=module", cli, ...args], {
@@ -68,6 +68,10 @@ try {
   expectStatus(run(["-", "next.json", "--check-regressions"], JSON.stringify(base)), 1);
   expectStatus(run(["base.json", "-", "--check-regressions"], gzipSync(JSON.stringify(next))), 1);
   expectStatus(run(["-", "-"]), 2);
+  const piped = run(["-", "base.json", "--json", "-", "--summary", "pipe.md"], JSON.stringify(base));
+  expectStatus(piped, 0);
+  assert.equal(JSON.parse(piped.stdout).pairs[0].comparison.identical, true);
+  assert.match(readFileSync(join(temp, "pipe.md"), "utf8"), /Run comparison/);
   const json = compare("--json", "-");
   expectStatus(json, 0);
   const payload = JSON.parse(json.stdout);
@@ -140,6 +144,10 @@ try {
   ]);
   save("after/dry.json", base);
   assert.deepEqual(pairReports(beforeDir, afterDir).only_after, ["dry.json.gz"]);
+  const unpaired = run(["before", "after", "--check"]);
+  expectStatus(unpaired, 1);
+  assert.match(unpaired.stdout, /dry\.json: bench runs identical/);
+  assert.match(unpaired.stdout, /dry\.json\.gz \(after\): on one side only/);
   expectStatus(run(["before", "after", "--check-regressions"]), 2);
   expectStatus(run(["before", "after", "--json", "after/dry.json.gz"]), 2);
 
@@ -167,12 +175,16 @@ try {
   const heldAfter = bench([route("s101-1", { pass: false })]);
   save("held-before.json", heldBefore);
   save("held-after.json", { ...heldAfter, config: { ...config, only: ["s101-1"] } });
-  const held = compareReports(heldBefore, heldAfter);
-  assert.equal(held.heldout, true);
-  assert.equal(held.changed, 1);
+  const aggregate = run(["held-before.json", "held-after.json", "--any-conditions", "--json", "-"]);
+  expectStatus(aggregate, 0);
+  const held = JSON.parse(aggregate.stdout).pairs[0].comparison;
+  assertFields(held, { heldout: true, changed: 1 });
+  assert.deepEqual(held.conditions, ["only"]);
   assert.deepEqual(held.drives, []);
-  assert.doesNotMatch(run(["held-before.json", "held-after.json", "--json", "-"]).stdout, /s101-1/);
-  assert.match(run(["held-before.json", "held-after.json", "--only", "s101-1"]).stdout, /whole-run comparison/);
+  assert.doesNotMatch(aggregate.stdout, /s101-1/);
+  const filtered = run(["held-before.json", "held-after.json", "--only", "s101-1"]);
+  expectStatus(filtered, 2);
+  assert.match(filtered.stdout, /whole-run comparison/);
   assert.equal(compareReports(bench([], { config: { ...config, seeds: [102] } }), bench([])).heldout, true);
 
   // Markdown and compact mode preserve the aggregate while controlling drive detail.
@@ -180,11 +192,13 @@ try {
   const full = compare("--markdown", "--limit", "5");
   assert.match(full.stdout, /time\\_s: expected 30, actual 31/);
   const compact = compare("--markdown", "--summary-only", "--summary", "summary.md");
-  assert.match(compact.stdout, /2 changed/);
-  assert.doesNotMatch(compact.stdout, /s1-1/);
-  assert.doesNotMatch(readFileSync(join(temp, "summary.md"), "utf8"), /s1-1/);
-  assert.doesNotMatch(compare("--summary-only").stdout, /s1-1/);
-  console.log("Saved-run comparison CLI checks passed.");
+  const plain = compare("--summary-only");
+  expectStatus(compact, 0);
+  expectStatus(plain, 0);
+  for (const text of [compact.stdout, readFileSync(join(temp, "summary.md"), "utf8"), plain.stdout]) {
+    assert.match(text, /2 changed/);
+    assert.doesNotMatch(text, /s1-\d/);
+  }
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

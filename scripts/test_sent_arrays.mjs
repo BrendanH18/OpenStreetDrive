@@ -1,10 +1,5 @@
-// The page keeps no copy of the street it does not need (render/sent-arrays.js):
-// - the houses' builders are empty once their geometry is made, although the drawing functions of the fronts, which
-//   last as long as the drive, still hold them;
-// - the shapes that never change go once the graphics card has them, on Low from the start and on High unless a change
-//   to Low could still need them, with and without multi-draw;
-// - what is left still draws, culls and counts as it did.
-// node --experimental-default-type=module scripts/test_sent_arrays.mjs
+// Uploaded arrays can be released only if drawing, culling and statistics still work on both batching
+// paths.
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { KITSILANO, loadMap, THREE } from "./k2_render_world_env.mjs";
@@ -41,10 +36,16 @@ const lodsOf = (root) => {
 };
 const attributesOf = (geometry) => [geometry.index, ...Object.values(geometry.attributes)].filter(Boolean);
 const bytesOf = (geometry) => attributesOf(geometry).reduce((sum, a) => sum + a.array.byteLength, 0);
-// What Three does the first time it draws each mesh.
+// Three uploads each attribute once, then only when its version increases.
+const uploaded = new WeakMap();
 const send = (root) =>
   root.traverse((o) => {
-    if (o.isMesh) for (const attribute of attributesOf(o.geometry)) attribute.onUploadCallback();
+    if (!o.isMesh) return;
+    for (const attribute of attributesOf(o.geometry)) {
+      if (uploaded.get(attribute) >= attribute.version) continue;
+      uploaded.set(attribute, attribute.version);
+      attribute.onUploadCallback();
+    }
   });
 const keptOf = (root, counts = (o) => o.isMesh) => {
   let bytes = 0;
@@ -95,7 +96,9 @@ for (const multi of [true, false]) {
   assert.ok(onHigh > 0 && onHigh < shapes, `${onHigh.toFixed(0)} MB kept on High ${layout}`);
   assert.equal(estimateGPUMemory(buildings).geometry_bytes, estimate, "what the graphics card holds counts as before");
   for (const lod of lodsOf(buildings)) lod.setFarDetail(low);
+  const prepared = estimateGPUMemory(buildings).geometry_bytes;
   send(buildings);
+  assert.equal(estimateGPUMemory(buildings).geometry_bytes, prepared, `Low retains uploaded bytes ${layout}`);
   assert.equal(keptOf(buildings), 0, `nothing kept on Low ${layout}`);
   assert.ok(held() - before < 25, "and nothing else holds it");
   // Both ways again, from any distance, without the shapes.
@@ -131,25 +134,30 @@ for (const multi of [true, false]) {
     color: 0x335577,
     style: i,
   }));
-  const spheresOf = (group) =>
-    group.children
-      .filter((o) => o.isBatchedMesh)
-      .flatMap((batch) =>
-        batch._geometryInfo.map((_, shape) => {
-          const { center, radius } = batch.getBoundingSphereAt(shape, new THREE.Sphere());
-          return [center.x, center.y, center.z, radius].map((v) => v.toFixed(6)).join();
-        }),
-      );
+  const spheresOf = (group) => {
+    const spheres = [];
+    group.traverse((batch) => {
+      if (!batch.isBatchedMesh) return;
+      for (let shape = 0; shape < batch._geometryInfo.length; shape++) {
+        const { center, radius } = batch.getBoundingSphereAt(shape, new THREE.Sphere());
+        const bounds = [center.x, center.y, center.z, radius];
+        assert.ok(bounds.every(Number.isFinite) && radius > 0);
+        spheres.push(bounds.map((v) => v.toFixed(6)).join());
+      }
+    });
+    return spheres;
+  };
   const [whole, sent] = [buildParkedCars(cars), buildParkedCars(cars)];
   for (const group of [whole, sent]) for (const lod of lodsOf(group)) lod.setFarDetail(low);
+  const shapes = spheresOf(whole);
+  assert.ok(shapes.length > 0 && keptOf(sent, (o) => o.isBatchedMesh) > 0);
   send(sent);
   assert.equal(
     keptOf(sent, (o) => o.isBatchedMesh),
     0,
     "nothing kept of the parked cars' batches on Low",
   );
-  assert.deepEqual(spheresOf(sent), spheresOf(whole));
+  assert.deepEqual(spheresOf(sent), shapes);
 }
 
-console.log("The page lets its copies of the street go: passed");
 process.exit(0);

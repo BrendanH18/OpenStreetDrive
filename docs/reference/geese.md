@@ -20,12 +20,13 @@ download comes from Overpass (it exceeds the main API's 50,000-node limit), so
 `fetch.overpass_query` asks for the parks and water too.
 
 `World` option `geese` is on in free drives unless `?geese=0`, and in the **Goose crossing**
-challenge (`geese: true`). One gaggle at a time, 20–45 s into a drive and 50–120 s after the last,
-by day (`world.clock.sun_deg > 0`, or a daylit sky without a clock) and not in snow, a gaggle of 4–9
-geese (45% of the time two or three adults with goslings between them; adults lead and bring up the
-rear) is put on the grass beside a span 100–200 m ahead along the route, 15 m or more from the
-edge's ends, 20 m from its stop line and 12 m from a crosswalk, on a side with a park or water. It
-sets off once the car's front is 50–80 m short (all from its own random stream). Their way
+challenge (`geese: true`). Free drives place one gaggle at a time, 20–45 s into the drive and
+50–120 s after the last, in daylight (`world.clock.sun_deg > 0`, or a daylit sky without a clock)
+and outside snowy weather. Each gaggle has 4–9 geese. In 45% of gaggles, two or three adults
+accompany goslings, with an adult at each end. The gaggle starts on grass beside a park or water,
+100–190 m ahead of the front bumper along the route and at least 15 m from the edge's ends,
+20 m from its stop line and 12 m from a crosswalk. It sets off once the car's front is 50–80 m
+short (all from its own random stream). Their way
 (`crossingGeometry`) runs from the grass 1 m beyond the sidewalk, straight across within ±14°, to
 the far grass. They walk in loose single file, each at its own pace (adults 0.5–0.8 m/s, goslings
 0.4–0.65 m/s), keeping 1.0–1.6 m (goslings 0.6–1.0 m) behind the one ahead and wandering ±0.3 m
@@ -71,7 +72,7 @@ must stop.
 afternoon): the first span of the street in the parks layer with a park on both sides (Central
 Park and Patterson's Creek Park), on a two-way street with one lane each way (`gooseSites`). Ottawa's
 bbox has no water beside a street, so this, a creek-side park where geese graze, stands in for the
-canal. The car starts from a standstill on the block before, 98 m short of the crossing, through an
+canal. The car starts from a standstill on the block before, about 97 m short of the crossing, through an
 uncontrolled junction with Cobalt Avenue; eight geese (three adults, five goslings) wait on the
 grass of Patterson's Creek Park on the left, the lead a step short of the kerb, and set off once the
 car's front is 75 m away. The adult in the middle of the file stops in the car's lane for 8 s. The

@@ -17,7 +17,7 @@ import tempfile
 import threading
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 KEY_NAME = "TYPESAFE_API_KEY"
 VAR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -33,12 +33,16 @@ class EnvFileError(Exception):
     pass
 
 
-def parse(text: str) -> Dict[str, str]:
-    values: Dict[str, str] = {}
-    for line in text.removeprefix("\ufeff").splitlines():
+def _assignment_lines(text: str) -> Iterator[tuple[int, re.Match[str] | None]]:
+    for lineno, line in enumerate(text.removeprefix("\ufeff").splitlines(), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        m = _LINE.match(line)
+        yield lineno, _LINE.match(line)
+
+
+def parse(text: str) -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    for _, m in _assignment_lines(text):
         if not m:
             continue
         value, _ = _value_and_comment(m)
@@ -179,7 +183,7 @@ def _safe_name(name: str) -> bool:
 def _atomic_write(path: Path, text: str) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".env.", dir=str(path.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
@@ -212,7 +216,10 @@ def write_key(root: Path, key: str, name: str = ".env", var: str = KEY_NAME) -> 
         except FileNotFoundError:
             text = ""
         value = key if _PLAIN_KEY.fullmatch(key) else f"'{key}'"
-        _atomic_write(path, _edit_assignment(text, var, value))
+        updated = _edit_assignment(text, var, value)
+        if len(updated.encode("utf-8")) > MAX_ENV_BYTES:
+            raise EnvFileError(f"{name} would exceed {MAX_ENV_BYTES} bytes.")
+        _atomic_write(path, updated)
         return path
 
 
@@ -286,13 +293,7 @@ def permissions_ok(path: Path) -> Optional[bool]:
 
 def detect_malformed_lines(text: str) -> List[int]:
     """1-based line numbers of non-empty, non-comment lines in a .env text that fail KEY=VALUE syntax."""
-    bad: List[int] = []
-    for lineno, line in enumerate(text.removeprefix("\ufeff").splitlines(), start=1):
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if _LINE.match(line) is None:
-            bad.append(lineno)
-    return bad
+    return [lineno for lineno, match in _assignment_lines(text) if match is None]
 
 
 def list_vars(path: Path) -> dict:
@@ -302,17 +303,17 @@ def list_vars(path: Path) -> dict:
     except FileNotFoundError:
         return {"exists": False, "vars": [], "duplicates": [], "malformed_lines": []}
     seen: Dict[str, List[int]] = {}
-    for lineno, line in enumerate(text.removeprefix("\ufeff").splitlines(), start=1):
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        m = _LINE.match(line)
+    bad: List[int] = []
+    for lineno, m in _assignment_lines(text):
         if m:
             seen.setdefault(m.group(1), []).append(lineno)
+        else:
+            bad.append(lineno)
     return {
         "exists": True,
         "vars": [{"name": name, "lines": lines} for name, lines in sorted(seen.items())],
         "duplicates": sorted(name for name, lines in seen.items() if len(lines) > 1),
-        "malformed_lines": detect_malformed_lines(text),
+        "malformed_lines": bad,
     }
 
 

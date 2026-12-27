@@ -5,7 +5,6 @@
   color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-panel);
   pointer-events: auto; animation: first-hint 180ms ease-out;
 }
-.first-hint[hidden], .first-hint [hidden] { display: none; }
 .first-hint::after { content: ""; position: absolute; left: var(--arrow, 50%); width: 11px; height: 11px; margin-left: -6px; background: inherit; border: inherit; border-width: 0 1px 1px 0; rotate: 45deg; }
 .first-hint[data-side="above"]::after { bottom: -6px; }
 .first-hint[data-side="below"]::after { top: -6px; rotate: 225deg; }
@@ -27,7 +26,6 @@
 .keys-help { width: min(860px, calc(100% - 2 * var(--gap))); padding: 20px 24px 24px; }
 .keys-help h2.label { font-size: 20px; font-weight: 650; }
 .keys-start { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 24px; margin: 14px 0 8px; padding: 0; list-style: none; font-size: var(--type-body); line-height: 1.5; color: var(--text-soft); }
-.keys-start li + li { margin-top: 0; }
 .keys-start strong { display: block; color: var(--text); font-weight: 650; }
 .keys-again { margin-bottom: 4px; }
 .cap-map { display: flex; align-items: flex-end; gap: 18px; margin: 14px 0 6px; }

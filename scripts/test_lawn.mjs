@@ -1,10 +1,5 @@
-// Natural lawns (render/lawn.js): the field baked from the street plan matches the geometry the streets and
-// houses are drawn from, follows the streets out past the map's extent, takes the lots' entrances as walk,
-// holds a lot per house, is the same on every bake and draws no random numbers; a page bakes it from typed
-// arrays alone (as its worker does) and shows it at once, or fades it in once the street is on screen; the
-// lawn shader fades it out before its edge, shades the grass before the snow settles on it, and Low reads
-// three textures where High reads five. Asserts compare numbers only (AGENTS.md: never pass map or scene
-// objects to assert).
+// Compare the baked field with street geometry beyond the map bounds, where clamping can mask a
+// mismatch.
 import assert from "node:assert/strict";
 import { KITSILANO, SASKATOON, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 
@@ -33,7 +28,8 @@ function timed(steps) {
     count++;
   }
 }
-const same = (a, b) => Buffer.compare(Buffer.from(a.data), Buffer.from(b.data)) === 0;
+const same = (a, b) =>
+  a.width === b.width && a.height === b.height && Buffer.compare(Buffer.from(a.data), Buffer.from(b.data)) === 0;
 
 // The field as the GPU filters it: bilinear between texel centres, each channel decoded.
 function sampler(field) {
@@ -85,7 +81,7 @@ console.log(
   `the page's part, the plan: ${planned.ms.toFixed(0)} ms in ${planned.steps} steps, the longest ${planned.longest.toFixed(1)} ms; ${planMiB.toFixed(2)} MiB of typed arrays`,
 );
 assert.ok(planned.steps > 10 && planned.longest < 50, `the plan's longest step ${planned.longest.toFixed(1)} ms`);
-assert.equal(Buffer.compare(Buffer.from(field.data), Buffer.from(again.data)), 0, "every bake gives the same field");
+assert.ok(same(field, again), "every bake gives the same field");
 assert.ok(field.width * field.height <= (L.LAWN_MAX_TEXELS + 3) ** 2, "the field stays small");
 assert.ok(field.cell >= L.LAWN_CELL_M, "at least LAWN_CELL_M a texel");
 // (it covers the map and a fade's width around it, so the shader's fade never reaches the map; it follows the
@@ -321,12 +317,15 @@ L.setLawnDetail("high");
 // traffic islands are lawns too.
 const roads = buildRoads(kits, { entrances });
 const shown = L.LAWN.lawnField.value.image;
-assert.ok(shown.width === entered.width, "building the streets shows their field");
-assert.equal(Buffer.compare(Buffer.from(shown.data), Buffer.from(entered.data)), 0, "with the lots' entrances");
+assert.ok(same(shown, entered), "building the streets shows their field with the lots' entrances");
 const islands = roads.group.children.filter((m) => m.renderOrder === LAYER.island);
 assert.ok(islands.length > 0 && islands.every((m) => m.material.uniforms === L.LAWN), "islands are lawn");
-const frame = L.LAWN.lawnFrame.value;
-assert.ok(Math.abs(frame.x - field.x0) < 1e-9 && Math.abs(frame.z * field.width * field.cell - 1) < 1e-9);
+assert.deepEqual(L.LAWN.lawnFrame.value.toArray(), [
+  entered.x0,
+  entered.y0,
+  1 / (entered.width * entered.cell),
+  1 / (entered.height * entered.cell),
+]);
 
 // A page leaves the field to a worker: the roads hand over the plan and show nothing new. The plan holds
 // only typed arrays, so it crosses to the worker whole (a structured clone), and the worker's bake
@@ -467,4 +466,3 @@ assert.ok(worker.terminated && L.LAWN.lawnShow.value === 0, "letting the worker 
 hangs.finish();
 frames.length = 0;
 delete globalThis.requestAnimationFrame;
-console.log("lawn checks passed");

@@ -110,15 +110,18 @@ class ChangeReportsTests(unittest.TestCase):
     def test_flag_flow_requires_check_maps_on_both_sides(self):
         left = [{"flagged_by_check": {"yield": 2}}, {"flagged_by_check": {}}, {"flagged_by_check": {"yield": True}}]
         right = [
-            {"flagged_by_check": {"yield": 1}},
-            {"flagged_by_check": {"yield": 1}},
+            {"flagged_by_check": {"yield": 1, "stop": 3}},
+            {"flagged_by_check": {"yield": 1, "stop": 1}},
             {"flagged_by_check": {"yield": 5}},
         ]
         result = report("flag-checks", left, right)
         self.assertEqual(result["coverage"]["pairs_with_check_maps"], 2)
         self.assertEqual(
             result["rows"],
-            [{"check": "yield", "before": 2, "after": 2, "increased_on": 1, "decreased_on": 1, "change": 0}],
+            [
+                {"check": "stop", "before": 0, "after": 4, "increased_on": 2, "decreased_on": 0, "change": 4},
+                {"check": "yield", "before": 2, "after": 2, "increased_on": 1, "decreased_on": 1, "change": 0},
+            ],
         )
 
     def test_new_exception_regresses_an_already_failed_drive(self):

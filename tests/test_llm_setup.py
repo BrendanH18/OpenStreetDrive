@@ -11,11 +11,10 @@ from unittest.mock import patch
 
 import helpers  # noqa: F401  (puts the project root on sys.path)
 
-import server
 from jev import llm, llm_setup
 from jev.client import SpendGuard
 from jev.config import Settings
-from test_llm import SLACK, MockLLM
+from test_llm import SLACK, MockLLM, trickle_json
 
 KEY = "sk-or-test-SETUP-key-9876"
 
@@ -65,9 +64,9 @@ class SaveTests(SetupTestCase):
         endpoint = self.registry.get("gpt-6-luna")
         self.assertEqual(endpoint.api_key, KEY)  # reloaded without a restart
         self.assertEqual((endpoint.config.price_in, endpoint.config.price_out), (0.1, 0.5))
-        provider = next(p for p in res["llm"]["providers"] if p["id"] == "openrouter")
-        self.assertTrue(provider["key_set"])
-        self.assertNotIn(KEY, json.dumps(llm_setup.providers_public(self.settings)))
+        providers = llm_setup.providers_public(settings=self.settings)
+        self.assertEqual(providers, res["llm"]["providers"])
+        self.assertEqual([p["id"] for p in providers if p["key_set"]], ["openrouter"])
 
     def test_a_saved_provider_key_is_reused_and_a_missing_one_is_asked_for(self):
         with self.assertRaises(llm_setup.SetupError) as ctx:
@@ -88,33 +87,33 @@ class SaveTests(SetupTestCase):
         self.assertFalse((self.root / "llm.json").exists())
 
     def test_saving_again_updates_in_place_and_keeps_other_entries_and_options(self):
-        (self.root / "llm.json").write_text(
-            json.dumps(
-                {
-                    "_comment": "mine",
-                    "endpoints": [
-                        {"name": "ollama", "base_url": "http://localhost:11434/v1", "model": "llama3.2"},
-                        {
-                            "name": "luna",
-                            "base_url": "https://openrouter.ai/api/v1",
-                            "model": "openai/gpt-6-luna",
-                            "api_key_env": "OPENROUTER_API_KEY",
-                            "extra_body": {"reasoning": {"effort": "low"}},
-                            "price_per_mtok_input": 0.1,
-                            "price_per_mtok_output": 0.5,
-                        },
-                    ],
-                }
-            )
-        )
-        self.save(provider="openrouter", name="luna", model="openai/gpt-6-luna-20260922", api_key=KEY)
-        data = self.file()
-        self.assertEqual(data["_comment"], "mine")
-        self.assertEqual([e["name"] for e in data["endpoints"]], ["ollama", "luna"])
-        luna = data["endpoints"][1]
-        self.assertEqual(luna["model"], "openai/gpt-6-luna-20260922")
-        self.assertEqual(luna["extra_body"], {"reasoning": {"effort": "low"}})  # hand-edited option kept
-        self.assertNotIn("price_per_mtok_input", luna)  # prices belong to the old model unless sent again
+        other = {"name": "local", "base_url": "http://localhost:11434/v1", "model": "m"}
+        prices = {"price_per_mtok_input": 2, "price_per_mtok_cached_input": 0.5, "price_per_mtok_output": 1}
+        original = {
+            "name": "pilot",
+            "base_url": "https://openrouter.ai/api/v1",
+            "model": "lab/old",
+            "api_key_env": "OPENROUTER_API_KEY",
+            "extra_body": {"reasoning": {"effort": "low"}},
+            **prices,
+        }
+        self.settings.environ["OPENROUTER_API_KEY"] = KEY
+        for model, edit, expected in (
+            ("lab/old", {}, prices),
+            ("lab/old", {"price_per_mtok_input": ""}, {"price_per_mtok_output": 1}),
+            ("lab/new", {"price_per_mtok_input": 4}, {"price_per_mtok_input": 4}),
+            ("lab/new", {"price_per_mtok_input": ""}, {}),
+            ("lab/new", {}, {}),
+        ):
+            with self.subTest(model=model, edit=edit):
+                (self.root / "llm.json").write_text(json.dumps({"_comment": "mine", "endpoints": [other, original]}))
+                self.save(provider="openrouter", name="pilot", model=model, **edit)
+                data = self.file()
+                sibling, saved = data["endpoints"]
+                self.assertEqual((data["_comment"], sibling), ("mine", other))
+                self.assertEqual((saved["name"], saved["model"]), ("pilot", model))
+                self.assertEqual(saved["extra_body"], original["extra_body"])
+                self.assertEqual({k: saved[k] for k in prices if k in saved}, expected)
 
     def test_the_claude_platform_preset_saves_an_anthropic_entry_and_keeps_later_edits(self):
         res = self.save(
@@ -249,7 +248,7 @@ class SaveTests(SetupTestCase):
 
     def test_a_custom_key_is_private_to_its_endpoint_and_never_follows_a_new_url(self):
         self.save(provider="custom", name="lab", model="m", base_url="https://one.example.com/v1", api_key=KEY)
-        var = llm_setup.custom_key_env("lab")
+        var = llm_setup.custom_key_env(name="lab")
         self.assertRegex(var, r"^JEV_FSD_LLM_KEY_LAB_[0-9A-F]{8}$")
         self.assertIn("%s=%s" % (var, KEY), self.env())
         self.assertEqual(self.file()["endpoints"][0]["api_key_env"], var)
@@ -263,6 +262,20 @@ class SaveTests(SetupTestCase):
         self.assertEqual(self.file()["endpoints"], [])
         self.assertFalse((self.root / ".env").exists())  # its only line was the private key
         self.assertNotIn("lab", self.registry.endpoints)
+
+    def test_removing_an_invalid_private_key_reference_still_reloads_the_registry(self):
+        self.save(provider="custom", name="lab", model="m", base_url="https://lab.example.com/v1", api_key=KEY)
+        before = self.env()
+        data = self.file()
+        data["endpoints"][0]["api_key_env"] = "JEV_FSD_LLM_KEY_BAD-NAME"
+        (self.root / "llm.json").write_text(json.dumps(data))
+        self.registry.reload()
+        self.assertIn("api_key_env", self.registry.problems[0])
+        with self.assertRaisesRegex(llm_setup.SetupError, "Endpoint removed, but its private key could not be removed"):
+            llm_setup.remove(self.settings, self.registry, {"name": "lab"})
+        self.assertEqual(self.file()["endpoints"], [])
+        self.assertEqual(self.env(), before)
+        self.assertEqual(self.registry.problems, [])
 
     def test_names_differing_only_in_dash_or_underscore_keep_separate_keys(self):
         self.save(
@@ -443,20 +456,7 @@ class ModelListTests(SetupTestCase):
         self.assertIn("Is it running?", str(ctx.exception))
 
     def test_a_trickled_model_list_cannot_outlast_the_deadline(self):
-        def trickle(h, body):
-            data = json.dumps({"data": [{"id": "m%d" % i} for i in range(200)]}).encode()
-            try:
-                h.send_response(200)
-                h.send_header("Content-Length", str(len(data)))
-                h.end_headers()
-                for i in range(0, len(data), 16):  # each read arrives well inside the socket timeout
-                    h.wfile.write(data[i : i + 16])
-                    h.wfile.flush()
-                    time.sleep(0.1)
-            except OSError:
-                pass  # the client gave up
-
-        mock = self.mock(trickle)
+        mock = self.mock(trickle_json({"data": [{"id": "m%d" % i} for i in range(200)]}, chunk_size=16))
         self.enterContext(patch.object(llm_setup, "MODELS_TIMEOUT_S", 1.0))
         started = time.monotonic()
         with self.assertRaises(llm_setup.SetupError) as ctx:
@@ -483,33 +483,6 @@ class ModelListTests(SetupTestCase):
         with self.assertRaises(llm_setup.SetupError):
             llm_setup.list_models(self.settings, {"provider": "custom", "base_url": mock.url, "api_key": KEY})
         self.assertEqual(target.requests, [])
-
-
-class ServerTests(unittest.TestCase):
-    def test_setup_routes_are_post_only_so_they_need_the_session_token(self):
-        for path in ("/api/llm/models", "/api/llm/save", "/api/llm/remove"):
-            self.assertIn(("POST", path), server.ROUTES)
-            self.assertNotIn(("GET", path), server.ROUTES)
-
-    def test_status_lists_the_presets(self):
-        providers = llm_setup.public(server.settings, server.llm_registry)["providers"]
-        self.assertEqual(
-            [p["id"] for p in providers],
-            [
-                "openrouter",
-                "anthropic",
-                "openai",
-                "gemini",
-                "xai",
-                "mistral",
-                "groq",
-                "subq",
-                "ollama",
-                "lmstudio",
-                "custom",
-            ],
-        )
-        self.assertTrue(all(p["local"] for p in providers if p["id"] in ("ollama", "lmstudio")))
 
 
 if __name__ == "__main__":

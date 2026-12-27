@@ -178,7 +178,7 @@ Keyboard, gamepad and touch inputs release cleanly across focus changes. The sim
 174. Expose the active indicator state on the left and right touch actions. Validated by: `scripts/test_browser_pages.py --group ui`.
 175. Restore keyboard focus to the touch setting or Settings opener when the controls disappear. Validated by: `scripts/test_browser_pages.py --group ui`.
 176. Show a keyboard bypass link only when focused while keeping it in the tab order. Validated by: `tests/test_5k_input_a11y_markup.py::test_css_keyboard_and_preference_rules`.
-177. Keep a focused Settings field clear of the sticky action footer. Validated by: `tests/test_5k_input_a11y_markup.py::test_css_keyboard_and_preference_rules`.
+177. Keep a focused Settings field clear of the action footer. Validated by: `scripts/test_browser_pages.py::check_hud_viewports`.
 178. Improve canvas focus contrast against both dark roads and bright scenery. Validated by: `tests/test_5k_input_a11y_markup.py::test_css_keyboard_and_preference_rules`.
 179. Draw a visible focus ring inside model picker options. Validated by: `tests/test_5k_input_a11y_markup.py::test_css_keyboard_and_preference_rules`.
 180. Show keyboard focus on the Arena’s visually styled file input. Validated by: `tests/test_5k_input_a11y_markup.py::test_css_keyboard_and_preference_rules`.

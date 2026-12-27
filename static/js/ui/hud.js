@@ -1,7 +1,7 @@
 // Heads-up display: trip and nav card, pilot controls, instrument cluster, live decision card,
 // incident counters and toast badges.
 
-import { $, h, ms, usd, num, pct, percentile, copyText } from "../common.js";
+import { actionButton, $, h, ms, usd, num, pct, percentile, copyText, setText } from "../common.js";
 import { SPEED_GRACE_MPS } from "../sim/drive-score.js";
 import { pillarOf } from "../brain/registry.js";
 import { FEATURES } from "../sim/features/index.js";
@@ -35,6 +35,7 @@ import {
   unitsPreference,
 } from "./units.js";
 import {
+  TURN_ACTIONS,
   arrivalClock,
   compassPoint,
   etaSeconds,
@@ -64,15 +65,6 @@ function showDirection(element, direction) {
   element.dataset.direction = direction;
   element.replaceChildren(driveIcon(direction));
 }
-const TURN_ACTIONS = {
-  left: "Turn left",
-  right: "Turn right",
-  "slight left": "Bear left",
-  "slight right": "Bear right",
-  sharp_left: "Turn sharply left",
-  sharp_right: "Turn sharply right",
-  uturn: "Make a U-turn",
-};
 
 // Name the movement first, even where the street has to be shortened.
 // Opening Menu reveals the full instruction and the turn after it.
@@ -320,6 +312,7 @@ export class Hud {
     showChoices(this.el.settings);
     this.sheet.onShow = (page) => {
       if (page === "world") this.worldPage.sync();
+      if (page === "features") this.city?.showOffer();
       this.onSettingsPage?.(page);
     };
     // (a new world takes everything that waits for one: main.js starts it, and undoes its own part)
@@ -374,7 +367,7 @@ export class Hud {
     this.units = units;
     this.shownKmh = null;
     this.lastUpdate = -Infinity;
-    if (this.el.speedUnit) setText(this.el.speedUnit, unitLabel(units));
+    setText(this.el.speedUnit, unitLabel(units));
     this.el.limitSign?.setAttribute("aria-label", `Speed limit in ${spokenUnit(units)}`);
     return true;
   }
@@ -421,16 +414,16 @@ export class Hud {
 
   // "Vancouver · Kitsilano · seed 1 · 40 traffic cars" under the Settings title.
   setSettingsSubtitle(text) {
-    if (this.el.settingsSubtitle) setText(this.el.settingsSubtitle, text ? ` ${text}` : "");
+    setText(this.el.settingsSubtitle, text ? ` ${text}` : "");
   }
 
   // Settings > World > Copy drive link: the page's own URL carries the city, car, paint, weather and time.
   async copyDriveLink(href = globalThis.location?.href) {
     const status = this.el.copyLinkStatus;
     const copied = await copyText(String(href));
-    if (status) setText(status, copied ? "Link copied" : "Copying is blocked here; copy the address bar instead");
+    setText(status, copied ? "Link copied" : "Copying is blocked here; copy the address bar instead");
     clearTimeout(this.copyLinkTimer);
-    this.copyLinkTimer = setTimeout(() => status && setText(status, ""), 4000);
+    this.copyLinkTimer = setTimeout(() => setText(status, ""), 4000);
     return copied;
   }
 
@@ -753,12 +746,13 @@ export class Hud {
     if (limit !== null) this.shownLimit = limit;
     if (change) {
       this.limitChangedAt = now;
-      if (this.el.limitWas) setText(this.el.limitWas, `was ${limitIn(previous, this.units)}`);
+      this.previousLimit = previous;
       this.el.limitSign.classList.remove("limit-changed");
       void this.el.limitSign.offsetWidth; // (restart the pulse for a second change in a row)
       this.el.limitSign.classList.add("limit-changed");
     }
     const fresh = now - (this.limitChangedAt ?? -Infinity) < LIMIT_WAS_MS;
+    if (fresh && this.el.limitWas) setText(this.el.limitWas, `was ${limitIn(this.previousLimit, this.units)}`);
     if (!fresh && this.el.limitSign.classList.contains("limit-changed"))
       this.el.limitSign.classList.remove("limit-changed");
     if (this.el.limitWas && this.el.limitWas.hidden === fresh) this.el.limitWas.hidden = !fresh;
@@ -942,15 +936,7 @@ export class Hud {
               : "Choose a drive or set a destination on the map to see the pilot's options and their probabilities.",
         ),
         // (with a route set, the empty card offers the autopilot itself)
-        ...(!autopilot && hasRoute
-          ? [
-              h(
-                "button",
-                { type: "button", class: "chip-button", onclick: () => this.el.autopilot?.click() },
-                "Turn on autopilot",
-              ),
-            ]
-          : []),
+        ...(!autopilot && hasRoute ? [actionButton("Turn on autopilot", () => this.el.autopilot?.click())] : []),
       );
       source.textContent = "–";
       source.className = "source-tag";
@@ -1029,13 +1015,20 @@ export class Hud {
     );
   }
 
+  // Only the four incidents counted by the drawer belong here. Other alerts stay in the notice log.
+  incident(text) {
+    this.lastIncident = { text, t: this.noticeTime() };
+    this.badge(text, "alert", 1500);
+  }
+
   // A notice: shown at once unless a more important one is up, when it waits its turn (a short queue);
   // the same notice again while it shows counts up (×2) instead of restarting. Every notice is logged.
   badge(text, kind = "", holdMs = 900) {
     const message = String(text ?? "");
     const b = this.el.badge;
     const priority = noticePriority(kind);
-    this.noticeLog.add(message, kind, this.noticeTime());
+    const entry = this.noticeLog.add(message, kind, this.noticeTime());
+    if (entry?.kind === "alert") this.onAlert?.(entry.text);
     this.renderNoticeLog();
     if (!noticeShown(kind, this.noticeLevelValue)) return;
     if (!b.hidden && message === this.badgeText && kind === this.badgeKind) {
@@ -1084,6 +1077,7 @@ export class Hud {
   // Another drive on this street (main.js): its notices and its agent's times start empty.
   newDrive() {
     this.badgeQueue = [];
+    this.lastIncident = null;
     this.expireBadge(true);
     if (this.noticeLog.clear()) this.renderNoticeLog();
     this.latencies = [];
@@ -1091,7 +1085,7 @@ export class Hud {
     this.p50 = null;
     this.lastDecisionAt = this.announcedNav = null;
     if (this.el.navAnnounce) setText(this.el.navAnnounce, ""); // (the first instruction is news again)
-    this.shownKmh = this.shownLimit = null;
+    this.shownKmh = this.shownLimit = this.previousLimit = null;
     this.limitChangedAt = -Infinity;
     this.lastUpdate = -Infinity;
     if (this.el.streetHeading) this.el.streetHeading.textContent = ""; // (none until the car first moves)
@@ -1132,30 +1126,20 @@ export class Hud {
 
   // Settings > Notices, the log in the insights drawer and its Clear button.
   initNotices(storage) {
-    this.noticeLevelSetting = preference("notices", "all", storage, { valid: (v) => NOTICE_LEVELS.includes(v) });
-    this.noticeLevelValue = this.noticeLevelSetting.read();
-    const select = this.el.noticeLevel;
-    if (select) {
-      select.value = this.noticeLevelValue;
+    const bind = (select, name, fallback, choices, field) => {
+      const valid = (value) => choices.includes(value);
+      const saved = preference(name, fallback, storage, { valid });
+      this[field] = saved.read();
+      if (!select) return;
+      select.value = this[field];
       select.addEventListener("change", () => {
-        if (!NOTICE_LEVELS.includes(select.value)) return;
-        this.noticeLevelValue = select.value;
-        this.noticeLevelSetting.write(select.value);
+        if (!valid(select.value)) return;
+        this[field] = select.value;
+        saved.write(select.value);
       });
-    }
-    this.noticeTimeSetting = preference("notice-time", "standard", storage, {
-      valid: (v) => NOTICE_TIMES.includes(v),
-    });
-    this.noticeTimeValue = this.noticeTimeSetting.read();
-    const time = this.el.noticeTime;
-    if (time) {
-      time.value = this.noticeTimeValue;
-      time.addEventListener("change", () => {
-        if (!NOTICE_TIMES.includes(time.value)) return;
-        this.noticeTimeValue = time.value;
-        this.noticeTimeSetting.write(time.value);
-      });
-    }
+    };
+    bind(this.el.noticeLevel, "notices", "all", NOTICE_LEVELS, "noticeLevelValue");
+    bind(this.el.noticeTime, "notice-time", "standard", NOTICE_TIMES, "noticeTimeValue");
     this.el.badge?.addEventListener("click", () => {
       if (!this.el.badge.hidden) this.expireBadge(true);
     });
@@ -1167,7 +1151,6 @@ export class Hud {
       // (headed by the running world, as Settings names it, so a pasted log says which drive it was)
       const world = this.el.settingsSubtitle?.textContent.trim();
       const text = [`Notices · ${world || "OpenStreetDrive"}`, ...rows].join("\n");
-      this.lastCopiedLog = text;
       const copied = await copyText(text);
       setText(this.el.noticeLogCopy, copied ? "Copied" : "Blocked");
       clearTimeout(this.copyLogTimer);
@@ -1205,7 +1188,6 @@ export class Hud {
       const showing = state.insights && state.insightsTab === "log";
       if (showing !== this.logShowing) {
         this.logShowing = showing;
-        if (showing) this.noticeLog.markSeen();
         this.renderNoticeLog(true);
       }
     });
@@ -1228,7 +1210,7 @@ export class Hud {
       empty.hidden = rows.length > 0;
       this.logEmptyText ??= empty.textContent;
       const text = log.entries.length && this.logAlertsOnly ? "No alerts so far on this drive." : this.logEmptyText;
-      if (empty.textContent !== text) empty.textContent = text;
+      setText(empty, text);
     }
     // (the list itself only while its tab shows; it catches up when the tab opens)
     if (!list || (!this.logShowing && !force)) return;
@@ -1244,6 +1226,7 @@ export class Hud {
         ),
       ),
     );
+    this.onLogRender?.();
   }
 
   flash() {
@@ -1304,10 +1287,6 @@ export function describe(c) {
   return `${SPEED_VERBS[c.id.split("_").at(-1)] || "Drive"} ${kmh} km/h${shift}`;
 }
 
-function setText(el, value) {
-  const text = String(value);
-  if (el.textContent !== text) el.textContent = text;
-}
 function setClass(el, value) {
   if (el.className !== value) el.className = value;
 }

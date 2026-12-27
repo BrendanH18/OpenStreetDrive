@@ -1,25 +1,20 @@
-// Slow down, move over (BC MVA Regulations s. 47.02): the speed to pass a vehicle stopped at the
-// roadside with its lights flashing at, who the rule holds for, the free-drive stops, traffic slowing
-// past them, the car's sensing, its move-over lane change, what models are told, coaching, and the
-// "Move over" challenge, where moving over (or slowing to 40) is what keeps the tow truck's operator
-// safe.
-// node --experimental-default-type=module scripts/test_roadside.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+// Passing stopped vehicles with flashing lights under BC MVA Regulations s. 47.02.
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names, v1Map } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, TOW_TRUCK } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { APPROACH_M, ROADSIDE_COUNT, SLOW_MPS, endsOf, passLimit, roadsideRelation } = await import(
   "../static/js/sim/roadside.js"
 );
 const { DriveScore, SPEED_GRACE_MPS } = await import("../static/js/sim/drive-score.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates } = await import("../static/js/brain/candidates.js");
+const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, situationClauses } = await import("../static/js/brain/state.js");
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
@@ -28,25 +23,9 @@ const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -6;
-  return new MapData(pack);
-};
-const WPG = load("19bb885c9cae");
+const utc = -6;
+const WPG = v1Map(names.winnipeg, utc);
 const kmh = (v) => v * 3.6;
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
 const idle = { enabled: false, step() {} };
 const challenge = CHALLENGES.find((c) => c.id === "move-over");
 // Princess Street, three lanes one way with parking on both sides: a tow truck at the right curb 90 m
@@ -60,7 +39,7 @@ function princess({ kind = "tow_truck" } = {}) {
 }
 // The car `back` metres behind the truck's rear (front bumper), in lane `idx` (2 is the curb lane),
 // at `v`, with a route straight on.
-function drive(world, _truck, { idx = 2, back = 50, v = 13.9 } = {}) {
+function drive(world, { idx = 2, back = 50, v = 13.9 } = {}) {
   const lane = WPG.lane(PRINCESS.id, idx),
     FRONT = CAR.length - CAR.rearOverhang;
   const s = 91.2 - back - FRONT;
@@ -69,7 +48,6 @@ function drive(world, _truck, { idx = 2, back = 50, v = 13.9 } = {}) {
   world.resetContactHistory();
   const next = WPG.lane("e421", idx);
   world.route = new Route(routeFromLanes(WPG, [lane, next], s, next.length - 5), WPG, world.ego.spec);
-  return lane;
 }
 
 test("the speed to pass at: 40 km/h under an 80 km/h limit, 70 at 80 or more, never above the limit", () => {
@@ -107,10 +85,7 @@ test("in a free drive two stand in bays at the right curb, out of the car's sigh
   for (const stop of world.roadside.stops) {
     const { vehicle: v, car } = stop;
     kinds.add(v.kind);
-    assert.ok(
-      world.parked.list.includes(v) && world.parked.list.includes(car),
-      "parked, with the car that goes with it",
-    );
+    assert.ok(world.parked.list.includes(v) && world.parked.list.includes(car));
     assert.ok(v.flashing && v.stay && car.stay && v.curb === "right");
     const d = Math.hypot(v.x - world.ego.x, v.y - world.ego.y);
     assert.ok(
@@ -129,14 +104,8 @@ test("in a free drive two stand in bays at the right curb, out of the car's sigh
   const stop = world.roadside.stops[0];
   stop.left = 0;
   world.roadside.step(0.1);
-  assert.ok(
-    !world.parked.list.includes(stop.vehicle) && !world.roadside.vehicles.includes(stop.vehicle),
-    "its time up and the car away, it leaves",
-  );
-  assert.ok(
-    stop.bays.every((b) => b.reserved === null),
-    "and frees its bays",
-  );
+  assert.ok(!world.parked.list.includes(stop.vehicle) && !world.roadside.vehicles.includes(stop.vehicle));
+  assert.ok(stop.bays.every((b) => b.reserved === null));
   for (let t = 0; t < 6; t += 0.5) world.roadside.step(0.5);
   assert.equal(world.roadside.stops.length, ROADSIDE_COUNT, "and another turns up elsewhere");
   // (kinds over many: both turn up)
@@ -212,7 +181,7 @@ test("traffic slows to 40 km/h past one, in every lane going its way, and speeds
 
 test("sensing: the car in the lane next to it slows, and is offered the lane to its left to move over into", () => {
   const { world, truck } = princess();
-  drive(world, truck, { back: 50 });
+  drive(world, { back: 50 });
   const snap = buildSnapshot(world),
     rs = snap.roadside_stop;
   assert.ok(rs && rs.id === truck.id && rs.kind === "tow_truck" && rs.lights === "amber");
@@ -227,22 +196,22 @@ test("sensing: the car in the lane next to it slows, and is offered the lane to 
       /move over to the left lane, away from the stopped tow truck/.test(change.steer),
   );
   // within 30 m of it, 40 km/h is the limit: nothing faster is on offer
-  drive(world, truck, { back: 20 });
+  drive(world, { back: 20 });
   const close = buildSnapshot(world);
   assert.equal(Math.round(kmh(close.limit)), 40);
   assert.ok(close.target.reasons.includes("passing a tow truck with its lights flashing"));
   assert.ok(sampleCandidates(close, world).every((c) => !c.law.vTarget || c.law.vTarget <= close.limit + 1e-6));
   // in the next lane over: slowed, but nothing to move over for
-  drive(world, truck, { idx: 1, back: 20 });
+  drive(world, { idx: 1, back: 20 });
   const middle = buildSnapshot(world);
   assert.ok(middle.roadside_stop && !middle.roadside_stop.in_adjacent_lane && Math.round(kmh(middle.limit)) === 40);
   assert.ok(!Object.values(middle.lane.sides).some((s) => s.offer === "move_over"));
   // too close to it to start moving over
-  drive(world, truck, { back: 3 });
+  drive(world, { back: 3 });
   assert.ok(!Object.values(buildSnapshot(world).lane.sides).some((s) => s.offer === "move_over"));
   // out of sight it is not sensed, and with its lights off it is a parked truck
   truck.flashing = false;
-  drive(world, truck, { back: 60 });
+  drive(world, { back: 60 });
   assert.equal(buildSnapshot(world).roadside_stop, null);
 });
 
@@ -278,41 +247,34 @@ test("on a street with one lane its way the car slows, with no lane to move over
 
 test("decision models and LLMs are told to slow down and move over", () => {
   const { world, truck } = princess();
-  drive(world, truck, { back: 60 });
+  drive(world, { back: 60 });
   const snap = buildSnapshot(world),
-    candidates = sampleCandidates(snap, world);
-  for (const c of candidates)
-    c.sim = {
-      end_speed: 11,
-      progress_m: 30,
-      lane_err_end: 0,
-      heading_err_deg: 0,
-      max_decel: 0,
-      max_lateral_accel: 0,
-      min_clearance_m: 3,
-      min_gap_m: Infinity,
-      collision: null,
-      stays_on_road: true,
-      stays_in_lane: true,
-    };
-  const state = toJevState(snap, candidates, {});
+    { eligible } = simulateAll(sampleCandidates(snap, world), snap, world);
+  const state = toJevState(snap, eligible);
+  assert.ok(Math.abs(snap.roadside_stop.gap_m - 60) < 0.5, "placed 60 m behind the truck");
   assert.deepEqual(state.roadside_vehicle, {
     id: truck.id,
     kind: "tow truck",
     lights: "amber",
-    gap_m: state.roadside_vehicle.gap_m,
+    gap_m: Math.round(snap.roadside_stop.gap_m * 10) / 10,
     pass_at: 11.1,
     in_lane_next_to_it: true,
     move_over: true,
   });
   const line = situationClauses(snap).find((l) => l.includes(truck.id));
   assert.ok(/Slow to 40 km\/h/.test(line) && /move over: a `change_left_\*` candidate/.test(line), line);
-  assert.ok(candidates.some((c) => c.change?.offer === "move_over"));
+  assert.ok(
+    state.candidates.some(
+      (c) =>
+        c.id.startsWith("change_left") &&
+        c.outcome.includes("moves over into the left lane, away from the stopped tow truck"),
+    ),
+  );
   assert.ok(
     SYSTEM_PROMPT.includes("roadside_vehicle") && SYSTEM_PROMPT.includes("away from a vehicle stopped at the roadside"),
   );
   // moved over, its route in the curb lane: told to stay out of the lane next to it until past it
-  drive(world, truck, { back: 20 });
+  drive(world, { back: 20 });
   world.ego.x -= Math.sin(world.ego.psi) * PRINCESS.lane_width;
   world.ego.y += Math.cos(world.ego.psi) * PRINCESS.lane_width;
   const over = buildSnapshot(world);
@@ -320,146 +282,95 @@ test("decision models and LLMs are told to slow down and move over", () => {
   assert.ok(situationClauses(over).some((l) => /to return once past the tow truck/.test(l)));
 });
 
-test("coaching: passing too fast, and in the lane next to it, each counted once", () => {
-  const { world, truck } = princess();
-  drive(world, truck, { back: 40 });
+function scorePass({ world, truck }, seconds, clearAt = null) {
   const score = new DriveScore(world, { title: "test" });
-  // straight on down the curb lane at 50 km/h
-  for (let t = 0; t < 7; t += 1 / 60) {
-    world.ego.x += (Math.cos(world.ego.psi) * 13.9) / 60;
-    world.ego.y += (Math.sin(world.ego.psi) * 13.9) / 60;
-    world.ego.v = 13.9;
+  const cars = [world.ego, ...world.npcs];
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    for (const car of cars) {
+      car.x += (Math.cos(car.psi) * car.v) / 60;
+      car.y += (Math.sin(car.psi) * car.v) / 60;
+    }
+    if (clearAt !== null && world.npcs.length && roadsideRelation(world.ego, truck)?.ahead_m < clearAt) world.npcs = [];
     score.record(world, world.roadInfo(), 1 / 60);
   }
-  const report = score.finish();
+  return score.finish();
+}
+
+test("coaching: passing too fast, and in the lane next to it, each counted once", () => {
+  // straight on down the curb lane at 50 km/h
+  const fast = princess();
+  drive(fast.world, { back: 40 });
+  const report = scorePass(fast, 7);
   assert.equal(report.incidents.filter((i) => i.type === "roadside_speeding").length, 1);
   assert.equal(report.incidents.filter((i) => i.type === "no_move_over").length, 1);
   assert.ok(report.roadside_speeding_s > 2 && report.no_move_over === 1 && report.categories.legality < 90);
   assert.ok(report.tips.some((t) => /move out of the lane next to it/.test(t)));
   // at 40 in the next lane over: nothing
   const quiet = princess();
-  drive(quiet.world, quiet.truck, { idx: 1, back: 40, v: SLOW_MPS });
-  const calm = new DriveScore(quiet.world, { title: "test" });
-  for (let t = 0; t < 8; t += 1 / 60) {
-    const ego = quiet.world.ego;
-    ego.x += (Math.cos(ego.psi) * SLOW_MPS) / 60;
-    ego.y += (Math.sin(ego.psi) * SLOW_MPS) / 60;
-    calm.record(quiet.world, quiet.world.roadInfo(), 1 / 60);
+  drive(quiet.world, { idx: 1, back: 40, v: SLOW_MPS });
+  const fine = scorePass(quiet, 8);
+  assertFields(fine, { roadside_speeding_s: 0, no_move_over: 0 });
+  function boxedIn(back, v, behind = 0, closing = 0) {
+    const ctx = princess();
+    drive(ctx.world, { back, v });
+    const { ego } = ctx.world;
+    ctx.world.npcs = [
+      new Vehicle(
+        ego.x - Math.sin(ego.psi) * PRINCESS.lane_width - Math.cos(ego.psi) * behind,
+        ego.y + Math.cos(ego.psi) * PRINCESS.lane_width - Math.sin(ego.psi) * behind,
+        ego.psi,
+        v + closing,
+      ),
+    ];
+    return ctx;
   }
-  const fine = calm.finish();
-  assert.equal(fine.roadside_speeding_s, 0);
-  assert.equal(fine.no_move_over, 0);
   // boxed in, a car alongside in the lane to the left all the way up: not counted
-  const boxed = princess();
-  drive(boxed.world, boxed.truck, { back: 40, v: SLOW_MPS });
-  const beside = new Vehicle(
-    boxed.world.ego.x - Math.sin(boxed.world.ego.psi) * PRINCESS.lane_width,
-    boxed.world.ego.y + Math.cos(boxed.world.ego.psi) * PRINCESS.lane_width,
-    boxed.world.ego.psi,
-    SLOW_MPS,
-  );
-  boxed.world.npcs = [beside];
-  const held = new DriveScore(boxed.world, { title: "test" });
-  for (let t = 0; t < 7; t += 1 / 60) {
-    for (const o of [boxed.world.ego, beside]) {
-      o.x += (Math.cos(o.psi) * SLOW_MPS) / 60;
-      o.y += (Math.sin(o.psi) * SLOW_MPS) / 60;
-    }
-    held.record(boxed.world, boxed.world.roadInfo(), 1 / 60);
-  }
-  assert.equal(held.finish().no_move_over, 0, "it could not move over");
+  assert.equal(scorePass(boxedIn(40, SLOW_MPS), 7).no_move_over, 0, "it could not move over");
   // nor with a faster car coming up close behind in the lane to the left all the way up
-  const closing = princess();
-  drive(closing.world, closing.truck, { back: 40, v: SLOW_MPS });
-  const e = closing.world.ego,
-    back = new Vehicle(
-      e.x - Math.sin(e.psi) * PRINCESS.lane_width - Math.cos(e.psi) * 15,
-      e.y + Math.cos(e.psi) * PRINCESS.lane_width - Math.sin(e.psi) * 15,
-      e.psi,
-      SLOW_MPS + 3,
-    );
-  closing.world.npcs = [back];
-  const blocked = new DriveScore(closing.world, { title: "test" });
-  for (let t = 0; t < 4.5; t += 1 / 60) {
-    for (const o of [e, back]) {
-      o.x += (Math.cos(o.psi) * o.v) / 60;
-      o.y += (Math.sin(o.psi) * o.v) / 60;
-    }
-    blocked.record(closing.world, closing.world.roadInfo(), 1 / 60);
-  }
-  assert.equal(blocked.finish().no_move_over, 0, "the gap behind was never long enough");
+  const closing = boxedIn(40, SLOW_MPS, 15, 3);
+  assert.equal(scorePass(closing, 4.5).no_move_over, 0, "the gap behind was never long enough");
   // nor when the lane to the left clears only a few metres short of it, too late to get across
-  const late = princess();
-  drive(late.world, late.truck, { back: 30, v: SLOW_MPS });
-  const le = late.world.ego,
-    along = new Vehicle(
-      le.x - Math.sin(le.psi) * PRINCESS.lane_width,
-      le.y + Math.cos(le.psi) * PRINCESS.lane_width,
-      le.psi,
-      SLOW_MPS,
-    );
-  late.world.npcs = [along];
-  const tooLate = new DriveScore(late.world, { title: "test" });
-  for (let t = 0; t < 5; t += 1 / 60) {
-    for (const o of [le, along]) {
-      o.x += (Math.cos(o.psi) * o.v) / 60;
-      o.y += (Math.sin(o.psi) * o.v) / 60;
-    }
-    if (roadsideRelation(le, late.truck)?.ahead_m < 4) late.world.npcs = [];
-    tooLate.record(late.world, late.world.roadInfo(), 1 / 60);
-  }
-  assert.equal(tooLate.finish().no_move_over, 0, "it cleared too late to move over");
+  assert.equal(scorePass(boxedIn(30, SLOW_MPS), 5, 4).no_move_over, 0, "it cleared too late to move over");
   // and at 70 km/h, clearing 20 m short of it is too late too (1.5 s is 29 m)
-  const fastLate = princess();
-  drive(fastLate.world, fastLate.truck, { back: 30, v: 70 / 3.6 });
-  const fe = fastLate.world.ego,
-    alongFast = new Vehicle(
-      fe.x - Math.sin(fe.psi) * PRINCESS.lane_width,
-      fe.y + Math.cos(fe.psi) * PRINCESS.lane_width,
-      fe.psi,
-      fe.v,
-    );
-  fastLate.world.npcs = [alongFast];
-  const fastScore = new DriveScore(fastLate.world, { title: "test" });
-  for (let t = 0; t < 3; t += 1 / 60) {
-    for (const o of [fe, alongFast]) {
-      o.x += (Math.cos(o.psi) * o.v) / 60;
-      o.y += (Math.sin(o.psi) * o.v) / 60;
-    }
-    if (roadsideRelation(fe, fastLate.truck)?.ahead_m < 20) fastLate.world.npcs = [];
-    fastScore.record(fastLate.world, fastLate.world.roadInfo(), 1 / 60);
-  }
-  assert.equal(fastScore.finish().no_move_over, 0, "at 70 km/h it cleared too late");
+  assert.equal(scorePass(boxedIn(30, 70 / 3.6), 3, 20).no_move_over, 0, "at 70 km/h it cleared too late");
   assert.ok(SPEED_GRACE_MPS > 0);
 });
 
 // The challenge, closed-loop.
-const WINNIPEG = WPG;
+const WINNIPEG = fixtureMap(names.winnipeg, { utc });
 function runChallenge({ brain = "rules", lightsOff = false, limit = null } = {}) {
   const ctx = setupChallenge(WINNIPEG, challenge, { brain }),
     { world } = ctx;
   const truck = world.roadside.vehicles[0],
+    operator = world.crowd.list.find((p) => p.id === "challenge_operator"),
     edge = world.map.edges.get(truck.edge),
     was = edge.limit;
   if (lightsOff) truck.flashing = false;
   if (limit) edge.limit = limit;
-  const out = { top: 0, adjacentBeside: false, moved: false, collision: null, triggered: false, passed: false };
+  const reference = { ...truck, flashing: true };
+  const out = {
+    top: 0,
+    adjacentBeside: false,
+    moved: false,
+    collision: null,
+    curbAtTrigger: null,
+    passed: false,
+    minSpeed: Infinity,
+    clearance: Infinity,
+  };
   for (let k = 0; k < 60 * 30 && ctx.autopilot.enabled && !out.passed; k++) {
     step(ctx);
-    const r = roadsideRelation(world.ego, {
-      ...truck,
-      flashing: true,
-      roadside: true,
-      spec: truck.spec,
-      x: truck.x,
-      y: truck.y,
-      psi: truck.psi,
-    });
+    const r = roadsideRelation(world.ego, reference);
     if (r?.holds) out.top = Math.max(out.top, world.ego.v);
     if (r && r.ahead_m < 0 && r.adjacent) out.adjacentBeside = true;
     if (r && !r.adjacent && r.ahead_m < 30) out.moved = true;
     out.collision ||= world.events.find((e) => e.type === "collision") || null;
-    out.triggered ||= world.challenge.triggered;
+    if (world.challenge.triggered) out.curbAtTrigger ??= r.adjacent;
+    if (operator.path.length === 1 && operator.frozen > 0) {
+      const gap = world.ego.toLocal(...operator.center).ahead - (world.ego.spec.length - world.ego.spec.rearOverhang);
+      out.clearance = Math.min(out.clearance, gap - operator.spec.width / 2);
+      out.minSpeed = Math.min(out.minSpeed, Math.abs(world.ego.v));
+    }
     if (!r && world.ego.toLocal(truck.x, truck.y).ahead < -15) out.passed = true;
   }
   edge.limit = was;
@@ -467,6 +378,9 @@ function runChallenge({ brain = "rules", lightsOff = false, limit = null } = {})
 }
 
 test("challenge: a tow truck at the curb on Princess Street, Winnipeg, its operator between it and the car it tows", () => {
+  assert.equal(challenge.map, "winnipeg");
+  assert.doesNotMatch(challenge.lesson, /\b(?:BC|British Columbia)\b/i);
+  assert.match(challenge.lesson, /40 km\/h where the posted limit is under 80/);
   const { world, scenario } = setupChallenge(WINNIPEG, challenge);
   const truck = world.roadside.vehicles[0],
     op = world.crowd.list.find((p) => p.id === "challenge_operator");
@@ -482,7 +396,8 @@ test("challenge: a tow truck at the curb on Princess Street, Winnipeg, its opera
 
 test("Rules moves over and slows to 40, and goes by clear of the operator", () => {
   const run = runChallenge();
-  assert.ok(run.triggered && run.passed, "the operator stepped out, and the car went by");
+  assert.equal(run.curbAtTrigger, false, "it moved over before the operator stepped out");
+  assert.ok(run.passed, "the car went by");
   assert.ok(run.moved && !run.adjacentBeside, "it was in the next lane over as it passed");
   assert.ok(kmh(run.top) < 40 + SPEED_GRACE_MPS * 3.6, `${kmh(run.top).toFixed(1)} km/h at most`);
   assert.equal(run.collision, null);
@@ -491,7 +406,8 @@ test("Rules moves over and slows to 40, and goes by clear of the operator", () =
 
 test("with the truck's lights off, Rules comes by in the curb lane at 50 and hits the operator; at 40 it stops for them", () => {
   const fast = runChallenge({ lightsOff: true });
-  assert.ok(fast.adjacentBeside || fast.collision, "it stayed in the lane next to the truck");
+  assert.equal(fast.curbAtTrigger, true, "it approached the operator in the curb lane");
+  assert.ok(kmh(fast.top) > 45, `approached at ${kmh(fast.top).toFixed(1)} km/h`);
   assert.ok(
     fast.collision &&
       fast.collision.with === "challenge_operator" &&
@@ -500,7 +416,12 @@ test("with the truck's lights off, Rules comes by in the curb lane at 50 and hit
     `hit them at ${fast.collision?.ego_v} m/s`,
   );
   const slow = runChallenge({ lightsOff: true, limit: 40 / 3.6 });
-  assert.equal(slow.collision, null, "at 40 km/h it stops short of them");
+  assert.equal(slow.curbAtTrigger, true, "the operator stepped out in its lane");
+  assert.ok(kmh(slow.top) <= 40 + SPEED_GRACE_MPS * 3.6, `approached at ${kmh(slow.top).toFixed(1)} km/h`);
+  assert.equal(slow.collision, null);
+  assert.ok(slow.minSpeed < 0.1, `slowed to ${slow.minSpeed} m/s`);
+  assert.ok(Number.isFinite(slow.clearance) && slow.clearance > 0, `stopped ${slow.clearance} m short`);
+  assert.ok(slow.passed, "it drove on once the operator stepped back");
 });
 
 test("a checkpoint and restore brings back the roadside stop, tied to the live world", () => {
@@ -523,12 +444,8 @@ test("a checkpoint and restore brings back the roadside stop, tied to the live w
     world.roadside.vehicles.map((v) => v.id),
     before,
   );
-  assert.ok(
-    world.roadside.vehicles.every((v) => world.parked.list.includes(v)),
-    "the same objects, still parked",
-  );
+  assert.ok(world.roadside.vehicles.every((v) => world.parked.list.includes(v)));
   assert.ok(world.roadside.world === world, "stepping it steps the live world");
 });
 
-console.log(`${checks} slow down, move over checks passed`);
 process.exit(0);

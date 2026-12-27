@@ -1,20 +1,14 @@
-// The yards planned in a worker (render/yards-ahead.js, yard-worker.js, yard-pack.js):
-// - the worker's plan, made from copies of the map and of what the yards keep clear of, is the page's own to the
-//   byte, with and without WEBGL_multi_draw, draws no random numbers and hands its buffers over; the parking lots'
-//   entrances come first, for the roads;
-// - yards drawn from it are those the page would plan and draw itself;
-// - a worker that fails, stops halfway, never answers or never starts leaves the page to plan its own;
-// - the colours it lays out are Three.js's.
-// Asserts compare numbers, strings and booleans only (AGENTS.md).
+// Verify that sending a copy of the map to a worker preserves both the live map and the yard plan.
 import { createHash } from "node:crypto";
+import { mock } from "node:test";
 import assert from "./safe_assert.mjs";
 import { THREE, loadMap } from "./k2_render_world_env.mjs";
-import { MAPS } from "./yard_plan_check.mjs";
+import { MAPS, checkLotCars } from "./yard_plan_check.mjs";
 
 const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildingSteps } = await import("../static/js/render/buildings.js");
 const { streetFurniture } = await import("../static/js/render/furniture.js");
-const { YardWork, buffersOf, packPieces } = await import("../static/js/render/yard-pack.js");
+const { YardWork, packPieces } = await import("../static/js/render/yard-pack.js");
 const { YardsAhead } = await import("../static/js/render/yards-ahead.js");
 const { yardInputs, yardSteps } = await import("../static/js/render/yards.js");
 const { atOnce } = await import("../static/js/slices.js");
@@ -49,7 +43,18 @@ const listeners = {},
 globalThis.addEventListener = (type, listener) => {
   listeners[type] = listener;
 };
-globalThis.postMessage = (data, transfer = []) => posted.push(structuredClone(data, { transfer }));
+globalThis.postMessage = (data, transfer = []) => {
+  const buffers = new Set();
+  if (data.part === "front" || data.part === "back") {
+    for (const group of [data.plan.pieces, ...data.plan.ground])
+      for (const view of Object.values(group))
+        if (ArrayBuffer.isView(view) && view.byteLength) buffers.add(view.buffer);
+    assert.ok(buffers.size > 0 && transfer.length === buffers.size, `${data.part}: transfer every buffer once`);
+    for (const buffer of transfer) assert.ok(buffers.has(buffer), `${data.part}: transfer the plan's own buffers`);
+  }
+  posted.push(structuredClone(data, { transfer }));
+  for (const buffer of buffers) assert.equal(buffer.byteLength, 0, `${data.part}: detached in the worker`);
+};
 await import("../static/js/render/yard-worker.js");
 const { random } = Math;
 const plans = new Map();
@@ -62,21 +67,20 @@ for (const multiDraw of [true, false]) {
   const front = atOnce(page.front());
   const back = atOnce(page.back());
   posted.length = 0;
-  Math.random = () => assert.fail("a plan must not draw random numbers");
-  listeners.message({ data: structuredClone({ pack }) });
-  listeners.message({ data: structuredClone({ inputs }) });
-  Math.random = random;
+  try {
+    Math.random = () => assert.fail("a plan must not draw random numbers");
+    listeners.message({ data: structuredClone({ pack }) });
+    listeners.message({ data: structuredClone({ inputs }) });
+  } finally {
+    Math.random = random;
+  }
   assert.equal(posted.map(({ part, error }) => part ?? error).join(), "entrances,front,back", how);
   assert.ok(front.entrances.size > 5 && hashOf(posted[0].plan) === hashOf(front.entrances), `${how}: the entrances`);
   assert.ok(front.pieces.count > 1000 && back.pieces.count > 1000, `${how}: pieces of both`);
   assert.equal(hashOf(posted[1].plan), hashOf(front), `${how}: the front yards are the page's`);
   assert.equal(hashOf(posted[2].plan), hashOf(back), `${how}: and the back yards`);
-  const { cars, lots } = posted[1].plan;
-  assert.ok(
-    cars.length > 20 && lots.every((lot) => lot.cars.every((car) => cars.includes(car))),
-    "a lot's cars are the cars",
-  );
-  assert.equal(new Set(buffersOf(front)).size, buffersOf(front).length, `${how}: each buffer is handed over once`);
+  assert.ok(posted[1].plan.cars.length > 20);
+  checkLotCars(how, posted[1].plan);
   plans.set(
     multiDraw,
     posted.map(({ plan }) => plan),
@@ -88,8 +92,19 @@ assert.ok(posted.length === 1 && typeof posted[0].error === "string", "it says w
 
 // --- drawn from a worker's plan, from a front alone, and planned on the page ---
 const drawnFrom = (front, back) => {
-  const root = atOnce(yardSteps(map, { id, buildings, furniture, front }));
-  atOnce(root.userData.later(undefined, back));
+  const planFront = mock.method(YardWork.prototype, "front");
+  const planBack = mock.method(YardWork.prototype, "back");
+  let root;
+  try {
+    root = atOnce(yardSteps(map, { id, buildings, furniture, front }));
+    assert.equal(planFront.mock.callCount(), front ? 0 : 1, "use a supplied front immediately");
+    assert.equal(planBack.mock.callCount(), 0, "back yards wait for later");
+    atOnce(root.userData.later(undefined, back));
+    assert.equal(planFront.mock.callCount(), back ? 0 : 1, "recover planner state only for a missing back");
+    assert.equal(planBack.mock.callCount(), back ? 0 : 1, "use a supplied back");
+  } finally {
+    mock.reset();
+  }
   const arrays = [];
   root.traverse((mesh) => {
     if (!mesh.isMesh) return;
@@ -154,8 +169,11 @@ for (const [what, stop] of [
   worker.onmessage({ data: { part: "entrances", plan: "cuts" } });
   const waiting = ahead.part("front");
   stop(worker);
+  assert.equal(worker.ended, 1, what);
+  assert.equal(ahead.now("front"), null, what);
+  assert.equal(ahead.now("back"), null, what);
+  assert.equal(ahead.now("entrances"), "cuts", what);
   assert.equal(await waiting, null, `a worker that ${what}: the page plans its own`);
-  assert.ok(ahead.now("entrances") === "cuts" && ahead.now("back") === null && worker.ended === 1, what);
 }
 {
   const silent = standIn();
@@ -202,5 +220,4 @@ assert.equal(
   0,
   `tints that differ from THREE.Color: ${off.map(({ tint: hex }) => hex.toString(16)).join()}`,
 );
-console.log("yards ahead OK");
 process.exit(0);

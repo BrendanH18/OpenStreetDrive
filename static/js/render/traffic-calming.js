@@ -5,8 +5,11 @@
 
 import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
+import { GeoBuilder } from "./geo.js";
+import { MARK_ATTRIBUTES, WHITE, paintMaterial } from "./road-marks.js";
+import { addGroundMesh, markCrossing } from "./roads.js";
 import { ASPHALT_TILE, asphaltTexture, once } from "./textures.js";
-import { deviceOf, liftAt, riseAt } from "../sim/traffic-calming.js";
+import { DEVICES, deviceOf, liftAt, raisedCrosswalk, riseAt } from "../sim/traffic-calming.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
 
@@ -24,7 +27,6 @@ function markingTexture() {
     c = document.createElement("canvas");
   c.width = c.height = size;
   const ctx = c.getContext("2d");
-  ctx.clearRect(0, 0, size, size);
   ctx.fillStyle = "#ecebe4";
   // (u across the canvas is along the street, v down it is across: one triangle per tile, pointing +u
   // on the near half and -u on the far one)
@@ -45,10 +47,11 @@ function markingTexture() {
   return t;
 }
 
-// One mesh for the devices' asphalt and one for their paint.
+// One mesh for the asphalt, one for the triangles and one for any raised crossing paint.
 export function buildCalming(map) {
   const group = new THREE.Group();
   group.name = "traffic-calming";
+  const crossings = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
   const pos = [],
     uv = [],
     idx = [],
@@ -56,15 +59,20 @@ export function buildCalming(map) {
     paintUv = [],
     paintIdx = [];
   for (const device of map.calming || []) {
-    const a = device.at.find((x) => map.edges.has(x.edge));
+    // Draw a marked table in the crossing's direction, even when the other edge comes first.
+    const crossing =
+      raisedCrosswalk(device) &&
+      map.crosswalks?.find((c) => device.at.some((at) => at.edge === c.edge && Math.abs(at.s - c.s) < 0.15));
+    const a = crossing || device.at.find((x) => map.edges.has(x.edge));
     if (!a) continue;
     const e = map.edges.get(a.edge),
-      k = deviceOf(device),
-      scale = e.cum[e.cum.length - 1] / Math.max(1e-6, e.length);
-    const s0 = a.s * scale,
-      lo = e.asphalt[0] + 0.15,
-      hi = e.asphalt[1] - 0.15;
-    const quad = (P, U, I, across, lift, vScale) => {
+      k = deviceOf(device);
+    const s0 = crossing ? crossing.s : a.s * (e.cum.at(-1) / Math.max(1e-6, e.length)),
+      inset = crossing ? 0 : 0.15,
+      lo = e.asphalt[0] + inset,
+      hi = e.asphalt[1] - inset;
+    if (crossing) markCrossing(crossings, e, crossing);
+    const quad = (P, U, I, across, lift, vScale, flat = 0) => {
       const base = P.length / 3;
       for (let i = 0; i <= STEPS; i++) {
         const u = -k.length / 2 + (k.length * i) / STEPS,
@@ -72,9 +80,11 @@ export function buildCalming(map) {
           p = pointAt(e.pts, e.cum, s),
           h = headingAt(e.pts, e.cum, s);
         const y = riseAt(device, u) + lift;
+        // Keep the triangles on the ramps either side of a marked crossing.
+        const t = flat ? 0.5 + (Math.sign(u) * Math.max(0, Math.abs(u) - flat / 2)) / (k.length - flat) : i / STEPS;
         for (const v of across) {
           P.push(p[0] + Math.sin(h) * v, y, -(p[1] - Math.cos(h) * v));
-          U.push(i / STEPS, v / vScale);
+          U.push(t, v / vScale);
         }
       }
       const n = across.length;
@@ -82,12 +92,12 @@ export function buildCalming(map) {
         for (let j = 0; j < n - 1; j++) {
           const a0 = base + i * n + j,
             b0 = a0 + n;
-          I.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1);
+          I.push(a0, a0 + 1, b0, a0 + 1, b0 + 1, b0);
         }
     };
     quad(pos, uv, idx, [lo, hi], 0.006, ASPHALT_TILE);
     // (the bump is too short to paint)
-    if (k.length >= 2) quad(paintPos, paintUv, paintIdx, [lo + 0.3, hi - 0.3], 0.01, PAINT_M);
+    if (k.length >= 2) quad(paintPos, paintUv, paintIdx, [lo + 0.3, hi - 0.3], 0.01, PAINT_M, crossing ? k.flat : 0);
   }
   const mesh = (P, U, I, material) => {
     if (!I.length) return;
@@ -139,6 +149,10 @@ export function buildCalming(map) {
       0.7,
     ),
   );
+  if (!crossings.empty) {
+    const paint = addGroundMesh(group, crossings, paintMaterial(WHITE, { shaped: true }), RENDER_ORDER + 1);
+    paint.geometry.translate(0, DEVICES.table.height + 0.01, 0);
+  }
   return group;
 }
 
@@ -151,8 +165,8 @@ export function rideOver(map, mesh, vehicle) {
     s = Math.sin(vehicle.psi);
   const rear = liftAt(map, vehicle.x, vehicle.y),
     front = liftAt(map, vehicle.x + c * wb, vehicle.y + s * wb);
-  mesh.position.y = (rear + front) / 2;
-  mesh.rotation.z = Math.atan2(front - rear, wb);
+  mesh.position.y = rear;
+  mesh.rotation.z = Math.asin((front - rear) / wb);
 }
 
 export const view = {

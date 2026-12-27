@@ -148,6 +148,8 @@ def drive(args):
 
     leg = LEGS[args.leg]
     query = dict(map="kitsilano", seed=1, traffic=40, drive="rules", quality=args.quality, stats=1, **leg)
+    if args.heap_profile:
+        query["modules"] = 1
     url = f"{args.url.rstrip('/')}/?{urlencode(query)}"
     sys.path.insert(0, str(Path(__file__).parent))
     from browser_driving_view import MANUAL_FRAMES
@@ -169,7 +171,6 @@ def drive(args):
                 page.evaluate(SKIP_DRAWS)
             heap = None
             if args.heap_profile:
-                # Every allocation sampled, including objects the collector has already freed.
                 heap = page.context.new_cdp_session(page)
                 heap.send("HeapProfiler.enable")
                 heap.send(
@@ -311,7 +312,7 @@ def analyse(frames, fps=FPS):
     # (records without a render span the script's pauses between chunks: not frames)
     frames = [r for r in frames if r.get("t") is not None and r.get("render_ms") is not None]
     if not frames:
-        return {"frames": 0}
+        raise RuntimeError("the drive captured no rendered frames")
     seconds = len(frames) / fps
     upload = [r["buffer_bytes"] + r["texture_bytes"] for r in frames]
     spans = [r["span_ms"] for r in frames]
@@ -524,6 +525,8 @@ def main():
     both.add_argument("after")
     both.set_defaults(handler=compare)
     args = parser.parse_args()
+    if args.command == "drive" and (not math.isfinite(args.minutes) or args.minutes <= 0):
+        run.error("--minutes must be positive and finite")
     args.handler(args)
 
 

@@ -1,21 +1,15 @@
-import { REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
+import { printedFaces, REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
+import { flashPhase, followAnimation, syncCabinLights, CABIN_LIGHT, syncBodySway } from "./actor-motion.js";
+import { destination, headlampTemplate, syncCommercialVehicle } from "./vehicle-common.js";
+import { coachGlass, finished, FINISH } from "./car-finish.js";
 import {
-  rollWheels,
-  flashPhase,
-  followAnimation,
-  syncBrakeMaterial,
-  syncCabinLights,
-  CABIN_LIGHT,
-  syncHeadMaterial,
-  syncBodySway,
-} from "./actor-motion.js";
-import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
-import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
+  addSlidingDoors,
+  addBusBlinkers,
   addContact,
   addTruckWheels,
   block,
-  brakeLamp,
   Coach,
   detail,
   Fittings,
@@ -58,48 +52,12 @@ const shared = {
   // (the windows glow warm from the cabin lights after dark: syncCabinLights)
   glass: coachGlass(CABIN),
   inside: coachGlass(CABIN, true),
-  head: new THREE.MeshStandardMaterial({
-    color: 0xdfe6ee,
-    emissive: 0xfff1dc,
-    emissiveIntensity: 0.6,
-    roughness: 0.1,
-    metalness: 0.4,
-  }),
+  head: headlampTemplate,
   blink: new THREE.MeshBasicMaterial({ color: 0xffa21a }),
   pole: new THREE.MeshStandardMaterial({ color: 0x7b8585, roughness: 0.6, metalness: 0.65 }),
 };
 shareActorResources(Object.values(shared));
 const signs = new Map(); // destination sign text -> material
-
-// The destination sign: amber LED lettering on black, route number first.
-function destination(text) {
-  if (signs.has(text)) return signs.get(text);
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 64;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#050505";
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = "#ffb21e";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "center";
-  let size = 44;
-  ctx.font = `bold ${size}px sans-serif`;
-  while (ctx.measureText(text).width > c.width - 24 && size > 18) ctx.font = `bold ${--size}px sans-serif`;
-  ctx.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 24);
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshStandardMaterial({
-    map: texture,
-    emissive: 0xffffff,
-    emissiveMap: texture,
-    emissiveIntensity: 1.4,
-    roughness: 0.4,
-  });
-  shareActorResources([material]);
-  signs.set(text, material);
-  return material;
-}
 
 // The two doors: the middle of each, and half its width.
 const DOORS = [
@@ -133,7 +91,7 @@ function busShapes() {
   const [, rearDoor] = DOORS;
   for (const side of [-1, 1]) {
     // the livery: the skirt's blue swept up over the tail, a gold line along its edge
-    const sweep = (s) => 0.955 + 1.62 * smooth((0.62 - s) / 0.62);
+    const sweep = (s) => 0.955 + 1.62 * THREE.MathUtils.smoothstep((0.62 - s) / 0.62, 0, 1);
     const tail = xr + detail(0.12, 0.2); // (up close its first step dips under the round corner)
     paint.push(
       finished(
@@ -356,55 +314,28 @@ function busShapes() {
   };
 }
 
-const smooth = (t) => {
-  const v = Math.max(0, Math.min(1, t));
-  return v * v * (3 - 2 * v);
-};
-
 // `text`: the route number and where it goes, for its destination sign.
 export function createBusMesh(id = "bus", text = "") {
   const spec = BUS;
-  const g = new THREE.Group();
-  g.name = `bus-${id}`;
-  const body = new THREE.Group();
-  g.add(body);
   const shapes = model("bus", busShapes);
-  const add = addCoachwork(body, shapes, shared.glass);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "brake-lamps", false);
-  const sign = add(shapes.sign, destination(text || " "), "destination", false);
-  const rearSign = add(shapes.rearSign, destination(text.split(" ")[0] || " "), "rear-route", false);
+  const { g, body, add } = createCoachwork(`bus-${id}`, shapes, shared.glass);
+  const lights = addDrivingLights(add, shapes, shared.head);
+  const sign = add(shapes.sign, destination(signs, text || " "), "destination", false);
+  const rearSign = add(shapes.rearSign, destination(signs, text.split(" ")[0] || " "), "rear-route", false);
   // doors on the curb side (+Z): front, by the driver, and centre; closed leaves hide the opening
-  add(shapes.doorways, shared.inside, "doorway", false);
-  const doors = shapes.leaves.map(({ direction, pane, frame }) => {
-    const leaf = add(pane, shared.glass, "door", false);
-    const edge = new THREE.Mesh(frame, carMaterials.part);
-    edge.name = "door-frame";
-    leaf.add(edge);
-    return { leaf, direction };
-  });
+  const doors = addSlidingDoors(add, shapes, shared);
   // amber indicators front and rear at each corner, and on the sides
-  const blinkers = {};
-  for (const side of ["left", "right"]) {
-    const lens = add(shapes.blinkers[side], shared.blink, "turn-indicator", false);
-    lens.visible = false;
-    blinkers[side] = [lens];
-  }
+  const blinkers = addBusBlinkers(add, shapes, shared.blink);
   addContact(g, spec);
   const wheels = addTruckWheels(g, spec, TIRE);
   g.userData = {
-    head,
+    ...lights,
     bus: true,
     wheels,
     tire: TIRE,
     spin: 0,
     doors,
     blinkers,
-    brake,
-    prevV: null,
-    brakeLevel: 0,
     open: 0,
     body,
     signs: [sign.material, rearSign.material],
@@ -414,13 +345,9 @@ export function createBusMesh(id = "bus", text = "") {
 }
 
 export function syncBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
-  mesh.position.set(vehicle.x, 0, -vehicle.y);
-  mesh.rotation.y = vehicle.psi;
-  const u = mesh.userData;
-  syncHeadMaterial(u.head, lightsOn);
+  const u = syncCommercialVehicle(mesh, vehicle, dt, lightsOn, replay, mesh.userData.tire);
   // (the lit cabin shows through the doorways too, while they are open)
   syncCabinLights(shared.glass, lightsOn, shared.inside);
-  rollWheels(u, vehicle, dt, u.tire);
   // the doors slide open outward and along, over about a second
   u.open = followAnimation(u.open, Number(!!vehicle.doors), dt, 3);
   for (const d of u.doors) {
@@ -442,7 +369,6 @@ export function syncBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   for (const m of u.blinkers.right) m.visible = on && (vehicle.signal === "right" || !!vehicle.hazards);
   // (the LED destination signs read brighter after dark)
   for (const sign of u.signs ?? []) sign.emissiveIntensity = 1.4 + 1.2 * Math.max(0, Math.min(1, lightsOn));
-  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
 }
 
 // A kneeling bus at its stop, `open` (0 to 1) as far as the doors are open: 9 cm lower, leaning
@@ -472,7 +398,7 @@ function flagMaterial(ground, name) {
   ctx.fillText("STOP", 32, 60);
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.6, side: THREE.DoubleSide });
+  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.6 });
 }
 
 // The map's bus and streetcar stops: a pole with a flag at each, square to the street beside it.
@@ -487,25 +413,21 @@ export function buildBusStops(map) {
       .flatMap((r) => r.runs.flatMap((run) => run.stops.map((st) => st.id))),
   );
   const count = tram.size;
-  const flags = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(0.42, 0.63),
-    flagMaterial("#1d4f9a", "BUS"),
-    stops.length - count,
-  );
-  const tramFlags = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(0.42, 0.63),
-    flagMaterial("#c8102e", "TTC"),
-    Math.max(1, count),
-  );
+  const width = 0.42,
+    radius = 0.04;
+  const flag = printedFaces(new THREE.PlaneGeometry(width, 0.63));
+  const flags = new THREE.InstancedMesh(flag, flagMaterial("#1d4f9a", "BUS"), stops.length - count);
+  const tramFlags = new THREE.InstancedMesh(flag, flagMaterial("#c8102e", "TTC"), Math.max(1, count));
   tramFlags.count = count;
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.04, 0.04, 2.9, 6), shared.pole, stops.length);
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(radius, radius, 2.9, 6), shared.pole, stops.length);
   const o = new THREE.Object3D();
   let nb = 0,
     nt = 0;
   stops.forEach((stop, i) => {
     const road = map.roadDistance(stop.x, stop.y),
       e = road?.edge;
-    let heading = 0;
+    let heading = 0,
+      towardRoad = -1;
     if (e) {
       let best = Infinity;
       for (let k = 0; k < e.pts.length - 1; k++) {
@@ -519,6 +441,7 @@ export function buildBusStops(map) {
         if (d < best) {
           best = d;
           heading = Math.atan2(dy, dx);
+          towardRoad = Math.sign(dx * (stop.y - ay) - dy * (stop.x - ax)) || -1;
         }
       }
     }
@@ -529,6 +452,7 @@ export function buildBusStops(map) {
     // (the flag sticks out from the pole toward the road, read by traffic coming along it)
     o.position.set(stop.x, 2.55, -stop.y);
     o.rotation.set(0, heading - Math.PI / 2, 0);
+    o.translateX(towardRoad * (width / 2 + radius));
     o.updateMatrix();
     if (tram.has(stop.id)) tramFlags.setMatrixAt(nt++, o.matrix);
     else flags.setMatrixAt(nb++, o.matrix);

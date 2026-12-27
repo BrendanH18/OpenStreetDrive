@@ -49,14 +49,8 @@ const pose = (o) => [num(o?.x), num(o?.y), num(o?.psi), num(o?.v)].join(",");
 // What each part reads, as text. Ids keep their order: the order traffic is listed in is part of the state.
 const PART_TEXT = {
   clock: (w) => [num(w.t), num(w.tick), JSON.stringify(w.clock ?? null), String(w.weather)].join("|"),
-  ego: (w) => {
-    const e = w.ego;
-    return e
-      ? [pose(e), num(e.delta), num(e.ax), num(e.vy), num(e.r), String(e.signal ?? null), String(!!e.highBeam)].join(
-          "|",
-        )
-      : "none";
-  },
+  ego: ({ ego: e }) =>
+    [pose(e), num(e.delta), num(e.ax), num(e.vy), num(e.r), String(e.signal ?? null), String(!!e.highBeam)].join("|"),
   route: (w) => (w.route ? [num(w.route.pts?.length), num(w.route.hint), num(w.route.length)].join("|") : "none"),
   traffic: (w) => (w.npcs ?? []).map((n) => `${String(n.id)}:${n.kind ?? ""}:${pose(n)}`).join(";"),
   parked: (w) =>
@@ -139,41 +133,43 @@ function watch(fn, targets, strict, what) {
   if (typeof fn !== "function") throw new TypeError("Pass the function to watch");
   if (targets.some(([object, name]) => watching.get(object)?.has(name)))
     throw new Error(`Determinism guard: ${what} is already being watched; let the other guard finish first`);
-  for (const [object, name] of targets) watchedNames(object).add(name);
-  const saved = targets.map(([object, name]) => object[name]);
+  const installed = [];
   let calls = 0;
-  targets.forEach(([object, name], i) => {
-    object[name] = function watched(...args) {
-      calls++;
-      if (strict) throw new Error(`Determinism guard: ${what} was read during a guarded call`);
-      return saved[i].apply(this, args);
-    };
-  });
-  const restore = () =>
-    targets.forEach(([object, name], i) => {
-      object[name] = saved[i];
-      watching.get(object)?.delete(name);
-    });
-  let result;
+  const restore = () => {
+    while (installed.length) {
+      const { object, name, original, own } = installed.pop();
+      watching.get(object).delete(name);
+      if (own) object[name] = original;
+      else Reflect.deleteProperty(object, name);
+    }
+  };
+  const finish = (value) => {
+    restore();
+    return { calls, value };
+  };
   try {
-    result = fn();
+    for (const [object, name] of targets) {
+      const original = object[name],
+        own = Object.hasOwn(object, name);
+      object[name] = function watched(...args) {
+        calls++;
+        if (strict) throw new Error(`Determinism guard: ${what} was read during a guarded call`);
+        return original.apply(this, args);
+      };
+      installed.push({ object, name, original, own });
+      watchedNames(object).add(name);
+    }
+    const result = fn();
+    const then = result?.then;
+    if (typeof then !== "function") return finish(result);
+    return then.call(result, finish, (error) => {
+      restore();
+      throw error;
+    });
   } catch (error) {
     restore();
     throw error;
   }
-  if (result && typeof result.then === "function")
-    return result.then(
-      (value) => {
-        restore();
-        return { calls, value };
-      },
-      (error) => {
-        restore();
-        throw error;
-      },
-    );
-  restore();
-  return { calls, value: result };
 }
 
 // Build two drives with `build()` (each { world, fleet, autopilot }), step them side by side in lockstep for

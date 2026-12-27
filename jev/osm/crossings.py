@@ -29,8 +29,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import read_layer, write_json
-from .graph import is_drivable
+from .cache import layer_input, read_layer, write_json
+from .graph import drivable_node_ids
 from .parse import OsmData
 from .project import Projection
 
@@ -71,14 +71,14 @@ def build_crossings(
     """The cached crossings for a bbox, built from its raw OSM download if that is on disk (it is
     never downloaded here). None when there is neither."""
     path = crossings_path(maps_dir, bbox)
-    if not force:
-        cached = load_crossings(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
+    cached, osm = layer_input(load_crossings, bbox, maps_dir, force, log, load_osm)
     if osm is None:
-        return None
+        return cached
     crossings = crossings_from_osm(osm, pack)
+    legacy = crossings_path(maps_dir, bbox, "1")
+    if legacy.is_file():
+        ordinary = [c for c in crossings["crossings"] if not c.get("pxo")]
+        write_json(legacy, {**crossings, "crossings_version": "1", "crossings": ordinary})
     log("map: built %s (%d crosswalks)" % (path.name, len(crossings["crossings"])))
     write_json(path, crossings)
     return crossings
@@ -124,10 +124,6 @@ def is_pxo(tags: dict, origin: dict) -> bool:
 def crossings_from_osm(osm: OsmData, pack: dict) -> dict:
     origin = pack.get("origin") or {}
     proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
-    on_road = set()
-    for w in osm.ways:
-        if is_drivable(w["tags"], include_service=False):
-            on_road.update(w["nodes"])
     nodes = {n["id"]: (n["x"], n["y"]) for n in pack["nodes"]}
     # streets meeting at each node (a two-way street is two edges), and the ring's nodes
     streets: Dict[str, set] = {}
@@ -139,7 +135,7 @@ def crossings_from_osm(osm: OsmData, pack: dict) -> dict:
     ends = [nodes[n] for n, near in streets.items() if n in nodes and len(near) == 1]
     edges = [e for e in pack["edges"] if not e.get("ring")]
     kept: List[dict] = []
-    for nid in sorted(on_road):
+    for nid in sorted(drivable_node_ids(osm)):
         if nid not in osm.nodes:
             continue
         lat, lon, tags = osm.nodes[nid]

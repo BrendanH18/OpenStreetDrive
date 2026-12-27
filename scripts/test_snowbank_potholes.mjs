@@ -1,38 +1,17 @@
 // A pothole move that already clears a snowbank corridor must not be cancelled in leader checks.
-// node --experimental-default-type=module scripts/test_snowbank_potholes.mjs
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Snowbanks } = await import("../static/js/sim/snowbanks.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { potholeOnLane, wheelRoom } = await import("../static/js/sim/potholes.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { rng } = await import("../static/js/common.js");
-const root = new URL("../data/maps/", import.meta.url),
-  key = "623b012bc8b5";
-const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-for (const name of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-  "bridges",
-]) {
-  const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-  if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-}
-const map = new MapData(pack);
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { pointAt, headingAt, projectPoint } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { Snowbanks } from "../static/js/sim/snowbanks.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, CAR } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { potholeOnLane, wheelRoom } from "../static/js/sim/potholes.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { rng } from "../static/js/common.js";
+
+const map = fixtureMap(names.kitsilano);
 function make(edge) {
   const w = new World(map, { seed: 3, parked: 0, pedestrians: 0, weather: "snow", potholes: true });
   const sb = (w.snowbanks = new Snowbanks(w));
@@ -99,5 +78,4 @@ for (const blocked of [false, true]) {
   assert.equal(hit, false, "the same clearance and collision checks still protect the parked car");
   assert.equal(blocked ? progress < 4 : progress > 12, true, `blocked=${blocked}, progress=${progress}`);
 }
-console.log("Snowbank/pothole corridor progress and real-obstacle stop checks passed");
 process.exit(0);

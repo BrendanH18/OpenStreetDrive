@@ -1,13 +1,9 @@
-// Parked cars on the inside of a tight bend: a straight body there reaches out of the parking lane
-// into the travel lane (Winnipeg's Lily Street blocked the driven car and an ambulance for minutes).
-// No bay is placed where its car would reach more than 0.3 m into the travel lane; every other bay
-// keeps the car, and the car number, it had.
-// node --experimental-default-type=module scripts/test_parking_bends.mjs
+// A long body on the inside of a tight bend can protrude into the travel lane.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, cumulative, projectPoint } = await import("../static/js/map/mapdata.js");
-const { ParkedCars, bayIntrusion } = await import("../static/js/sim/parking.js");
+import { MapData, cumulative } from "../static/js/map/mapdata.js";
+import { ParkedCars, bayIntrusion } from "../static/js/sim/parking.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
 
 // A synthetic two-way street with parking: straight, then a right-angle bend of about 12 m radius.
 const pts = [
@@ -28,51 +24,49 @@ assert.ok(
 );
 assert.ok(bayIntrusion(edge, 40 + (6 * Math.PI) / 2, -lat) < 0.05, "the outside of the bend does not");
 
-// Winnipeg: no parked car reaches more than 0.3 m into a travel lane, and Lily Street keeps cars.
-const key = "19bb885c9cae";
-const map = new MapData(JSON.parse(fs.readFileSync(`data/maps/${key}.v6.pack.json`)));
-const parked = new ParkedCars(map, { seed: 7, density: 1 });
-let worst = -Infinity,
-  lily = 0;
-const ids = new Set();
-for (const car of parked.list) {
-  const e = map.edges.get(car.edge),
-    o = car.obb();
-  const [cx, cy] = o.center,
-    h = o.heading,
-    right = car.curb === "right";
-  const inner = right ? e.asphalt[1] - e.parking[1] : e.asphalt[0] + e.parking[0];
-  for (const [a, b] of [
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1],
-  ]) {
-    const x = cx + Math.cos(h) * a * o.halfLength + Math.sin(h) * b * o.halfWidth;
-    const y = cy + Math.sin(h) * a * o.halfLength - Math.cos(h) * b * o.halfWidth;
-    const q = projectPoint(e.pts, e.cum, [x, y]);
-    worst = Math.max(worst, right ? inner - q.lateral : q.lateral - inner);
-  }
-  if (e.name === "Lily Street") lily++;
-  ids.add(car.id);
+// Seed 7 shifts the second car back toward the bend. A sharper turn rules out the bay itself.
+function seededBend(rise) {
+  const bend = [
+    [-12.9, -rise],
+    [0, 0],
+    [10, 0],
+  ];
+  const next = [
+    [20, 0],
+    [44, 0],
+  ];
+  const edges = new Map();
+  for (const [id, pts] of Object.entries({ bend, next })) edges.set(id, { ...edge, id, pts, cum: cumulative(pts) });
+  return new ParkedCars({ edges, inn: new Map(), out: new Map() }, { seed: 7, density: 1 });
 }
-assert.ok(worst < 0.6, `parked cars reach at most ${worst.toFixed(2)} m into a travel lane`);
-assert.ok(lily > 0, "Lily Street still has parked cars on its straight stretches");
-assert.equal(ids.size, parked.list.length, "car numbers stay unique");
-// (a bay left out still uses its car's number, so the other bays keep theirs)
-const numbers = parked.list.map((c) => Number(c.id.slice("parked_".length)));
-assert.ok(Math.max(...numbers) > parked.list.length, "bays left out keep their numbers");
-// The bays that stood across the lane on Lily Street's bend (e637) are gone.
+const placement = ({ id, edge, x, y, psi, color, style }) => [id, edge, x, y, psi, color, style];
+const occupants = (parked) => parked.slots.map((slot) => slot.occupant?.id ?? null);
+const straight = seededBend(0);
+assert.deepEqual(occupants(straight), ["parked_1", "parked_2", "parked_3", "parked_4"]);
+for (const [rise, expected] of [
+  [3.2, ["parked_1", null, "parked_3", "parked_4"]],
+  [4, ["parked_1", "parked_3", "parked_4"]],
+]) {
+  const bent = seededBend(rise);
+  assert.deepEqual(occupants(bent), expected);
+  assert.deepEqual(bent.list.slice(1).map(placement), straight.list.slice(2).map(placement));
+}
+
+// Winnipeg: keep the straight stretches and exclude both bays that used to block Lily Street.
+const key = "19bb885c9cae";
+const map = new MapData(JSON.parse(fs.readFileSync(`data/maps/${key}.v7.pack.json`)));
+const parked = new ParkedCars(map, { seed: 7, density: 1 });
+const lily = parked.slots.filter((slot) => slot.edge === "e637");
+assert.equal(lily.length, 1, "the straight part of the same edge keeps its bay");
+const [bay] = lily;
+assert.equal(bay.occupant?.edge, "e637");
+const [cx, cy] = new Vehicle(bay.x, bay.y, bay.psi).center;
 for (const [x, y] of [
   [560.4, 525.7],
   [557.3, 521.8],
-])
-  assert.equal(
-    parked.near(x, y, 2.5).filter((c) => c.edge === "e637").length,
-    0,
-    "no car on the inside of Lily Street's bend",
-  );
-console.log(
-  `Bays on the inside of a bend are left out (worst reach ${worst.toFixed(2)} m, ${lily} cars on Lily Street)`,
-);
+]) {
+  assert.ok(Math.hypot(cx - x, cy - y) > 2.5, "no bay on Lily Street's bend");
+  assert.ok(!parked.near(x, y, 2.5).some((c) => c.edge === "e637"), "no car on the inside of Lily Street's bend");
+}
+console.log("Bend exclusions preserve later placements and keep the straight bay on Lily Street");
 process.exit(0);

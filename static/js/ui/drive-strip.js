@@ -36,7 +36,7 @@ export function readStrips(root, { describe, open = null }) {
   root.classList.add("strip-reader");
   root.append(tip);
   let at = null;
-  const strips = () => [...root.querySelectorAll(".drive-strip")].filter((strip) => strip.childElementCount > 1);
+  const strips = () => [...root.querySelectorAll('.drive-strip[role="img"]')];
   const clear = () => {
     root.querySelector(".mark-read")?.classList.remove("mark-read");
     tip.replaceChildren();
@@ -61,17 +61,16 @@ export function readStrips(root, { describe, open = null }) {
     tip.style.top = `${box.top - tip.offsetHeight - 8 < 0 ? box.bottom - frame.top + 8 : above}px`;
   };
   const under = (event) => {
-    const strip = event.target.closest?.(".drive-strip");
-    const row = strip ? strips().indexOf(strip) : -1;
+    // Only a mark is a hit. The gaps and spare width after a short row belong to the strip itself.
+    const strip = event.target.parentElement;
+    const row = strips().indexOf(strip);
     if (row < 0) return null;
-    const box = strip.getBoundingClientRect();
-    const share = (event.clientX - box.left) / box.width;
-    return { row, column: Math.max(0, Math.min(strip.children.length - 1, Math.floor(share * strip.children.length))) };
+    return { row, column: [...strip.children].indexOf(event.target) };
   };
   const point = (event) => {
     const target = under(event);
     if (target) show(target.row, target.column);
-    else if (document.activeElement !== root) clear();
+    else if (event.target.matches(".drive-strip") || document.activeElement !== root) clear();
   };
   root.addEventListener("pointermove", point);
   root.addEventListener("pointerdown", point);

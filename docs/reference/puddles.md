@@ -74,7 +74,7 @@ into it faster than its splash speed, for the coach. The drive score costs 20 le
 person, with an incident, a coaching tip and a replay marker.
 
 **Rendering.** `render/puddles.js` draws every puddle as a coplanar ground fan of standing water on
-`LAYER.patch + 0.7` (above the pothole holes, below the markings; `wetReflective`, gloss 2), shown
+`LAYER.patch + 0.7` (above the potholes, below the markings, `wetReflective` with gloss 1), shown
 only while they lie. `PuddleView` throws droplets (one instanced mesh, at most 360) to the kerb side
 from the right wheels of any vehicle (not cyclists) going through one faster than its splash speed,
 and anyone within reach flinches away from the kerb for 1.2 s (render-only). The HUD says PUDDLE BY

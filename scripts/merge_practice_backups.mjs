@@ -1,17 +1,14 @@
 // Combine private aggregate progress exports before importing them into the browser.
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { importPracticeBackup, PRACTICE_BACKUP_FORMAT } from "../static/js/lab/practice.js";
-import { checkFiles, commaList, isMain, parseOptions, readJson, writeArtifact } from "./cli_tools.mjs";
+import { PRACTICE_BACKUP_FORMAT, validatePracticeBackup } from "../static/js/lab/practice.js";
+import { checkFiles, commaList, isMain, parseOptions, readJson, runCliSync, writeArtifact } from "./cli_tools.mjs";
 
 const FORMAT = "jev-practice-backup-merge/1";
 const TYPES = ["practice", "road_tests"];
 
 function normalizedBackup({ file, data }) {
-  const values = new Map();
-  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   try {
-    const { practice, roadTests } = importPracticeBackup(data, storage);
-    return { practice, road_tests: roadTests };
+    return validatePracticeBackup(data);
   } catch (error) {
     throw new Error(`${file}: ${error.message}`, { cause: error });
   }
@@ -116,11 +113,4 @@ function cli(argv) {
   return backup ? 0 : 1;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = cli(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => cli(process.argv.slice(2)));

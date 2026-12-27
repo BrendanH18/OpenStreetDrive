@@ -1,17 +1,21 @@
 import { decisionContext } from "../brain/decision-trace.js";
 import { featureDecisionFields, stopAtLineDrive, firstHookResult, hooks } from "../sim/features/index.js";
 
-const FIRST = hooks("cautious", "first");
-const BEFORE_BUS_LANES = hooks("cautious", "beforeBusLanes");
-const RESERVED_LANE = hooks("cautious", "reservedLane");
-const AFTER_BUS_LANES = hooks("cautious", "afterBusLanes");
-const PARKING = hooks("cautious", "parking");
-const PASSING = hooks("cautious", "passing");
-const AFTER_PASSING = hooks("cautious", "afterPassing");
-const CAUTIOUS = hooks("cautious");
-const BEFORE_AMBER = hooks("cautious", "beforeAmber");
-const SIGNAL_STOP = hooks("cautious", "signalStop");
-const AFTER_AMBER = hooks("cautious", "afterAmber");
+// The first applicable hook wins. The policy trace records its reason, or the
+// candidate id for the initial emergency override.
+const choices = [
+  ["first", null],
+  ["beforeBusLanes", "feature_before_bus_lanes"],
+  ["reservedLane", "feature_reserved_lane"],
+  ["afterBusLanes", "feature_after_bus_lanes"],
+  ["parking", "parking"],
+  ["passing", "feature_passing"],
+  ["afterPassing", "feature_after_passing"],
+  ["end", "feature"],
+  ["beforeAmber", "feature_before_amber"],
+  ["signalStop", "approach_signal"],
+  ["afterAmber", "feature_after_amber"],
+].map(([slot, reason]) => ({ list: hooks("cautious", slot), reason }));
 const FEATURE_STOP = hooks("cautiousStop");
 const FEATURE_DRIVE = hooks("cautiousDrive");
 const PLANNED_STOP = hooks("cautiousDrive", "plannedStop");
@@ -60,32 +64,20 @@ export class CautiousAgent {
     // A legal left on red uses the shared target: zero until stopped and clear.
     const featureStop = FEATURE_STOP.some((shouldStop) => shouldStop(snap));
     const target = featureStop ? 0 : Math.min(snap.target?.v ?? snap.limit, snap.limit * 0.8);
-    // what a registered feature has it do first (an emergency vehicle is coming: pull over and stop, whatever
-    // it costs in lane position, say)
-    // parking at the destination, or pulling out of a space, once on offer: carry on with it
-    // passing a cyclist through the oncoming lane, once the way is clear: at the pass speed, so as to
-    // spend no longer in that lane than the pass was judged clear for
     const scores = policy ? [] : null;
-    let selection = null;
-    const picked = (candidate, reason) => {
-      if (candidate) selection = reason;
-      return candidate;
-    };
-    // (a feature's first pick is reported by its candidate id)
-    const first = firstHookResult(FIRST, snap, eligible, target);
-    const candidate =
-      picked(first, first?.id) ||
-      picked(firstHookResult(BEFORE_BUS_LANES, snap, eligible, target), "feature_before_bus_lanes") ||
-      picked(firstHookResult(RESERVED_LANE, snap, eligible, target), "feature_reserved_lane") ||
-      picked(firstHookResult(AFTER_BUS_LANES, snap, eligible, target), "feature_after_bus_lanes") ||
-      picked(firstHookResult(PARKING, snap, eligible, target), "parking") ||
-      picked(firstHookResult(PASSING, snap, eligible, target), "feature_passing") ||
-      picked(firstHookResult(AFTER_PASSING, snap, eligible, target), "feature_after_passing") ||
-      picked(firstHookResult(CAUTIOUS, snap, eligible, target), "feature") ||
-      picked(firstHookResult(BEFORE_AMBER, snap, eligible, target), "feature_before_amber") ||
-      picked(firstHookResult(SIGNAL_STOP, snap, eligible, target), "approach_signal") ||
-      picked(firstHookResult(AFTER_AMBER, snap, eligible, target), "feature_after_amber") ||
-      picked(bestCandidate(eligible, target, scores), "score");
+    let candidate,
+      selection = null;
+    for (const { list, reason } of choices) {
+      candidate = firstHookResult(list, snap, eligible, target);
+      if (candidate) {
+        selection = reason ?? candidate.id;
+        break;
+      }
+    }
+    if (!candidate) {
+      candidate = bestCandidate(eligible, target, scores);
+      if (candidate) selection = "score";
+    }
 
     const fields = featureDecisionFields(snap);
     // A parking manoeuvre, or a feature's own (a pull-over, say), brings the car to a stop at the planned location.

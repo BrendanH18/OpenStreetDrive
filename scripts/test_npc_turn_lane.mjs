@@ -1,17 +1,9 @@
-// Traffic turns only from a lane it can reach the turn's lane from (Toronto city, seed 2, s2-1,
-// Bloor Street West). A traffic car's way is planned a street at a time (NpcPath.extend), and it changes
-// into the lane for a turn mid-block (NpcFleet.maybeChangeLane), no later than 30 m before the street
-// ends. After two short blocks of Bloor Street West (e388, e184: 21 m each) its way turned right onto
-// e343 from the left lane: it could never change lanes, swung across the curb lane at the junction and
-// hit the driven car passing in it. A turn from a lane the planned streets leave no room to leave is no
-// longer planned; where there is room, it still is, and the car changes lanes on the way.
-// node --experimental-default-type=module scripts/test_npc_turn_lane.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { NpcPath } = await import("../static/js/sim/npc.js");
-const { rng } = await import("../static/js/common.js");
+// Toronto s2-1, Bloor Street West. Plan the turn only if the driver still has room to reach its lane.
+import assert from "./safe_assert.mjs";
+import { bareMap } from "./drive_lab_maps.mjs";
+import { MapData } from "../static/js/map/mapdata.js";
+import { NpcPath } from "../static/js/sim/npc.js";
+import { rng } from "../static/js/common.js";
 
 // The planned (edge, lane) pairs of a path started `s` m along `edge`'s lane `lane` with seed `seed`.
 function plan(map, edge, lane, seed, s = 0) {
@@ -25,7 +17,7 @@ const turns = (planned, from, to) =>
 // Toronto: Bloor Street West widens to two lanes at e388, and traffic coming along it (e182, e336, one
 // lane) carries on in the left lane. From there, never right onto e343; from the curb lane, still.
 {
-  const map = new MapData(JSON.parse(fs.readFileSync("data/maps/4a96d42cb3f2.v6.pack.json")));
+  const map = bareMap("4a96d42cb3f2");
   assert.equal(map.edges.get("e184").length < 30, true, "e184 is too short to change lanes on");
   assert.equal(map.classifyTurn(map.turnAngle("e184", "e343")), "right", "e184 to e343 is a right turn");
   let left = 0,
@@ -130,6 +122,7 @@ for (const [link, reachable] of [
   else assert.equal(fromLeft, 0, `after a ${link} m block, no right turn from the left lane`);
   assert.ok(fromCurb > 0, `from the curb lane of the ${link} m block, the right turn is planned`);
 }
+
 // A one-lane block widening to two only at the short link (Kitsilano e399, e402, e404): the long block
 // has no lane to change into, so there is no room for the turn from the link's left lane.
 {

@@ -5,7 +5,7 @@
 // at a junction without a sign or signal where the car goes straight on, the car in its curb lane.
 // Streets the car has the right of way along come first.
 import { isJunction } from "../../sim/emergency.js";
-import { ONCOMING_TRIGGER_M, laneScenario, pick, reach, stepAuthored, straightOn } from "./shared/kit.js";
+import { byLaneEdge, ONCOMING_TRIGGER_M, reach, stepAuthored, straightOn, streetScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "lights-and-sirens",
@@ -25,9 +25,7 @@ export const challenge = {
 const SIREN_EDGE_M = 135,
   SIREN_START_M = 110,
   SIREN_BACK_M = 75;
-const sirenSiteCache = new WeakMap();
 function sirenSites(map) {
-  if (sirenSiteCache.has(map)) return sirenSiteCache.get(map);
   let sites = [];
   for (const edge of map.edges.values()) {
     if (
@@ -55,25 +53,20 @@ function sirenSites(map) {
       });
   }
   if (sites.some((s) => s.major)) sites = sites.filter((s) => s.major);
-  sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
-  sirenSiteCache.set(map, sites);
-  return sites;
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, _challenge, random) => {
-    const siren = pick(
-      sirenSites(map),
-      random,
-      "This map has no long two-way street with a parking lane ending at a junction without a sign.",
-    );
-    return {
-      lane: siren.lane,
-      startS: siren.lane.length - SIREN_START_M,
-      through: [straightOn(map, siren.lane, siren.straight)],
-      fields: { emergency: { kind: "ambulance", relation: "behind", distance: SIREN_BACK_M } },
-    };
-  });
+export const scenario = streetScenario(
+  sirenSites,
+  "This map has no long two-way street with a parking lane ending at a junction without a sign.",
+  (siren, map) => ({
+    lane: siren.lane,
+    startS: siren.lane.length - SIREN_START_M,
+    through: [straightOn(map, siren.lane, siren.straight)],
+    fields: { emergency: { kind: "ambulance", relation: "behind", distance: SIREN_BACK_M } },
+  }),
+  null,
+);
 
 export const step = (world, fleet) =>
   stepAuthored(world, fleet, {

@@ -1,6 +1,9 @@
 // Where a map's open water is: the lakes and rivers its parks layer outlines and the sea of its coast layer, and
 // quick answers to whether a point is in them. Numbers only, so a worker can ask too (render/yard-worker.js);
 // render/water.js draws them.
+import { bounds } from "./polygon.js";
+
+export { area, finiteRing, inside };
 
 const area = (ring) => {
   let a = 0;
@@ -23,6 +26,23 @@ export function joinBanks(a, b) {
   return Math.abs(area(ring)) > 100 ? ring : null;
 }
 
+// Closed park and water outlines have no role tags. A ring inside a filled part cuts a hole in it,
+// while a ring inside a hole starts a new part. Keep the original id for the largest part.
+export function polygonParts(id, rings) {
+  const parts = [];
+  const sorted = rings.toSorted(
+    (p, q) => Math.abs(area(q)) - Math.abs(area(p)) || p[0][0] - q[0][0] || p[0][1] - q[0][1],
+  );
+  for (const ring of sorted) {
+    const parent = parts.find(
+      ({ outer, holes }) => ring.every(([x, y]) => inside(outer, x, y)) && !holes.some((h) => inside(h, ...ring[0])),
+    );
+    if (parent) parent.holes.push(ring);
+    else parts.push({ id: parts.length ? `${id}:${parts.length}` : id, outer: ring, holes: [] });
+  }
+  return parts;
+}
+
 // Every mapped water body as { id, outer, holes }: closed ponds and lakes, and rivers joined from
 // their banks. Rings are open (the first point is not repeated).
 export function waterBodies(map) {
@@ -32,9 +52,7 @@ export function waterBodies(map) {
     const rings = a.rings.filter(finiteRing);
     if (!rings.length) continue;
     if (a.closed) {
-      // the largest ring is the outline; the rest are islands in it
-      const sorted = rings.map(open).sort((p, q) => Math.abs(area(q)) - Math.abs(area(p)));
-      bodies.push({ id: a.id, outer: sorted[0], holes: sorted.slice(1) });
+      bodies.push(...polygonParts(a.id, rings.map(open)));
     } else if (rings.length === 2) {
       const ring = joinBanks(rings[0], rings[1]);
       if (ring) bodies.push({ id: a.id, outer: ring, holes: [] });
@@ -110,41 +128,33 @@ export function seaBodies(map) {
 // filled between crossings of their centre line, so a cell is wet when its centre is.
 export function waterMask(bodies, cell = 4) {
   if (!bodies.length) return () => false;
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  for (const b of bodies)
-    for (const [x, y] of b.outer) {
-      x0 = Math.min(x0, x);
-      y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x);
-      y1 = Math.max(y1, y);
-    }
+  const [x0, y0, x1, y1] = bounds(bodies.flatMap((b) => b.outer));
   const w = Math.ceil((x1 - x0) / cell) + 1,
     h = Math.ceil((y1 - y0) / cell) + 1;
   const bits = new Uint8Array(w * h);
-  const edges = [];
-  for (const b of bodies)
-    for (const ring of [b.outer, ...b.holes])
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) edges.push([ring[j], ring[i]]);
-  // edges by the rows they cross
-  const rows = Array.from({ length: h }, () => []);
-  for (const [a, b] of edges) {
-    const lo = Math.max(0, Math.ceil((Math.min(a[1], b[1]) - y0) / cell - 0.5)),
-      hi = Math.min(h - 1, Math.floor((Math.max(a[1], b[1]) - y0) / cell - 0.5));
-    for (let r = lo; r <= hi; r++) rows[r].push([a, b]);
-  }
-  for (let r = 0; r < h; r++) {
-    const y = y0 + (r + 0.5) * cell;
-    const xs = [];
-    for (const [a, b] of rows[r])
-      if (a[1] > y !== b[1] > y) xs.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
-    xs.sort((p, q) => p - q);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const c0 = Math.max(0, Math.ceil((xs[k] - x0) / cell - 0.5)),
-        c1 = Math.min(w - 1, Math.floor((xs[k + 1] - x0) / cell - 0.5));
-      for (let c = c0; c <= c1; c++) bits[r * w + c] = 1;
+  // Pair crossings within one body (including its islands), then add its wet spans to the mask.
+  const firstCentre = (v, origin) => Math.ceil((v - origin) / cell - 0.5);
+  for (const body of bodies) {
+    const rows = new Map();
+    for (const ring of [body.outer, ...body.holes])
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[i],
+          b = ring[j];
+        const lo = Math.max(0, firstCentre(Math.min(a[1], b[1]), y0)),
+          hi = Math.min(h, firstCentre(Math.max(a[1], b[1]), y0));
+        for (let r = lo; r < hi; r++) {
+          const y = y0 + (r + 0.5) * cell;
+          if (!rows.has(r)) rows.set(r, []);
+          rows.get(r).push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+        }
+      }
+    for (const [r, xs] of rows) {
+      xs.sort((p, q) => p - q);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const c0 = Math.max(0, firstCentre(xs[k], x0)),
+          c1 = Math.min(w, firstCentre(xs[k + 1], x0));
+        if (c0 < c1) bits.fill(1, r * w + c0, r * w + c1);
+      }
     }
   }
   return (x, y) => {

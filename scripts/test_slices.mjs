@@ -1,15 +1,6 @@
-// Long work in slices (js/slices.js): the same result as doing it at once, with a pause whenever a slice
-// has used its time, and a builder's failure reaching whoever waits for it.
-// node --experimental-default-type=module scripts/test_slices.mjs
 import assert from "./safe_assert.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 import { atOnce, breathe, inSlices, shown } from "../static/js/slices.js";
-
-let checks = 0;
-const test = async (name, fn) => {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-};
 
 // A builder whose every step takes `cost` ms of a hand-moved clock.
 function* build(clock, steps, cost, log = []) {
@@ -20,10 +11,13 @@ function* build(clock, steps, cost, log = []) {
   }
   return log;
 }
-const clocked = (clock, pauses) => ({
+const clocked = (clock, pauses, wait) => ({
   sliceMs: 8,
   now: () => clock.ms,
-  pause: async () => pauses.push(clock.ms),
+  pause: () => {
+    pauses.push(clock.ms);
+    return wait;
+  },
 });
 
 await test("both ways return what the builder returns, with every step done in order", async () => {
@@ -34,10 +28,16 @@ await test("both ways return what the builder returns, with every step done in o
 
 await test("the page gets a turn each time a slice has used its 8 ms", async () => {
   const clock = { ms: 0 },
+    gate = Promise.withResolvers(),
+    log = [],
     pauses = [];
-  await inSlices(build(clock, 10, 3), clocked(clock, pauses));
-  // (three 3 ms steps pass 8 ms, and the next slice starts counting after the pause)
-  assert.deepEqual(pauses, [9, 18, 27]);
+  const work = inSlices(build(clock, 10, 3, log), clocked(clock, pauses, gate.promise));
+  await Promise.resolve();
+  assert.deepEqual(log, [0, 1, 2]);
+  clock.ms += 100; // Time spent paused must not count against the next slice.
+  gate.resolve();
+  await work;
+  assert.deepEqual(pauses, [9, 118, 127]);
 });
 
 await test("short work is never interrupted", async () => {
@@ -71,15 +71,27 @@ await test("other work runs during a pause", async () => {
   assert.deepEqual(order, ["input", "builder"]);
 });
 
-await test("a page that never draws does not hold up the street", async () => {
+await test("shown waits for two frames but times out on a page that never draws", async () => {
   const had = globalThis.requestAnimationFrame;
-  globalThis.requestAnimationFrame = () => 0;
-  await shown(5);
-  globalThis.requestAnimationFrame = (draw) => setImmediate(draw);
-  const started = performance.now();
-  await shown(5000);
-  assert.ok(performance.now() - started < 1000);
-  globalThis.requestAnimationFrame = had;
+  try {
+    globalThis.requestAnimationFrame = () => 0;
+    await shown(5);
+    const frames = [];
+    globalThis.requestAnimationFrame = (draw) => frames.push(draw);
+    let done = false;
+    const started = performance.now();
+    const painted = shown(5000).then(() => {
+      done = true;
+    });
+    for (let i = 0; i < 2; i++) {
+      await Promise.resolve();
+      assert.equal(done, false);
+      assert.equal(frames.length, 1);
+      frames.shift()();
+    }
+    await painted;
+    assert.ok(performance.now() - started < 1000);
+  } finally {
+    globalThis.requestAnimationFrame = had;
+  }
 });
-
-console.log(`${checks} slice checks passed`);

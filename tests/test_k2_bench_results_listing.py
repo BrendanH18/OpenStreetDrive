@@ -1,33 +1,11 @@
 """Published-row listings: build_results.py --list filters by track and map and prints a Markdown table,
 all without writing data/results.json or the README."""
 
-from __future__ import annotations
-
-import importlib.util
 import json
-import sys
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
-from pathlib import Path
 
-import helpers  # noqa: F401  (puts the repository on sys.path)
-
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("build_results_k2", ROOT / "scripts" / "build_results.py")
-build_results = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = build_results
-spec.loader.exec_module(build_results)
-
-
-def run(argv):
-    out, err = StringIO(), StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
-        try:
-            status = build_results.main(argv)
-        except SystemExit as exit:
-            status = exit.code
-    return status, out.getvalue(), err.getvalue()
+from helpers import ROOT
+from test_500_tooling_results import run
 
 
 def outputs():

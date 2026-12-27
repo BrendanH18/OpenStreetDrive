@@ -39,7 +39,10 @@ let hook = """
 (function(){
   const send = (kind, msg) => { try { window.webkit.messageHandlers.log.postMessage(kind + ': ' + msg); } catch (e) {} };
   window.addEventListener('error', (e) => send('error', (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')));
-  window.addEventListener('unhandledrejection', (e) => send('rejection', String(e.reason && (e.reason.message + ' ' + e.reason.stack || e.reason))));
+  window.addEventListener('unhandledrejection', ({ reason }) => {
+    const details = [reason?.message, reason?.stack].filter(Boolean);
+    send('rejection', details.length ? details.join(' ') : String(reason));
+  });
   const orig = console.error.bind(console); console.error = (...a) => { send('console.error', a.map(String).join(' ')); orig(...a); };
   const origLog = console.log.bind(console); console.log = (...a) => { send('log', a.map(String).join(' ')); origLog(...a); };
 })();

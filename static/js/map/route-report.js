@@ -7,12 +7,8 @@
 //   r.routeDirections(window.__jev.world.route)
 
 import { dist } from "./mapdata.js";
+import { kmh, round } from "./report-units.js";
 
-const round = (value, places = 1) => {
-  const scale = 10 ** places;
-  return Number.isFinite(value) ? Math.round(value * scale) / scale : null;
-};
-const kmh = (mps) => (Number.isFinite(mps) ? Math.round(mps * 3.6) : null);
 const TURN_WORDS = {
   left: "Turn left",
   right: "Turn right",
@@ -162,10 +158,8 @@ export function routeCurvature(route, { step = 5, window = 12 } = {}) {
   for (let s = 0; s <= route.length; s += step) {
     const a = Math.max(0, s - window / 2),
       b = Math.min(route.length, s + window / 2);
-    const turn = Math.atan2(
-      Math.sin(route.headingAt(b) - route.headingAt(a)),
-      Math.cos(route.headingAt(b) - route.headingAt(a)),
-    );
+    const delta = route.headingAt(b) - route.headingAt(a);
+    const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
     const bend = Math.abs(turn);
     out.push({
       s_m: round(s, 1),
@@ -205,8 +199,7 @@ export function routeSpeedPlan(route, { step = 10, lookahead = 0 } = {}) {
   return out;
 }
 
-// The least time the route can take: driven at the speed plan throughout, with no traffic, no stops and
-// no time to speed up or slow down. A drive that beats it was speeding.
+// Estimated time at the planned speeds, with no traffic, stops or time to speed up or slow down.
 export function freeFlowTime(route, { step = 5 } = {}) {
   const plan = routeSpeedPlan(route, { step });
   let seconds = 0,
@@ -273,17 +266,13 @@ export function timeLost(route, rows, { stretch = 100, offM = 12, top = Infinity
 // to it and the street it turns onto, and a last line for the destination.
 export function routeDirections(route) {
   requireRoute(route, "routeDirections");
-  const starts = route.laneEdgeStarts();
   const streetAt = (s) => edgeOf(route, route.laneEdgeAt(Math.min(route.length, Math.max(0, s))))?.name || "";
   const named = (name) => name || "an unnamed street";
   const out = [];
   let from = 0;
   out.push({ at_m: 0, dir: "start", onto: streetAt(0), text: `Start on ${named(streetAt(0))}.` });
   for (const turn of route.turns) {
-    // (the street after the turn: the first edge that starts at or past it)
-    let i = route.laneEdgeAt(Math.max(0, turn.at_m));
-    if (i + 1 < route.edges.length && starts[i + 1] - turn.at_m < 30) i++;
-    const onto = edgeOf(route, i)?.name || "";
+    const onto = turn.street ?? streetAt(turn.at_m);
     const lead = Math.max(0, turn.at_m - from);
     const what = TURN_WORDS[turn.dir] ?? `Turn (${turn.dir})`;
     out.push({
@@ -382,7 +371,7 @@ export function routeGeoJSON(route, { everyM = 5, lonLat = false } = {}) {
     throw new RangeError("routeGeoJSON needs the map pack's origin for longitude and latitude");
   const place = ([x, y]) => {
     if (!lonLat) return [round(x, 2), round(y, 2)];
-    const perDegLat = 111320,
+    const perDegLat = 110574,
       perDegLon = 111320 * Math.cos((origin.lat * Math.PI) / 180);
     return [round(origin.lon + x / perDegLon, 7), round(origin.lat + y / perDegLat, 7)];
   };
@@ -393,7 +382,7 @@ export function routeGeoJSON(route, { everyM = 5, lonLat = false } = {}) {
     {
       type: "Feature",
       properties: { kind: "route", id: route.id ?? null, length_m: round(route.length, 1) },
-      geometry: { type: "LineString", coordinates: line },
+      geometry: line.length === 1 ? { type: "Point", coordinates: line[0] } : { type: "LineString", coordinates: line },
     },
   ];
   for (const c of route.controls)

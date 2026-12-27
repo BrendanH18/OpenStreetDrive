@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { rng } from "../common.js";
 import { NIGHT_LIGHT_PARS, nightLights } from "./night-lights.js";
-import { lighting } from "./atmosphere.js";
 
 // How much a lamp or headlight brightens a drop or flake it shines through (night-lights.js).
 export const AIR_LIGHT = 0.12;
@@ -123,7 +122,10 @@ export function tintPrecipitation({ mesh }, a) {
     .lerp(a.fogColor, 0.2);
   // rain glints toward the sun (or moon) in proportion to its light
   const glint = mesh.material.uniforms?.particleSun?.value;
-  if (glint && a.key?.color) glint.copy(a.key.color).multiplyScalar(0.06 * (a.key.intensity ?? 0));
+  if (glint && a.key?.color) {
+    glint.copy(a.key.color).multiplyScalar(0.06 * (a.key.intensity ?? 0));
+    mesh.material.uniforms.sunDirection.value.copy(a.key.dir);
+  }
 }
 
 export function makeRain(count = 5000) {
@@ -134,7 +136,7 @@ export function makeRain(count = 5000) {
       ...uniforms,
       particleColor: { value: new THREE.Color(0xb8c2cc) },
       particleSun: { value: new THREE.Color() },
-      sunDirection: lighting.sunDir,
+      sunDirection: { value: new THREE.Vector3(0, 1, 0) },
     },
     `
       ${weatherVolume}
@@ -148,7 +150,7 @@ export function makeRain(count = 5000) {
         vec4 mvPosition = modelViewMatrix * vec4(drop, 1.0);
         vec3 dropWorld = (modelMatrix * vec4(drop, 1.0)).xyz;
         vAirLight = ${airLightAt("dropWorld")};
-        // drops between the eye and a low sun glitter
+        // drops between the eye and the sun or moon glitter
         vAirLight += particleSun * pow(max(dot(normalize(dropWorld - cameraPosition), sunDirection), 0.0), 16.0);
         // A streak is where the drop was a moment ago as the eye saw it, so driving into rain slants it.
         vec3 fall = vec3(weatherWind(1.2, 1.6), -speed, 0.0) - weatherMotion;

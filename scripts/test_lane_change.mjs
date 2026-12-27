@@ -1,27 +1,34 @@
-// Lane changes on a two-lane one-way street: lane geometry beside the route, pass and return
-// offers, gap acceptance, the lane-end rule, what models are told, and a closed-loop Rules drive
-// that passes a stopped car and returns to its lane. Then the lane before a turn: the route moves
-// to the left lane on the block before a left turn, and the car changes into it well before.
-// node --experimental-default-type=module scripts/test_lane_change.mjs
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
+import assert, { assertFields } from "./safe_assert.mjs";
+import { bareMap } from "./drive_lab_maps.mjs";
+import { resample, right } from "./junction_fixtures.mjs";
 const { MapData, pointAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { Route, PREPARE_LANE_M } = await import("../static/js/map/route.js");
 const { routeFromLanes, browserRoute } = await import("../static/js/demo/routing.js");
 const { World } = await import("../static/js/sim/world.js");
 const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll, pathHazard } = await import("../static/js/brain/candidates.js");
+const { decide, driveStationaryTraffic } = await import("./drive_checks.mjs");
 const { lateralAt } = await import("../static/js/sim/controller.js");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
-const { Autopilot } = await import("../static/js/brain/brain.js");
 const { DriveMetrics } = await import("../static/js/bench/metrics.js");
 
 const LENGTH = 300,
   RIGHT = -1.75,
   LEFT = 1.75; // travel is +x, so right of travel is -y
+function straightLanes(edges) {
+  return edges.flatMap(({ id, pts, lane_offsets }) => {
+    const [rx, ry] = right(...pts);
+    return lane_offsets.map((o, idx) => ({ edge: id, idx, pts: pts.map(([x, y]) => [x + rx * o, y + ry * o]) }));
+  });
+}
+
+function streetMap({ extent, edges, nodes }) {
+  const lanes = straightLanes(edges);
+  return new MapData({ bbox: [0, 0, 1, 1], extent, edges, lanes, nodes, intersections: [], stops: [], buildings: [] });
+}
+
 const edge = {
   id: "main",
   from: "a",
@@ -41,35 +48,13 @@ const edge = {
   oneway: true,
   name: "Test Street",
 };
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
+const map = streetMap({
   extent: [-20, -60, LENGTH + 20, 60],
   edges: [edge],
-  lanes: [
-    {
-      edge: "main",
-      idx: 0,
-      pts: [
-        [0, LEFT],
-        [LENGTH, LEFT],
-      ],
-    },
-    {
-      edge: "main",
-      idx: 1,
-      pts: [
-        [0, RIGHT],
-        [LENGTH, RIGHT],
-      ],
-    },
-  ],
   nodes: [
     { id: "a", x: 0, y: 0 },
     { id: "b", x: LENGTH, y: 0 },
   ],
-  intersections: [],
-  stops: [],
-  buildings: [],
 });
 const routeData = {
   id: "r",
@@ -94,11 +79,42 @@ function setup({ x = 20, y = RIGHT, v = 10, npcs = [] } = {}) {
   world._road = world.roadInfo();
   return world;
 }
-function decide(world, executing = null) {
-  const snap = buildSnapshot(world, executing);
-  const candidates = sampleCandidates(snap, world);
-  const result = simulateAll(candidates, snap, world);
-  return { snap, candidates, ...result };
+
+// Each crossing needs its own indicator, switched on while still in the original lane.
+function driveWithMetrics(world, lanes, observe) {
+  const metrics = new DriveMetrics(world.route.length);
+  const onsets = [];
+  let lastSignal,
+    from = world.ego.y,
+    leg = 0;
+  driveStationaryTraffic(world, 60, (w, autopilot, road, dt) => {
+    if (autopilot.snap) metrics.record(w, autopilot.snap, road, dt);
+    const { x, y, signal } = w.ego;
+    if (signal && signal !== lastSignal) onsets.push({ x, y, signal });
+    lastSignal = signal;
+    const to = lanes[leg];
+    if (leg < lanes.length && Math.abs(y - to) < Math.abs(y - from)) {
+      const direction = to > from ? "left" : "right";
+      const start = onsets[leg++];
+      assert.equal(start?.signal, direction, `signal before crossing at x=${x}`);
+      assert.ok(start.x < x && Math.abs(start.y - from) < 0.3, `late ${direction} signal at y=${start.y}`);
+      assert.equal(signal, direction, `signal at crossing x=${x}`);
+      from = to;
+    }
+    observe?.();
+  });
+  assert.equal(leg, lanes.length, "completed each lane crossing");
+  return { metrics, signalledAt: onsets[0].x };
+}
+
+const leftChange = (c) => c.change?.dir === "left";
+const rightReturn = (c) => c.change?.dir === "right" && c.change.offer === "return";
+const fastKeep = (c) => c.id.startsWith("keep_lane_") && c.sim.end_speed >= 7.9;
+function assertRejected({ candidates, eligible }, matches, ...reasons) {
+  const proposals = candidates.filter(matches);
+  assert.ok(proposals.length, `no ${matches.name} proposal`);
+  for (const c of proposals) assert.ok(reasons.includes(c.reject), `${c.id}: ${c.reject}`);
+  assert.ok(!eligible.some(matches), `eligible ${matches.name}`);
 }
 
 {
@@ -106,7 +122,6 @@ function decide(world, executing = null) {
   assert.deepEqual(route.laneInfo(0), { lanes: 2, idx: 1, offsets: [-1.75, 1.75], ring: false });
   assert.deepEqual(route.laneSpan(10, -1), { offset: -3.5, until: LENGTH });
   assert.equal(route.laneSpan(10, 1), null);
-  console.log("✓ the route follows the right lane and the left lane runs beside it to the destination");
 }
 
 {
@@ -118,8 +133,7 @@ function decide(world, executing = null) {
   assert.equal(snap.lane.sides.right, undefined);
   const change = eligible.filter((c) => c.id.startsWith("change_left_"));
   assert.ok(change.length, candidates.map((c) => `${c.id}:${c.reject}`).join(" "));
-  assert.equal(change[0].law.lane, -1);
-  assert.equal(change[0].law.offset, -3.5);
+  assertFields(change[0].law, { lane: -1, offset: -3.5 });
   assert.ok(Math.abs(change[0].law.shift.from) < 0.01);
   const choice = new RulesBrain().decideSync(snap, eligible);
   assert.match(choice.candidateId, /^change_left_/);
@@ -133,20 +147,17 @@ function decide(world, executing = null) {
   assert.ok(
     buildQuestions(snap, eligible).questions.vector.criteria[change[0].id].includes("change to the left lane to pass"),
   );
-  console.log("✓ a stopped car ahead offers a pass into the clear left lane, and Rules takes it");
 }
 
 {
   // a car coming up fast in the left lane closes the gap
   const world = setup({ npcs: [car("stalled", 70, RIGHT), car("overtaker", 8, LEFT, 15)] });
-  const { snap, candidates, rejected } = decide(world);
+  const blocked = decide(world);
+  const { snap, rejected } = blocked;
   assert.equal(snap.lane.sides.left.gap_ok, false);
-  assert.ok(
-    candidates.filter((c) => c.change).every((c) => c.reject === "lane_change_gap" || c.reject === "collision"),
-  );
+  assertRejected(blocked, leftChange, "lane_change_gap", "collision");
   assert.ok(rejected.lane_change_gap || rejected.collision);
   assert.ok(!situationClauses(snap).some((c) => c.includes("change_left_*")));
-  console.log("✓ no lane change into a lane with traffic closing from behind");
 }
 
 {
@@ -154,28 +165,23 @@ function decide(world, executing = null) {
   const world = setup({ npcs: [car("cruiser", 60, RIGHT, 13)] });
   const { snap } = decide(world);
   assert.equal(snap.lane.sides.left.offer, null);
-  console.log("✓ a car ahead at the speed the car would drive anyway is not passed");
 }
 
 {
   // in the left lane near the destination: staying there is rejected, returning is offered
   const world = setup({ x: 240, y: LEFT, v: 8 });
   const executing = { law: { kind: "lane", offset: -3.5, center: -3.5, lane: -1, vTarget: 8 } };
-  const { snap, candidates, eligible } = decide(world, executing);
+  const nearEnd = decide(world, executing);
+  const { snap, candidates, eligible } = nearEnd;
   assert.equal(snap.lane.delta, -1);
   assert.equal(snap.lane.sides.right.offer, "return");
-  assert.ok(
-    candidates
-      .filter((c) => c.id.startsWith("keep_lane_") && c.sim.end_speed >= 7.9)
-      .every((c) => c.reject === "must_return_to_route_lane"),
-  );
+  assertRejected(nearEnd, fastKeep, "must_return_to_route_lane");
   assert.ok(eligible.some((c) => c.id.startsWith("change_right_")));
   assert.equal(new RulesBrain().decideSync(snap, eligible).candidateId.startsWith("change_right_"), true);
   const state = toJevState(snap, candidates, {}, "test");
   assert.equal(state.lanes.car_lane, "left");
   assert.ok(state.lanes.return_within_m > 0);
   assert.ok(situationClauses(snap).some((c) => c.includes("change_right_*")));
-  console.log("✓ the car must return to its route's lane before the lane beside it ends");
 }
 
 {
@@ -186,28 +192,18 @@ function decide(world, executing = null) {
   const back = late.eligible.find((c) => c.id.startsWith("change_right_"));
   assert.ok(back && back.law.shift.start + back.law.shift.len + late.snap.ego.front_m <= LENGTH + 0.01);
   const tooLate = decide(setup({ x: 287, y: LEFT, v: 4 }), executing);
-  assert.ok(tooLate.candidates.filter((c) => c.change).every((c) => c.reject === "lane_change_too_late"));
-  console.log("✓ a return finishes before the lane it leaves ends, or waits");
+  assertRejected(tooLate, rightReturn, "lane_change_too_late");
 }
 
 {
   // where two lanes narrow to the route's one at a junction, a late return is offered only if the
   // predicted car is actually across before the left lane ends
-  const lanes2 = { lanes: 2, lane_width: 3.5, lane_offsets: [-1.75, 1.75], asphalt: [-3.5, 3.5] };
   const edges = [
+    { ...edge, id: "wide", name: "wide" },
     {
-      id: "wide",
-      from: "a",
-      to: "b",
-      pts: [
-        [0, 0],
-        [300, 0],
-      ],
-      length: 300,
-      ...lanes2,
-    },
-    {
+      ...edge,
       id: "narrow",
+      name: "narrow",
       from: "b",
       to: "c",
       pts: [
@@ -216,49 +212,18 @@ function decide(world, executing = null) {
       ],
       length: 200,
       lanes: 1,
-      lane_width: 3.5,
       lane_offsets: [0],
       asphalt: [-1.75, 1.75],
     },
-  ].map((e) => ({ ...e, parking: [0, 0], cls: "secondary", limit: 13.9, oneway: true, name: e.id }));
-  const dropMap = new MapData({
-    bbox: [0, 0, 1, 1],
+  ];
+  const dropMap = streetMap({
     extent: [-20, -60, 520, 60],
     edges,
-    lanes: [
-      {
-        edge: "wide",
-        idx: 0,
-        pts: [
-          [0, LEFT],
-          [300, LEFT],
-        ],
-      },
-      {
-        edge: "wide",
-        idx: 1,
-        pts: [
-          [0, RIGHT],
-          [300, RIGHT],
-        ],
-      },
-      {
-        edge: "narrow",
-        idx: 0,
-        pts: [
-          [300, RIGHT],
-          [500, RIGHT],
-        ],
-      },
-    ],
     nodes: [
       { id: "a", x: 0, y: 0 },
       { id: "b", x: 300, y: 0 },
       { id: "c", x: 500, y: 0 },
     ],
-    intersections: [],
-    stops: [],
-    buildings: [],
   });
   const drop = (x, v) => {
     const world = new World(dropMap, { parked: 0, pedestrians: 0 });
@@ -278,25 +243,13 @@ function decide(world, executing = null) {
     return decide(world, { law: { kind: "lane", offset: -3.5, center: -3.5, lane: -1, vTarget: v } });
   };
   assert.equal(drop(200, 10).snap.lane.until_s, 300);
-  const fast = drop(284, 13.9);
-  assert.ok(fast.candidates.some((c) => c.change));
-  assert.ok(
-    fast.candidates.filter((c) => c.change).every((c) => c.reject === "lane_change_too_late"),
-    fast.candidates
-      .filter((c) => c.change)
-      .map((c) => `${c.id}:${c.reject}`)
-      .join(" "),
-  );
+  assertRejected(drop(284, 13.9), rightReturn, "lane_change_too_late");
   assert.ok(drop(230, 10).eligible.some((c) => c.id.startsWith("change_right_")));
-  console.log("✓ a late return is offered only if the car is across before the lane ends");
 }
 
 {
   // a route that starts late on an edge still finds its lane from the part it drives (Winnipeg)
-  const fs = await import("node:fs");
-  const city = new MapData(
-    JSON.parse(fs.readFileSync(new URL("../data/maps/19bb885c9cae.v6.pack.json", import.meta.url))),
-  );
+  const city = bareMap("19bb885c9cae.v7.pack.json");
   const a = city.lane("e0", 1),
     b = city.lane("e209", 1),
     start = 83.5357;
@@ -308,16 +261,12 @@ function decide(world, executing = null) {
   );
   assert.deepEqual([route.laneInfo(0).idx, route.laneInfo(1).idx], [1, 1]);
   assert.ok(route.laneSpan(1, -1) && !route.laneSpan(1, 1));
-  console.log("✓ a route starting late on an edge finds the lane it drives");
 }
 
 {
-  // the router's own lane choice wins: an Ottawa route blends from the right lane of a three-lane
+  // the router's own lane choice wins: a Québec City route blends from the right lane of a three-lane
   // street toward the left lane of the next, which the polyline alone misreads
-  const fs = await import("node:fs");
-  const city = new MapData(
-    JSON.parse(fs.readFileSync(new URL("../data/maps/8e99888cb743.v6.pack.json", import.meta.url))),
-  );
+  const city = bareMap("8e99888cb743.v7.pack.json");
   const a = city.lane("e668", 2),
     b = city.lane("e142", 0),
     start = 63.14;
@@ -331,133 +280,82 @@ function decide(world, executing = null) {
   assert.equal(route.laneSpan(1, -1), null);
   assert.ok(Math.abs(route.laneSpan(1, 2).offset) < 0.01 && route.laneSpan(1, 2).until === route.length);
   assert.equal(new Route(data, city).edgeLanes, null); // an older route without lanes infers them
-  console.log("✓ the route follows the lane the router chose on each edge");
 }
 
 {
   // a route that comes back through a junction places the later edges at the second visit
-  const one = { lanes: 1, lane_width: 3.5, lane_offsets: [0], asphalt: [-1.75, 1.75] };
-  const two = { lanes: 2, lane_width: 3.5, lane_offsets: [-1.75, 1.75], asphalt: [-3.5, 3.5] };
-  const legs = [
-    [
-      "a",
-      "o",
-      "j",
-      [
-        [0, 0],
-        [100, 0],
-      ],
-      one,
-    ],
-    [
-      "b",
-      "j",
-      "p",
-      [
-        [100, 0],
-        [100, 100],
-      ],
-      one,
-    ],
-    [
-      "c",
-      "p",
-      "q",
-      [
-        [100, 100],
-        [200, 100],
-      ],
-      one,
-    ],
-    [
-      "d",
-      "q",
-      "r",
-      [
-        [200, 100],
-        [200, 0],
-      ],
-      one,
-    ],
-    [
-      "e",
-      "r",
-      "j",
-      [
-        [200, 0],
-        [100, 0],
-      ],
-      two,
-    ],
-    [
-      "f",
-      "j",
-      "s",
-      [
-        [100, 0],
-        [100, -100],
-      ],
-      one,
-    ],
-  ];
-  const edges = legs.map(([id, from, to, pts, l]) => ({
+  const points = { o: [0, 0], j: [100, 0], p: [100, 100], q: [200, 100], r: [200, 0], s: [100, -100] };
+  const one = { lanes: 1, lane_offsets: [0], asphalt: [-1.75, 1.75] };
+  const edges = [
+    ["a", "o", "j", one],
+    ["b", "j", "p", { ...one, control: { id: "stop-b", type: "stop", s_line: 80 } }],
+    ["c", "p", "q", one],
+    ["d", "q", "r", one],
+    ["e", "r", "j", {}],
+    ["f", "j", "s", { ...one, limit: 8.3 }],
+  ].map(([id, from, to, options]) => ({
+    ...edge,
+    ...options,
     id,
     from,
     to,
-    pts,
+    pts: [points[from], points[to]],
     length: 100,
-    ...l,
-    parking: [0, 0],
-    cls: "secondary",
-    limit: 13.9,
-    oneway: true,
     name: id,
   }));
-  const loopMap = new MapData({
-    bbox: [0, 0, 1, 1],
+  const loopMap = streetMap({
     extent: [-20, -120, 220, 120],
     edges,
-    lanes: edges.flatMap((e) =>
-      e.lane_offsets.map((o, idx) => {
-        const [[x0, y0], [x1, y1]] = e.pts,
-          L = Math.hypot(x1 - x0, y1 - y0),
-          rx = (y1 - y0) / L,
-          ry = -(x1 - x0) / L;
-        return {
-          edge: e.id,
-          idx,
-          pts: [
-            [x0 + rx * o, y0 + ry * o],
-            [x1 + rx * o, y1 + ry * o],
-          ],
-        };
-      }),
-    ),
-    nodes: [
-      ["o", 0, 0],
-      ["j", 100, 0],
-      ["p", 100, 100],
-      ["q", 200, 100],
-      ["r", 200, 0],
-      ["s", 100, -100],
-    ].map(([id, x, y]) => ({ id, x, y })),
-    intersections: [],
-    stops: [],
-    buildings: [],
+    nodes: Object.entries(points).map(([id, [x, y]]) => ({ id, x, y })),
   });
-  const polyline = [];
-  for (const [, , , [[x0, y0], [x1, y1]]] of legs)
-    for (let k = polyline.length ? 1 : 0; k <= 100; k++)
-      polyline.push([x0 + ((x1 - x0) * k) / 100, y0 + ((y1 - y0) * k) / 100]);
+  const polyline = resample([points.o, ...edges.map((e) => points[e.to])]);
   const route = new Route(
-    { id: "loop", polyline, edges: legs.map((l) => l[0]), turns: [], start_s: 0, goal_s: 100 },
+    { id: "loop", polyline, edges: edges.map((e) => e.id), turns: [], start_s: 0, goal_s: 100 },
     loopMap,
   );
   const starts = route.laneEdgeStarts();
   assert.ok(Math.abs(starts[5] - 500) < 1, starts.join(","));
   assert.equal(route.laneEdgeAt(450), 4);
-  assert.ok(route.laneSpan(450, -1) || route.laneSpan(450, 1));
-  console.log("✓ a route that loops back through a junction keeps its edges in order");
+  assert.ok(route.laneSpan(450, -1) !== null || route.laneSpan(450, 1) !== null);
+  assert.deepEqual(
+    route.limitMarks.map((m) => m.at),
+    [100, 200, 300, 400, 500],
+  );
+  assert.deepEqual(route.limitsAhead(450), [{ at: 500, limit: 8.3 }]);
+  const world = new World(loopMap, { parked: 0, pedestrians: 0 });
+  world.placeOnLane(loopMap.lane("e", 0), 50);
+  world.route = route;
+  route.hint = 450;
+  const { target } = buildSnapshot(world);
+  assert.ok(target.v < 13.9 && target.reasons.includes("lower limit ahead"), target.reasons.join(", "));
+
+  // Revisit the very same approach and exit, this time with rounded corners.
+  const chain = ["b", "c", "d", "e", "b", "c"].map((id) => loopMap.lane(id, 0));
+  world.placeOnLane(chain[4], 60);
+  const loop = new Route(routeFromLanes(loopMap, chain), loopMap);
+  world.route = loop;
+  loop.hint = loop.pts.findLastIndex(([x, y]) => x === 100 && y <= 60);
+  const stops = loop.controls.filter((c) => c.control.id === "stop-b");
+  assert.deepEqual(
+    stops.map((c) => c.edgeIndex),
+    [0, 4],
+  );
+  const snap = buildSnapshot(world);
+  assert.ok(snap.routeProj.s > 400, "on the second approach");
+  for (const [stop, at] of [
+    [stops[0], 80],
+    [stops[1], snap.routeProj.s + 20],
+  ]) {
+    assert.ok(Math.abs(stop.sRoute - at) < 0.01, `stop at ${stop.sRoute} instead of ${at}`);
+    const hint = loop.cum.findIndex((s) => s >= at);
+    const centre = loop.project(100, 100, hint).s;
+    assert.ok(
+      centre > at && Math.abs(stop.sJunction - centre) < 0.01,
+      `junction at ${stop.sJunction} instead of ${centre}`,
+    );
+  }
+  assert.equal(snap.intersection?.s_line_route, stops[1].sRoute);
+  assert.ok(snap.target.reasons.includes("stop sign"), snap.target.reasons.join(", "));
 }
 
 {
@@ -483,64 +381,15 @@ function decide(world, executing = null) {
       ],
       length: 200,
     },
-  ].map((e) => ({
-    ...e,
-    lanes: 2,
-    lane_width: 3.5,
-    lane_offsets: [-1.75, 1.75],
-    asphalt: [-3.5, 3.5],
-    parking: [0, 0],
-    cls: "secondary",
-    limit: 13.9,
-    oneway: true,
-    name: e.id,
-  }));
-  const turnMap = new MapData({
-    bbox: [0, 0, 1, 1],
+  ].map((e) => ({ ...edge, ...e, name: e.id }));
+  const turnMap = streetMap({
     extent: [-20, -20, 140, 220],
     edges,
-    lanes: [
-      {
-        edge: "west",
-        idx: 0,
-        pts: [
-          [0, 1.75],
-          [100, 1.75],
-        ],
-      },
-      {
-        edge: "west",
-        idx: 1,
-        pts: [
-          [0, -1.75],
-          [100, -1.75],
-        ],
-      },
-      {
-        edge: "north",
-        idx: 0,
-        pts: [
-          [98.25, 0],
-          [98.25, 200],
-        ],
-      },
-      {
-        edge: "north",
-        idx: 1,
-        pts: [
-          [101.75, 0],
-          [101.75, 200],
-        ],
-      },
-    ],
     nodes: [
       { id: "w", x: 0, y: 0 },
       { id: "j", x: 100, y: 0 },
       { id: "n", x: 100, y: 200 },
     ],
-    intersections: [],
-    stops: [],
-    buildings: [],
   });
   // left lane up to a 12 m fillet, then the left lane of the new street
   const polyline = [];
@@ -568,7 +417,6 @@ function decide(world, executing = null) {
     `${route.laneEdgeStarts()[1]} vs ${corner}`,
   );
   assert.ok(Math.abs(route.laneSpan(20, 1).until - corner) < 0.5);
-  console.log("✓ lanes beside the route end where the rounded route turns, not at summed edge lengths");
 }
 
 {
@@ -580,14 +428,12 @@ function decide(world, executing = null) {
   const mid = decide(world, start);
   assert.equal(mid.snap.lane.from_delta, 0);
   const cont = mid.candidates.find((c) => c.id === "keep_lane_target" || c.id === "keep_lane_hold");
-  assert.equal(cont.law.fromLane, 0);
-  assert.equal(cont.law.shift, start.law.shift);
+  assertFields(cont.law, { fromLane: 0, shift: start.law.shift });
   world.npcs.push(car("overtaker", 22, LEFT, 18));
   const later = decide(world, { law: cont.law });
   assert.equal(later.snap.lane.from_delta, 0);
   assert.equal(later.snap.lane.sides.right.offer, "abort");
   assert.ok(later.candidates.some((c) => c.id.startsWith("change_right_")));
-  console.log("✓ a lane change under way can still be abandoned after it is continued");
 }
 
 {
@@ -599,7 +445,6 @@ function decide(world, executing = null) {
   assert.equal(mid.snap.lane.sides.right.offer, "abort");
   assert.ok(mid.eligible.some((c) => c.id.startsWith("change_right_")));
   assert.match(new RulesBrain().decideSync(mid.snap, mid.eligible).candidateId, /^keep_lane_/);
-  console.log("✓ Rules finishes a lane change it has started while the new lane stays clear");
 }
 
 {
@@ -608,31 +453,16 @@ function decide(world, executing = null) {
   const before = world.route.project(world.ego.x, world.ego.y).index;
   buildSnapshot(world);
   assert.equal(world.route.hint, before);
-  console.log("✓ sensing the lanes beside the car does not move the route's tracking hint");
 }
 
 {
   // closed loop: Rules passes the stalled car, signals, returns to the right lane and arrives
   const world = setup({ x: 10, v: 8, npcs: [car("stalled", 90, RIGHT)] });
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const metrics = new DriveMetrics(world.route.length);
-  const fleet = { step() {} };
-  let minY = Infinity,
-    signalled = false,
-    passedAt = null;
-  const dt = 1 / 30;
-  for (let i = 0; i < 60 / dt && world.route; i++) {
-    const road = stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-    if (autopilot.snap) metrics.record(world, autopilot.snap, road, dt);
-    minY = Math.min(minY, world.ego.y);
-    if (world.ego.y > 0 && world.ego.signal === "left") signalled = true;
+  let passedAt = null;
+  const { metrics } = driveWithMetrics(world, [LEFT, RIGHT], () => {
     if (passedAt === null && world.ego.x > 100) passedAt = world.ego.y;
-  }
-  assert.equal(world.violations.collisions, 0);
-  assert.equal(world.violations.safety_brakes, 0);
-  assert.ok(signalled, "signalled left while changing lanes");
+  });
+  assertFields(world.violations, { collisions: 0, safety_brakes: 0 });
   assert.ok(passedAt > 0.5, `passed the stalled car in the left lane (y=${passedAt})`);
   assert.ok(Math.abs(world.ego.y - RIGHT) < 0.6, `back in the right lane at the end (y=${world.ego.y.toFixed(2)})`);
   assert.ok(world.route === null, "arrived");
@@ -650,16 +480,6 @@ function decide(world, executing = null) {
 const TURN_X = 310;
 // `xs`: where the street's junctions are before the turn (the route moves across at the last one)
 function buildTurnMap(xs = [0, 250]) {
-  const two = {
-    lanes: 2,
-    lane_width: 3.5,
-    lane_offsets: [-1.75, 1.75],
-    asphalt: [-3.5, 3.5],
-    parking: [0, 0],
-    cls: "secondary",
-    limit: 13.9,
-    oneway: true,
-  };
   const stops = [...xs, TURN_X];
   const edges = [
     ...stops.slice(0, -1).map((x, k) => ({
@@ -684,32 +504,11 @@ function buildTurnMap(xs = [0, 250]) {
       length: 150,
       name: "North Street",
     },
-  ].map((e) => ({ ...e, ...two }));
-  const lanes = edges.flatMap((e) =>
-    e.lane_offsets.map((o, idx) => {
-      const [[x0, y0], [x1, y1]] = e.pts,
-        L = Math.hypot(x1 - x0, y1 - y0),
-        rx = (y1 - y0) / L,
-        ry = -(x1 - x0) / L;
-      return {
-        edge: e.id,
-        idx,
-        pts: [
-          [x0 + rx * o, y0 + ry * o],
-          [x1 + rx * o, y1 + ry * o],
-        ],
-      };
-    }),
-  );
-  return new MapData({
-    bbox: [0, 0, 1, 1],
+  ].map((e) => ({ ...edge, ...e }));
+  return streetMap({
     extent: [-20, -60, TURN_X + 40, 170],
     edges,
-    lanes,
     nodes: [...stops.map((x, k) => ({ id: `n${k}`, x, y: 0 })), { id: "d", x: TURN_X, y: 150 }],
-    intersections: [],
-    stops: [],
-    buildings: [],
   });
 }
 const turnMap = buildTurnMap();
@@ -725,7 +524,6 @@ const routeOn = (m) => {
     m,
   );
 };
-const turnRoute = () => routeOn(turnMap);
 function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   const world = new World(m, { parked: 0, pedestrians: 0 });
   Object.assign(world.ego, { x, y, psi: 0, v });
@@ -737,7 +535,7 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
 }
 
 {
-  const route = turnRoute();
+  const route = routeOn(turnMap);
   const [shift] = route.laneShifts();
   assert.equal(route.laneShifts().length, 1);
   assert.deepEqual([shift.from, shift.to, shift.by], [1, 0, -3.5]);
@@ -767,7 +565,6 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
     }
   }
   assert.ok(Math.abs(route.frameShift(shift.at + 20) - -3.5) < 1e-9 && route.frameShift(shift.at - 20) === 0);
-  console.log("✓ the route's lane becomes the turn lane well before the route itself moves across");
 }
 
 {
@@ -791,7 +588,6 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
     ),
     situationClauses(snap).join("\n"),
   );
-  console.log("✓ inside that stretch the car is offered a change into the turn lane, and Rules takes it");
 }
 
 {
@@ -799,9 +595,7 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   // but not so close to the turn that the car could no longer get across
   const blocked = decide(turnSetup({ x: 130, npcs: [car("beside", 131, LEFT, 10)] }));
   assert.equal(blocked.snap.lane.sides.left.gap_ok, false);
-  assert.ok(
-    blocked.candidates.filter((c) => c.change).every((c) => c.reject === "lane_change_gap" || c.reject === "collision"),
-  );
+  assertRejected(blocked, leftChange, "lane_change_gap", "collision");
   assert.ok(blocked.eligible.some((c) => c.id === "keep_lane_target"));
   const lateWorld = turnSetup({ x: 262, v: 8 });
   // still in the right lane on a law chosen before the junction, when that was the route's lane
@@ -818,17 +612,12 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
     },
   });
   assert.equal(late.snap.lane.delta, 1);
-  assert.ok(
-    late.candidates
-      .filter((c) => c.id.startsWith("keep_lane_") && c.sim.end_speed >= 7.9)
-      .every((c) => c.reject === "must_return_to_route_lane"),
-  );
-  console.log("✓ without a gap the car waits in its lane, but not past the point it must be across");
+  assertRejected(late, fastKeep, "must_return_to_route_lane");
 }
 
 {
   // a lane law chosen before the route's move keeps the car in its lane through the junction
-  const world = turnSetup({ x: 200, y: LEFT, v: 10 });
+  const world = turnSetup({ x: 235, y: LEFT, v: 10 });
   const snap = buildSnapshot(world, {
     law: {
       kind: "lane",
@@ -838,46 +627,31 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
       laneIdx: 0,
       chain: 0,
       vTarget: 10,
-      s0: world.route.project(200, LEFT).s,
+      s0: world.route.project(world.ego.x, LEFT).s,
     },
   });
   assert.equal(snap.lane.delta, 0);
   const keep = sampleCandidates(snap, world).find((c) => c.id === "keep_lane_target");
   simulateAll([keep], snap, world);
-  const ys = keep.trace.map(([, y]) => y);
-  assert.ok(
-    keep.trace.at(-1)[0] > 230 && ys.every((y) => Math.abs(y - LEFT) < 0.2),
-    ys.map((y) => y.toFixed(2)).join(" "),
-  );
+  assert.ok(keep.trace[0][0] < 246 && keep.trace.at(-1)[0] > 254, "one prediction spans the whole join");
+  for (const [x, y] of keep.trace) assert.ok(Math.abs(y - LEFT) < 0.2, `drift at x=${x}, y=${y}`);
   assert.ok(keep.sim.stays_in_lane && Math.abs(keep.sim.lane_err_end) < 0.2);
-  console.log("✓ a car already in the turn lane holds it while the route slides across to it");
 }
 
 {
   // closed loop: Rules signals and changes into the left lane well before the junction where the
   // route moves across, holds it, turns left and arrives
   const world = turnSetup({ x: 2, v: 8 });
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const metrics = new DriveMetrics(world.route.length);
-  const fleet = { step() {} };
-  let signalledAt = null,
-    acrossAt = null,
+  let acrossAt = null,
     drift = 0;
-  const dt = 1 / 30;
-  for (let i = 0; i < 60 / dt && world.route; i++) {
-    const road = stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-    if (autopilot.snap) metrics.record(world, autopilot.snap, road, dt);
+  const { metrics, signalledAt } = driveWithMetrics(world, [LEFT], () => {
     const { x, y } = world.ego;
-    if (signalledAt === null && world.ego.signal === "left") signalledAt = x;
     if (acrossAt === null && Math.abs(y - LEFT) < 0.3) acrossAt = x;
     if (acrossAt !== null && x < TURN_X - 15) drift = Math.max(drift, Math.abs(y - LEFT));
-  }
-  assert.equal(world.violations.collisions, 0);
-  assert.equal(world.violations.safety_brakes, 0);
+  });
+  assertFields(world.violations, { collisions: 0, safety_brakes: 0 });
   assert.ok(world.route === null, "arrived");
-  assert.ok(signalledAt !== null && signalledAt < 150, `signalled left at x=${signalledAt}`);
+  assert.ok(signalledAt < 150 && signalledAt < acrossAt, `signalled left at x=${signalledAt}`);
   assert.ok(acrossAt !== null && acrossAt < 250 - 80, `in the left lane by x=${acrossAt?.toFixed(1)}`);
   assert.ok(drift < 0.3, `holds the left lane through the junction (drift ${drift.toFixed(2)} m)`);
   assert.equal(metrics.laneChanges, 1);
@@ -890,19 +664,12 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   // closed loop: cars queued in the left lane before the turn; the car changes in behind them
   const queue = [200, 207, 214].map((x, k) => car(`queued${k}`, x, LEFT, 0));
   const world = turnSetup({ x: 2, v: 8, npcs: queue });
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const fleet = { step() {} };
-  const dt = 1 / 30;
-  for (let i = 0; i < 40 / dt; i++) stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-  assert.equal(world.violations.collisions, 0);
-  assert.equal(world.violations.safety_brakes, 0);
+  driveStationaryTraffic(world, 40);
+  assertFields(world.violations, { collisions: 0, safety_brakes: 0 });
   assert.ok(
     Math.abs(world.ego.y - LEFT) < 0.4 && world.ego.x < 200 - 4 && world.ego.x > 180 && world.ego.v < 0.3,
     `waits behind the queue in the left lane (${world.ego.x.toFixed(1)}, ${world.ego.y.toFixed(2)})`,
   );
-  console.log("✓ Rules joins the back of a queue in the turn lane");
 }
 
 {
@@ -923,7 +690,6 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
     law: { kind: "lane", offset: 0, center: 0, lane: 0, vTarget: 10, s0: 60 },
   });
   assert.deepEqual([legacy.snap.lane.index, legacy.snap.lane.delta], [1, 1]);
-  console.log("✓ the lane beside the turn lane runs on across blocks, and older laws keep their lane");
 }
 
 {
@@ -939,7 +705,6 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   const executing = { candidate: { id: "keep_lane_target", law }, law: { ...law, s0: s200 } };
   const snap = buildSnapshot(world, executing);
   assert.equal(pathHazard(executing, snap, world), null);
-  console.log("✓ the executing law is re-checked in the frame it was chosen in");
 }
 
 {
@@ -960,7 +725,6 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
       b = lateralAt({ ...cont.law, s0: sNow }, sNow + ds, world.route);
     assert.ok(Math.abs(a - b) < 0.05, `${ds} m ahead: ${a.toFixed(2)} vs ${b.toFixed(2)}`);
   }
-  console.log("✓ a lane change carried on across the route's move keeps its path");
 }
 
 {
@@ -976,14 +740,17 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   assert.deepEqual([route.laneAt(150).idx, route.laneAt(150).ahead], [0, true]);
   // the start is measured along the lane the route takes: on this curved Ottawa street the lane the
   // car snaps to is longer, and its distance once collapsed the route's first segment
-  const fs = await import("node:fs");
-  const city = new MapData(
-    JSON.parse(fs.readFileSync(new URL("../data/maps/d25b07def0d2.v6.pack.json", import.meta.url))),
-  );
-  const curved = browserRoute(city, { x: 692.19, y: -456.92, heading: -0.0427 }, { x: 779.29, y: -398.87 });
-  const [p0, , , p3] = curved.polyline;
+  const city = bareMap("d25b07def0d2.v7.pack.json");
+  const from = { x: 692.19, y: -456.92, heading: -0.0427 };
+  const curved = browserRoute(city, from, { x: 779.29, y: -398.87 });
+  const lane = city.lane(curved.edges[0], curved.lanes[0]);
+  const { s, point, heading } = projectPoint(lane.pts, lane.cum, [from.x, from.y]);
+  const [p0, p1, , p3] = curved.polyline;
+  assert.ok(Math.abs(curved.start_s - s) < 1e-6, "starts at the chosen lane's station");
+  assert.ok(Math.hypot(p0[0] - point[0], p0[1] - point[1]) < 1e-6, "starts at the projected point");
+  const forward = ([x, y]) => (x - p0[0]) * Math.cos(heading) + (y - p0[1]) * Math.sin(heading);
+  assert.ok(forward(p1) > 0.9 && forward(p3) > 2.7, "first and third samples advance along the lane");
   assert.ok(Math.abs(Math.atan2(p3[1] - p0[1], p3[0] - p0[0])) < 0.15, `starts along the street (${curved.start_s})`);
-  console.log("✓ the browser router takes the turn lane on the block before a left turn");
 }
 
 {
@@ -992,6 +759,7 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   const { NpcPath } = await import("../static/js/sim/npc.js");
   const { rng } = await import("../static/js/common.js");
   const leg = (id, from, to, x0, x1) => ({
+    ...edge,
     id,
     from,
     to,
@@ -1000,33 +768,16 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
       [x1, 0],
     ],
     length: x1 - x0,
-    lanes: 2,
-    lane_width: 3.5,
-    lane_offsets: [-1.75, 1.75],
-    asphalt: [-3.5, 3.5],
-    parking: [0, 0],
-    cls: "secondary",
-    limit: 13.9,
-    oneway: true,
-    name: "Test Street",
   });
   const legs = [leg("ab", "a", "b", 0, 200), leg("bc", "b", "c", 200, 400)];
-  const two = new MapData({
-    bbox: [0, 0, 1, 1],
+  const two = streetMap({
     extent: [-20, -60, 420, 60],
     edges: legs,
-    lanes: legs.flatMap((e) => [
-      { edge: e.id, idx: 0, pts: e.pts.map(([x]) => [x, LEFT]) },
-      { edge: e.id, idx: 1, pts: e.pts.map(([x]) => [x, RIGHT]) },
-    ]),
     nodes: [
       { id: "a", x: 0, y: 0 },
       { id: "b", x: 200, y: 0 },
       { id: "c", x: 400, y: 0 },
     ],
-    intersections: [],
-    stops: [],
-    buildings: [],
   });
   const path = new NpcPath(two, rng(1));
   path.start("ab", 0, 20, [["bc", 0]]);
@@ -1040,7 +791,6 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   );
   for (let s = 150; s < 250; s += 5)
     assert.ok(Math.abs(path.pointAt(s)[1] - RIGHT) < 1e-6, `stays in the right lane at ${s}`);
-  console.log("✓ a traffic car that changes lanes keeps its new lane on the streets ahead");
 }
 
 {
@@ -1073,7 +823,6 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   fleet.vehicles.push(n);
   fleet.maybeChangeLane(n, n.path.currentEdge(), 150 + 3.6);
   assert.ok(n.lc && n.lc.dir === -1 && n.lc.to === 0, "it moves into the left lane");
-  console.log("✓ a traffic car gets into the lane for a turn just past a short link inside the junction");
 }
 
 {
@@ -1089,52 +838,33 @@ function turnSetup({ x, y = RIGHT, v = 10, npcs = [], m = turnMap }) {
   assert.equal(snap.lane.delta, -1);
   assert.ok(snap.lane.shift === null, "the change is over");
   assert.equal(snap.lane.sides.right.offer, "return");
-  console.log("✓ a lane change that stopped just short of its end is over, and the next lane is on offer");
 }
 
 // A one-way street with three lanes: the route keeps to the right one and ends 90 m on, and the
 // car starts two lanes left of it, as Ottawa's suite route `s1-1` starts on Wellington Street.
 const WIDE = 90,
   LANES3 = [3.5, 0, -3.5];
-const map3 = new MapData({
-  bbox: [0, 0, 1, 1],
+const map3 = streetMap({
   extent: [-20, -60, WIDE + 20, 60],
   edges: [
     {
+      ...edge,
       id: "three",
-      from: "a",
-      to: "b",
       pts: [
         [0, 0],
         [WIDE, 0],
       ],
       length: WIDE,
       lanes: 3,
-      lane_width: 3.5,
       lane_offsets: [-3.5, 0, 3.5],
       asphalt: [-5.25, 5.25],
-      parking: [0, 0],
-      cls: "secondary",
-      limit: 13.9,
-      oneway: true,
       name: "Three Lanes",
     },
   ],
-  lanes: LANES3.map((y, idx) => ({
-    edge: "three",
-    idx,
-    pts: [
-      [0, y],
-      [WIDE, y],
-    ],
-  })),
   nodes: [
     { id: "a", x: 0, y: 0 },
     { id: "b", x: WIDE, y: 0 },
   ],
-  intersections: [],
-  stops: [],
-  buildings: [],
 });
 const route3 = {
   id: "r3",
@@ -1167,7 +897,6 @@ function setup3({ x, y = LANES3[0], v }) {
     30 + hold.sim.progress_m + world.ego.spec.length - world.ego.spec.rearOverhang + 3.5 * hold.sim.end_speed + 8;
   assert.ok(room < WIDE, "one lane change would still fit, two do not");
   assert.ok(eligible.some((c) => c.id.startsWith("change_right_") && c.change.offer === "return"));
-  console.log("✓ two lanes from the route's lane, the car keeps room for two lane changes");
 }
 
 {
@@ -1175,19 +904,9 @@ function setup3({ x, y = LANES3[0], v }) {
   // deadlock override (before, it moved one lane over, ran out of room for the second change,
   // went back and stood still until the override crept it across)
   const world = setup3({ x: 5, v: 0 });
-  const autopilot = new Autopilot(world);
-  autopilot.brainName = "rules";
-  autopilot.setEnabled(true);
-  const metrics = new DriveMetrics(world.route.length);
-  const fleet = { step() {} };
-  const dt = 1 / 30;
-  for (let i = 0; i < 60 / dt && world.route; i++) {
-    const road = stepWorld({ world, fleet, autopilot }, dt, world.t * 1000);
-    if (autopilot.snap) metrics.record(world, autopilot.snap, road, dt);
-  }
+  const { metrics } = driveWithMetrics(world, LANES3.slice(1));
   assert.ok(world.route === null, `arrived (car at ${world.ego.x.toFixed(1)}, ${world.ego.y.toFixed(2)})`);
-  assert.equal(world.violations.deadlock_overrides, 0);
-  assert.equal(world.violations.collisions, 0);
+  assertFields(world.violations, { deadlock_overrides: 0, collisions: 0 });
   assert.ok(Math.abs(world.ego.y - LANES3[2]) < 0.6, `in the route's lane at the end (y=${world.ego.y.toFixed(2)})`);
   assert.ok(metrics.laneChanges >= 2, `${metrics.laneChanges} lane changes`);
   console.log(`✓ from two lanes over, Rules crosses both and arrives in ${world.t.toFixed(1)} s`);

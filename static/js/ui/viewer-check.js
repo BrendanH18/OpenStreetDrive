@@ -3,7 +3,7 @@
 // Progress stays in this browser (localStorage, when it is allowed) and the answers leave only as a file
 // the viewer downloads or copies. The key and the scoring module load after the answers are submitted.
 
-import { $, copyText, h } from "../common.js";
+import { selectInput, tableHead, $, actionButton, copyText, h } from "../common.js";
 import { downloadJson } from "./export.js";
 import {
   buildExport,
@@ -18,7 +18,6 @@ import {
   pairProblems,
   readiness,
   restoreState,
-  validEasier,
 } from "./viewer-check-data.js";
 
 const STORAGE_KEY = "jev-viewer-check";
@@ -37,22 +36,20 @@ const FIELD_HINTS = {
 };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-let state = emptyState();
-let storageWorks = true;
-const sources = {}; // clip letter -> object URL (or the file's own URL when it could not be fetched)
+let state = load();
 const loading = {};
 
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    state = restoreState(raw ? JSON.parse(raw) : null);
+    return restoreState(raw ? JSON.parse(raw) : null);
   } catch {
-    storageWorks = false;
-    state = emptyState();
+    return emptyState();
   }
 }
 
 function save() {
+  let storageWorks;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     storageWorks = true;
@@ -84,15 +81,10 @@ function detected() {
 // The clip as a blob held in memory, so the single viewing never pauses to download (and plays where
 // the server does not answer byte ranges). A failed fetch falls back to the file's address.
 function clipSource(clip) {
-  if (sources[clip]) return Promise.resolve(sources[clip]);
   loading[clip] ??= fetch(`${ASSETS}${clip}.mp4`)
     .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
     .then((blob) => URL.createObjectURL(blob))
-    .catch(() => `${ASSETS}${clip}.mp4`)
-    .then((url) => {
-      sources[clip] = url;
-      return url;
-    });
+    .catch(() => `${ASSETS}${clip}.mp4`);
   return loading[clip];
 }
 
@@ -265,7 +257,7 @@ video.addEventListener("error", () => {
 // A pause before the end (the browser hid the tab, a phone call) offers to play the clip again from the start.
 video.addEventListener("pause", () => {
   // (the end of a clip pauses it too, just before `ended`)
-  if (!playing || video.ended || video.currentTime >= video.duration - 0.05) return;
+  if (!playing || video.ended) return;
   const clip = playing;
   state.clips[clip].interrupted = true;
   save();
@@ -294,16 +286,13 @@ $("#vc-next").addEventListener("click", () => {
 function clipSelect(index, side) {
   const pair = state.pairs[index];
   const id = `vc-pair-${index}-${side}`;
-  const select = h(
-    "select",
-    { id },
-    h("option", { value: "" }, "Choose a clip"),
-    CLIPS.map((clip) => h("option", { value: clip }, `Clip ${clip}`)),
-  );
+  const select = selectInput({ id }, [["", "Choose a clip"], ...CLIPS.map((clip) => [clip, `Clip ${clip}`])]);
   select.value = pair.clips[side];
   select.addEventListener("change", () => {
+    if (pair.clips[side] === select.value) return;
     pair.clips[side] = select.value;
-    pair.easier = validEasier(pair);
+    pair.easier = "";
+    pair.detail = "";
     save();
     renderComparisons();
   });
@@ -341,20 +330,16 @@ function comparison(pair, index) {
     });
     return h("figure", {}, element, h("figcaption", {}, `Clip ${clip}`));
   });
-  const playBoth = h(
-    "button",
-    {
-      type: "button",
-      class: "toggle",
-      onclick: () => {
-        for (const figure of videos) {
-          const element = figure.querySelector("video");
-          element.currentTime = 0;
-          element.play().catch(() => say("This browser could not play the clips."));
-        }
-      },
-    },
+  const playBoth = actionButton(
     "Play both from the start",
+    () => {
+      for (const figure of videos) {
+        const element = figure.querySelector("video");
+        element.currentTime = 0;
+        element.play().catch(() => say("This browser could not play the clips."));
+      }
+    },
+    "toggle",
   );
   const name = `vc-easier-${index}`;
   const options = [
@@ -447,8 +432,6 @@ function currentExport() {
 
 function renderDone() {
   $("#vc-submitted-at").textContent = new Date(state.submitted_at).toLocaleString();
-  $("#vc-copy-text").hidden = true;
-  $("#vc-copy-fallback").hidden = true;
 }
 
 $("#vc-download").addEventListener("click", () => {
@@ -457,8 +440,10 @@ $("#vc-download").addEventListener("click", () => {
   say(`Downloaded ${exportFilename(data)}.`);
 });
 $("#vc-copy").addEventListener("click", async () => {
-  const textValue = `${JSON.stringify(currentExport(), null, 2)}\n`;
+  const data = currentExport();
+  const textValue = `${JSON.stringify(data, null, 2)}\n`;
   const copied = await copyText(textValue);
+  if (exported !== data) return;
   $("#vc-copy-status").textContent = copied ? "Copied." : "Copy the selected text.";
   const area = $("#vc-copy-text");
   $("#vc-copy-fallback").hidden = copied;
@@ -471,6 +456,7 @@ $("#vc-copy").addEventListener("click", async () => {
 });
 
 $("#vc-reveal").addEventListener("click", async () => {
+  const data = currentExport();
   const button = $("#vc-reveal");
   button.disabled = true;
   const holder = $("#vc-key");
@@ -483,8 +469,9 @@ $("#vc-reveal").addEventListener("click", async () => {
         response.ok ? response.json() : Promise.reject(new Error(`key.json answered ${response.status}`)),
       ),
     ]);
+    if (exported !== data) return;
     const clips = score.momentClips(key);
-    const result = score.scoreExport(currentExport(), key);
+    const result = score.scoreExport(data, key);
     const rows = score.EVENTS.map((event) =>
       h(
         "tr",
@@ -509,21 +496,14 @@ $("#vc-reveal").addEventListener("click", async () => {
           "table",
           { class: "vc-key-table" },
           h("caption", {}, "The recorded events"),
-          h(
-            "thead",
-            {},
-            h(
-              "tr",
-              {},
-              ["Event", "Original", "Revised", "What happened"].map((label) => h("th", { scope: "col" }, label)),
-            ),
-          ),
+          tableHead(["Event", "Original", "Revised", "What happened"]),
           h("tbody", {}, rows),
         ),
       ),
     );
     holder.querySelector(".vc-score").focus();
   } catch (error) {
+    if (exported !== data) return;
     holder.replaceChildren(h("p", { role: "alert" }, `The recorded events could not be loaded (${error.message}).`));
     button.disabled = false;
   }
@@ -548,7 +528,12 @@ $("#vc-restart").addEventListener("click", () => {
   state = emptyState();
   state.environment = environment;
   exported = null;
-  $("#vc-key").replaceChildren();
+  $("#vc-copy-text").value = "";
+  $("#vc-copy-text").hidden = true;
+  $("#vc-copy-fallback").hidden = true;
+  $("#vc-notes").value = "";
+  for (const id of ["answers", "pairs", "compare", "checklist", "submitted-at", "copy-status", "key"])
+    $(`#vc-${id}`).replaceChildren();
   $("#vc-key").hidden = true;
   $("#vc-reveal").disabled = false;
   renderIntro();
@@ -558,9 +543,7 @@ $("#vc-restart").addEventListener("click", () => {
 
 // ---- Start
 
-load();
 renderIntro();
-save();
 showStep(state.step, { focus: false });
 // (start the downloads now, so the first clip is ready by the time the instructions are read)
 if (!state.submitted_at) for (const clip of CLIPS) clipSource(clip);

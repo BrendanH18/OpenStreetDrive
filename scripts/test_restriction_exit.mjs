@@ -1,14 +1,11 @@
-// node --experimental-default-type=module scripts/test_restriction_exit.mjs
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { MapData, pointAt, headingAt } from "../static/js/map/mapdata.js";
+import { pointAt, headingAt } from "../static/js/map/mapdata.js";
 import { auditRestrictions, turnBanned } from "../static/js/sim/turn-restrictions.js";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
 
-const key = "623b012bc8b5";
-const pack = JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url)));
-pack.restrictions = JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.restrictions.v1.json`, import.meta.url)));
-const map = new MapData(pack),
-  clock = { hour: 15.5, weekday: 0 };
+const map = fixtureMap(names.kitsilano, { layers: ["restrictions"], versions: [1] });
+assert.equal(map.pack.restrictions?.restrictions_version, "1");
+const clock = { hour: 15.5, weekday: 0 };
 const observer = () => ({ map, clock, ego: {}, violations: {}, events: [] });
 function pose(w, edge, s, lane = 0) {
   const l = map.lane(edge, lane),
@@ -69,5 +66,4 @@ auditRestrictions(misaligned);
 assert.equal(misaligned.restrictionEdge, "e354");
 assert.equal(misaligned.violations.illegal_turns || 0, 0);
 
-console.log("Restriction exit checks passed (legal left, actual bans, short link, ambiguous heading)");
 process.exit(0);

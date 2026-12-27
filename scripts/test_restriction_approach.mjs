@@ -1,25 +1,18 @@
-// Calgary city seed 2, s2-2: turning left from Royal Avenue SW (e564) into the link e560, the car
-// passes the end of the slip lane e561, which comes into the same junction. Mid-turn nearestLane
-// picks e561, and the audit took it for the car's approach, then counted e561 to e560 (only a right
-// turn is allowed from e561) as a prohibited turn the car never made. The end of another approach
-// into the junction the car is leaving is still the junction, not a new approach.
-// node --experimental-default-type=module scripts/test_restriction_approach.mjs
+// Calgary s2-2. Mid-turn from e564 to e560, nearestLane picks slip road e561. Its turn restriction must
+// not apply.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { MapData, pointAt, headingAt } from "../static/js/map/mapdata.js";
+import { pointAt, headingAt } from "../static/js/map/mapdata.js";
 import { auditRestrictions, turnBanned } from "../static/js/sim/turn-restrictions.js";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
 
-const key = "a53c5bcf6438";
-const pack = JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url)));
-pack.restrictions = JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.restrictions.v1.json`, import.meta.url)));
-const map = new MapData(pack),
-  clock = { hour: 15.5, weekday: 0 };
+const map = fixtureMap(names.calgary, { layers: ["restrictions"], versions: [1] });
+assert.equal(map.pack.restrictions?.restrictions_version, "1");
+const clock = { hour: 15.5, weekday: 0 };
 const observer = () => ({ map, clock, ego: {}, violations: {}, events: [] });
 function pose(w, edge, s, lane = 0) {
   const l = map.lane(edge, lane),
     [x, y] = pointAt(l.pts, l.cum, s);
-  Object.assign(w.ego, { x, y, psi: headingAt(l.pts, l.cum, s) });
-  auditRestrictions(w);
+  place(w, x, y, headingAt(l.pts, l.cum, s));
 }
 const place = (w, x, y, psi) => {
   Object.assign(w.ego, { x, y, psi });
@@ -61,5 +54,4 @@ assert.equal(slip.violations.illegal_turns, 1, "the slip lane's left into the li
 assert.equal(slip.events[0]?.from, "e561");
 assert.equal(slip.events[0]?.to, "e560");
 
-console.log("Restriction approach checks passed (passing another approach's end, a real slip-lane left)");
 process.exit(0);

@@ -1,7 +1,5 @@
 """Five-hundred batch (09, python): model endpoints, replies and setup, with every provider mocked."""
 
-from __future__ import annotations
-
 import io
 import json
 import tempfile
@@ -9,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from helpers import temp_dir
 from test_5k_models_endpoints import http_error
 from test_5k_models_protocol import KEY, LLM_REQUEST, endpoint
 from test_decide import GOOD
@@ -67,7 +66,9 @@ class EndpointConfigNotes(unittest.TestCase):
             ("JEV_FSD_DECISION_ENDPOINTS", decision.DecisionRegistry, "decision-endpoints.example.json"),
         ):
             settings = Settings({variable: str(root / name)}, root / "missing.env")
-            self.assertEqual(registry_class(settings, client.SpendGuard()).problems, [])
+            registry = registry_class(settings, client.SpendGuard())
+            self.assertEqual(registry.problems, [], name)
+            self.assertTrue(registry.endpoints, name)
         preset_fields = set(llm_setup.LLM.preset_fields) | set(llm_setup.LLM.default_fields)
         self.assertLessEqual(preset_fields, llm.LLM_FIELDS)
         self.assertLessEqual(set(decision_setup.DECISION.preset_fields), decision.DECISION_FIELDS)
@@ -182,18 +183,17 @@ class SetupAndDecisions(unittest.TestCase):
         self.assertNotIn("price_per_mtok_input", by_id["subq-next"])
 
     def test_dated_claude_snapshot_gets_the_effort_default(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            settings = Settings(
-                {"JEV_FSD_LLM_ENDPOINTS": str(root / "llm.json"), "ANTHROPIC_API_KEY": "sk-test"}, root / ".env"
-            )
-            registry = llm.LlmRegistry(settings, client.SpendGuard())
-            for model, expected in (("claude-opus-5-5-20261101", True), ("claude-haiku-4-5-20251001", False)):
-                with self.subTest(model=model):
-                    llm_setup.save(settings, registry, {"provider": "anthropic", "model": model})
-                    saved = json.loads((root / "llm.json").read_text())["endpoints"]
-                    entry = next(e for e in saved if e["model"] == model)
-                    self.assertEqual("extra_body" in entry, expected)
+        root = temp_dir(self)
+        settings = Settings(
+            {"JEV_FSD_LLM_ENDPOINTS": str(root / "llm.json"), "ANTHROPIC_API_KEY": "sk-test"}, root / ".env"
+        )
+        registry = llm.LlmRegistry(settings, client.SpendGuard())
+        for model, expected in (("claude-opus-5-5-20261101", True), ("claude-haiku-4-5-20251001", False)):
+            with self.subTest(model=model):
+                llm_setup.save(settings, registry, {"provider": "anthropic", "model": model})
+                saved = json.loads((root / "llm.json").read_text())["endpoints"]
+                entry = next(e for e in saved if e["model"] == model)
+                self.assertEqual("extra_body" in entry, expected)
 
     def test_model_listing_explains_provider_trouble(self):
         with patch.object(llm_setup._OPENER, "open", side_effect=http_error(503, {"error": "busy"})):

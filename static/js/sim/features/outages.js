@@ -1,3 +1,4 @@
+import { drivingNotice } from "../feature-notice.js";
 import { OUTAGE_COUNT, Outages, darkControl, outageNotice } from "../outage.js";
 import { comfort } from "../vehicle.js";
 
@@ -52,13 +53,7 @@ export default {
     at: "afterAllWay",
     text: `- Where a signal's lights are out (\`intersection.lights_out\`), the junction is an all-way stop: stop at the line, then go in turn, as at any all-way stop.`,
   },
-  notice: {
-    at: "beforePlow",
-    order: -1,
-    duration: 2500,
-    read: outageNotice,
-    style: (line) => (line.stop ? "safety" : "stop"),
-  },
+  notice: drivingNotice("beforePlow", -1, outageNotice, (line) => (line.stop ? "safety" : "stop")),
   checkpoint(world) {
     world.outages.world = world;
   },

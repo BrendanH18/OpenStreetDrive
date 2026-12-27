@@ -1,10 +1,12 @@
 // Regression coverage for routing, authored hazards, agent safety and replay branching.
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 globalThis.document = { querySelector: () => null };
 const { cumulative } = await import("../static/js/map/mapdata.js");
 const { load } = await import("./drive_lab_maps.mjs");
 const { browserRoute, browserDrives } = await import("../static/js/demo/routing.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
+const { CHALLENGES, CHALLENGE_VERSION, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
 const { DriveRecorder, cloneState } = await import("../static/js/lab/recorder.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
@@ -13,13 +15,10 @@ const { DriveScore } = await import("../static/js/sim/drive-score.js");
 const { rng } = await import("../static/js/common.js");
 const { validAgentChoice, registerAgent } = await import("../static/js/brain/registry.js");
 const { driveLink } = await import("../static/js/lab/share.js");
-const { validateEvaluation, EVALUATION_SCHEMA } = await import("../static/js/lab/history.js");
-let assertions = 0;
-function test(name, fn) {
-  fn();
-  assertions++;
-  console.log(`✓ ${name}`);
-}
+const { makeArenaPlan } = await import("../static/js/lab/arena-plan.js");
+const { CUSTOM_SUITE } = await import("../static/js/bench/suite-version.js");
+const { saveEvaluation, readEvaluations, EVALUATION_SCHEMA, EVALUATION_HISTORY_KEY, HISTORY_ENGINE_VERSION } =
+  await import("../static/js/lab/history.js");
 
 test("random checkpoints retain their exact stream without consuming the live stream", () => {
   const random = rng(42);
@@ -115,6 +114,7 @@ async function driveArena(threads) {
 const { availableParallelism } = await import("node:os");
 const arenaDrives = await driveArena(Math.max(1, Math.min(4, availableParallelism())));
 
+const arenaBrains = ["rules", "cautious"];
 const arenaResults = [];
 for (const [index, challenge] of CHALLENGES.entries()) {
   const map = load(challenge.map),
@@ -166,50 +166,60 @@ for (const [index, challenge] of CHALLENGES.entries()) {
       assert.equal(a.oncoming.then, a.route.edges[1]);
     }
   });
-  for (const [k, brain] of ["rules", "cautious"].entries()) {
+  for (const [k, brain] of arenaBrains.entries()) {
     const result = arenaDrives[index][k];
-    arenaResults.push(result);
     test(`${challenge.id}: ${brain} completes a clean authored drive`, () => {
+      assertFields(result, { challenge: challenge.id, brain });
       assert.ok(result.pass, JSON.stringify(result.failures));
       assert.ok(result.report.qualified);
       assert.equal(result.cost_usd, 0);
     });
     test(`${challenge.id}: ${brain} exports inspectable decision and event context`, () => {
       assert.ok(result.decisions_trace.length);
-      assert.ok(result.events.some((e) => e.type === "arrived"));
+      assert.equal(result.elapsed_trace, undefined);
+      const finish = result.events.find((e) => e.type === "arrived");
+      assert.ok(finish?.at_s >= 0);
+      assert.ok(Math.abs(finish.at_s - result.time_s) < 0.07); // Last tick and duration rounded to tenths.
       assert.ok(result.events.some((e) => e.type === "hazard"));
       assert.equal(result.hard_brakes, result.events.filter((e) => e.type === "hard_brake").length);
-      // (and it survives being saved to the arena history)
-      assert.equal(
-        validateEvaluation(
-          JSON.parse(
-            JSON.stringify({
-              schema: EVALUATION_SCHEMA,
-              challenge_version: 2,
-              created_at: new Date().toISOString(),
-              results: [result],
-            }),
-          ),
-        ).results.length,
-        1,
-      );
     });
+    arenaResults.push({ ...result, engine_version: HISTORY_ENGINE_VERSION, suite_version: CUSTOM_SUITE });
   }
 }
 
-const arenaRun = {
-  schema: EVALUATION_SCHEMA,
-  challenge_version: 2,
-  created_at: "2026-11-05T00:00:00Z",
-  status: "complete",
-  results: arenaResults,
-};
-const arenaBytes = JSON.stringify([arenaRun, arenaRun]).length * 2;
-test("two complete arena runs fit the history budget", () =>
-  assert.ok(arenaBytes < 9 * 1024 * 1024, String(arenaBytes)));
-console.log(
-  `Arena history: ${arenaBytes} bytes, ${((arenaBytes / (9 * 1024 * 1024)) * 100).toFixed(1)}% for ${CHALLENGES.length} challenges with two drivers, twice`,
-);
+test("two complete arena runs survive the fallback history budget", () => {
+  const storage = memory();
+  const drives = CHALLENGES.map((c) => c.id);
+  const run = {
+    schema: EVALUATION_SCHEMA,
+    suite_version: CUSTOM_SUITE,
+    challenge_version: CHALLENGE_VERSION,
+    status: "complete",
+    plan: makeArenaPlan(drives, arenaBrains, "lockstep", "guarded"),
+    results: arenaResults,
+  };
+  const times = ["2026-11-05T00:00:00.000Z", "2026-11-05T01:00:00.000Z"];
+  for (const created_at of times) saveEvaluation({ ...run, created_at }, storage);
+  const saved = readEvaluations(storage);
+  assert.equal(saved.length, 2);
+  for (const [i, entry] of saved.entries()) {
+    assert.equal(entry.created_at, times[1 - i]);
+    assert.equal(entry.suite_version, CUSTOM_SUITE);
+    assert.equal(entry.plan.attempts.length, arenaResults.length);
+    assert.equal(entry.results.length, arenaResults.length);
+    for (const result of entry.results) {
+      assert.equal(result.engine_version, HISTORY_ENGINE_VERSION);
+      assert.ok(result.decisions_trace.length && result.events.length);
+    }
+  }
+  const json = storage.getItem(EVALUATION_HISTORY_KEY);
+  const bytes = Math.max(json.length * 2, Buffer.byteLength(json));
+  const budget = 9 * 1024 * 1024;
+  assert.ok(bytes < budget, String(bytes));
+  console.log(
+    `Arena history: ${bytes} bytes, ${((bytes / budget) * 100).toFixed(1)}% for ${CHALLENGES.length} challenges with two drivers, twice`,
+  );
+});
 
 {
   // Pulling out: the bus stands at its stop with its doors open until the car comes up, then
@@ -246,8 +256,7 @@ console.log(
       `signalled with the car ${carAtSignal?.toFixed(1)} m behind`,
     );
     assert.ok(outAt !== null && !level, "pulled out ahead of the car");
-    assert.equal(world.violations.failed_to_yield, 0);
-    assert.equal(world.violations.collisions, 0);
+    assertFields(world.violations, { failed_to_yield: 0, collisions: 0 });
   });
 }
 
@@ -305,8 +314,7 @@ for (const challenge of CHALLENGES.filter((c) => ["pedestrian", "occluded-pedest
     assert.equal(world.challenge.triggered, true);
     assert.deepEqual(world.challenge.oncomingIds, ["challenge_oncoming_1", "challenge_oncoming_2"]);
     assert.deepEqual([...yielded], world.challenge.oncomingIds);
-    assert.equal(world.violations.failed_to_yield, 0);
-    assert.equal(world.violations.collisions, 0);
+    assertFields(world.violations, { failed_to_yield: 0, collisions: 0 });
     assert.equal(fleet.vehicles.length, 2);
   });
 }
@@ -332,9 +340,7 @@ for (const challenge of CHALLENGES.filter((c) => ["pedestrian", "occluded-pedest
       world.challenge.oncomingIds,
     );
     assert.deepEqual(turned, { signal: "red", stopped: true });
-    assert.equal(world.violations.red_lights_run, 0);
-    assert.equal(world.violations.failed_to_yield, 0);
-    assert.equal(world.violations.collisions, 0);
+    assertFields(world.violations, { red_lights_run: 0, failed_to_yield: 0, collisions: 0 });
     assert.equal(fleet.vehicles.length, 2);
   });
   test("right on red: the challenge is not offered where the map bans it", () => {
@@ -367,9 +373,7 @@ for (const challenge of CHALLENGES.filter((c) => ["pedestrian", "occluded-pedest
     assert.deepEqual(world.challenge.allWayIds, ["challenge_right_1", "challenge_right_2", "challenge_oncoming_left"]);
     assert.deepEqual([...waitedFor], ["challenge_right_1"]);
     assert.deepEqual(entered.slice(0, 2), ["challenge_right_1", "ego"]);
-    assert.equal(world.violations.failed_to_yield, 0);
-    assert.equal(world.violations.stop_signs_run, 0);
-    assert.equal(world.violations.collisions, 0);
+    assertFields(world.violations, { failed_to_yield: 0, stop_signs_run: 0, collisions: 0 });
     assert.equal(entered.length, 4, entered.join(" "));
   });
 }
@@ -402,9 +406,7 @@ for (const challenge of CHALLENGES.filter((c) => ["pedestrian", "occluded-pedest
       world.challenge.twoWayIds,
     );
     assert.deepEqual(entered, ["challenge_through_right", "challenge_through_left", "ego"]);
-    assert.equal(world.violations.failed_to_yield, 0);
-    assert.equal(world.violations.stop_signs_run, 0);
-    assert.equal(world.violations.collisions, 0);
+    assertFields(world.violations, { failed_to_yield: 0, stop_signs_run: 0, collisions: 0 });
   });
 }
 
@@ -416,10 +418,10 @@ test("failed arrivals retain a timeout and the preceding decision", () => {
   assert.equal(event.type, "timeout");
   assert.ok(event.decision_id);
 });
+
 const stopped = await evaluateChallenge(load("kitsilano"), CHALLENGES[0], { shouldStop: () => true });
 test("stopped runs cannot pass or claim arrival", () => {
-  assert.equal(stopped.pass, false);
-  assert.equal(stopped.stopped, true);
+  assertFields(stopped, { pass: false, stopped: true });
   assert.equal(stopped.report.status, "stopped");
   assert.equal(stopped.events.at(-1).type, "stopped");
 });
@@ -538,15 +540,17 @@ try {
     assert.equal(routing.autopilot.rerouting, false);
   });
   const current = routing.autopilot.reroute();
-  const respond = (index, id) =>
-    pendingRoutes[index]({ ok: true, json: async () => ({ routes: [{ ...routing.scenario.route, id }] }) });
-  respond(0, "stale-route");
+  const respond = (...ids) => {
+    const routes = ids.map((id) => ({ ...routing.scenario.route, id }));
+    pendingRoutes.shift()({ ok: true, json: async () => ({ routes }) });
+  };
+  respond("stale-route");
   await stale;
   test("stale reroutes cannot replace the route or release a newer request", () => {
     assert.ok(routing.world.route === initialRoute, "the stale reroute left the route in place");
     assert.equal(routing.autopilot.rerouting, true);
   });
-  respond(1, "current-route");
+  respond("current-route");
   await current;
   test("the current reroute applies and releases its request", () => {
     assert.equal(routing.world.route.id, "current-route");
@@ -629,5 +633,4 @@ try {
 } finally {
   globalThis.fetch = originalFetch;
 }
-console.log(`${assertions} drive lab checks passed`);
 process.exit(0);

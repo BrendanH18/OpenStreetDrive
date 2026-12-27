@@ -23,25 +23,27 @@
 //   node scripts/build_judgment_set.mjs --port 8404 --latitude missing|all [--jobs N] [--write|--check]
 //       run driver_latitude.mjs (server running) for the drives with no cached counts, or for all of
 //       them; with --check, compare fresh counts with the cached ones
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import hardCity from "../data/suites/hard-city-v1.json" with { type: "json" };
-import { CHALLENGES, COMPOUND_DRIVES } from "../static/js/lab/challenges.js";
+import { COMPOUND_DRIVES } from "../static/js/lab/challenges.js";
 import { ROAD_TESTS } from "../static/js/lab/road-tests.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { activeSuite, authoredDrive } from "./canonical_suite.mjs";
-import { benchPage, isMain, jsonDifferences, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
-import { isCommit } from "./recording_artifacts.mjs";
+import { authoredDrive, SUITES } from "./canonical_suite.mjs";
+import { benchPage, isMain, jsonDifferences, readJson, showHelp, wholeNumber } from "./cli_tools.mjs";
+import { authoredDriveMismatch, isCommit, writeJsonArtifact } from "./recording_artifacts.mjs";
+import { source as checkoutSource } from "./run_manifest.mjs";
 
 export const JUDGMENT_FORMAT = "jev-judgment-set/1";
-export const DEFAULT_SET = new URL("../data/judgment/v1.json", import.meta.url).pathname;
+export const DEFAULT_SET = fileURLToPath(new URL("../data/judgment/v1.json", import.meta.url));
 export const SET_FILES = Object.freeze({
   "judgment-v1": DEFAULT_SET,
-  "judgment-v2": new URL("../data/judgment/v2.json", import.meta.url).pathname,
-  "judgment-v3": new URL("../data/judgment/v3.json", import.meta.url).pathname,
+  "judgment-v2": fileURLToPath(new URL("../data/judgment/v2.json", import.meta.url)),
+  "judgment-v3": fileURLToPath(new URL("../data/judgment/v3.json", import.meta.url)),
 });
 // driver_latitude.mjs's defaults, which the cached counts were taken with.
 export const LATITUDE_METHOD = Object.freeze({ every_s: 1, force_s: 3, horizon_s: 6 });
@@ -94,17 +96,22 @@ export function setRule(id) {
 const usage = [
   "Usage: node scripts/build_judgment_set.mjs [--set FILE] [--check | --write] [--from LATITUDE.json ...]",
   "         [--source SHA] [--id judgment-v1|judgment-v2|judgment-v3] [--port PORT --latitude missing|all [--jobs N]]",
+  "For a legacy sweep without drive identities or map fingerprints, pass --source SHA only after verifying",
+  "the drives match suite v5. A sweep's recorded commit takes precedence for its imported counts.",
 ].join("\n");
 
-// Every authored drive the latitude script can measure, in lab order: the challenges, the road tests,
-// then the compound drives (read from COMPOUND_DRIVES, so a new one joins the set when it is regenerated).
+// Judgment v1–v3 measured suite v5. An updated challenge in the active suite cannot
+// invalidate those counts or supply new ones under the older drive's identity.
+const suite = SUITES.v5;
 export function authoredDrives() {
-  const kinds = [
-    [CHALLENGES, "challenge"],
-    [ROAD_TESTS, "road-test"],
-    [COMPOUND_DRIVES, "compound"],
+  return [
+    ...Object.entries(suite.arena.drives).map(([id, drive]) => ({
+      id,
+      kind: ROAD_TESTS.some((test) => test.id === id) ? "road-test" : "challenge",
+      ...drive,
+    })),
+    ...COMPOUND_DRIVES.map((drive) => ({ id: drive.id, kind: "compound", ...authoredDrive(drive) })),
   ];
-  return kinds.flatMap(([drives, kind]) => drives.map((drive) => ({ id: drive.id, kind, ...authoredDrive(drive) })));
 }
 
 // One driver_latitude.mjs result, kept as counts: what the membership rule and a reader need. A sweep
@@ -155,30 +162,49 @@ export function measureOf(json, path = "output") {
 
 // The cache entries from driver_latitude.mjs --json outputs: { id: { guarded?, open? } }, each with
 // the authored drive it measured, so a later change of seed, map or version is noticed.
-export function latitudeFromOutputs(outputs, { source, engine } = {}) {
-  const drives = {};
+export function latitudeFromOutputs(outputs, { source, engine, rule, drives = {} } = {}) {
   const byId = new Map(authoredDrives().map((drive) => [drive.id, drive]));
   for (const { path, json, imported } of outputs) {
     for (const [key, value] of Object.entries(LATITUDE_METHOD))
       if (json[key] !== value) throw new Error(`${path}: latitude ${key} ${json[key]} differs from ${value}.`);
     const track = measureOf(json, path);
-    for (const result of json.results ?? []) {
+    if (rule && !rule.measures.includes(track))
+      throw new Error(`${path} measured ${track}, which ${rule.id} does not read (${rule.measures.join(", ")}).`);
+    if (!Array.isArray(json.results) || !json.results.length)
+      throw new Error(`${path}: expected a nonempty array of latitude results.`);
+    const commit = imported ? (json.source_commit ?? source) : (source ?? json.source_commit);
+    if ((imported || commit != null) && !isCommit(commit))
+      throw new Error(`${path}: latitude needs a measured source commit (use --source SHA for a legacy sweep).`);
+    for (const result of json.results) {
       const drive = byId.get(result.challenge);
       if (!drive) throw new Error(`${path}: ${result.challenge} is not an authored drive.`);
+      if (imported && result.drive === undefined && !isCommit(source))
+        throw new Error(`${path}: no drive identity for ${drive.id}. Verify the legacy sweep and pass --source SHA.`);
+      const measured = result.drive === undefined ? drive : result.drive;
+      if (!measured || authoredDriveMismatch(measured, drive))
+        throw new Error(`${path}: the authored drive changed since its latitude was measured: ${drive.id} (${track}).`);
+      if (result.map_sha === undefined) {
+        if (imported && !isCommit(source))
+          throw new Error(
+            `${path}: no map fingerprint for ${drive.id}. Verify the legacy sweep and pass --source SHA.`,
+          );
+      } else if (result.map_sha !== suite.maps[drive.map]) {
+        throw new Error(`${path}: map fingerprint for ${drive.id} differs from ${suite.version}.`);
+      }
       drives[drive.id] ??= {};
       if (drives[drive.id][track]) throw new Error(`${path}: ${drive.id} is measured twice (${track}).`);
       drives[drive.id][track] = {
         ...latitudeCounts(result),
-        // An imported sweep keeps the commit it was measured on; a fresh one takes this invocation's.
-        source_commit: (imported ? json.source_commit : null) ?? source ?? null,
+        source_commit: commit ?? null,
         engine: json.engine ?? engine ?? null,
+        drive: authoredDrive(measured),
       };
     }
   }
   return drives;
 }
 
-// The definition the cache, the registry, the active suite and the hard city slice give. Pure: the
+// The definition the cache, the registry, the authored suite and the hard city slice give. Pure: the
 // same inputs give the same file, which is what --check compares.
 export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
   const SET = setRule(id);
@@ -193,8 +219,7 @@ export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
     for (const track of SET.measures) {
       const counts = entry?.[track];
       if (!counts) continue;
-      const { map, seed, version } = counts.drive ?? {};
-      if (map !== drive.map || seed !== drive.seed || version !== drive.version) stale.push(`${drive.id} (${track})`);
+      if (!counts.drive || authoredDriveMismatch(counts.drive, drive)) stale.push(`${drive.id} (${track})`);
       measured[track] = counts;
     }
     if (!measured[SET.measure]) missing.push(drive.id);
@@ -215,13 +240,11 @@ export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
   for (const drive of drives) {
     const isCompound = drive.kind === "compound";
     if (!isCompound && !(count(drive.id, SET.room) >= min)) continue;
+    const identity = { kind: drive.kind, ...authoredDrive(drive) };
     const ordinary = count(drive.id, "ordinary_room_to_fail");
     if (SET.measure !== "open_flagged") {
       members[drive.id] = {
-        kind: drive.kind,
-        map: drive.map,
-        seed: drive.seed,
-        version: drive.version,
+        ...identity,
         ordinary_room_to_fail: ordinary,
         ...(isCompound ? { reason: "compound drive" } : { reason: "ordinary room to fail" }),
       };
@@ -229,10 +252,7 @@ export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
     }
     const flagged = count(drive.id, "flagged_room_to_fail");
     members[drive.id] = {
-      kind: drive.kind,
-      map: drive.map,
-      seed: drive.seed,
-      version: drive.version,
+      ...identity,
       driver_room_to_fail: count(drive.id, "driver_room_to_fail"),
       ordinary_room_to_fail: ordinary,
       flagged_room_to_fail: flagged,
@@ -296,9 +316,10 @@ export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
       hard_city: slice,
     },
     source_commit: sourceCommit,
-    authored_suite: activeSuite.version,
+    // All three frozen sets were measured on v5 and hard-city-v1.
+    authored_suite: suite.version,
     maps: Object.fromEntries(
-      [...new Set(Object.values(members).map((m) => m.map))].sort().map((map) => [map, activeSuite.maps[map] ?? null]),
+      [...new Set(Object.values(members).map((m) => m.map))].sort().map((map) => [map, suite.maps[map] ?? null]),
     ),
     arena: { drives: members },
     hard_city: {
@@ -314,27 +335,45 @@ export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
 // Run driver_latitude.mjs for `tasks` ([{ id, track }]) against a server on `port`, `jobs` at a time.
 async function runLatitude(tasks, { port, jobs }) {
   const dir = mkdtempSync(join(tmpdir(), "jev-judgment-"));
-  const script = new URL("./driver_latitude.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("./driver_latitude.mjs", import.meta.url));
   const outputs = [];
+  const running = new Set();
+  let failure;
+  const stop = (error) => {
+    if (failure) return;
+    failure = error;
+    for (const child of running) child.kill();
+  };
   try {
     let next = 0;
     const worker = async () => {
-      while (next < tasks.length) {
+      while (!failure && next < tasks.length) {
         const { id, track: measure } = tasks[next++];
         const { track, flagged } = MEASURES[measure];
         const json = join(dir, `${measure}-${id}.json`);
         const args = ["--experimental-default-type=module", script, "--port", port, "--only", id, "--track", track];
         if (flagged) args.push("--flagged", "--force-decisions", String(MEASURES[measure].force_decisions));
         const status = await new Promise((resolve) => {
-          const child = spawn(process.execPath, [...args, "--json", json, "--quiet"], { stdio: "ignore" });
-          child.on("exit", resolve);
+          const child = spawn(process.execPath, [...args, "--json", json, "--quiet"], {
+            stdio: ["ignore", "ignore", "inherit"],
+          });
+          // In Node 22 aborting a failed spawn without a PID can signal the entire process group.
+          if (child.pid) running.add(child);
+          child.on("error", stop);
+          child.once("close", (code) => {
+            running.delete(child);
+            resolve(code);
+          });
         });
+        if (failure) return;
         if (status !== 0) throw new Error(`driver_latitude.mjs failed for ${id} (${measure}).`);
-        console.error(`latitude ${measure} ${id} done (${outputs.length + 1} of ${tasks.length})`);
         outputs.push({ path: json, json: readJson(json) });
+        console.error(`latitude ${measure} ${id} done (${outputs.length} of ${tasks.length})`);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, worker));
+    // Aborting stops further dispatch. Wait for every child's close before removing its output directory.
+    await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, () => worker().catch(stop)));
+    if (failure) throw failure;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -353,32 +392,20 @@ async function waitForServer(port) {
 }
 
 function gitHead() {
-  const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const dirty = execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim();
-  if (dirty) console.error("build_judgment_set: the working tree has uncommitted changes; pass --source SHA.");
-  return head;
+  const { source_commit, source_dirty } = checkoutSource();
+  if (!isCommit(source_commit)) throw new Error("Cannot determine this checkout's HEAD. Pass --source SHA.");
+  if (source_dirty) console.error("build_judgment_set: the working tree has uncommitted changes; pass --source SHA.");
+  return source_commit;
 }
 
-// Fold the drive's authored identity into each fresh cache entry, and keep earlier entries for the
-// drives and tracks that were not measured again.
+// Keep earlier entries for the drives and tracks that were not measured again.
 function mergeLatitude(previous, fresh) {
-  const byId = new Map(authoredDrives().map((drive) => [drive.id, drive]));
-  const merged = structuredClone(previous ?? {});
-  for (const [id, tracks] of Object.entries(fresh)) {
-    const { map, seed, version } = byId.get(id);
-    merged[id] ??= {};
-    delete merged[id].kind;
-    for (const [track, counts] of Object.entries(tracks))
-      merged[id][track] = { ...counts, drive: { map, seed, version } };
-  }
+  const merged = structuredClone(previous);
+  for (const [id, tracks] of Object.entries(fresh)) merged[id] = { ...merged[id], ...tracks };
   return merged;
 }
 
-// The cache as a definition stores it, without the per-drive kind (the registry gives that).
-const cacheOf = (definition) =>
-  Object.fromEntries(
-    Object.entries(definition?.latitude?.drives ?? {}).map(([id, { kind: _kind, ...tracks }]) => [id, tracks]),
-  );
+const cacheOf = (definition) => definition?.latitude?.drives ?? {};
 
 export function checkDefinition(definition) {
   if (definition?.format !== JUDGMENT_FORMAT) throw new Error(`Not a judgment set (format ${definition?.format}).`);
@@ -415,10 +442,7 @@ export async function main(argv = process.argv.slice(2)) {
       help: { type: "boolean", short: "h" },
     },
   });
-  if (values.help) {
-    console.log(usage);
-    return 0;
-  }
+  if (values.help) return showHelp(usage);
   if (values.check && values.write) throw new Error("Choose --check or --write.");
   if (values.latitude !== undefined && !["missing", "all"].includes(values.latitude))
     throw new Error("--latitude must be missing or all.");
@@ -438,23 +462,22 @@ export async function main(argv = process.argv.slice(2)) {
   const id = current?.id ?? values.id ?? DEFAULT_ID;
   const SET = setRule(id);
   const outputs = (values.from ?? []).map((file) => ({ path: file, json: readJson(file), imported: true }));
+  const fresh = latitudeFromOutputs(outputs, { source: values.source, rule: SET });
+  const checkout = values.source ?? (values.write ? gitHead() : null);
   if (values.latitude) {
     const cached = cacheOf(current);
     const tasks = authoredDrives().flatMap(({ id }) =>
-      SET.measures.filter((track) => values.latitude === "all" || !cached[id]?.[track]).map((track) => ({ id, track })),
+      SET.measures
+        .filter((track) => values.latitude === "all" || !(fresh[id]?.[track] || cached[id]?.[track]))
+        .map((track) => ({ id, track })),
     );
-    await waitForServer(values.port);
     const jobs = wholeNumber("jobs", values.jobs, 1, { min: 1, max: 64 });
-    outputs.push(...(await runLatitude(tasks, { port: values.port, jobs })));
+    if (tasks.length) {
+      await waitForServer(values.port);
+      const results = await runLatitude(tasks, { port: values.port, jobs });
+      latitudeFromOutputs(results, { source: checkout, rule: SET, drives: fresh });
+    }
   }
-  const source = values.source ?? (values.write || outputs.length ? gitHead() : null);
-  const fresh = latitudeFromOutputs(outputs, { source });
-  // (a sweep of a measure the set does not read would be dropped without a word)
-  for (const { path: from, json } of outputs)
-    if (!SET.measures.includes(measureOf(json, from)))
-      throw new Error(
-        `${from} measured ${measureOf(json, from)}, which ${SET.id} does not read (${SET.measures.join(", ")}).`,
-      );
   if (!values.write) {
     const { members, unmeasured } = checkDefinition(current);
     // (fresh counts on --check: compare them with the cached ones, provenance aside)
@@ -462,7 +485,7 @@ export async function main(argv = process.argv.slice(2)) {
     const drift = [];
     for (const [id, tracks] of Object.entries(fresh))
       for (const [track, { source_commit: _s, engine: _e, ...counts }] of Object.entries(tracks)) {
-        const { source_commit: _cs, engine: _ce, drive: _d, ...was } = cached[id]?.[track] ?? {};
+        const { source_commit: _cs, engine: _ce, ...was } = cached[id]?.[track] ?? {};
         if (canonicalJson(counts) !== canonicalJson(was)) drift.push(`${id} (${track})`);
       }
     if (drift.length) throw new Error(`Fresh latitude counts differ from the cached ones: ${drift.join(", ")}.`);
@@ -473,11 +496,11 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const definition = buildDefinition({
     latitude: mergeLatitude(cacheOf(current), fresh),
-    sourceCommit: source,
+    sourceCommit: checkout,
     id,
   });
   mkdirSync(dirname(path), { recursive: true });
-  writeArtifact(path, `${JSON.stringify(definition, null, 2)}\n`);
+  writeJsonArtifact(path, `${JSON.stringify(definition, null, 2)}\n`);
   const members = Object.values(definition.arena.drives);
   console.log(
     `Wrote ${path}: ${members.filter((m) => m.kind !== "compound").length} drives with ${SET.measure === "open_flagged" ? "room for the driver to fail" : "ordinary room to fail"}, ${members.filter((m) => m.kind === "compound").length} compound, ${definition.hard_city.legs.length} hard city legs.`,

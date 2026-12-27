@@ -13,7 +13,7 @@
 // travel; the controls' size and opacity; hiding the actions; and light haptics as a pedal or an action
 // takes the press and as the steering crosses the centre or reaches full lock.
 
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 
 export const STEER_RANGE_PX = 90;
@@ -34,7 +34,6 @@ export function steerFromDrag(dx, range = STEER_RANGE_PX) {
   if (!Number.isFinite(dx)) return 0;
   const travel = Number.isFinite(range) && range > 0 ? range : STEER_RANGE_PX;
   const value = dx / Math.max(1, travel);
-  if (!Number.isFinite(value)) return 0;
   return Math.min(1, Math.max(-1, value));
 }
 
@@ -113,6 +112,14 @@ export const TOUCH_HELP = Object.freeze([
 let controlCount = 0;
 const pointerEnds = ["pointerup", "pointercancel", "lostpointercapture"];
 const modified = (event) => event.altKey || event.ctrlKey || event.metaKey || event.isComposing;
+
+function capturePointer(el, id) {
+  try {
+    el.setPointerCapture(id);
+  } catch {
+    /* synthetic pointers have no capture */
+  }
+}
 
 function releaseCapture(el, id) {
   if (typeof id === "number" && el.hasPointerCapture(id)) el.releasePointerCapture(id);
@@ -218,20 +225,18 @@ export class TouchControls {
       placed("more"),
       this.pedalEls.hardBrake,
     );
-    this.more = h(
-      "button",
+    this.more = actionButton(
+      driveIcon("more"),
+      () => {
+        this.tap(8);
+        this.openTray(!this.trayOpen);
+      },
       {
-        type: "button",
         class: "touch-button touch-more",
         "aria-label": "More driving actions",
         "aria-expanded": "false",
         "aria-controls": this.tray.id,
-        onclick: () => {
-          this.tap(8);
-          this.openTray(!this.trayOpen);
-        },
       },
-      driveIcon("more"),
     );
     this.el = h(
       "div",
@@ -290,11 +295,7 @@ export class TouchControls {
       this.steerKeys.clear();
       this.setSteer(0);
       this.steerStart = ev.clientX;
-      try {
-        this.wheel.setPointerCapture(ev.pointerId);
-      } catch {
-        /* synthetic pointers have no capture */
-      }
+      capturePointer(this.wheel, ev.pointerId);
     });
     const keys = new Map();
     const syncKeys = () => this.setSteer(keySteer(keys));
@@ -355,11 +356,7 @@ export class TouchControls {
       if (!held.size) this.tap(name === "throttle" ? 6 : 12);
       measure(ev);
       held.add(ev.pointerId);
-      try {
-        el.setPointerCapture(ev.pointerId);
-      } catch {
-        /* synthetic pointers have no capture */
-      }
+      capturePointer(el, ev.pointerId);
       this.showPedal(name);
     });
     for (const type of pointerEnds) el.addEventListener(type, release);
@@ -382,11 +379,7 @@ export class TouchControls {
       held.delete(ev.pointerId);
       this.pedals[other].add(ev.pointerId);
       releaseCapture(el, ev.pointerId);
-      try {
-        this.pedalEls[other].setPointerCapture(ev.pointerId);
-      } catch {
-        /* synthetic pointers have no capture */
-      }
+      capturePointer(this.pedalEls[other], ev.pointerId);
       this.showPedal(name);
       this.showPedal(other);
     });

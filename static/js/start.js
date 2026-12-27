@@ -9,9 +9,11 @@ retry.addEventListener("click", () => location.reload());
 // (the remembered HUD theme and size before anything draws, so a light HUD does not start dark)
 import("./ui/hud-look.js").then(({ applyStoredLook }) => applyStoredLook()).catch(() => {});
 // (which step is running, and a note if startup runs slow; ui/loading.js)
-let stopFollowing = () => {};
+let settled = false;
+let stopFollowing;
 const loadingHelpers = import("./ui/loading.js")
   .then((helpers) => {
+    if (settled) return helpers;
     stopFollowing = helpers.followLoading({
       text: message,
       step: document.querySelector("#loading-step"),
@@ -23,12 +25,14 @@ const loadingHelpers = import("./ui/loading.js")
 
 import("./main.js")
   .then(({ boot }) => boot())
-  .then(() => stopFollowing())
+  .finally(() => {
+    settled = true;
+    stopFollowing?.();
+  })
   .catch(async (error) => {
     console.error(error);
     // (the modules come as one script, so a mistake in one of them is reported against that script)
     if (error instanceof SyntaxError) console.info("Open the page with ?modules=1 to see which file this is in.");
-    stopFollowing();
     document.querySelector("#loading-meter").hidden = true;
     document.querySelector("#loading-step").hidden = true;
     loading.hidden = false;
@@ -53,7 +57,8 @@ import("./main.js")
     retry.hidden = false;
     const url = new URL(location.href);
     if (url.search) {
-      for (const key of ["challenge", "replay", "explore", "trip", "bbox", "map"]) url.searchParams.delete(key);
+      for (const key of ["challenge", "replay", "showcase", "check", "explore", "trip", "bbox", "map"])
+        url.searchParams.delete(key);
       url.searchParams.set("drive", "manual");
       freeDrive.href = url;
       freeDrive.hidden = false;

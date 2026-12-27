@@ -29,7 +29,7 @@
 // It runs at up to LINE_MPS and brakes for anything in its way that its motorman can see, at up to
 // EMERGENCY_DECEL: it has the right of way, and cannot steer round anything.
 
-import { HERITAGE_STREETCAR } from "./vehicle.js";
+import { CAR, HERITAGE_STREETCAR } from "./vehicle.js";
 import { cumulative, pointAt, projectPoint } from "../map/mapdata.js";
 
 export const HOLD_M = 5;
@@ -257,13 +257,21 @@ export function crossingsAhead(map, pts, cum, front, spec, look = 80) {
   return out.sort((a, b) => a.s - b.s);
 }
 
+// Half the span of a body along and across a path it makes angle `rel` with.
+function bodySpan(hl, hw, rel) {
+  const c = Math.abs(Math.cos(rel)),
+    s = Math.abs(Math.sin(rel));
+  return { along: hl * c + hw * s, across: hl * s + hw * c };
+}
+
 // What stops a driver's room past crossing `x` (from crossingsAhead) on its path `pts`/`cum`: the
 // nearest of `vehicles` on the path (within STAY_M of it, going its way, or standing anywhere on the
 // track's envelope) between the envelope's near side and where the driver's rear would be clear of it
-// by ROOM_M (and its own length past that, for the vehicle's body), moving slower than QUEUE_MPS:
-// { vehicle, rear_m (its rear's distance past the envelope's far side, along the path) }, or null.
+// by ROOM_M, moving slower than QUEUE_MPS:
+// { vehicle, rear_m (its nearest end's distance past the envelope's far side, along the path) }, or null.
 // `sees(o)`, when given, is whether the driver sees `o` (checked last, as it costs most).
 export function roomBlocker(pts, cum, front, spec, x, vehicles, self = null, sees = null) {
+  if (pts.length < 2) return null;
   const far = front + x.exit_m - spec.length,
     need = far + spec.length + ROOM_M,
     near = front + x.entry_m;
@@ -272,15 +280,23 @@ export function roomBlocker(pts, cum, front, spec, x, vehicles, self = null, see
     if (!o || o === self || isTrain(o) || o.kind === "pedestrian" || o.parked || Math.abs(o.v) >= QUEUE_MPS) continue;
     if (Math.abs(o.x - x.c.x) > 60 || Math.abs(o.y - x.c.y) > 60) continue;
     if (!Number.isFinite(o.x) || !Number.isFinite(o.y) || !Number.isFinite(o.psi) || !Number.isFinite(o.v)) continue;
-    const os = o.spec || o;
-    const rearX = o.x - Math.cos(o.psi) * (os.rearOverhang || 0),
-      rearY = o.y - Math.sin(o.psi) * (os.rearOverhang || 0);
-    const q = projectPoint(pts, cum, [rearX, rearY], null);
-    if (!q || Math.abs(q.lateral) > STAY_M + (os.width || 1.9) / 2 || q.s < near - (os.length || 4.5) || q.s > need)
-      continue;
-    const across = Math.abs(wrap(o.psi - (q.heading ?? 0))) > SAME_WAY;
-    if (across && !(q.s > near - (os.length || 4.5) && q.s < far)) continue;
-    if ((!best || q.s < best.s) && (!sees || sees(o))) best = { vehicle: o, s: q.s };
+    const os = o.spec || o,
+      half = (os.length || CAR.length) / 2,
+      offset = half - (os.rearOverhang || 0),
+      center = [o.x + Math.cos(o.psi) * offset, o.y + Math.sin(o.psi) * offset];
+    const q = projectPoint(pts, cum, center);
+    if (!q) continue;
+    const rel = o.psi - q.heading,
+      { along, across } = bodySpan(half, (os.width || CAR.width) / 2, rel);
+    if (Math.abs(q.lateral) > STAY_M + across) continue;
+    // A short route can end just past the track. Keep the distance beyond either clamped endpoint.
+    let s = q.s;
+    if (s === 0 || s >= cum.at(-1) - 1e-6)
+      s += (center[0] - q.point[0]) * Math.cos(q.heading) + (center[1] - q.point[1]) * Math.sin(q.heading);
+    const rear = s - along;
+    if (s + along < near || rear > need) continue;
+    if (Math.abs(wrap(rel)) > SAME_WAY && !(s + along > near && rear < far)) continue;
+    if ((!best || rear < best.s) && (!sees || sees(o))) best = { vehicle: o, s: rear };
   }
   return best ? { vehicle: best.vehicle, rear_m: best.s - far } : null;
 }
@@ -336,9 +352,7 @@ export function inTheWay(n, track, others, sees) {
       hl = box ? box.halfLength : 0.3,
       hw = box ? box.halfWidth : 0.3;
     const q = projectPoint(track.pts, track.cum, c, null);
-    const rel = (o.psi ?? 0) - q.heading;
-    const across = hl * Math.abs(Math.sin(rel)) + hw * Math.abs(Math.cos(rel)),
-      along = hl * Math.abs(Math.cos(rel)) + hw * Math.abs(Math.sin(rel));
+    const { along, across } = bodySpan(hl, hw, (o.psi ?? 0) - q.heading);
     if (Math.abs(q.lateral) - across > BODY_M) continue;
     const gap = dir * (q.s - front) - along;
     if (gap < -1 || gap > SIGHT_M || gap >= best) continue;
@@ -381,7 +395,7 @@ export function stepTrain(n, track, dt, others, sees, random) {
     r.t = 0;
     r.departures++;
   }
-  const { front, rear, dir } = trainSpan(n);
+  const { front, dir } = trainSpan(n);
   // where it must stop: its next stop, the terminus, or short of whatever is in its way
   let to = Infinity,
     stopping = null;
@@ -415,11 +429,12 @@ export function stepTrain(n, track, dt, others, sees, random) {
   n.v = Math.max(0, n.v + a * dt);
   r.s += dir * n.v * dt;
   placeTrain(n, track);
+  const moved = trainSpan(n);
   // ringing its gong on the way to a crossing, its front within GONG_M of the road
   r.gong =
     n.v > MOVING_MPS &&
     track.crossings.some((c) => {
-      const gap = dir * (c.s - front) - c.half_m;
+      const gap = dir * (c.s - moved.front) - c.half_m;
       return gap > -c.half_m && gap <= GONG_M;
     });
   if (n.v < 0.05 && stopping && to < 0.6) {
@@ -435,7 +450,7 @@ export function stepTrain(n, track, dt, others, sees, random) {
   // Rail motion sets speed directly, including the final stop at a platform.
   n.ax = dt > 0 ? (n.v - speedBefore) / dt : 0;
   // (off the map's edge: gone)
-  if (endKind === "edge" && dir * (rear - end) > -1) {
+  if (endKind === "edge" && dir * (moved.rear - end) > -1) {
     r.gone = true;
     r.gong = false;
   }

@@ -3,7 +3,9 @@
 // (the region is cleared first), but not within `repeatMs`, so a burst of events reads once.
 
 import { h } from "../common.js";
+import { compassPoint as displayCompassPoint, speedingLevel } from "./guidance.js";
 import { t } from "./strings.js";
+import { limitIn, spokenUnit, steadySpeed } from "./units.js";
 
 export class Announcer {
   constructor({ root = document.body, repeatMs = 1500, now = () => Date.now() } = {}) {
@@ -40,12 +42,12 @@ const clean = (text) =>
     .trim();
 
 // The eight compass points for a sim heading (radians counter-clockwise from east).
-const COMPASS = ["e", "ne", "n", "nw", "w", "sw", "s", "se"];
 export function compassPoint(heading) {
-  if (!Number.isFinite(heading)) return "";
-  const turn = (((heading / (2 * Math.PI)) % 1) + 1) % 1;
-  return t(`compass.${COMPASS[Math.round(turn * 8) % 8]}`);
+  const point = displayCompassPoint(heading);
+  return point ? t(`compass.${point.toLowerCase()}`) : "";
 }
+
+export const spokenSpeed = (speed, units) => t("status.speed", { speed, unit: spokenUnit(units) });
 
 // The spoken driving status for the status key (K): speed against the limit, who is driving, the
 // street and heading, the route guidance and the conditions, in that order, leaving out what is
@@ -53,6 +55,7 @@ export function compassPoint(heading) {
 export function statusReadout({
   speedMps,
   limitMps,
+  units = "kmh",
   driver = "",
   paused = false,
   street = "",
@@ -62,12 +65,15 @@ export function statusReadout({
   conditions = "",
 } = {}) {
   const parts = [];
-  const speed = Number.isFinite(speedMps) ? Math.round(Math.abs(speedMps) * 3.6) : null;
-  const limit = Number.isFinite(limitMps) && limitMps > 0 ? Math.round(limitMps * 3.6) : null;
+  const speed = steadySpeed(speedMps, null, units);
+  const limit = limitIn(limitMps, units);
   if (speed != null) {
-    let line = t("status.speed", { speed });
-    if (Number.isFinite(speedMps) && speedMps < -0.3) line += t("status.reverse");
-    if (limit != null) line += t("status.limit", { limit }) + (speed > limit ? t("status.over") : "");
+    let line = spokenSpeed(speed, units);
+    if (speedMps < -0.3) line += t("status.reverse");
+    if (limit != null) {
+      line += t("status.limit", { limit });
+      if (speed > limit && speedingLevel(speedMps, limitMps)) line += t("status.over");
+    }
     parts.push(line);
   }
   if (paused) parts.push(t("status.paused"));

@@ -1,8 +1,5 @@
-// Voice guidance, the turn chime, photo mode's file choices and the loading notes (ui/voice.js,
-// ui/drive-audio.js, ui/photo-mode.js, ui/loading.js), without a browser.
-// node --experimental-default-type=module scripts/test_k3_hud-input-a11y_media.mjs
 import { MOTIFS } from "../static/js/ui/audio-bank.js";
-import { VOICE_DUCK, groupGain } from "../static/js/ui/audio-mix.js";
+import { GROUPS, Mix } from "../static/js/ui/audio-mix.js";
 import { LOADING_STEPS, slowNote, startupHint } from "../static/js/ui/loading.js";
 import {
   CAPTION_MAX,
@@ -17,15 +14,10 @@ import {
   stampAnchor,
   stampText,
 } from "../static/js/ui/photo-mode.js";
-import { CALL_FAR_M, CALL_NEAR_M, VOICE_RATES, Voice, VoiceCues, sortVoices, turnCall } from "../static/js/ui/voice.js";
-import assert from "./safe_assert.mjs";
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
+import { VOICE_RATES, Voice, VoiceCues, sortVoices, turnCall } from "../static/js/ui/voice.js";
+import { fakeAudio } from "./audio_test_helpers.mjs";
+import { test } from "./named_checks.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 // A speech stand-in: records what is spoken and lets the test start and end a line.
 const speech = () => {
@@ -46,7 +38,7 @@ const speech = () => {
       this.text = text;
     }
   }
-  return { synth, Utterance, spoken };
+  return { synth, voice: new Voice({ synth, Utterance }), spoken };
 };
 
 test("a turn is called with its distance ahead of time and by itself when near", () => {
@@ -92,23 +84,23 @@ test("voice guidance says each turn twice, the destination once and the arrival 
   assert.deepEqual(cues.frame(null), []);
 });
 
-test("at speed a turn is called from further away, and a new turn is called afresh", () => {
+test("speed extends the call range and two successive left turns each get one advance call", () => {
   const cues = new VoiceCues();
-  const turn = (dir, turnIn, remaining) => ({ next_turn: dir, turn_in_m: turnIn, remaining_m: remaining });
+  const call = (next_turn, turn_in_m, remaining_m, speed = 10) =>
+    cues.frame({ next_turn, turn_in_m, remaining_m }, { speed });
   // (30 m/s: eight seconds is 240 m, under the 250 m floor; 40 m/s: 320 m)
-  assert.equal(cues.frame(turn("left", 300, 2000), { speed: 30 }).length, 0);
-  assert.equal(cues.frame(turn("left", 300, 2000), { speed: 40 }).length, 1);
-  assert.equal(cues.frame(turn("left", 290, 1990), { speed: 40 }).length, 0);
-  // (a second turn straight after the first)
-  assert.deepEqual(cues.frame(turn("right", 100, 1500), { speed: 10 }), ["In 100 metres, turn right"]);
+  assert.deepEqual(call("left", 300, 2000, 30), []);
+  for (const remaining of [2000, 1700]) {
+    assert.deepEqual(call("left", 300, remaining, 40), ["In 300 metres, turn left"]);
+    assert.deepEqual(call("left", 290, remaining - 10, 40), []);
+  }
+  assert.deepEqual(call("right", 100, 1500), ["In 100 metres, turn right"]);
   cues.reset();
-  assert.equal(cues.frame(turn("right", 100, 1500), { speed: 10 }).length, 1);
-  assert.equal(CALL_FAR_M > CALL_NEAR_M, true);
+  assert.equal(call("right", 100, 1500).length, 1);
 });
 
 test("the voice speaks at the chosen rate, voice and volume, and only when switched on", () => {
-  const { synth, Utterance, spoken } = speech();
-  const voice = new Voice({ synth, Utterance });
+  const { synth, voice, spoken } = speech();
   assert.equal(voice.available, true);
   assert.equal(voice.say("Turn left"), false); // (off until asked for)
   assert.equal(voice.setEnabled(true), true);
@@ -119,9 +111,7 @@ test("the voice speaks at the chosen rate, voice and volume, and only when switc
   voice.volume = 0.5;
   assert.equal(voice.say("  Turn left  "), true);
   assert.equal(spoken.length, 1);
-  assert.equal(spoken[0].text, "Turn left");
-  assert.equal(spoken[0].rate, 1.25);
-  assert.equal(spoken[0].volume, 0.5);
+  assertFields(spoken[0], { text: "Turn left", rate: 1.25, volume: 0.5 });
   assert.equal(spoken[0].voice.name, "Zoe");
   assert.equal(voice.say("   "), false);
   // (a line still waiting gives way to the new one, so guidance never falls behind)
@@ -149,21 +139,28 @@ test("voices for the page's language are offered first, by name", () => {
   assert.deepEqual(sortVoices(null), []);
 });
 
-test("the drive's sounds drop to 40% or less while the voice speaks and come back after", () => {
-  for (const group of ["car", "street", "weather"]) {
-    assert.equal(groupGain(group, 1, true) <= 0.4, true);
-    assert.equal(groupGain(group, 1, false), 1);
-  }
-  assert.equal(VOICE_DUCK.signals > VOICE_DUCK.car, true);
-  const { synth, Utterance, spoken } = speech();
-  const voice = new Voice({ synth, Utterance });
+test("speech lowers the drive sounds, keeps signals above the car and restores every group", () => {
+  const { Context } = fakeAudio();
+  const mix = new Mix(new Context());
+  const { voice, spoken } = speech();
   const marks = [];
-  voice.onSpeaking = (on) => marks.push(on);
+  voice.onSpeaking = (on) => {
+    marks.push(on);
+    mix.speaking = on;
+    mix.update(marks.length);
+  };
   voice.setEnabled(true);
   voice.say("Turn left");
   spoken[0].onstart();
   spoken[0].onstart();
+  for (const group of ["car", "street", "weather"]) {
+    const gain = mix[group].gain.value;
+    assert.ok(gain > 0 && gain <= 0.4, group);
+  }
+  const signals = mix.signals.gain.value;
+  assert.ok(signals > mix.car.gain.value && signals < 1);
   spoken[0].onend();
+  for (const group of GROUPS) assert.equal(mix[group].gain.value, 1, group);
   assert.deepEqual(marks, [true, false]);
   voice.say("Turn right");
   spoken[1].onstart();
@@ -265,5 +262,4 @@ test("the slow-start note says how long startup has run", () => {
   assert.equal(slowNote(0, 20).startsWith("Still working after 20 s."), true);
 });
 
-console.log(`${passed} checks passed`);
 process.exit(0);

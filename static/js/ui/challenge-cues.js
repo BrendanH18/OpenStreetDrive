@@ -27,7 +27,7 @@ export const CHALLENGE_CUES = Object.freeze({
   "follow-the-officer": "Follow the officer’s directions",
   "four-way-stop": "Take turns in stop order",
   "fresh-green": "Check for late cross traffic",
-  "goose-crossing": "Wait for the last gosling",
+  "goose-crossing": "Wait for the last goose",
   "into-the-sun": "Slow before the glare",
   "junction-box": "Keep the junction clear",
   "left-arrow": "Wait for your own green light",

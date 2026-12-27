@@ -1,17 +1,18 @@
 // node --experimental-default-type=module scripts/test_red_turn_signs.mjs [--write-snapshot]
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { test, passed } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { browserRoute } = await import("../static/js/demo/routing.js");
 const { Vehicle } = await import("../static/js/sim/vehicle.js");
 const { NpcPath } = await import("../static/js/sim/npc.js");
 const { StopMemory, approachPhase, movementSignal } = await import("../static/js/sim/signals.js");
 const { redTurnBanned } = await import("../static/js/sim/red-turn-signs.js");
 const { leftOnRedAllowed } = await import("../static/js/sim/left-on-red.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { advance: advanceTicks } = await import("./drive_steps.mjs");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { decide } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
 const { CautiousAgent } = await import("../static/js/agents/cautious.js");
@@ -20,29 +21,7 @@ const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/eva
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { rng } = await import("../static/js/common.js");
 
-function loadMap(key) {
-  const pack = JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-  ]) {
-    const file = [2, 1]
-      .map((v) => new URL(`../data/maps/${key}.${name}.v${v}.json`, import.meta.url))
-      .find((p) => fs.existsSync(p));
-    if (file) pack[name] = JSON.parse(fs.readFileSync(file));
-  }
-  return new MapData(pack);
-}
-const map = loadMap("4a96d42cb3f2"),
+const map = fixtureMap("4a96d42cb3f2"),
   challenge = CHALLENGES.find((c) => c.id === "wait-for-green");
 const from = "e355",
   to = "e179",
@@ -70,29 +49,17 @@ function stopped({ enabled = true, manual = false, time } = {}) {
   assert.equal(w.egoStop.completed, true, "fixture made a full stop");
   return { ...ctx, path };
 }
-function decide(w) {
-  const snap = buildSnapshot(w),
-    candidates = sampleCandidates(snap, w);
-  return { snap, candidates, ...simulateAll(candidates, snap, w) };
-}
 const crosses = (r) =>
   r.eligible.some(
     (c) => c.sim.progress_m + r.snap.routeProj.s + r.snap.ego.front_m > r.snap.intersection.s_line_route + 1,
   );
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 
 test("mapped sign blocks a stopped right turn; disabled feature preserves the previous behavior", () => {
   const on = stopped(),
     r = decide(on.world),
     off = decide(stopped({ enabled: false }).world);
   assert.equal(phase(on.world.t), "red");
-  assert.equal(r.snap.intersection.no_turn_on_red, true);
-  assert.equal(r.snap.intersection.right_on_red, null);
+  assertFields(r.snap.intersection, { no_turn_on_red: true, right_on_red: null });
   assert.equal(crosses(r), false);
   assert.equal(off.snap.intersection.no_turn_on_red, undefined);
   assert.equal(off.snap.intersection.right_on_red.go, true);
@@ -205,7 +172,7 @@ test("a sign expiring after entry does not pardon a prohibited turn", () => {
 });
 
 test("a left-turn-on-red sign blocks the otherwise eligible Calgary movement", () => {
-  const calgary = loadMap("a53c5bcf6438"),
+  const calgary = fixtureMap("a53c5bcf6438"),
     ctx = setupChallenge(
       calgary,
       CHALLENGES.find((c) => c.id === "left-on-red"),
@@ -221,12 +188,7 @@ test("a left-turn-on-red sign blocks the otherwise eligible Calgary movement", (
   assert.equal(leftOnRedAllowed(w, "e594", "e593"), true);
 });
 
-async function advance(ctx, seconds) {
-  for (let i = 0; i < Math.round(seconds * 60); i++) {
-    stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-}
+const advance = (ctx, seconds) => advanceTicks(ctx, Math.round(seconds * 60));
 {
   const ctx = stopped(),
     recorder = new DriveRecorder();
@@ -256,15 +218,12 @@ async function advance(ctx, seconds) {
     true,
     "continued through the green",
   );
-  checks++;
-  console.log("✓ replay restores the enabled sign and reproduces waiting through green");
+  passed("replay restores the enabled sign and reproduces waiting through green");
 }
 for (const brain of ["rules", "cautious"]) {
   const result = await evaluateChallenge(map, challenge, { brain });
   assert.equal(result.pass, true, JSON.stringify(result.failures));
   assert.equal(result.red_lights, 0);
-  checks++;
-  console.log(`✓ ${brain} completes Wait for green (${result.time_s.toFixed(1)} s)`);
+  passed(`${brain} completes Wait for green (${result.time_s.toFixed(1)} s)`);
 }
-console.log(`${checks} red-turn-sign checks passed.`);
 process.exit(0);

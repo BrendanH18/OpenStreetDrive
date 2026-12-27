@@ -7,9 +7,10 @@ import { headingAt, pointAt } from "../map/mapdata.js";
 import { comfort } from "./vehicle.js";
 import { AUDIT_ROUTE_CORRIDOR_M, AUDIT_ROUTE_HEADING_RAD, wrap } from "./world.js";
 import { FOLLOWING_STANDSTILL_M } from "./following.js";
-import { hooks } from "./features/index.js";
+import { firstHookResult, hooks } from "./features/index.js";
 import {
   EV_BOX_M,
+  EV_PULLED_M,
   emergencyCall,
   emergencyLead,
   holdsUp,
@@ -44,7 +45,6 @@ const AUDIT_EV_REACT_S = 2;
 const AUDIT_EV_JUNCTION_S = 3;
 const AUDIT_EV_BOX_M = EV_BOX_M;
 const AUDIT_EV_BLOCK_S = 6;
-const AUDIT_EV_PULLED_M = 0.2;
 const AUDIT_EV_PULL_AHEAD_M = 5; // beside parked cars, the kerb this far ahead counts as where the car pulls over (stopped short of its stop in a queue, say)
 const AUDIT_EV_PULL_S = 4;
 const AUDIT_EV_SIDE_M = 8;
@@ -96,9 +96,8 @@ export function auditEmergency(world, road) {
   // (0.3 m versus 0.2 m for the standard car). Preserve that allowance when banks
   // move the target left; requiring exact equality with keepAt has no feasible
   // range between the audit and the parked-car clearance policy.
-  const settling = road.lane
-    ? Math.max(0, pullOverOffset(road.edge, road.lane.idx, ego.spec.width, false) - AUDIT_EV_PULLED_M)
-    : 0;
+  const settle = road.lane ? pullOverOffset(road.edge, road.lane.idx, ego.spec.width, false) - EV_PULLED_M : 0;
+  const kerbLimit = rightmost - Math.max(0, settle);
   // (beside cars parked close to the lane's line, as far over as they leave room, and as the car could get in the
   // run it had when the call came, counts: sim/emergency.js)
   const parkedHere = road.lane
@@ -109,8 +108,6 @@ export function auditEmergency(world, road) {
         return parkedRoom(world, x, y, headingAt(road.lane.pts, road.lane.cum, s), ego.spec, AUDIT_EV_PULL_AHEAD_M);
       })()
     : Infinity;
-  // (with the usual pull-over's settling allowance: its 0.3 m target is met at 0.2 m)
-  const settle = road.lane ? pullOverOffset(road.edge, road.lane.idx, ego.spec.width, false) - AUDIT_EV_PULLED_M : 0;
   const besideParked = (rec) => Math.min(parkedHere, rec?.reach ?? Infinity) - settle;
   // (stopped outside the curb lane with a vehicle alongside on the right, closer than a lane's width: the
   // lane it would pull over into is taken, and it stops where it is)
@@ -134,18 +131,26 @@ export function auditEmergency(world, road) {
       );
     });
   const pulledFor = (rec) =>
-    !!road.lane &&
-    (boxedRight || road.lateral + 1e-6 >= Math.min(AUDIT_EV_PULLED_M, rightmost - settling, besideParked(rec)));
-  const control = road.edge?.control,
-    toLine = control ? control.s_line - road.s - FRONT : Infinity;
-  // Giving way at a junction without a sign or signal, or at a stop sign, the car stops anywhere from its
-  // line to the point it looks from (`sPeek`, map/route.js; sim/priority.js), short of the junction, and
-  // has no more room to pull over there than at the line. Measured along the route, as sensing does.
+    !!road.lane && (boxedRight || road.lateral + 1e-6 >= Math.min(EV_PULLED_M, kerbLimit, besideParked(rec)));
   const rp = world.route ? world.route.project(ego.x, ego.y, world.route.hint) : null;
   const routeFront =
     rp && rp.distance < AUDIT_ROUTE_CORRIDOR_M && Math.abs(wrap(ego.psi - rp.heading)) < AUDIT_ROUTE_HEADING_RAD
       ? rp.s + FRONT
       : null;
+  // The bumper may already be at a line on the next edge while the axle is on the one before it.
+  const line =
+    routeFront === null
+      ? null
+      : world.route.controls.find(
+          (c) =>
+            (c.control.type === "stop" || c.control.type === "signal") && c.sRoute >= routeFront - AUDIT_EV_OVERSHOOT_M,
+        );
+  const lineEdge = line?.edge ?? road.edge?.id,
+    control = line?.control ?? road.edge?.control,
+    toLine = line ? line.sRoute - routeFront : control ? control.s_line - road.s - FRONT : Infinity;
+  // Giving way at a junction without a sign or signal, or at a stop sign, the car stops anywhere from its
+  // line to the point it looks from (`sPeek`, map/route.js; sim/priority.js), short of the junction, and
+  // has no more room to pull over there than at the line. Measured along the route, as sensing does.
   const look =
     routeFront === null
       ? null
@@ -269,7 +274,7 @@ export function auditEmergency(world, road) {
           ...(approachingLine
             ? {
                 lineApproach: {
-                  edge: road.edge.id,
+                  edge: lineEdge,
                   control: control.id,
                   until: world.t + AUDIT_EV_REACT_S + v / AUDIT_EV_DECEL,
                 },
@@ -317,7 +322,7 @@ export function auditEmergency(world, road) {
     if (rec.lineApproach) {
       if (
         world.t > rec.lineApproach.until ||
-        road.edge?.id !== rec.lineApproach.edge ||
+        lineEdge !== rec.lineApproach.edge ||
         control?.id !== rec.lineApproach.control
       )
         delete rec.lineApproach;
@@ -436,9 +441,5 @@ export function heldInQueue(world, front) {
 }
 
 export function queueHold(world, front) {
-  for (const hold of EV_QUEUE_HOLD) {
-    const result = hold(world, front);
-    if (result) return result;
-  }
-  return null;
+  return firstHookResult(EV_QUEUE_HOLD, world, front);
 }

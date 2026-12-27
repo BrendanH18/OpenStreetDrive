@@ -6,17 +6,21 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
 import { checkChangelog, projectVersion } from "./changelog.mjs";
+import { mask } from "./import_graph.mjs";
 import { DOC as INDEX_DOC, refreshIndex, scriptIndex } from "./script_index.mjs";
 import {
   actionUses,
   DOC as CI_DOC,
+  expandMatrix,
   gates,
   jobsOf,
-  lineOf,
+  jobSteps,
+  lineOf as yamlLine,
   matrixLegs,
   parseYaml,
   readCron,
   refreshDoc,
+  stepEnabled,
 } from "./workflow_tools.mjs";
 
 // The workflows of a checkout as { file, name, text, doc }, read through the rule's repo view so a
@@ -38,6 +42,70 @@ function workflows(r) {
 }
 
 const steps = (job) => (Array.isArray(job?.steps) ? job.steps : []);
+
+function repeatedArtifact(w, job, step, legs) {
+  const env = { ...w.doc.env, ...job.env, ...step.env };
+  const template = String(step.with?.name ?? "artifact").replace(
+    /\$\{\{\s*env\.([\w-]+)\s*\}\}/g,
+    (all, key) => env[key] ?? all,
+  );
+  if (legs === null) return /matrix\.|strategy\.job-index/.test(template) ? null : [template, "several"];
+  const counts = new Map();
+  for (const [index, leg] of legs.entries()) {
+    if (stepEnabled(step.if, leg, index) === false) continue;
+    // In compound expressions (such as format), identical inputs still imply identical names.
+    const name = template.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expr) =>
+      expr.replace(/\bmatrix\.([\w-]+)|\bstrategy\.job-index\b/g, (_ref, key) =>
+        key === undefined ? index : (leg[key] ?? ""),
+      ),
+    );
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].find(([, count]) => count > 1);
+}
+
+// Follow the script matrix through the step environment, including demo.yml's one-command-per-line loop.
+export function browserChecks(r) {
+  const found = new Set();
+  const collect = (script, env) => {
+    for (const command of script.split(/[\n;&|]/)) {
+      const expanded = command.trim().replace(/\$\{(\w+)\}|\$(\w+)/g, (all, a, b) => env[a ?? b] ?? all);
+      const args = expanded.split(/\s+/);
+      let i = 0;
+      if (args[0] === "uv" && args[1] === "run") {
+        i = 2;
+        while (/^--[\w-]+$/.test(args[i])) i += args[i] === "--with" ? 2 : 1;
+      }
+      if (/^python(?:3(?:\.\d+)?)?$/.test(args[i])) {
+        i++;
+        while (/^-\S+$/.test(args[i])) i++;
+      }
+      const m = /^(?:\.\/)?(?:scripts\/)?(test_[\w.-]+\.py)$/.exec(args[i]);
+      if (m) found.add(`scripts/${m[1]}`);
+    }
+  };
+  for (const w of workflows(r)) {
+    const jobs = jobsOf(w);
+    if (!jobs.length && w.doc.run) jobs.push({ job: { steps: [w.doc] } });
+    for (const { job } of jobs) {
+      for (const [index, leg] of (matrixLegs(job) ?? [{}]).entries()) {
+        for (const { run, env } of jobSteps(w, job, leg, index)) {
+          if (!run) continue;
+          const script = expandMatrix(run, leg)
+            .replace(/\\\n/g, " ")
+            .replace(/(^|\s)#.*$/gm, "$1")
+            .replace(/["']/g, "");
+          const loop = /\bwhile\s+read\b[^;\n]*\s+(\w+)\s*;\s*do\b([\s\S]*?)\bdone\s*<<<\s*\$\{?(\w+)/g;
+          for (const [, args, body, key] of script.matchAll(loop))
+            for (const line of (env[key] ?? "").split("\n"))
+              collect(body.replace(`\${${args}[@]}`, line), { ...env, [args]: line });
+          collect(script, env);
+        }
+      }
+    }
+  }
+  return found;
+}
 
 // A shell script with its quoted strings and comments blanked, so a "|" inside one is not a pipe.
 function unquoted(script) {
@@ -170,19 +238,92 @@ export const GENERATED = [
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
+const COMPARE =
+  /^(?:equal|strictEqual|deepEqual|deepStrictEqual|partialDeepStrictEqual|notEqual|notStrictEqual|notDeepEqual|notDeepStrictEqual)$/;
+
+// The same masked source tells empty-checks which checks run and sim-asserts which calls can print a graph.
+export function nodeAssertions(r, file) {
+  r._assertions ??= new Map();
+  if (r._assertions.has(file)) return r._assertions.get(file);
+  const { code, strings } = mask(r.read(file));
+  const objects = new Set(["assert"]);
+  const safe = new Set();
+  const named = new Map();
+  const imports = /\bimport\s+(?:([\w$]+)\s*,?\s*)?(?:\*\s*as\s+([\w$]+)|\{([^}]*)\})?\s*from\s*["']/g;
+  for (const m of code.matchAll(imports)) {
+    const spec = strings.get(m.index + m[0].length - 1);
+    const guarded = spec === "./safe_assert.mjs";
+    if (!guarded && !/^(?:node:)?assert(?:\/strict)?$/.test(spec)) continue;
+    const bind = (name) => {
+      objects.add(name);
+      if (guarded) safe.add(name);
+    };
+    if (m[1]) bind(m[1]);
+    if (m[2]) bind(m[2]);
+    for (const item of (m[3] ?? "").split(",")) {
+      const [name, local = name] = item.trim().split(/\s+as\s+/);
+      if (name === "default" || name === "strict") bind(local);
+      else if (name && (!guarded || name === "same" || name === "near")) named.set(local, name);
+    }
+  }
+  const comparisons = [];
+  const failure = /\bthrow\s+|\bprocess\s*\.\s*(?:exit\s*\(|exitCode\s*=(?!=))\s*(?!0\s*(?:[,);]|$))[\w$!+-]/m;
+  let checked = failure.test(code);
+  const calls = /(?<![\w$.])([\w$]+)(?:\s*\.\s*(?:strict\s*\.\s*)?([\w$]+))?\s*\(/g;
+  for (const m of code.matchAll(calls)) {
+    const [, name, member] = m;
+    const method = member ? objects.has(name) && member : named.get(name);
+    const helper = !member && /^(?:assert|expect|check)(?:[A-Z_]\w*)?$/.test(name);
+    if (!checked && (objects.has(name) || method || helper)) checked = !/\bfunction\s*$/.test(code.slice(0, m.index));
+    if (method && !safe.has(name) && COMPARE.test(method))
+      comparisons.push({ index: m.index, from: m.index + m[0].length });
+  }
+  const result = { code, comparisons, checked };
+  r._assertions.set(file, result);
+  return result;
+}
+
+// Keep every stage of a conflicted path, including links with no target in the checkout.
+export function indexModes(r) {
+  if (r._indexModes) return r._indexModes;
+  r._indexModes = [];
+  try {
+    const raw = execFileSync("git", ["ls-files", "-s", "-z"], {
+      cwd: r.root,
+      encoding: "utf8",
+      maxBuffer: 64 << 20,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    for (const entry of raw.split("\0")) {
+      if (entry) r._indexModes.push([entry.slice(entry.indexOf("\t") + 1), entry.split(" ", 1)[0]]);
+    }
+  } catch {
+    // Outside a Git checkout there are no modes to check.
+  }
+  return r._indexModes;
+}
+
+export const lineOf = (text, offset) => text.slice(0, offset).split("\n").length;
+
+export function collectFindings() {
+  const out = [];
+  const add = (file, line, message) => out.push({ file, line, message });
+  return { out, add };
+}
+
 export function registerMore(rule, { docFiles, markdownParts }) {
   // -------------------------------------------------------------------------------------------
   // CI wiring
 
   rule("workflow-yaml", "every workflow and .github YAML file parses, with no key given twice", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked().filter((f) => /^\.github\/.*\.ya?ml$/.test(f))) {
       try {
         const doc = parseYaml(r.read(file));
-        if (!doc || typeof doc !== "object") out.push({ file, line: 1, message: "the file holds no mapping" });
+        if (!doc || typeof doc !== "object") add(file, 1, "the file holds no mapping");
       } catch (error) {
         const line = Number(/^line (\d+)/.exec(error.message)?.[1] ?? 1);
-        out.push({ file, line, message: error.message.replace(/^line \d+: /, "") });
+        add(file, line, error.message.replace(/^line \d+: /, ""));
       }
     }
     return out;
@@ -192,21 +333,21 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     "run-expressions",
     "no workflow `run:` script holds a $\u007b{ }} expression: values reach a script through `env:`",
     (r) => {
-      const out = [];
+      const { out, add } = collectFindings();
       for (const w of workflows(r))
         for (const { id, job } of jobsOf(w))
           for (const step of steps(job)) {
             if (typeof step?.run !== "string") continue;
-            const base = lineOf(step, "run");
+            const base = yamlLine(step, "run");
             const block = /^\s*run:\s*[|>]/.test(w.text.split("\n")[base - 1] ?? "") ? 1 : 0;
             step.run.split("\n").forEach((text, index) => {
               const m = /\$\{\{\s*([^}]*?)\s*\}\}/.exec(text);
               if (m)
-                out.push({
-                  file: w.file,
-                  line: base + block + index,
-                  message: `job ${id}: \${{ ${m[1]} }} is pasted into the script before the shell reads it; set it in the step's env and use "$NAME"`,
-                });
+                add(
+                  w.file,
+                  base + block + index,
+                  `job ${id}: \${{ ${m[1]} }} is pasted into the script before the shell reads it; set it in the step's env and use "$NAME"`,
+                );
             });
           }
       return out;
@@ -214,15 +355,15 @@ export function registerMore(rule, { docFiles, markdownParts }) {
   );
 
   rule("gate-needs", "each gate job (a required check) waits for every other job of its workflow", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const w of workflows(r))
       for (const gate of gates(w))
         if (gate.missing.length)
-          out.push({
-            file: w.file,
-            line: lineOf(w.doc.jobs, gate.id),
-            message: `the gate ${gate.name} does not wait for ${gate.missing.join(", ")}: add ${gate.missing.length === 1 ? "it" : "them"} to its needs, or the check passes whatever ${gate.missing.length === 1 ? "that job does" : "those jobs do"}`,
-          });
+          add(
+            w.file,
+            yamlLine(w.doc.jobs, gate.id),
+            `the gate ${gate.name} does not wait for ${gate.missing.join(", ")}: add ${gate.missing.length === 1 ? "it" : "them"} to its needs, or the check passes whatever ${gate.missing.length === 1 ? "that job does" : "those jobs do"}`,
+          );
     return out;
   });
 
@@ -230,40 +371,30 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     "workflow-permissions",
     "each workflow grants read-only permissions at the top, and a job that writes says so itself",
     (r) => {
-      const out = [];
+      const { out, add } = collectFindings();
       for (const w of workflows(r)) {
         const top = w.doc.permissions;
         if (top === undefined) {
-          out.push({
-            file: w.file,
-            line: 1,
-            message: "no top-level `permissions`: the token gets the repository's default, which may write",
-          });
-          continue;
-        }
-        if (typeof top === "string") {
+          add(w.file, 1, "no top-level `permissions`: the token gets the repository's default, which may write");
+        } else if (typeof top === "string") {
           if (top !== "read-all")
-            out.push({
-              file: w.file,
-              line: lineOf(w.doc, "permissions"),
-              message: `top-level permissions are ${top}; grant read access there and write access in the job that needs it`,
-            });
-          continue;
+            add(
+              w.file,
+              yamlLine(w.doc, "permissions"),
+              `top-level permissions are ${top}; grant read access there and write access in the job that needs it`,
+            );
+        } else {
+          for (const [scope, level] of Object.entries(top ?? {}))
+            if (level === "write")
+              add(
+                w.file,
+                yamlLine(top, scope),
+                `${scope}: write is granted to every job; move it to the job that needs it`,
+              );
         }
-        for (const [scope, level] of Object.entries(top ?? {}))
-          if (level === "write")
-            out.push({
-              file: w.file,
-              line: lineOf(top, scope),
-              message: `${scope}: write is granted to every job; move it to the job that needs it`,
-            });
         for (const { id, job } of jobsOf(w))
           if (job.permissions === "write-all")
-            out.push({
-              file: w.file,
-              line: lineOf(job, "permissions"),
-              message: `job ${id} takes write-all; name the scopes it writes`,
-            });
+            add(w.file, yamlLine(job, "permissions"), `job ${id} takes write-all; name the scopes it writes`);
       }
       return out;
     },
@@ -273,38 +404,33 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     "schedule-spread",
     "scheduled benchmark workflows run on different weekdays, and no schedule fires on the hour",
     (r) => {
-      const out = [];
+      const { out, add } = collectFindings();
       const heavy = new Map();
       for (const w of workflows(r)) {
         const entries = Array.isArray(w.doc.on?.schedule) ? w.doc.on.schedule : [];
         const drives = /scripts\/(soak\.mjs|bench_node\.mjs|report_replay_drift\.py)/.test(w.text);
         for (const entry of entries) {
-          const line = lineOf(entry, "cron");
+          const line = yamlLine(entry, "cron");
           const cron = readCron(entry?.cron);
           if (!cron) {
-            out.push({
-              file: w.file,
-              line,
-              message: `cron "${entry?.cron}" is not five fields of numbers, lists and *`,
-            });
+            add(w.file, line, `cron "${entry?.cron}" is not five fields of numbers, lists and *`);
             continue;
           }
           if (cron.minute === 0)
-            out.push({
-              file: w.file,
+            add(
+              w.file,
               line,
-              message:
-                "the schedule fires on the hour, when GitHub's queue is longest and runs start late; pick another minute",
-            });
+              "the schedule fires on the hour, when GitHub's queue is longest and runs start late; pick another minute",
+            );
           if (!drives) continue;
           for (const day of cron.days ?? [0, 1, 2, 3, 4, 5, 6]) {
             const other = heavy.get(day);
             if (other && other.file !== w.file)
-              out.push({
-                file: w.file,
+              add(
+                w.file,
                 line,
-                message: `runs drives on the same weekday as ${other.file}; two benchmark workflows at once slow each other, so give each its own day`,
-              });
+                `runs drives on the same weekday as ${other.file}; two benchmark workflows at once slow each other, so give each its own day`,
+              );
             else heavy.set(day, { file: w.file });
           }
         }
@@ -314,7 +440,7 @@ export function registerMore(rule, { docFiles, markdownParts }) {
   );
 
   rule("action-versions", "an action is pinned to one commit and one version in every workflow that uses it", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     const first = new Map();
     for (const use of actionUses(workflows(r))) {
       const seen = first.get(use.action);
@@ -323,43 +449,34 @@ export function registerMore(rule, { docFiles, markdownParts }) {
         continue;
       }
       if (seen.ref !== use.ref || seen.version !== use.version)
-        out.push({
-          file: use.file,
-          line: use.line,
-          message: `${use.action} is ${use.version ?? "unversioned"} (${use.ref.slice(0, 12)}) here and ${seen.version ?? "unversioned"} (${seen.ref.slice(0, 12)}) in ${seen.file}; use one`,
-        });
+        add(
+          use.file,
+          use.line,
+          `${use.action} is ${use.version ?? "unversioned"} (${use.ref.slice(0, 12)}) here and ${seen.version ?? "unversioned"} (${seen.ref.slice(0, 12)}) in ${seen.file}; use one`,
+        );
     }
     return out;
   });
 
   rule("required-checks", "every job has a name, and the checks AGENTS.md says main requires are job names", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     const names = new Set();
     for (const w of workflows(r))
       for (const { id, job } of jobsOf(w)) {
         if (typeof job.name !== "string" || !job.name.trim())
-          out.push({
-            file: w.file,
-            line: lineOf(w.doc.jobs, id),
-            message: `job ${id} has no name; the checks page would show its id`,
-          });
+          add(w.file, yamlLine(w.doc.jobs, id), `job ${id} has no name; the checks page would show its id`);
         else names.add(job.name);
       }
     if (!r.has("AGENTS.md")) return out;
     const text = r.read("AGENTS.md");
     const m = /ruleset requires \w+ checks?:([\s\S]*?)\.(?:\s|$)/.exec(text);
     if (!m) return out;
-    const line = text.slice(0, m.index).split("\n").length;
+    const line = lineOf(text, m.index);
     for (const [, name] of m[1].matchAll(/`([^`]+)`/g)) {
       if (/\.ya?ml$/.test(name)) {
-        if (!r.has(`.github/workflows/${name}`))
-          out.push({ file: "AGENTS.md", line, message: `there is no workflow ${name}` });
+        if (!r.has(`.github/workflows/${name}`)) add("AGENTS.md", line, `there is no workflow ${name}`);
       } else if (!names.has(name))
-        out.push({
-          file: "AGENTS.md",
-          line,
-          message: `no workflow job is named "${name}", so the required check would never report`,
-        });
+        add("AGENTS.md", line, `no workflow job is named "${name}", so the required check would never report`);
     }
     return out;
   });
@@ -368,53 +485,50 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     "workflow-timeouts",
     "every workflow job sets timeout-minutes, so a hung job cannot hold a runner for six hours",
     (r) => {
-      const out = [];
+      const { out, add } = collectFindings();
       for (const w of workflows(r))
         for (const { id, job } of jobsOf(w))
           if (job?.["timeout-minutes"] === undefined && job?.uses === undefined)
-            out.push({ file: w.file, line: lineOf(w.doc.jobs, id), message: `job ${id} sets no timeout-minutes` });
+            add(w.file, yamlLine(w.doc.jobs, id), `job ${id} sets no timeout-minutes`);
       return out;
     },
   );
 
   rule("run-pipefail", "a workflow script that pipes one command into another sets pipefail", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const w of workflows(r))
       for (const { id, job } of jobsOf(w))
         for (const step of steps(job)) {
           if (typeof step?.run !== "string" || step.shell !== undefined) continue;
           const script = unquoted(step.run);
           if (!/[^|&>]\|(?![|&])/.test(script) || /set -[a-z]*o pipefail|set -o pipefail/.test(step.run)) continue;
-          out.push({
-            file: w.file,
-            line: lineOf(step, "run"),
-            message: `job ${id}: the script pipes without \`set -o pipefail\`, so a failure before the last command of the pipe passes the step`,
-          });
+          add(
+            w.file,
+            yamlLine(step, "run"),
+            `job ${id}: the script pipes without \`set -o pipefail\`, so a failure before the last command of the pipe passes the step`,
+          );
         }
     return out;
   });
 
   rule("artifact-names", "an artifact uploaded from a matrix job is named for its leg", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const w of workflows(r))
       for (const { id, job } of jobsOf(w)) {
-        const dynamic = typeof job.strategy?.matrix === "string";
-        if (!dynamic && matrixLegs(job).length < 2) continue;
-        const perLeg = (text) => /matrix\.|strategy\.job-index/.test(String(text ?? ""));
+        const legs = matrixLegs(job);
+        if (legs && legs.length < 2) continue;
         for (const step of steps(job)) {
           if (!/^actions\/upload-artifact@/.test(String(step?.uses ?? ""))) continue;
-          const name = step.with?.name;
-          let ok = perLeg(name);
-          for (const [, key] of String(name ?? "").matchAll(/env\.(\w+)/g))
-            ok ||= perLeg(job.env?.[key]) || perLeg(step.env?.[key]);
-          // (an upload guarded by a matrix value runs in one leg only)
-          if (!ok && perLeg(step.if)) ok = true;
-          if (!ok)
-            out.push({
-              file: w.file,
-              line: lineOf(step, "uses"),
-              message: `job ${id} runs ${dynamic ? "several" : matrixLegs(job).length} legs and uploads "${name ?? "artifact"}" from each; a second upload of one name fails, so put a matrix value or strategy.job-index in the name`,
-            });
+          const collision = repeatedArtifact(w, job, step, legs);
+          if (!collision) continue;
+          const [name, count] = collision;
+          const total = legs?.length ?? "several";
+          const from = count === total ? "each" : `${count} of them`;
+          add(
+            w.file,
+            yamlLine(step, "uses"),
+            `job ${id} runs ${total} legs and uploads "${name}" from ${from}; a second upload of one name fails, so put a unique matrix value or strategy.job-index in the name`,
+          );
         }
       }
     return out;
@@ -424,90 +538,80 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     "report-only-jobs",
     "a job that may fail without failing the run is read by a later job that reports it",
     (r) => {
-      const out = [];
+      const { out, add } = collectFindings();
       for (const w of workflows(r)) {
         const all = jobsOf(w);
         for (const { id, job } of all) {
           if (job["continue-on-error"] !== true) continue;
           if (!all.some((o) => o.id !== id && [].concat(o.job.needs ?? []).includes(id)))
-            out.push({
-              file: w.file,
-              line: lineOf(job, "continue-on-error"),
-              message: `job ${id} is report-only and no job waits for it, so nothing lists what failed`,
-            });
+            add(
+              w.file,
+              yamlLine(job, "continue-on-error"),
+              `job ${id} is report-only and no job waits for it, so nothing lists what failed`,
+            );
         }
       }
       return out;
     },
   );
 
+  function tableFindings(file, page, fresh, marker, message) {
+    const start = `<!-- ${marker}:start -->`;
+    if (fresh === null)
+      return [{ file, line: 1, message: `the page has no ${start} and <!-- ${marker}:end --> markers` }];
+    if (fresh === page) return [];
+    return [{ file, line: lineOf(page, page.indexOf(start)), message }];
+  }
+
   rule("ci-doc", `the workflow table in ${CI_DOC} is the one scripts/workflow_tools.mjs generates`, (r) => {
     if (!r.has(CI_DOC)) return [];
     const page = r.read(CI_DOC);
-    const fresh = refreshDoc(page, workflows(r));
-    if (fresh === null)
-      return [
-        {
-          file: CI_DOC,
-          line: 1,
-          message: "the page has no <!-- workflows:start --> and <!-- workflows:end --> markers",
-        },
-      ];
-    if (fresh === page) return [];
-    const line = page.slice(0, page.indexOf("<!-- workflows:start -->")).split("\n").length;
-    return [
-      {
-        file: CI_DOC,
-        line,
-        message: "the workflow table is out of date; run node scripts/workflow_tools.mjs --doc --write",
-      },
-    ];
+    return tableFindings(
+      CI_DOC,
+      page,
+      refreshDoc(page, workflows(r)),
+      "workflows",
+      "the workflow table is out of date; run node scripts/workflow_tools.mjs --doc --write",
+    );
   });
 
   rule("script-index", `the table in ${INDEX_DOC} is the one scripts/script_index.mjs generates`, (r) => {
     if (!r.has(INDEX_DOC) || !r.has("scripts")) return [];
     const page = r.read(INDEX_DOC);
-    const fresh = refreshIndex(page, scriptIndex(r.root));
-    if (fresh === null)
-      return [
-        {
-          file: INDEX_DOC,
-          line: 1,
-          message: "the page has no <!-- scripts:start --> and <!-- scripts:end --> markers",
-        },
-      ];
-    if (fresh === page) return [];
-    const line = page.slice(0, page.indexOf("<!-- scripts:start -->")).split("\n").length;
-    return [
-      { file: INDEX_DOC, line, message: "the script table is out of date; run node scripts/script_index.mjs --write" },
-    ];
+    return tableFindings(
+      INDEX_DOC,
+      page,
+      refreshIndex(page, scriptIndex(r.root)),
+      "scripts",
+      "the script table is out of date; run node scripts/script_index.mjs --write",
+    );
   });
 
   // -------------------------------------------------------------------------------------------
   // Files every machine and tool can read
 
   rule("shell-syntax", "every tracked shell script parses (`bash -n`)", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked().filter((f) => f.endsWith(".sh"))) {
       const run = spawnSync("bash", ["-n", path.join(r.root, file)], { encoding: "utf8" });
       if (run.error) return [];
       if (run.status !== 0) {
         const m = /line (\d+): (.*)/.exec(run.stderr);
-        out.push({ file, line: Number(m?.[1] ?? 1), message: m?.[2] ?? run.stderr.trim() });
+        add(file, Number(m?.[1] ?? 1), m?.[2] ?? run.stderr.trim());
       }
     }
     return out;
   });
 
   rule("json-syntax", "tracked JSON files outside the data and vendored trees parse", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked().filter((f) => f.endsWith(".json") && !/^(data|static\/vendor)\//.test(f))) {
       if (statSync(path.join(r.root, file)).size > 4 << 20) continue;
       try {
         JSON.parse(r.read(file).replace(/^﻿/, ""));
       } catch (error) {
         const at = Number(/position (\d+)/.exec(error.message)?.[1] ?? 0);
-        out.push({ file, line: r.read(file).slice(0, at).split("\n").length, message: `not JSON: ${error.message}` });
+        add(file, lineOf(r.read(file), at), `not JSON: ${error.message}`);
       }
     }
     return out;
@@ -517,41 +621,28 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     "portable-paths",
     "no tracked path is a symbolic link, differs from another only by case, or is a name Windows refuses",
     (r) => {
-      const out = [];
-      let modes = "";
-      try {
-        modes = execFileSync("git", ["ls-files", "-s", "-z"], {
-          cwd: r.root,
-          encoding: "utf8",
-          maxBuffer: 64 << 20,
-          stdio: ["ignore", "pipe", "ignore"],
-        });
-      } catch {
-        // not a git checkout: the mode check is skipped
-      }
-      for (const entry of modes.split("\0").filter(Boolean)) {
-        const [meta, file] = entry.split("\t");
-        if (meta.startsWith("120000"))
-          out.push({
+      const { out, add } = collectFindings();
+      for (const [file, mode] of indexModes(r)) {
+        if (mode === "120000")
+          add(
             file,
-            line: 1,
-            message:
-              "a symbolic link: the Boat sync, the demo build and Windows checkouts do not follow it; commit the file",
-          });
+            1,
+            "a symbolic link: the Boat sync, the demo build and Windows checkouts do not follow it; commit the file",
+          );
       }
       const folded = new Map();
       for (const file of r.tracked()) {
         const key = file.toLowerCase();
         if (folded.has(key))
-          out.push({
+          add(
             file,
-            line: 1,
-            message: `differs from ${folded.get(key)} only by case; one replaces the other on a Mac or Windows checkout`,
-          });
+            1,
+            `differs from ${folded.get(key)} only by case; one replaces the other on a Mac or Windows checkout`,
+          );
         else folded.set(key, file);
         for (const part of file.split("/")) {
           if (/[<>:"|?*\\]/.test(part) || /[. ]$/.test(part) || WINDOWS_RESERVED.test(part)) {
-            out.push({ file, line: 1, message: `"${part}" is not a file name Windows accepts` });
+            add(file, 1, `"${part}" is not a file name Windows accepts`);
             break;
           }
         }
@@ -564,8 +655,8 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     const file = ".editorconfig";
     if (!r.isTracked(file)) return [{ file, line: 1, message: "there is no tracked .editorconfig" }];
     const config = readEditorconfig(r.read(file));
-    const out = [];
-    const at = (message) => out.push({ file, line: 1, message });
+    const { out, add } = collectFindings();
+    const at = (message) => add(file, 1, message);
     if (!config.root) at("`root = true` is missing, so an editor keeps reading parent directories");
     const value = (extension, key) => {
       let found;
@@ -604,15 +695,14 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     (r) => {
       const file = ".gitattributes";
       if (!r.isTracked(file)) return [{ file, line: 1, message: "there is no tracked .gitattributes" }];
-      const out = [];
+      const { out, add } = collectFindings();
       const marked = [];
       r.lines(file).forEach((raw, index) => {
         const line = raw.trim();
         if (!line || line.startsWith("#")) return;
         const [pattern, ...attributes] = line.split(/\s+/);
         const re = attributePattern(pattern);
-        if (!r.tracked().some((f) => re.test(f)))
-          out.push({ file, line: index + 1, message: `${pattern} matches no tracked file` });
+        if (!r.tracked().some((f) => re.test(f))) add(file, index + 1, `${pattern} matches no tracked file`);
         if (attributes.some((a) => /^linguist-(generated|vendored)(=true)?$/.test(a))) marked.push(re);
       });
       for (const sample of GENERATED) {
@@ -621,11 +711,11 @@ export function registerMore(rule, { docFiles, markdownParts }) {
         const kind = tree ? path.posix.dirname(sample) : sample;
         const present = r.tracked().some((f) => f === sample || (tree && f.startsWith(`${kind}/`)));
         if (present && !marked.some((re) => re.test(sample)))
-          out.push({
+          add(
             file,
-            line: 1,
-            message: `${kind} is generated or vendored but not marked linguist-generated or linguist-vendored, so its diffs open in every review`,
-          });
+            1,
+            `${kind} is generated or vendored but not marked linguist-generated or linguist-vendored, so its diffs open in every review`,
+          );
       }
       return out;
     },
@@ -650,52 +740,47 @@ export function registerMore(rule, { docFiles, markdownParts }) {
   // The structure of the docs and the checks
 
   rule("doc-tables", "every row of a Markdown table has as many cells as its header", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of docFiles(r))
       for (const table of markdownTables(markdownParts(r.read(file)).prose))
         for (const row of table.rows)
           if (row.cells !== table.columns)
-            out.push({
+            add(
               file,
-              line: row.line,
-              message: `this row has ${row.cells} cell${row.cells === 1 ? "" : "s"} and the table's header has ${table.columns}; GitHub drops or blanks the difference (write a literal bar as \\|)`,
-            });
+              row.line,
+              `this row has ${row.cells} cell${row.cells === 1 ? "" : "s"} and the table's header has ${table.columns}; GitHub drops or blanks the difference (write a literal bar as \\|)`,
+            );
     return out;
   });
 
   rule("doc-fences", "every fenced code block in a Markdown file closes", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked().filter((f) => f.endsWith(".md"))) {
       const line = openFence(r.read(file));
-      if (line)
-        out.push({ file, line, message: "this code fence never closes, so the rest of the page renders as code" });
+      if (line) add(file, line, "this code fence never closes, so the rest of the page renders as code");
     }
     return out;
   });
 
   rule("doc-http-links", "links in the docs use https, except to this machine", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of docFiles(r)) {
       const prose = markdownParts(r.read(file)).prose;
       for (const m of prose.matchAll(/\]\((http:\/\/[^)\s]+)\)|<(http:\/\/[^>\s]+)>/g)) {
         const url = m[1] ?? m[2];
         if (/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(url)) continue;
-        out.push({
-          file,
-          line: prose.slice(0, m.index).split("\n").length,
-          message: `${url} is an http link; use https`,
-        });
+        add(file, lineOf(prose, m.index), `${url} is an http link; use https`);
       }
     }
     return out;
   });
 
   rule("console-imports", "a documented console import reaches a served module, in the demo too", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     const files = r.tracked().filter((f) => /^static\/js\/.*\.js$/.test(f));
     for (const file of [...docFiles(r), ...files]) {
       const text = r.read(file);
-      const report = (index, message) => out.push({ file, line: text.slice(0, index).split("\n").length, message });
+      const report = (index, message) => add(file, lineOf(text, index), message);
       // (the server and the demo serve static/ itself, so no page has a /static/ path)
       for (const m of text.matchAll(/["'`]\/static\/(js\/[\w./-]+\.js)["'`]/g))
         report(m.index, `no page serves /static/${m[1]}; import(new URL("${m[1]}", document.baseURI))`);
@@ -706,25 +791,18 @@ export function registerMore(rule, { docFiles, markdownParts }) {
   });
 
   rule("empty-checks", "every Python test file defines a test and every Node check asserts something", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked()) {
       if (/^tests\/test_[^/]*\.py$/.test(file) && !/^\s*(async\s+)?def test\w*\(/m.test(r.read(file)))
-        out.push({
-          file,
-          line: 1,
-          message: "defines no `def test...`, so unittest runs nothing from it and it always passes",
-        });
-      if (
-        /^scripts\/test_[^/]*\.mjs$/.test(file) &&
-        !/\bassert\b|\bexpect\w*\(|process\.exit(Code)?\b|throw new Error/.test(r.read(file))
-      )
-        out.push({ file, line: 1, message: "asserts nothing, so it passes whatever the code does" });
+        add(file, 1, "defines no `def test...`, so unittest runs nothing from it and it always passes");
+      if (/^scripts\/test_[^/]*\.mjs$/.test(file) && !nodeAssertions(r, file).checked)
+        add(file, 1, "asserts nothing, so it passes whatever the code does");
     }
     return out;
   });
 
   rule("tool-usage", "a script's usage text lists every option it parses", (r) => {
-    const out = [];
+    const { out, add } = collectFindings();
     for (const file of r.tracked().filter((f) => /^scripts\/[^/]+\.mjs$/.test(f) && !/^scripts\/test_/.test(f))) {
       const text = r.read(file);
       const usage = /const USAGE =\s*(`[\s\S]*?`|\[[\s\S]*?\]\.join)/.exec(text)?.[1];
@@ -735,11 +813,7 @@ export function registerMore(rule, { docFiles, markdownParts }) {
       if (/\.\.\./.test(`${call[1]}${call[2] ?? ""}`)) continue;
       for (const name of names)
         if (!new RegExp(`--${name}(?![\\w-])`).test(usage))
-          out.push({
-            file,
-            line: text.slice(0, call.index).split("\n").length,
-            message: `--${name} is parsed but the usage text does not mention it`,
-          });
+          add(file, lineOf(text, call.index), `--${name} is parsed but the usage text does not mention it`);
     }
     return out;
   });

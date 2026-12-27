@@ -13,12 +13,14 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, suppress
+from contextlib import suppress
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401  (puts the project root on sys.path)
+import helpers
 
 import jev
 import server
@@ -26,43 +28,23 @@ from jev import client as jev_client
 from jev import endpoints as jev_endpoints
 from jev import decide, decision, endpoints, llm, maps, security
 from jev.client import SpendGuard
-from jev.config import PRESET_BBOXES, Settings, _float, parse_bbox
+from jev.config import PRESET_BBOXES, Settings, parse_bbox
 from jev.drives import suggested_drives
 from jev.osm.pack import pack_path, synthetic_pack
 from jev.osm.restrictions import banned as restrictions_banned
 from jev.routing import Router
 from jev.routing import banned as routing_banned
-from test_llm import EXPECT, MESSAGES, MockLLM, completion
+from test_llm import EXPECT, MESSAGES, LlmTestCase, enter_context, picky
 
 SECRET = "sk-hardening-test-SECRET-98765"
-
-
-class _QuietHandler(server.Handler):
-    def log_message(self, _fmt, *_args):
-        pass
+_QuietHandler = helpers.quiet_handler()
 
 
 def _start_test_server(test_case: unittest.TestCase):
-    class QuietHandler(_QuietHandler):
-        pass
-
     # (as the real server does when it starts: joining takes a second or more, and a page waits for it)
     with suppress(OSError, ValueError):
         server._app_bundler().current()
-    httpd = server.LocalServer(("127.0.0.1", 0), QuietHandler)
-    QuietHandler.port = httpd.server_port
-    thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
-    thread.start()
-    test_case.addCleanup(thread.join)
-    test_case.addCleanup(httpd.server_close)
-    test_case.addCleanup(httpd.shutdown)
-    return httpd
-
-
-def _enter_context(test_case, context):
-    stack = ExitStack()
-    test_case.addCleanup(stack.close)
-    return stack.enter_context(context)
+    return helpers.start_test_server(test_case)
 
 
 class ContentLengthTests(unittest.TestCase):
@@ -165,44 +147,36 @@ class SecurityHostPortTests(unittest.TestCase):
         for malformed in ("localhost:abc", "localhost:", "localhost:0", "localhost:70000", "[::1]junk", "[::1"):
             with self.subTest(malformed=malformed):
                 _name, port = security.split_host(malformed)
-                self.assertIsNotNone(port)
                 self.assertEqual(port, -1)
 
 
 class ConfigGuardTests(unittest.TestCase):
     """#21: Non-finite values and invalid ranges fall back safely in jev/config.py."""
 
-    def test_float_rejects_non_finite_and_booleans(self):
-        for bad in ("nan", "NaN", "inf", "-inf", "Infinity", "1e500", "-1e500", "not-a-number", True, False):
-            with self.subTest(bad=bad):
-                self.assertEqual(_float(bad, 42.0), 42.0)
-        self.assertEqual(_float("3.25", 1.0), 3.25)
-
     def test_settings_properties_guard_ranges_and_non_finite_values(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            missing_env = Path(tmp) / ".env"
-            for bad_port in ("nan", "inf", "-inf", "0", "-1", "65536", "8322.5", "abc"):
-                s = Settings(environ={"PORT": bad_port}, env_file=missing_env)
-                self.assertEqual(s.port, 8322)
-            self.assertEqual(Settings(environ={"PORT": "9001"}, env_file=missing_env).port, 9001)
+        missing_env = helpers.temp_dir(self) / ".env"
+        for bad_port in ("nan", "inf", "-inf", "0", "-1", "65536", "8322.5", "abc"):
+            s = Settings(environ={"PORT": bad_port}, env_file=missing_env)
+            self.assertEqual(s.port, 8322)
+        self.assertEqual(Settings(environ={"PORT": "9001"}, env_file=missing_env).port, 9001)
 
-            for bad_budget in ("nan", "inf", "-inf", "-0.01", "-5", "1e500"):
-                s = Settings(environ={"JEV_FSD_BUDGET_USD": bad_budget}, env_file=missing_env)
-                self.assertEqual(s.budget_usd, 1.00)
-            self.assertEqual(Settings(environ={"JEV_FSD_BUDGET_USD": "0"}, env_file=missing_env).budget_usd, 0.0)
-            self.assertEqual(Settings(environ={"JEV_FSD_BUDGET_USD": "2.5"}, env_file=missing_env).budget_usd, 2.5)
+        for bad_budget in ("nan", "inf", "-inf", "-0.01", "-5", "1e500", "not-a-number"):
+            s = Settings(environ={"JEV_FSD_BUDGET_USD": bad_budget}, env_file=missing_env)
+            self.assertEqual(s.budget_usd, 1.00)
+        self.assertEqual(Settings(environ={"JEV_FSD_BUDGET_USD": "0"}, env_file=missing_env).budget_usd, 0.0)
+        self.assertEqual(Settings(environ={"JEV_FSD_BUDGET_USD": "2.5"}, env_file=missing_env).budget_usd, 2.5)
 
-            for bad_rpm in ("nan", "inf", "-inf", "-10"):
-                s = Settings(environ={"JEV_FSD_RPM": bad_rpm}, env_file=missing_env)
-                self.assertEqual(s.rpm, 240)
-            self.assertEqual(Settings(environ={"JEV_FSD_RPM": "0"}, env_file=missing_env).rpm, 0)
-            self.assertEqual(Settings(environ={"JEV_FSD_RPM": "60"}, env_file=missing_env).rpm, 60)
+        for bad_rpm in ("nan", "inf", "-inf", "-10"):
+            s = Settings(environ={"JEV_FSD_RPM": bad_rpm}, env_file=missing_env)
+            self.assertEqual(s.rpm, 240)
+        self.assertEqual(Settings(environ={"JEV_FSD_RPM": "0"}, env_file=missing_env).rpm, 0)
+        self.assertEqual(Settings(environ={"JEV_FSD_RPM": "60"}, env_file=missing_env).rpm, 60)
 
-            for bad_npcs in ("nan", "inf", "-3"):
-                s = Settings(environ={"JEV_FSD_NPCS": bad_npcs}, env_file=missing_env)
-                self.assertEqual(s.npcs, 40)
-            self.assertEqual(Settings(environ={"JEV_FSD_NPCS": "0"}, env_file=missing_env).npcs, 0)
-            self.assertEqual(Settings(environ={"JEV_FSD_NPCS": "15"}, env_file=missing_env).npcs, 15)
+        for bad_npcs in ("nan", "inf", "-3"):
+            s = Settings(environ={"JEV_FSD_NPCS": bad_npcs}, env_file=missing_env)
+            self.assertEqual(s.npcs, 40)
+        self.assertEqual(Settings(environ={"JEV_FSD_NPCS": "0"}, env_file=missing_env).npcs, 0)
+        self.assertEqual(Settings(environ={"JEV_FSD_NPCS": "15"}, env_file=missing_env).npcs, 15)
 
     def test_parse_bbox_rejects_non_finite(self):
         self.assertIsNone(parse_bbox("nan,0,1,1"))
@@ -245,7 +219,7 @@ class ApiRouteValidationTests(unittest.TestCase):
     def setUp(self):
         pack = synthetic_pack()
         self.entry = {"pack": pack, "router": Router(pack), "bbox": PRESET_BBOXES["kitsilano"], "error": None}
-        _enter_context(self, patch.object(server, "load_map", return_value=self.entry))
+        enter_context(self, patch.object(server, "load_map", return_value=self.entry))
 
     def test_invalid_coordinates_and_parameters_raise_bad_request(self):
         good_from = {"x": -120.0, "y": -180.0, "heading": 0.0}
@@ -335,16 +309,11 @@ class DecisionHeadlightsTests(unittest.TestCase):
         self.assertTrue(invalid)
 
 
-class EndpointCheckTests(unittest.TestCase):
+class EndpointCheckTests(LlmTestCase):
     """#25: Endpoint.check() reports 5xx as error, allows 404/405 as ready, locks _check, timestamps after HTTP."""
 
     def _endpoint(self, reply):
-        mock = MockLLM(reply)
-        self.addCleanup(mock.close)
-        tmp = Path(_enter_context(self, tempfile.TemporaryDirectory()))
-        (tmp / "llm.json").write_text(json.dumps({"endpoints": [{"name": "ep", "base_url": mock.url, "model": "x"}]}))
-        settings = Settings(environ={"JEV_FSD_LLM_ENDPOINTS": str(tmp / "llm.json")}, env_file=tmp / ".env")
-        return llm.LlmRegistry(settings, SpendGuard(10.0, 100)).get("ep")
+        return self.registry([{"name": "ep", "base_url": self.mock(reply).url, "model": "x"}]).get("ep")
 
     def test_http_status_mapping(self):
         cases = [
@@ -385,23 +354,41 @@ class EndpointCheckTests(unittest.TestCase):
         self.assertTrue(all(r["status"] == "ready" for r in results))
 
 
-class LlmFormatLockTests(unittest.TestCase):
+class EndpointTransportTests(unittest.TestCase):
+    def test_both_drivers_report_each_transport_error_once_without_the_key(self):
+        tmp = helpers.temp_dir(self)
+        settings = Settings({"K": SECRET}, tmp / ".env")
+        raw = {"name": "ep", "base_url": "https://MODEL.example/v1", "model": "x", "api_key_env": "K", "timeout_s": 7}
+        for cause, status, detail in (
+            (TimeoutError(), 504, "no reply within 7 s (timeout_s)"),
+            (urllib.error.URLError(socket.timeout()), 504, "no reply within 7 s (timeout_s)"),
+            (urllib.error.URLError("offline " + SECRET), 502, "could not reach https://model.example/v1: offline ***"),
+            (ConnectionResetError("disconnected"), 502, "disconnected"),
+            (ValueError("bad reply " + SECRET), 502, "bad reply ***"),
+            (http.client.HTTPException(), 502, "HTTPException"),
+        ):
+            llm_ep = llm.LlmEndpoint(llm.EndpointConfig(raw, "ep", []), settings, SpendGuard())
+            decision_ep = decision.DecisionEndpoint(decision.DecisionConfig(raw, "ep", []), settings, SpendGuard())
+            for module, ep, call, args, error in (
+                (llm, llm_ep, llm_ep.chat, (MESSAGES, EXPECT), llm.LlmError),
+                (decision, decision_ep, decision_ep.decide, ({}, {}), decision.DecisionError),
+            ):
+                with self.subTest(driver=module.__name__, cause=cause):
+                    with patch.object(module, "post_json", side_effect=cause), self.assertRaises(error) as caught:
+                        call(*args)
+                    self.assertEqual(caught.exception.status, status)
+                    expected = f"{ep.kind} 'ep': {detail}"
+                    self.assertEqual(str(caught.exception), expected)
+                    stats = ep.stats()
+                    self.assertEqual(stats["last_error"], expected)
+                    self.assertEqual(stats["errors_by_status"], {str(status): 1})
+
+
+class LlmFormatLockTests(LlmTestCase):
     """#26: LlmEndpoint._format reads in public() and chat() are synchronized with self._lock."""
 
     def test_concurrent_downgrade_and_public_reads_do_not_deadlock(self):
-        def picky(_h, body):
-            if "response_format" in body:
-                return 400, {"error": {"message": "unsupported"}}, {}
-            return 200, completion('{"motion": "drive", "candidate": "keep_lane_target"}'), {}
-
-        mock = MockLLM(picky)
-        self.addCleanup(mock.close)
-        tmp = Path(_enter_context(self, tempfile.TemporaryDirectory()))
-        (tmp / "llm.json").write_text(
-            json.dumps({"endpoints": [{"name": "ep", "base_url": mock.url, "model": "x", "rpm": 0}]})
-        )
-        settings = Settings(environ={"JEV_FSD_LLM_ENDPOINTS": str(tmp / "llm.json")}, env_file=tmp / ".env")
-        ep = llm.LlmRegistry(settings, SpendGuard(10.0, 100)).get("ep")
+        ep = self.registry([{"name": "ep", "base_url": self.mock(picky).url, "model": "x", "rpm": 0}]).get("ep")
 
         def worker(i):
             if i % 2 == 0:
@@ -419,93 +406,79 @@ class LoadMapConcurrencyTests(unittest.TestCase):
     """#27: Concurrent cold load_map() calls for the same bbox only build the pack once."""
 
     def test_concurrent_cold_load_builds_once(self):
-        calls = 0
-        calls_lock = threading.Lock()
+        contended = threading.Event()
         pack = synthetic_pack()
 
-        def slow_build_pack(_bbox, _maps_dir, log=None, load_osm=None):
-            nonlocal calls
-            with calls_lock:
-                calls += 1
-            time.sleep(0.06)
+        class MapLocks(dict):
+            def __setitem__(self, key, entry):
+                super().__setitem__(key, entry)
+                if entry[1] > 1:
+                    contended.set()
+
+        def build_pack(*_args, **_kwargs):
+            self.assertTrue(contended.wait(2), "no other caller joined the cold load")
             return pack
 
-        layer_builders = (
-            "build_transit",
-            "build_crossings",
-            "build_zones",
-            "build_rail",
-            "build_buslanes",
-            "build_calming",
-            "build_scrambles",
-            "build_restrictions",
-            "build_contraflow",
-            "build_driveways",
-            "build_parks",
-            "build_bridges",
-        )
         with (
             patch.object(server, "_maps", {}),
-            patch.object(server, "_map_locks", {}),
-            patch.object(server, "build_pack", side_effect=slow_build_pack),
+            patch.object(server, "_map_locks", MapLocks()),
+            patch.object(server, "build_pack", side_effect=build_pack) as build,
+            patch.object(server, "map_layers", return_value=()),
+            ThreadPoolExecutor(max_workers=8) as pool,
         ):
-            for name in layer_builders:
-                _enter_context(self, patch.object(server, name, return_value=None))
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                entries = list(pool.map(lambda _: server.load_map("kitsilano"), range(8)))
-        self.assertEqual(calls, 1)
+            entries = list(pool.map(lambda _: server.load_map("kitsilano"), range(8)))
+        build.assert_called_once()
         self.assertEqual(len({id(e) for e in entries}), 1)
 
 
 class MapCatalogCacheTests(unittest.TestCase):
-    """#28: jev/maps.py caches pack metadata by (path, mtime_ns, size) and invalidates on change."""
+    """#28: jev/maps.py caches pack metadata by path and invalidates it when the file stamp changes."""
 
     def test_catalog_caches_and_invalidates_on_file_change_or_delete(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            maps_dir = Path(tmp)
-            target = pack_path(maps_dir, PRESET_BBOXES["kitsilano"])
-            pack = synthetic_pack()
-            target.write_text(json.dumps(pack))
-            with maps._META_LOCK:
-                maps._META_CACHE.pop(str(target), None)
+        maps_dir = helpers.temp_dir(self)
+        target = pack_path(maps_dir, PRESET_BBOXES["kitsilano"])
+        pack = synthetic_pack()
+        target.write_text(json.dumps(pack))
+        with maps._META_LOCK:
+            maps._META_CACHE.pop(str(target), None)
 
-            real_loads = json.loads
-            parse_count = 0
+        real_loads = json.loads
+        parse_count = 0
 
-            def counting_loads(text, *args, **kwargs):
-                nonlocal parse_count
-                parse_count += 1
-                return real_loads(text, *args, **kwargs)
+        def counting_loads(text, *args, **kwargs):
+            nonlocal parse_count
+            parse_count += 1
+            return real_loads(text, *args, **kwargs)
 
-            with patch.object(maps.json, "loads", side_effect=counting_loads):
-                first = maps.catalog(maps_dir)
-                kits_1 = next(m for m in first if m["id"] == "kitsilano")
-                kits_1["preview"][0]["pts"][0].clear()
-                kits_1["extent"].clear()
-                second = maps.catalog(maps_dir)
-                self.assertEqual(parse_count, 1)
-                kits_2 = next(m for m in second if m["id"] == "kitsilano")
-                self.assertTrue(kits_1["cached"])
-                self.assertEqual(kits_1["stats"], kits_2["stats"])
-                self.assertTrue(kits_2["preview"][0]["pts"][0])
-                self.assertEqual(kits_2["extent"], pack["extent"])
+        with patch.object(maps.json, "loads", side_effect=counting_loads):
+            first = maps.catalog(maps_dir)
+            kits_1 = next(m for m in first if m["id"] == "kitsilano")
+            kits_1["preview"][0]["pts"][0].clear()
+            kits_1["extent"].clear()
+            second = maps.catalog(maps_dir)
+            self.assertEqual(parse_count, 1)
+            kits_2 = next(m for m in second if m["id"] == "kitsilano")
+            self.assertTrue(kits_1["cached"])
+            self.assertEqual(kits_1["stats"], kits_2["stats"])
+            self.assertTrue(kits_2["preview"][0]["pts"][0])
+            self.assertEqual(kits_2["extent"], pack["extent"])
 
-                # Modify pack file (different size & mtime_ns) -> cache must invalidate.
-                updated = {**pack, "buildings": pack["buildings"] + [{"footprint": [[0, 0], [1, 0], [1, 1]], "h": 8}]}
-                target.write_text(json.dumps(updated))
-                st = target.stat()
-                os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
-                third = maps.catalog(maps_dir)
-                self.assertEqual(parse_count, 2)
-                kits_3 = next(m for m in third if m["id"] == "kitsilano")
-                self.assertEqual(kits_3["stats"]["buildings"], kits_1["stats"]["buildings"] + 1)
+            # Modify pack file (different size & mtime_ns) -> cache must invalidate.
+            updated = {**pack, "buildings": pack["buildings"] + [{"footprint": [[0, 0], [1, 0], [1, 1]], "h": 8}]}
+            target.write_text(json.dumps(updated))
+            st = target.stat()
+            os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+            third = maps.catalog(maps_dir)
+            self.assertEqual(parse_count, 2)
+            kits_3 = next(m for m in third if m["id"] == "kitsilano")
+            self.assertEqual(kits_3["stats"]["buildings"], kits_1["stats"]["buildings"] + 1)
 
-                # Deleting file -> cache evicted and reported uncached.
-                target.unlink()
-                fourth = maps.catalog(maps_dir)
-                kits_4 = next(m for m in fourth if m["id"] == "kitsilano")
-                self.assertFalse(kits_4["cached"])
-                self.assertEqual(kits_4["stats"], {})
+            # Deleting file -> cache evicted and reported uncached.
+            target.unlink()
+            fourth = maps.catalog(maps_dir)
+            kits_4 = next(m for m in fourth if m["id"] == "kitsilano")
+            self.assertFalse(kits_4["cached"])
+            self.assertEqual(kits_4["stats"], {})
 
 
 class RecordingsAndRunsResilienceTests(unittest.TestCase):
@@ -521,150 +494,136 @@ class RecordingsAndRunsResilienceTests(unittest.TestCase):
         }
 
     def test_recordings_list_and_load_json_and_json_gz_resiliently(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            rec_dir = Path(tmp) / "recordings"
-            rec_dir.mkdir()
-            (rec_dir / "20261120-plain.json").write_text(json.dumps(self._recording_payload("plain")))
-            (rec_dir / "20261120-plain.json.json").write_text(json.dumps(self._recording_payload("legacy")))
-            with gzip.open(rec_dir / "20261121-compressed.json.gz", "wt", encoding="utf-8") as fh:
-                json.dump(self._recording_payload("compressed"), fh)
-            (rec_dir / "20261121-compressed.json").write_text("[" * 2500 + "0" + "]" * 2500)
-            (rec_dir / "20261122-bad.json").write_text("{broken json")
-            (rec_dir / "20261123-bad.json.gz").write_bytes(b"not a gzip file")
-            # Truncated gzip header/body triggers EOFError/zlib.error
-            good_gz = gzip.compress(json.dumps(self._recording_payload("trunc")).encode())
-            (rec_dir / "20261124-trunc.json.gz").write_bytes(good_gz[: len(good_gz) // 2])
+        rec_dir = helpers.temp_dir(self) / "recordings"
+        rec_dir.mkdir()
+        (rec_dir / "20261120-plain.json").write_text(json.dumps(self._recording_payload("plain")))
+        (rec_dir / "20261120-plain.json.json").write_text(json.dumps(self._recording_payload("legacy")))
+        with gzip.open(rec_dir / "20261121-compressed.json.gz", "wt", encoding="utf-8") as fh:
+            json.dump(self._recording_payload("compressed"), fh)
+        (rec_dir / "20261121-compressed.json").write_text("[" * 2500 + "0" + "]" * 2500)
+        (rec_dir / "20261122-bad.json").write_text("{broken json")
+        (rec_dir / "20261123-bad.json.gz").write_bytes(b"not a gzip file")
+        # Truncated gzip header/body triggers EOFError/zlib.error
+        good_gz = gzip.compress(json.dumps(self._recording_payload("trunc")).encode())
+        (rec_dir / "20261124-trunc.json.gz").write_bytes(good_gz[: len(good_gz) // 2])
 
-            with patch.object(server, "RECORDINGS_DIR", rec_dir):
-                listed = server.api_recordings({}, {})["recordings"]
-                self.assertEqual(
-                    [r["name"] for r in listed], ["20261121-compressed", "20261120-plain.json", "20261120-plain"]
+        with patch.object(server, "RECORDINGS_DIR", rec_dir):
+            listed = server.api_recordings({}, {})["recordings"]
+            self.assertEqual(
+                [r["name"] for r in listed], ["20261121-compressed", "20261120-plain.json", "20261120-plain"]
+            )
+            self.assertEqual(listed[0]["drives"], ["s1-1"])
+
+            loaded = server.api_recordings({}, {"name": ["20261121-compressed"]})
+            self.assertEqual(loaded["header"]["driver"], "compressed")
+            with patch.object(server, "MAX_ARCHIVE_BYTES", 10):
+                self.assertNotIn(
+                    "20261121-compressed", [r["name"] for r in server.api_recordings({}, {})["recordings"]]
                 )
-                self.assertEqual(listed[0]["drives"], ["s1-1"])
-
-                loaded = server.api_recordings({}, {"name": ["20261121-compressed"]})
-                self.assertEqual(loaded["header"]["driver"], "compressed")
-                with patch.object(server, "MAX_ARCHIVE_BYTES", 10):
-                    self.assertNotIn(
-                        "20261121-compressed", [r["name"] for r in server.api_recordings({}, {})["recordings"]]
-                    )
-                    with self.assertRaises(server.BadRequest):
-                        server.api_recordings({}, {"name": ["20261121-compressed"]})
-                loaded_ext = server.api_recordings({}, {"name": ["20261121-compressed.json.gz"]})
-                self.assertEqual(loaded_ext["header"]["driver"], "compressed")
-                legacy = server.api_recordings({}, {"name": ["20261120-plain.json"]})
-                self.assertEqual(legacy["header"]["driver"], "legacy")
-
                 with self.assertRaises(server.BadRequest):
-                    server.api_recordings({}, {"name": ["20261123-bad"]})
-                with self.assertRaises(server.BadRequest):
-                    server.api_recordings({}, {"name": ["..bad"]})
-                (rec_dir / "trip..v2.json").write_text(json.dumps(self._recording_payload()))
-                self.assertIn("trip..v2", [r["name"] for r in server.api_recordings({}, {})["recordings"]])
-                self.assertEqual(server.api_recordings({}, {"name": ["trip..v2"]})["format"], server.RECORDING_FORMAT)
+                    server.api_recordings({}, {"name": ["20261121-compressed"]})
+            loaded_ext = server.api_recordings({}, {"name": ["20261121-compressed.json.gz"]})
+            self.assertEqual(loaded_ext["header"]["driver"], "compressed")
+            legacy = server.api_recordings({}, {"name": ["20261120-plain.json"]})
+            self.assertEqual(legacy["header"]["driver"], "legacy")
+
+            with self.assertRaises(server.BadRequest):
+                server.api_recordings({}, {"name": ["20261123-bad"]})
+            with self.assertRaises(server.BadRequest):
+                server.api_recordings({}, {"name": ["..bad"]})
+            (rec_dir / "trip..v2.json").write_text(json.dumps(self._recording_payload()))
+            self.assertIn("trip..v2", [r["name"] for r in server.api_recordings({}, {})["recordings"]])
+            self.assertEqual(server.api_recordings({}, {"name": ["trip..v2"]})["format"], server.RECORDING_FORMAT)
 
     def test_bench_runs_listing_skips_corrupt_and_non_object_files(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            runs_dir = Path(tmp) / "runs"
-            runs_dir.mkdir()
-            (runs_dir / "20261120-good.json").write_text(
-                json.dumps({"saved_at": "2026-11-20", "config": {"brain": "rules"}, "summary": {"ok": 1}})
-            )
-            (runs_dir / "20261121-corrupt.json").write_text("{not json")
-            (runs_dir / "20261122-array.json").write_text("[1, 2, 3]")
-            (runs_dir / "20261123-nested.json").write_text("[" * 2500 + "0" + "]" * 2500)
+        runs_dir = helpers.temp_dir(self) / "runs"
+        runs_dir.mkdir()
+        (runs_dir / "20261120-good.json").write_text(
+            json.dumps({"saved_at": "2026-11-20", "config": {"brain": "rules"}, "summary": {"ok": 1}})
+        )
+        (runs_dir / "20261121-corrupt.json").write_text("{not json")
+        (runs_dir / "20261122-array.json").write_text("[1, 2, 3]")
+        (runs_dir / "20261123-nested.json").write_text("[" * 2500 + "0" + "]" * 2500)
 
-            with patch.object(server, "RUNS_DIR", runs_dir):
-                listed = server.api_bench_runs({}, {})["runs"]
-                self.assertEqual([r["name"] for r in listed], ["20261120-good"])
-                good = server.api_bench_runs({}, {"name": ["20261120-good"]})
-                self.assertEqual(good["summary"], {"ok": 1})
-                for name in ("20261121-corrupt", "20261122-array", "20261123-nested"):
-                    with self.subTest(name=name), self.assertRaises(server.BadRequest):
-                        server.api_bench_runs({}, {"name": [name]})
+        with patch.object(server, "RUNS_DIR", runs_dir):
+            listed = server.api_bench_runs({}, {})["runs"]
+            self.assertEqual([r["name"] for r in listed], ["20261120-good"])
+            good = server.api_bench_runs({}, {"name": ["20261120-good"]})
+            self.assertEqual(good["summary"], {"ok": 1})
+            for name in ("20261121-corrupt", "20261122-array", "20261123-nested"):
+                with self.subTest(name=name), self.assertRaises(server.BadRequest):
+                    server.api_bench_runs({}, {"name": [name]})
 
 
 class RouterRestrictionIndexTests(unittest.TestCase):
     """#30: Router indexes turn restrictions by (from, to) for O(1) lookup with identical routes."""
 
-    def test_indexed_restrictions_match_banned_for_no_and_only_rules(self):
-        pack = synthetic_pack()
-        base_router = Router(pack)
-        # Pick an edge with at least two non-U-turn successors.
-        src = next(
-            e["id"]
-            for e in pack["edges"]
-            if len([n for n in base_router.successors(e["id"]) if base_router.turn(e["id"], n) != "uturn"]) >= 2
-        )
-        succs = [n for n in base_router.successors(src) if base_router.turn(src, n) != "uturn"]
-        target_a, target_b = succs[0], succs[1]
+    def setUp(self):
+        self.pack = helpers.grid_pack()
+        edges = {(e["from"], e["to"]): e for e in self.pack["edges"]}
+        start = edges["n1", "n2"]
+        self.src = start["id"]
+        self.goal = edges["n2", "n3"]["id"]
+        self.left = edges["n2", "n6"]["id"]  # Loop around the block and return to n2 from the north.
+        self.trip = (self.src, start["length"] - 5, self.goal, 5)
 
+    def assert_route(self, router, first_turn, **when):
+        route = router.astar(*self.trip, restrictions=True, **when)
+        self.assertIsNotNone(route)
+        path = route[0]
+        self.assertEqual(path[-1], self.goal)
+        self.assertEqual(path[:2], [self.src, first_turn])
+        rules = self.pack.get("restrictions", {}).get("restrictions", [])
+        for a, b in pairwise(path):
+            self.assertIn(b, router.successors(a))
+            self.assertFalse(restrictions_banned(rules, a, b, **when))
+
+    def test_indexed_restrictions_match_banned_for_no_and_only_rules(self):
         no_rule = {
             "id": "r1",
-            "from": src,
-            "to": [target_a],
-            "kind": "no_left_turn",
+            "from": self.src,
+            "to": [self.goal],
+            "kind": "no_straight_on",
             "condition": {"days": [0], "start": 420, "end": 540},  # Mon 07:00-09:00
         }
         only_rule = {
             "id": "r2",
-            "from": src,
-            "to": [target_b],
-            "kind": "only_straight_on",
+            "from": self.src,
+            "to": [self.left],
+            "kind": "only_left_turn",
             "condition": {"days": [1], "start": 600, "end": 720},  # Tue 10:00-12:00
         }
-        pack_with_rules = {**pack, "restrictions": {"restrictions": [no_rule, only_rule]}}
-        router = Router(pack_with_rules)
+        self.pack["restrictions"] = {"restrictions": [no_rule, only_rule]}
+        router = Router(self.pack)
 
         # Verify index built at __init__.
-        self.assertIn((src, target_a), router._restriction_index)
-        self.assertNotIn(only_rule, router._restriction_index.get((src, target_b), []))
-        for nxt in base_router.successors(src):
-            if nxt != target_b:
-                self.assertIn(only_rule, router._restriction_index.get((src, nxt), []))
+        self.assertIn(no_rule, router._restriction_index[self.src, self.goal])
+        self.assertNotIn(only_rule, router._restriction_index.get((self.src, self.left), []))
+        for nxt in router.successors(self.src):
+            if nxt != self.left:
+                self.assertIn(only_rule, router._restriction_index[self.src, nxt])
 
         # Verify routing results agree with public banned() helper across time windows.
         self.assertIs(routing_banned, restrictions_banned)
-        a_edge = router.edges[src]
-        # During Monday 08:00 (no_rule active), direct src -> target_a is banned.
-        route_mon = router.astar(src, a_edge["length"] - 5, target_a, 5, restrictions=True, hour=8.0, weekday=0)
-        if route_mon is not None:
-            self.assertFalse(
-                any(
-                    restrictions_banned([no_rule, only_rule], x, y, 8.0, 0)
-                    for x, y in zip(route_mon[0], route_mon[0][1:])
-                )
-            )
-        # During Monday 12:00 (neither rule active), direct turn is allowed.
-        route_off = router.astar(src, a_edge["length"] - 5, target_a, 5, restrictions=True, hour=12.0, weekday=0)
-        self.assertEqual(route_off[0][:2], [src, target_a])
-        # During Tuesday 11:00 (only_rule active), only target_b is allowed out of src.
-        route_tue = router.astar(src, a_edge["length"] - 5, target_a, 5, restrictions=True, hour=11.0, weekday=1)
-        if route_tue is not None:
-            self.assertEqual(route_tue[0][1], target_b)
+        self.assert_route(router, self.left, hour=8, weekday=0)
+        self.assert_route(router, self.goal, hour=12, weekday=0)
+        self.assert_route(router, self.left, hour=11, weekday=1)
 
     def test_post_init_pack_restrictions_mutation_refreshes_index(self):
-        pack = synthetic_pack()
-        router = Router(pack)
-        src = next(
-            e["id"]
-            for e in pack["edges"]
-            if len([n for n in router.successors(e["id"]) if router.turn(e["id"], n) != "uturn"]) >= 2
-        )
-        nxt = next(n for n in router.successors(src) if router.turn(src, n) != "uturn")
-        a_edge = router.edges[src]
-        before = router.astar(src, a_edge["length"] - 5, nxt, 5, restrictions=True)
-        self.assertEqual(before[0][:2], [src, nxt])
-        pack["restrictions"] = {"restrictions": [{"id": "r1", "from": src, "to": [nxt], "kind": "no_left_turn"}]}
-        after = router.astar(src, a_edge["length"] - 5, nxt, 5, restrictions=True)
-        self.assertTrue(after is None or after[0][:2] != [src, nxt])
+        router = Router(self.pack)
+        self.assert_route(router, self.goal)
+        rule = {"id": "r1", "from": self.src, "to": [self.goal], "kind": "no_straight_on"}
+        self.pack["restrictions"] = {"restrictions": [rule]}
+        self.assert_route(router, self.left)
+        # Blocking the only detour disconnects the goal.
+        self.assertIsNone(router.astar(*self.trip, restrictions=True, avoid=frozenset({self.left})))
 
 
 class DrivesSeenCellsTests(unittest.TestCase):
     """#31: suggested_drives() uses O(1) seen_cells set with deterministic output."""
 
     def test_suggested_drives_deterministic_and_distinct(self):
-        path = server.MAPS_DIR / "623b012bc8b5.v6.pack.json"
+        path = server.MAPS_DIR / "623b012bc8b5.v7.pack.json"
         router = Router(json.loads(path.read_text()))
         lane = next(ln for ln in router.lanes.values() if ln["length"] > 70)
         pts = lane["pts"]
@@ -681,76 +640,74 @@ class AtomicWritesTests(unittest.TestCase):
     """Saved artifacts publish atomically without overwriting one another."""
 
     def test_saves_leave_no_temp_files_and_clean_up_on_failure(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            snaps = root / "snapshots"
-            runs = root / "runs"
-            recs = root / "recordings"
-            with patch.multiple(server, PROJECT_ROOT=root, SNAPSHOTS_DIR=snaps, RUNS_DIR=runs, RECORDINGS_DIR=recs):
-                server.api_snapshot_save(
-                    {
-                        "name": "snap1",
-                        "state": {"car": {}},
-                        "questions": {"motion": {"type": "choice", "instructions": "Go?", "criteria": {"drive": "y"}}},
-                    },
-                    {},
-                )
-                server.api_bench_save({"config": {"brain": "rules"}, "summary": {}, "results": []}, {})
-                server.api_recording_save(
-                    {
-                        "format": server.RECORDING_FORMAT,
-                        "header": {"driver": "stub"},
-                        "drives": {"d1": {"k1": [{}]}},
-                        "results": {"d1": {}},
-                        "scenarios": {},
-                    },
-                    {},
-                )
-                for folder in (snaps, runs, recs):
-                    self.assertEqual(list(folder.glob("*.tmp")), [])
-                    self.assertEqual(len(list(folder.glob("*.json"))), 1)
+        root = helpers.temp_dir(self)
+        snaps = root / "snapshots"
+        runs = root / "runs"
+        recs = root / "recordings"
+        with patch.multiple(server, PROJECT_ROOT=root, SNAPSHOTS_DIR=snaps, RUNS_DIR=runs, RECORDINGS_DIR=recs):
+            server.api_snapshot_save(
+                {
+                    "name": "snap1",
+                    "state": {"car": {}},
+                    "questions": {"motion": {"type": "choice", "instructions": "Go?", "criteria": {"drive": "y"}}},
+                },
+                {},
+            )
+            server.api_bench_save({"config": {"brain": "rules"}, "summary": {}, "results": []}, {})
+            server.api_recording_save(
+                {
+                    "format": server.RECORDING_FORMAT,
+                    "header": {"driver": "stub"},
+                    "drives": {"d1": {"k1": [{}]}},
+                    "results": {"d1": {}},
+                    "scenarios": {},
+                },
+                {},
+            )
+            for folder in (snaps, runs, recs):
+                self.assertEqual(list(folder.glob("*.tmp")), [])
+                self.assertEqual(len(list(folder.glob("*.json"))), 1)
 
-                # A failed publish leaves no partial target or temporary file.
-                target = root / "fail" / "out.json"
-                with patch.object(os, "link", side_effect=OSError("disk full")):
-                    with self.assertRaises(OSError):
-                        server._atomic_write_text(target, '{"ok": true}')
-                self.assertFalse(target.exists())
-                self.assertEqual(list(target.parent.glob("*.tmp")), [])
-
-                # A long Unicode name fits the target, and cleanup can't undo publication.
-                target = root / f"{'𐐀' * 60}.json"
-                with (
-                    patch.object(os, "unlink", side_effect=PermissionError("cleanup")),
-                    patch.object(server, "log") as log,
-                ):
+            # A failed publish leaves no partial target or temporary file.
+            target = root / "fail" / "out.json"
+            with patch.object(os, "link", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
                     server._atomic_write_text(target, '{"ok": true}')
-                self.assertEqual(json.loads(target.read_text()), {"ok": True})
-                log.assert_called_once()
+            self.assertFalse(target.exists())
+            self.assertEqual(list(target.parent.glob("*.tmp")), [])
+
+            # A long Unicode name fits the target, and cleanup can't undo publication.
+            target = root / f"{'𐐀' * 60}.json"
+            with (
+                patch.object(os, "unlink", side_effect=PermissionError("cleanup")),
+                patch.object(server, "log") as log,
+            ):
+                server._atomic_write_text(target, '{"ok": true}')
+            self.assertEqual(json.loads(target.read_text()), {"ok": True})
+            log.assert_called_once()
 
     def test_concurrent_benchmark_saves_keep_distinct_payloads(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            barrier = threading.Barrier(6)
+        root = helpers.temp_dir(self)
+        barrier = threading.Barrier(6)
 
-            def save(index):
-                barrier.wait(timeout=5)
-                payload = {"config": {"brain": "rules"}, "summary": {"index": index}, "results": []}
-                return server.api_bench_save(payload, {})
+        def save(index):
+            barrier.wait(timeout=5)
+            payload = {"config": {"brain": "rules"}, "summary": {"index": index}, "results": []}
+            return server.api_bench_save(payload, {})
 
-            with (
-                patch.multiple(server, PROJECT_ROOT=root, RUNS_DIR=root / "runs"),
-                patch.object(server.time, "strftime", return_value="same-start-time"),
-                patch.object(os, "link", side_effect=OSError(errno.EOPNOTSUPP, "Hard links unavailable")),
-                ThreadPoolExecutor(max_workers=6) as pool,
-            ):
-                responses = list(pool.map(save, range(6)))
-                self.assertEqual(len({response["name"] for response in responses}), 6)
-                for index, response in enumerate(responses):
-                    stored = json.loads((root / response["saved"]).read_text())
-                    self.assertEqual(stored["name"], response["name"])
-                    self.assertEqual(stored["summary"]["index"], index)
-            self.assertEqual(len(list((root / "runs").iterdir())), 6)
+        with (
+            patch.multiple(server, PROJECT_ROOT=root, RUNS_DIR=root / "runs"),
+            patch.object(server.time, "strftime", return_value="same-start-time"),
+            patch.object(os, "link", side_effect=OSError(errno.EOPNOTSUPP, "Hard links unavailable")),
+            ThreadPoolExecutor(max_workers=6) as pool,
+        ):
+            responses = list(pool.map(save, range(6)))
+            self.assertEqual(len({response["name"] for response in responses}), 6)
+            for index, response in enumerate(responses):
+                stored = json.loads((root / response["saved"]).read_text())
+                self.assertEqual(stored["name"], response["name"])
+                self.assertEqual(stored["summary"]["index"], index)
+        self.assertEqual(len(list((root / "runs").iterdir())), 6)
 
 
 class HealthDiagnosticsVersionTests(unittest.TestCase):

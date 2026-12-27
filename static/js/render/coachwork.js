@@ -12,21 +12,18 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { smoothstep as smooth } from "../paint/noise.js";
 import { shareActorResources } from "./actor-resources.js";
 import { flatQuads } from "./car-body.js";
 import { geometryOf } from "./solid-geometry.js";
 import { carMaterials, carPaint, finished, FINISH, packCabin } from "./car-finish.js";
 import { detailLevel, SHADOW_ONLY_LAYER } from "./lod.js";
-import { blobTexture } from "./textures.js";
+import { vehicleShadow } from "./textures.js";
 
 const BLACK = 0x111214,
   ARCH_STEPS = 9;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
-const smooth = (a, b, v) => {
-  const t = clamp((v - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-};
 const OUT = { front: [1, 0, 0], rear: [-1, 0, 0] };
 
 // How far a version's corners may stray from the shape up close (m), and the narrowest part it keeps. A pixel
@@ -80,13 +77,7 @@ function fewerRows(rows) {
 // Paint whose colour is in the vertices, so a livery is part of the one bodywork draw.
 export const fleetPaint = carPaint(0xffffff);
 fleetPaint.vertexColors = true;
-const contact = new THREE.MeshBasicMaterial({
-  map: blobTexture(),
-  transparent: true,
-  depthWrite: false,
-  color: 0x000000,
-  opacity: 0.65,
-});
+const contact = vehicleShadow();
 shareActorResources([fleetPaint, contact]);
 
 // What can be laid on a skin, by its places: `point(face, u, y, side)`, and the heights where it bends (`rows`).
@@ -106,9 +97,14 @@ export class Surface {
     return this.point(...place);
   }
 
-  at(face, u, y, lift = 0, side = 1) {
+  at(face, u, y, lift = 0, side = 1, normal = this.normal(face, u, y, side)) {
     if (lift) lift += RAISED_M[coarse];
-    return this.point(face, u, y, side).addScaledVector(this.normal(face, u, y, side), lift);
+    return this.point(face, u, y, side).addScaledVector(normal, lift);
+  }
+
+  #vertex(face, u, y, lift, side, uv) {
+    const n = this.normal(face, u, y, side);
+    return { p: this.at(face, u, y, lift, side, n), n, uv };
   }
 
   // A lens, pane or panel that follows the skin. `u0` and `u1` may be [at the bottom, at the top], `lo` and
@@ -150,7 +146,7 @@ export class Surface {
       return [a, ...knots.map((y) => clamp(y, a, b)), b].map((y) => {
         const t = (y - low) / (high - low || 1),
           u = lerp(U(u0, t), U(u1, t), v);
-        return { p: this.at(face, u, y, lift, side), n: this.normal(face, u, y, side), uv: [v, t] };
+        return this.#vertex(face, u, y, lift, side, [v, t]);
       });
     });
     const triangles = [];
@@ -197,7 +193,7 @@ export class Surface {
         const u = edge
           ? clamp(sign * edge(this.row(y)), Math.min(first, last), Math.max(first, last))
           : lerp(first, last, v);
-        return { p: this.at(face, u, y, lift, side), n: this.normal(face, u, y, side), uv: [v, t] };
+        return this.#vertex(face, u, y, lift, side, [v, t]);
       });
     });
     const triangles = [];
@@ -217,7 +213,7 @@ export class Surface {
     const points = rounds(round) ? rounded(outline, round) : outline;
     const triangles = [];
     for (const piece of coarse ? this.bent(face, points) : [points]) {
-      const corners = piece.map(([u, y]) => ({ p: this.at(face, u, y, lift, side), n: this.normal(face, u, y, side) }));
+      const corners = piece.map(([u, y]) => this.#vertex(face, u, y, lift, side));
       const contour = piece.map(([u, y]) => new THREE.Vector2(u, y));
       triangles.push(...THREE.ShapeUtils.triangulateShape(contour, []).map((t) => t.map((k) => corners[k])));
     }
@@ -273,7 +269,7 @@ export class Surface {
         [-1, 1].map((s) => {
           const u = lerp(a[0], b[0], t) - s * dy,
             y = lerp(a[1], b[1], t) + s * du;
-          return { p: this.at(face, u, y, lift, side), n: this.normal(face, u, y, side) };
+          return this.#vertex(face, u, y, lift, side);
         }),
       );
       for (let k = 0; k + 1 < ends.length; k++)
@@ -425,14 +421,14 @@ export class Coach extends Surface {
   // The painted skin, both halves, closed over the top.
   skin(crown = 0.02) {
     const { rows, stops } = this;
-    const grid = rows.map((row, i) =>
-      stops.map((stop) => {
+    const grid = rows.map((row, i) => {
+      const level = this.level(row);
+      return stops.map((stop) => {
         const y = i === 0 ? stop.foot : Math.max(row.y, stop.foot);
-        const [x, z] = this.place(stop, y === row.y ? { ...this.row(y), ...this.level(row) } : this.row(y));
+        const [x, z] = this.place(stop, y === row.y ? level : this.row(y));
         return new THREE.Vector3(x, y, z);
-      }),
-    );
-    const top = rows[rows.length - 1];
+      });
+    });
     grid.push(grid[grid.length - 1].map((p) => new THREE.Vector3(p.x, p.y + crown, 0)));
     const above = grid.map((line) => line.map(() => new THREE.Vector3()));
     const under = grid.map((line, i) => (rows[i]?.crease ? line.map(() => new THREE.Vector3()) : above[i]));
@@ -469,7 +465,7 @@ export class Coach extends Surface {
     const n = new THREE.Vector3();
     for (const side of [1, -1])
       for (const [i, corners] of faces) {
-        const color = new THREE.Color((rows[i] ?? top).color);
+        const color = new THREE.Color(rows[i].color);
         for (const [r, j] of side > 0 ? corners : [corners[0], corners[2], corners[1]]) {
           const p = grid[r][j];
           n.copy((r === i ? above : under)[r][j]);
@@ -843,16 +839,6 @@ const STROKES = {
       [0, 0.16],
     ],
   ],
-  T: [
-    [
-      [0, 1],
-      [0.6, 1],
-    ],
-    [
-      [0.3, 1],
-      [0.3, 0],
-    ],
-  ],
   U: [
     [
       [0, 1],
@@ -1130,6 +1116,44 @@ class Plainer {
   }
 }
 
+// Keep the body free to lean on its suspension while the wheels stay on the road.
+export function createCoachwork(name, shapes, windows) {
+  const g = new THREE.Group();
+  g.name = name;
+  const body = new THREE.Group();
+  g.add(body);
+  return { g, body, add: addCoachwork(body, shapes, windows) };
+}
+
+export function addDrivingLights(add, shapes, template, rearName = "brake-lamps") {
+  const head = template.clone(),
+    brake = brakeLamp();
+  add(shapes.head, head, "headlamps", false);
+  add(shapes.brake, brake, rearName, false);
+  return { head, brake, prevV: null, brakeLevel: 0 };
+}
+
+export function addSlidingDoors(add, shapes, { inside, glass }) {
+  add(shapes.doorways, inside, "doorway", false);
+  return shapes.leaves.map(({ pane, frame, ...motion }) => {
+    const leaf = add(pane, glass, "door", false);
+    const edge = new THREE.Mesh(frame, carMaterials.part);
+    edge.name = "door-frame";
+    leaf.add(edge);
+    return { leaf, ...motion };
+  });
+}
+
+export function addBusBlinkers(add, shapes, material) {
+  const blinkers = {};
+  for (const side of ["left", "right"]) {
+    const lens = add(shapes.blinkers[side], material, "turn-indicator", false);
+    lens.visible = false;
+    blinkers[side] = [lens];
+  }
+  return blinkers;
+}
+
 // Add the solid part of a vehicle to `body`: paint, windows and fittings.
 export function addCoachwork(body, { paint, glass, fittings }, windows = carMaterials.glass) {
   const add = (geometry, material, name, cast) => {
@@ -1156,7 +1180,7 @@ export function addContact(parent, spec, margin = 0.6) {
   return blob;
 }
 function contactShape(spec, margin) {
-  return model(`contact:${spec.length}:${spec.width}`, () => ({
+  return model(`contact:${spec.length}:${spec.width}:${margin}`, () => ({
     plane: new THREE.PlaneGeometry(spec.length + margin, spec.width + margin).rotateX(-Math.PI / 2),
   })).plane;
 }

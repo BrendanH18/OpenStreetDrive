@@ -1,10 +1,6 @@
-// Bicycles in the moving-traffic batches: shared shapes and paint materials, every rigid part (the
-// rider's helmet included) drawn by the fleet's multi-draw batches with the paint in the instance
-// colour, the contact shadow in the decal batch, the instanced fallback, bicycles kept beside the
-// fleet, and colours that upload only when they change. Also the fleet's batched brake glows and
-// headlamp glare, and the driven car's wipers.
 import "./render_actor_test_support.mjs";
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { actorRoad, actorWorld } from "./render_actor_fixtures.mjs";
 
 const THREE = await import("three");
 const { setMultiDraw } = await import("../static/js/render/batching.js");
@@ -20,6 +16,12 @@ const byName = (scene, name) => batchesIn(scene).find((b) => b.name === name);
 const shown = (batch) => {
   let n = 0;
   for (let i = 0; i < batch.maxInstanceCount; i++) if (batch.getVisibleAt(i)) n++;
+  return n;
+};
+const ofShape = (batch, shape) => {
+  const id = batch.userData.geometryIds.get(shape);
+  let n = 0;
+  for (let i = 0; i < batch.maxInstanceCount; i++) if (batch.getVisibleAt(i) && batch.getGeometryIdAt(i) === id) n++;
   return n;
 };
 
@@ -83,12 +85,6 @@ const shown = (batch) => {
     undefined,
     "the blinking rear lamp draws itself",
   );
-  const ofShape = (batch, shape) => {
-    const id = batch.userData.geometryIds.get(shape);
-    let n = 0;
-    for (let i = 0; i < batch.maxInstanceCount; i++) if (batch.getVisibleAt(i) && batch.getGeometryIdAt(i) === id) n++;
-    return n;
-  };
   const shapes = bikeGeometry();
   assert.equal(ofShape(byName(scene, "moving traffic tire"), shapes.tire), 4, "two tires a bike");
   assert.equal(ofShape(byName(scene, "moving traffic tire"), shapes.saddle), 2, "saddles share the tires' rubber");
@@ -145,8 +141,11 @@ const shown = (batch) => {
 {
   setMultiDraw(false);
   const scene = new THREE.Scene();
-  const batches = new TrafficCarBatches(scene, { multiDraw: false });
+  const camera = new THREE.PerspectiveCamera();
+  const batches = new TrafficCarBatches(scene, { multiDraw: false, camera });
   const bikes = [createBikeMesh(0x2b6cb0, "rider_1"), createBikeMesh(0xc0392b, "rider_2")];
+  const frames = new Set(bikes.map((bike) => bike.getObjectByName("frame")));
+  assert.equal(frames.size, 2, "one original frame per bicycle");
   bikes.forEach((bike, i) => {
     scene.add(bike);
     syncBike(bike, pose(10 + i * 2), 0.1);
@@ -157,6 +156,10 @@ const shown = (batch) => {
   assert.ok(instanced.some((mesh) => mesh.geometry === bikeGeometry().tire && mesh.count === 4));
   assert.ok(instanced.some((mesh) => mesh.geometry === bikeGeometry().pedal && mesh.count === 4));
   assert.equal(instanced.filter((mesh) => mesh.geometry === bikeGeometry().frame).length, 0);
+  scene.traverseVisible((part) => {
+    if (camera.layers.test(part.layers) && part.material?.visible) frames.delete(part);
+  });
+  assert.equal(frames.size, 0, "both original frames draw through the camera");
 }
 
 // 5. Brake glows: one camera-facing instanced draw for every braking car, coloured by its glow.
@@ -175,8 +178,7 @@ const shown = (batch) => {
   glows.flush();
   const mesh = scene.children.find((o) => o.name === "moving traffic brake glows");
   assert.ok(mesh?.isInstancedMesh);
-  assert.equal(mesh.count, lit.length);
-  assert.equal(mesh.renderOrder, BRAKE_GLOW_ORDER);
+  assertFields(mesh, { count: lit.length, renderOrder: BRAKE_GLOW_ORDER });
   assert.equal(mesh.material.blendSrc, THREE.OneFactor, "a glow adds light");
   assert.equal(
     lit.every((s) => s.layers.mask === 0),
@@ -197,8 +199,7 @@ const shown = (batch) => {
   for (const s of lit) s.visible = false;
   for (const car of cars) glows.add(car);
   glows.flush();
-  assert.equal(mesh.count, 0);
-  assert.equal(mesh.visible, false);
+  assertFields(mesh, { count: 0, visible: false });
   assert.equal(
     lit.every((s) => s.layers.mask !== 0),
     true,
@@ -234,16 +235,26 @@ const shown = (batch) => {
     // (negative: it only dims in fog)
     assert.ok(brightness(40) < -1, "lit for a driver coming the other way");
     assert.equal(glows.mesh.count, 4);
-    const lens = new THREE.Box3().setFromObject(
-      vehicle.getObjectByName("headlamps") ?? vehicle.getObjectByName("headlamp-lenses"),
-    );
+    const head = vehicle.getObjectByName("headlamps") ?? vehicle.getObjectByName("headlamp-lenses");
+    const { position } = head.geometry.attributes;
+    const lenses = [new THREE.Box3(), new THREE.Box3()];
     const matrix = new THREE.Matrix4(),
       at = new THREE.Vector3();
+    head.updateWorldMatrix(true, false);
+    for (let i = 0; i < position.count; i++) {
+      at.fromBufferAttribute(position, i).applyMatrix4(head.matrixWorld);
+      lenses[at.z < 0 ? 0 : 1].expandByPoint(at);
+    }
+    const counts = [0, 0];
     for (let i = 0; i < 4; i++) {
       glows.mesh.getMatrixAt(i, matrix);
-      const gap = lens.distanceToPoint(at.setFromMatrixPosition(matrix));
+      at.setFromMatrixPosition(matrix);
+      const side = at.z < 0 ? 0 : 1;
+      counts[side]++;
+      const gap = lenses[side].distanceToPoint(at);
       assert.ok(gap < 0.1, `each glare sits on a lamp, not ${gap.toFixed(2)} m from one`);
     }
+    assert.deepEqual(counts, [2, 2], "one hot spot and one halo per lens");
     assert.equal(Math.abs(brightness(-40)), 0, "nothing shines through from behind");
     setHeadGlare(0);
     assert.equal(brightness(40), null, "nothing by day");
@@ -304,42 +315,10 @@ const shown = (batch) => {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   const view = { scene, camera, addScenery: (group) => scene.add(group) };
-  const edge = {
-    id: "road",
-    pts: [
-      [0, 0],
-      [110, 0],
-    ],
-    cum: [0, 110],
-    length: 110,
-    lane_width: 3.5,
-    lane_offsets: [1.75],
-    asphalt: [-3.5, 3.5],
-  };
-  const map = {
-    edges: new Map([["road", edge]]),
-    intersections: new Map(),
-    calming: [],
-    rail: [],
-    buslanes: [],
-    transit: [],
-    extent: [0, -10, 110, 10],
-  };
-  const world = {
-    map,
-    t: 0,
-    weather: "dry",
-    ego: { x: 0, y: 0, psi: 0, v: 0 },
-    parked: { list: [], activeDoors: [] },
-    crowd: { list: [] },
+  const world = actorWorld({
+    map: actorRoad(),
     contraflow: { riders: [{ id: "contra_1", kind: "bike", x: 40, y: 2, psi: Math.PI, v: 3, color: 0x227744 }] },
-    driveways: { cars: [] },
-    roadside: { vehicles: [] },
-    doubleParked: { vans: [] },
-    laneClosures: { zones: [] },
-    workZones: { zones: [] },
-    officers: { list: [] },
-  };
+  });
   const fleet = { vehicles: [{ id: "bike_1", kind: "bike", x: 20, y: -2, psi: 0, v: 4, color: 0x2b6cb0 }] };
   const actors = mountActorViews(view, world, fleet);
   actors.updateVehicles(0.1, 0, 1, null, 0);
@@ -390,11 +369,7 @@ const shown = (batch) => {
   );
   const blades = batchesIn(scene).filter((b) => b.userData.geometryIds.has(ego.userData.wipers[0].geometry));
   assert.equal(blades.length, 1);
-  const id = blades[0].userData.geometryIds.get(ego.userData.wipers[0].geometry);
-  let n = 0;
-  for (let i = 0; i < blades[0].maxInstanceCount; i++)
-    if (blades[0].getVisibleAt(i) && blades[0].getGeometryIdAt(i) === id) n++;
-  assert.equal(n, 2);
+  assert.equal(ofShape(blades[0], ego.userData.wipers[0].geometry), 2);
 }
 
 // 9. A distant bicycle leaves out its spokes, cranks and mudguards, and its rider casts no shadow.
@@ -402,39 +377,37 @@ const shown = (batch) => {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   const batches = new TrafficCarBatches(scene, { multiDraw: true, camera });
-  const bike = createBikeMesh(0x2b6cb0, "rider_9");
+  let bike;
+  for (let i = 0; i < 20 && !bike; i++) {
+    const candidate = createBikeMesh(0x2b6cb0, `rider_${i}`);
+    if (candidate.getObjectByName("mudguards-and-rack")) bike = candidate;
+  }
+  assert.ok(bike, "a bicycle with mudguards");
+  const fittings = ["front-mudguard", "mudguards-and-rack"].map((name) => bike.getObjectByName(name));
+  const hubs = bike.getObjectsByProperty("name", "hub-and-spokes");
+  const rider = bike.userData.rider.getObjectByProperty("isSkinnedMesh", true);
   scene.add(bike);
-  const place = (x) => {
+  const place = (x, detailed) => {
     syncBike(bike, pose(x), 0.1);
     batches.addBike(bike);
     batches.flush();
+    const rubber = byName(scene, "moving traffic tire");
+    for (const part of fittings) {
+      assert.equal(ofShape(rubber, part.geometry), detailed ? 1 : 0, `${part.name} at ${x} m`);
+      assert.equal(part.layers.mask, 0, `${part.name} never draws itself`);
+    }
+    assert.equal(rider.castShadow, detailed);
   };
-  const hubs = () => {
-    const out = [];
-    bike.traverse((o) => o.name === "hub-and-spokes" && out.push(o));
-    return out;
-  };
-  const rider = () => {
-    let skinned = null;
-    bike.userData.rider.traverse((o) => o.isSkinnedMesh && (skinned = o));
-    return skinned;
-  };
-  place(20);
+  place(20, true);
   const hubBatch = byName(scene, "moving traffic hub-and-spokes");
   const near = shown(hubBatch);
   assert.ok(near >= 3, "hubs, bars and cranks near the camera");
-  assert.equal(rider().castShadow, true);
-  place(TRAFFIC_DETAIL_M + 30);
+  place(TRAFFIC_DETAIL_M + 30, false);
   assert.equal(shown(hubBatch), 2, "only the bars and the fork are left far away");
-  assert.equal(
-    hubs().every((o) => o.layers.mask === 0),
-    true,
-    "the far hubs are drawn by nothing",
-  );
-  assert.equal(rider().castShadow, false);
-  place(20);
+  assert.equal(hubs.length, 2);
+  for (const hub of hubs) assert.equal(hub.layers.mask, 0, "the far hubs are drawn by nothing");
+  place(20, true);
   assert.equal(shown(hubBatch), near, "they come back as the bike comes close");
-  assert.equal(rider().castShadow, true);
 }
 
 // 10. setMatrixIfChanged: a part that did not move uploads nothing.
@@ -498,5 +471,4 @@ const shown = (batch) => {
   weather.apply("dry");
 }
 
-console.log("Bicycle batching checks passed.");
 process.exit(0);

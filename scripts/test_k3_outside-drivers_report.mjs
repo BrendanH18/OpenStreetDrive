@@ -1,15 +1,10 @@
-// The saved-comparison report (scripts/driver_report.mjs), and that docs/agents.md still describes
-// what the outside-driver tools do: every kit function, conformance check, template and submission
-// command is documented, the one-path walkthrough runs its steps in order, and each troubleshooting
-// message still exists in the code.
+// Check the saved comparison report and the outside-driver constraints documented in docs/agents.md.
 import assert from "./safe_assert.mjs";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
 import * as kit from "../static/js/agents/kit.js";
+import { fails, jsonFixtureWriter, node } from "./check_support.mjs";
 import {
   comparisonDelta,
   comparisonMarkdown,
@@ -105,11 +100,12 @@ for (const line of [
 assert.equal(comparisonMarkdown(comparison, { track: "open" }).includes("guarded"), false);
 
 // What moved since an earlier comparison.
-const earlier = structuredClone(comparison);
-earlier.tracks.guarded.drives[0].pass = false;
-earlier.tracks.guarded.drives[1].pass = true;
-earlier.tracks.guarded.drives.pop();
-earlier.tracks.guarded.drives.push(drive("old-drive", true));
+const swapped = structuredClone(comparison);
+const [door, right] = swapped.tracks.guarded.drives;
+Object.assign(door, drive(door.id, false));
+Object.assign(right, drive(right.id, true));
+const earlier = structuredClone(swapped);
+earlier.tracks.guarded.drives[2] = drive("old-drive", true);
 delete earlier.tracks.open;
 assert.equal(
   JSON.stringify(comparisonDelta(earlier, comparison)),
@@ -131,28 +127,27 @@ for (const [value, message] of [
 ]) {
   assert.throws(() => readComparison(value), message);
 }
-assert.equal(readComparison(comparison) === comparison, true);
+const otherMap = structuredClone(comparison);
+otherMap.tracks.open.drives.push(drive("door-zone", false, { map: "ottawa" }));
+assert.deepEqual(comparisonDelta(comparison, readComparison(otherMap)).open.added, ["door-zone"]);
 
 // The command.
 const dir = mkdtempSync(join(tmpdir(), "jev-driver-report-"));
-const script = fileURLToPath(new URL("./driver_report.mjs", import.meta.url));
-const run = (...args) => {
-  const result = spawnSync(process.execPath, ["--experimental-default-type=module", script, ...args], {
-    encoding: "utf8",
-    timeout: 20_000,
-  });
-  if (result.error) throw result.error;
-  return result;
-};
-const fails = (result, message) => {
-  assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, message);
-};
+const run = (...args) => node("driver_report.mjs", ...args);
 try {
-  const saved = join(dir, "comparison.json.gz");
-  writeFileSync(saved, gzipSync(JSON.stringify(comparison)));
-  const before = join(dir, "before.json");
-  writeFileSync(before, JSON.stringify(earlier));
+  const save = jsonFixtureWriter(dir);
+  const saved = save("comparison.json.gz", comparison);
+  const before = save("before.json", earlier);
+  const sameDrives = save("swapped.json", swapped);
+  for (const pass of [true, false]) {
+    const duplicate = structuredClone(comparison);
+    duplicate.tracks.open.drives = [drive("door-zone", pass), drive("door-zone", !pass)];
+    const diagnostic = /open track contains a duplicate drive .*kitsilano.*door-zone/;
+    assert.throws(() => readComparison(duplicate), diagnostic);
+    const conflict = save("conflict.json", duplicate);
+    fails(run("--comparison", conflict, "--against", saved, "--check-broken"), diagnostic);
+    fails(run("--comparison", saved, "--against", conflict, "--check-broken"), diagnostic);
+  }
   const plain = run("--comparison", saved);
   assert.equal(plain.status, 0, plain.stderr);
   assert.equal(plain.stdout, `${text}\n`);
@@ -161,28 +156,60 @@ try {
     run("--comparison", saved, "--track", "open").stdout,
     "/tmp/my-agent.mjs on challenges\nopen track: passed 1 of 1\n",
   );
-  const asJson = JSON.parse(run("--comparison", saved, "--json", "--against", before).stdout);
+  // A fix offsets a break in the pass count, but the broken drive still fails the gate.
+  const checked = run("--comparison", saved, "--against", sameDrives, "--check-broken", "--json");
+  assert.equal(checked.status, 1, checked.stderr);
+  const asJson = JSON.parse(checked.stdout);
   assert.equal(asJson.format, "jev-driver-report/1");
   assert.equal(asJson.standing.guarded.rules.behind.join(","), "right-on-red");
-  assert.equal(asJson.delta.guarded.broken.join(","), "right-on-red");
+  assert.deepEqual(asJson.delta.guarded.fixed, ["door-zone"]);
+  assert.deepEqual(asJson.delta.guarded.broken, ["right-on-red"]);
   const summary = join(dir, "summary.md");
   assert.equal(run("--comparison", saved, "--summary", summary, "--track", "guarded").status, 0);
-  assert.match(readFileSync(summary, "utf8"), /^## Driver check: .*\n\n### guarded track: 1 of 3 passed\n/);
-  assert.equal(readFileSync(summary, "utf8").includes("open track"), false);
+  const initialSummary = readFileSync(summary, "utf8");
+  assert.match(initialSummary, /^## Driver check: .*\n\n### guarded track: 1 of 3 passed\n/);
+  assert.equal(initialSummary.includes("open track"), false);
+  for (const [input, option] of [
+    [saved, "comparison"],
+    [before, "against"],
+  ]) {
+    const bytes = readFileSync(input);
+    const alias = `${input}.md`;
+    linkSync(input, alias);
+    fails(
+      run("--comparison", saved, "--against", before, "--summary", alias),
+      new RegExp(`--summary and --${option} need different files`),
+    );
+    assert.ok(readFileSync(input).equals(bytes));
+  }
+  const self = run("--comparison", before, "--against", before, "--check-broken", "--summary", summary);
+  assert.equal(self.status, 0, self.stderr);
+  const appended = readFileSync(summary, "utf8");
+  assert.ok(appended.startsWith(initialSummary));
+  assert.match(appended.slice(initialSummary.length), /### guarded track: 2 of 3 passed/);
   const since = run("--comparison", saved, "--against", before);
   assert.match(
     since.stdout,
     /\nSince .*before\.json:\nguarded track: passed 2 before, 1 after\n {2}fixed: door-zone\n {2}broken: right-on-red\n/,
   );
   assert.equal(since.status, 0);
-  assert.equal(run("--comparison", saved, "--against", before, "--check-broken").status, 1);
-  assert.equal(run("--comparison", before, "--against", before, "--check-broken").status, 0);
+  // Dropping a passing drive lowers the total without breaking any shared drive.
+  assert.equal(run("--comparison", sameDrives, "--against", before, "--check-broken").status, 0);
+  for (const [current, previous, broken] of [
+    [saved, before, "right-on-red"],
+    [before, saved, "door-zone"],
+  ]) {
+    const args = ["--comparison", current, "--against", previous, "--check-broken", "--track"];
+    fails(run(...args, "open"), /before\.json has no open track \(it has guarded\)/);
+    const guarded = run(...args, "guarded", "--json");
+    assert.equal(guarded.status, 1, guarded.stderr);
+    assert.deepEqual(JSON.parse(guarded.stdout).delta.guarded.broken, [broken]);
+  }
   assert.equal(run("--comparison", saved, "--check-regressions").status, 1);
   assert.equal(run("--comparison", before, "--check-regressions").status, 1); // door-zone fails there, and Rules passes it
   const aheadOnly = structuredClone(comparison);
-  aheadOnly.tracks.guarded.drives[1].pass = true;
-  const ahead = join(dir, "ahead.json");
-  writeFileSync(ahead, JSON.stringify(aheadOnly));
+  Object.assign(aheadOnly.tracks.guarded.drives[1], drive("right-on-red", true));
+  const ahead = save("ahead.json", aheadOnly);
   assert.equal(run("--comparison", ahead, "--check-regressions").status, 0);
   fails(
     run("--comparison", saved, "--track", "open", "--check-regressions"),
@@ -243,8 +270,9 @@ for (const flag of ["--max-kib", "--dry-run", "--failures", "--shares", "--again
   assert.ok(toolDocs.includes(flag), flag);
 // The report command's flags.
 const reportSource = read("./driver_report.mjs");
+const reportDocs = section("Check a local driver on both tracks");
 for (const flag of reportSource.match(/^ {2}(--[a-z-]+)/gm).map((line) => line.trim()))
-  assert.ok(section("Check a local driver on both tracks").includes(flag), `report flag ${flag}`);
+  assert.ok(reportDocs.includes(flag), `report flag ${flag}`);
 // The one path, in order.
 const path = section("From a scaffold to a verified bundle");
 const steps = [
@@ -267,21 +295,18 @@ for (const step of steps) {
 }
 // Each troubleshooting message is still one the tools print.
 const code = [
-  "./check_driver.mjs",
-  "./driver_conformance.mjs",
-  "./driver_scaffold.mjs",
-  "./driver_submission.mjs",
-  "./local_recording.mjs",
-  "./submission_bundle.mjs",
-  "./submission_tools.mjs",
-  "../static/js/agents/kit.js",
-]
-  .map(read)
-  .join("\n");
+  read("./check_driver.mjs"),
+  conformanceSource,
+  read("./driver_scaffold.mjs"),
+  submissionSource,
+  read("./local_recording.mjs"),
+  read("./submission_bundle.mjs"),
+  read("./submission_tools.mjs"),
+  read("../static/js/agents/kit.js"),
+].join("\n");
 const messages = [...section("Troubleshooting a driver or a submission").matchAll(/^\| `([^`]+)` \|/gm)].map(
   ([, m]) => m,
 );
 assert.equal(messages.length, 12);
 for (const message of messages) assert.ok(code.includes(message), `no tool prints "${message}" any more`);
-console.log("Driver report: standing, tables and deltas match the saved comparison, and the docs match the tools.");
 process.exit(0);

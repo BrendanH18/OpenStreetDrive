@@ -1,13 +1,14 @@
 import copy
+import hashlib
 import io
 import json
 import math
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
 
-import helpers  # noqa: F401 (puts the repository on sys.path)
+import helpers
 
 from scripts import diagnose_route, review_route_trip
 
@@ -32,12 +33,7 @@ class RouteTripTests(unittest.TestCase):
         return path
 
     def command(self, *args):
-        with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors:
-            try:
-                status = review_route_trip.main([str(item) for item in args])
-            except SystemExit as error:
-                status = error.code
-        return status, json.loads(output.getvalue()) if output.getvalue() else None, errors.getvalue()
+        return helpers.run_json(review_route_trip.main, *map(str, args))
 
     def edited(self, source, edit):
         data = json.loads(source.read_bytes())
@@ -54,12 +50,15 @@ class RouteTripTests(unittest.TestCase):
         ahead, behind = plan["legs"]
         self.assertEqual(ahead["chosen"], "alt_1")
         self.assertEqual(behind["chosen"], "current")
-        self.assertEqual(len(ahead["sha256"]), 64)
+        self.assertEqual(ahead["sha256"], hashlib.sha256(self.first.read_bytes()).hexdigest())
+        self.assertEqual(behind["sha256"], hashlib.sha256(self.last.read_bytes()).hexdigest())
         self.assertEqual(len(ahead["alternatives"]), 3)
         self.assertGreater(ahead["alternatives"][1]["extra_cost_s"], 0)
         self.assertAlmostEqual(plan["totals"]["length_m"], 1181.3)
-        self.assertAlmostEqual(plan["totals"]["cost_s"], 148.276)
-        self.assertAlmostEqual(plan["totals"]["drive_s"] + plan["totals"]["turn_penalty_s"], 148.276, places=2)
+        self.assertEqual(plan["totals"]["cost_s"], 148.275)
+        self.assertAlmostEqual(
+            plan["totals"]["drive_s"] + plan["totals"]["turn_penalty_s"], plan["totals"]["cost_s"], places=2
+        )
         self.assertGreater(sum(plan["totals"]["turns_by_direction"].values()), 0)
         (link,) = plan["transfers"]
         self.assertTrue(link["waypoint_matches"])
@@ -98,6 +97,26 @@ class RouteTripTests(unittest.TestCase):
         self.assertFalse(leg["same_geometry"])
         self.assertEqual(leg["changed_policy"], [])
         self.assertFalse(leg["heading_changed"])
+
+    def test_only_routed_lanes_must_agree_with_the_selected_alternative(self):
+        def change_goal(data):
+            data["selected"]["routes"][1]["lanes"][-1] += 1
+
+        path = self.edited(self.first, change_goal)
+        status, report, errors = self.command(path, "--pick", "1=alt_1")
+        self.assertEqual((status, report), (1, None))
+        self.assertIn("routed goal lane disagrees", errors)
+
+        route = json.loads(path.read_bytes())["selected"]["routes"][1]
+        del route["geometry"]["goal"]["routed_lane"]
+        start = route["geometry"]["start"]
+        route["lanes"][0] = start["routed_lane"] = 0
+        start["snapped_lane"] = 1
+        self.assertEqual(review_route_trip.selected_route(route)["lanes"][0], 0)
+        for lane in (1, False):
+            with self.subTest(lane=lane), self.assertRaisesRegex(ValueError, "routed start lane disagrees"):
+                start["routed_lane"] = lane
+                review_route_trip.selected_route(route)
 
     def test_requested_gap_and_routing_gap_have_separate_limits(self):
         def slide(data):

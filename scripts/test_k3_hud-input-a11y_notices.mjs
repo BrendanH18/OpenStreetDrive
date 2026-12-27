@@ -1,6 +1,3 @@
-// The notice tools, the settings search and the settings backup (ui/notice-tools.js,
-// ui/settings-search.js, ui/prefs-backup.js), without a browser.
-// node --experimental-default-type=module scripts/test_k3_hud-input-a11y_notices.mjs
 import {
   HOLD_FOREVER_MS,
   NOTICE_TIMES,
@@ -25,28 +22,9 @@ import {
   restorePreferences,
 } from "../static/js/ui/prefs-backup.js";
 import { SYNONYMS, searchSettings } from "../static/js/ui/settings-search.js";
-import assert from "./safe_assert.mjs";
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
-// A localStorage stand-in with length and key(), which the backup walks.
-const memory = (initial = {}) => {
-  const map = new Map(Object.entries(initial));
-  return {
-    get length() {
-      return map.size;
-    },
-    key: (i) => [...map.keys()][i] ?? null,
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    map,
-  };
-};
+import { test } from "./named_checks.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 
 test("the notice time keeps a notice as long, 2.5 times as long, or until dismissed", () => {
   assert.deepEqual([...NOTICE_TIMES], ["standard", "longer", "hold"]);
@@ -89,21 +67,14 @@ const LOG = [
 ];
 
 test("the log filter keeps the rows that hold every typed word", () => {
-  assert.deepEqual(
-    filterLog(LOG, "red").map((e) => e.t),
-    [95],
-  );
-  assert.deepEqual(
-    filterLog(LOG, "LIGHT ran").map((e) => e.t),
-    [95],
-  );
-  assert.deepEqual(
-    filterLog(LOG, "yew speeding").map((e) => e.t),
-    [12],
-  );
-  assert.equal(filterLog(LOG, "  ").length, 4);
-  assert.equal(filterLog(LOG, "tram").length, 0);
-  assert.equal(filterLog(null, "red").length, 0);
+  const times = (query) => filterLog(LOG, query).map((e) => e.t);
+  assert.deepEqual(times("red"), [95]);
+  assert.deepEqual(times("LIGHT ran"), [95]);
+  assert.deepEqual(times("yew speeding"), [12]);
+  assert.deepEqual(times("red speeding"), []);
+  assert.deepEqual(times("  "), [95, 61, 30, 12]);
+  assert.deepEqual(times("tram"), []);
+  assert.deepEqual(filterLog(null, "red"), []);
 });
 
 test("the log summary counts notices, alerts and safety notices with repeats", () => {
@@ -180,8 +151,7 @@ test("a settings backup holds every readable choice of the app and nothing else"
   assert.equal(backupNote({}), "No saved choices yet");
   const file = JSON.parse(backupText(values, new Date("2026-12-03T15:30:00Z")));
   assert.equal(file.kind, BACKUP_KIND);
-  assert.equal(file.version, 1);
-  assert.equal(file.saved, "2026-12-03T15:30:00.000Z");
+  assertFields(file, { version: 1, saved: "2026-12-03T15:30:00.000Z" });
   assert.deepEqual(file.preferences, values);
   assert.deepEqual(collectPreferences(null), {});
 });
@@ -217,11 +187,40 @@ test("a backup never replaces saved places or the odometer", () => {
   assert.equal(read.skipped, 2);
 });
 
+test("blocked browser storage leaves no preferences to collect, restore or clear", () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new Error("Storage blocked");
+    },
+  });
+  try {
+    assert.deepEqual(collectPreferences(), {});
+    assert.equal(restorePreferences({ "speed-units": "mph" }), 0);
+    assert.equal(clearPreferences(), 0);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  }
+});
+
+test("the backup size limit counts UTF-8 bytes and accepts the exact limit", () => {
+  const text = backupText({ label: "界" });
+  const boundary = text + " ".repeat(BACKUP_MAX_BYTES - Buffer.byteLength(text));
+  assert.equal(parseBackup(boundary).preferences.label, "界");
+  for (const oversized of [
+    `${boundary} `,
+    backupText({ label: "界".repeat(100_000) }),
+    `${" ".repeat(BACKUP_MAX_BYTES)}{}`,
+  ])
+    assert.equal(parseBackup(oversized).error, "The file is too large to be a settings backup.");
+});
+
 test("a backup file restores on another browser, and a wrong file is refused with a reason", () => {
   const values = collectPreferences(memory(STORED));
   const read = parseBackup(backupText(values));
-  assert.equal(read.error, "");
-  assert.equal(read.skipped, 0);
+  assertFields(read, { error: "", skipped: 0 });
   const fresh = memory({ "other-site-key": '"kept"' });
   assert.equal(restorePreferences(read.preferences, fresh), 2);
   assert.deepEqual(collectPreferences(fresh), values);
@@ -229,18 +228,20 @@ test("a backup file restores on another browser, and a wrong file is refused wit
 
   assert.equal(parseBackup("").error, "The file is empty.");
   assert.equal(parseBackup("{oops").error, "The file is not JSON.");
+  const valid = { kind: BACKUP_KIND, version: 1, preferences: values };
+  for (const change of [
+    { kind: "something-else" },
+    { preferences: null },
+    { preferences: [true] },
+    ...[undefined, null, "1", 0, -1, 0.5, 1.5].map((version) => ({ version })),
+  ]) {
+    const invalid = parseBackup(JSON.stringify({ ...valid, ...change }));
+    assert.equal(invalid.error, "Choose an OpenStreetDrive settings backup.");
+    assert.deepEqual(invalid.preferences, {});
+  }
   assert.equal(
-    parseBackup('{"kind":"something-else","preferences":{}}').error,
-    "Choose an OpenStreetDrive settings backup.",
-  );
-  assert.equal(parseBackup(`{"kind":"${BACKUP_KIND}","version":1,"preferences":null}`).error !== "", true);
-  assert.equal(
-    parseBackup(`{"kind":"${BACKUP_KIND}","version":2,"preferences":{}}`).error,
+    parseBackup(JSON.stringify({ ...valid, version: 2 })).error,
     "The backup was made by a newer version of the app.",
-  );
-  assert.equal(
-    parseBackup(`${" ".repeat(BACKUP_MAX_BYTES)}{}`).error,
-    "The file is too large to be a settings backup.",
   );
   // (a name that could not be a preference is skipped, never written)
   const odd = parseBackup(
@@ -270,5 +271,3 @@ test("Reset all settings forgets the app's choices and leaves other site data", 
   assert.equal(clearPreferences(storage), 0);
   assert.equal(clearPreferences(null), 0);
 });
-
-console.log(`${passed} checks passed`);

@@ -2,7 +2,7 @@
 // a filter, and a mark on every one that differs from the running drive until a new world starts. The
 // words, groups and presets are in ui/feature-groups.js; the switches themselves come from ui/hud.js.
 
-import { h } from "../common.js";
+import { actionButton, h, setText } from "../common.js";
 import {
   CITY_PRESETS,
   SWITCH_HELP,
@@ -14,10 +14,6 @@ import {
   switchMatches,
   switchTip,
 } from "./feature-groups.js";
-
-const setText = (node, text) => {
-  if (node && node.textContent !== text) node.textContent = text;
-};
 
 export class CityLife {
   // `el` holds the page's parts by the names Hud gives them. `onChange(count)` hears how many switches wait
@@ -78,7 +74,6 @@ export class CityLife {
         ),
       ),
     );
-    this.sync();
     this.filter();
   }
 
@@ -142,18 +137,14 @@ export class CityLife {
     offer.dataset.preset = preset.id;
     offer.replaceChildren(
       preset.suits.offer,
-      h(
-        "button",
-        {
-          type: "button",
-          class: "button quiet",
-          onclick: () => {
-            this.suit(preset.suits);
-            this.showOffer();
-            this.presets.find((p) => p.preset === preset)?.button.focus({ preventScroll: true });
-          },
-        },
+      actionButton(
         preset.suits.action,
+        () => {
+          this.suit(preset.suits);
+          this.showOffer();
+          this.presets.find((p) => p.preset === preset)?.button.focus({ preventScroll: true });
+        },
+        "button quiet",
       ),
     );
   }

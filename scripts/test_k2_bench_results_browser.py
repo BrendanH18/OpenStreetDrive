@@ -3,22 +3,24 @@
 Drive the same routes on the page, in workers and after worker startup fails. Then use committed
 runs for the comparison controls, links, keyboard shortcuts and exports.
 
-uv run --locked --with playwright==1.65.3 python scripts/test_k2_bench_results_browser.py --url http://127.0.0.1:8322
+sfw uv run --locked --with playwright==1.65.3 python scripts/test_k2_bench_results_browser.py --url http://127.0.0.1:8322
 Requires Playwright and its Chromium browser (or --chromium /path/to/chromium).
 """
 
-import argparse
+import csv
 import json
 import re
-import sys
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from browser_driving_view import browser_main, click_download
+from build_demo import ROOT
+
 TIMEOUT_MS = 120_000
 # Kitsilano, city, dry, seed 1, 12 routes, both on Node 22.23.4: Rules passed 12, the cautious agent 9.
 SHOWN = "20261121-075157-cautious"
+SHOWN_PATH = ROOT / "data/runs" / f"{SHOWN}.json"
 COMPARED = "20261121-075044-rules"
 # The newest of several saved Edmonton runs of Rules under the same conditions.
 REPEATED = "20261201-144911-rules"
@@ -128,13 +130,24 @@ def check_bench(page, url):
     # and the sorting heads as a strip of buttons.
     original = page.viewport_size
     page.set_viewport_size({"width": 320, "height": 568})
+    cards = page.locator("#results tbody tr:visible")
+    expect(cards).to_have_count(12)
     assert page.evaluate("""() => document.body.scrollWidth <= innerWidth
         && document.scrollingElement.scrollHeight > innerHeight
         && document.querySelector('#results').scrollWidth <= innerWidth
-        && getComputedStyle(document.querySelector('#results tbody tr')).display === 'grid'
-        && [...document.querySelectorAll('#results tbody td')].filter(td => td.checkVisibility() && td.cellIndex > 2)
-          .every(td => td.dataset.label && td.getBoundingClientRect().right <= innerWidth)
         && document.querySelector('#results thead button').getBoundingClientRect().height >= 40""")
+    missing = cards.evaluate_all("""rows => rows.filter(row => {
+      const cells = [...row.cells].slice(3).filter(td =>
+        td.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+      return getComputedStyle(row).display !== 'grid'
+        || !['Score', 'Time s', 'Km/h'].every(label =>
+          cells.some(td => td.dataset.label === label && /[0-9]/.test(td.textContent)))
+        || cells.some(td => {
+          const {left, right, width} = td.getBoundingClientRect();
+          return !td.dataset.label || !width || left < 0 || right > innerWidth;
+        });
+    }).map(row => row.id)""")
+    assert not missing, missing
     page.set_viewport_size(original)
     # Score distribution sparkbar, habits and Wilson confidence interval tooltip on the pass-rate card.
     expect(page.locator("#bench-score-dist")).to_be_visible()
@@ -180,54 +193,87 @@ def check_bench(page, url):
     expect(page.locator("#bench-changed")).to_be_enabled()
     page.locator("#bench-changed").check()
     expect(page.locator("#bench-clear-filters")).to_be_enabled()
-    shown = page.locator("#results tbody tr").count()
-    assert 3 <= shown <= 12, shown
     page.wait_for_function("location.hash.includes('changed=1')")
     # The score cell explains itself, including point losses and pace split.
     title = page.locator("#results tbody tr td[title^='score ']").first.get_attribute("title")
     assert "comfort: jerk" in title and "\nlost " in title and "km/h while moving" in title, title
 
-    # Exports: the Markdown summary and the CSV with the comparison columns.
-    with page.expect_download() as download:
-        page.locator("#bench-markdown").click()
-    text = open(download.value.path(), encoding="utf-8").read()
+    # Only the visible failures go into the CSV. The summary and JSON still cover the whole run.
+    page.locator("#bench-failures").check()
+    deltas = {"s1-2": -33.2, "s1-8": 19.2, "s1-10": 18.4}
+
+    def visible_ids():
+        return cards.evaluate_all("rows => rows.map(row => row.id.slice('route-'.length))")
+
+    assert visible_ids() == list(deltas)
+    text = click_download(page.locator("#bench-markdown")).path().read_text(encoding="utf-8")
     assert text.startswith("## Benchmark: cautious\n"), text[:80]
     assert "9 of 12 routes passed" in text, text[:300]
-    with page.expect_download() as download:
-        page.locator("#bench-json").click()
-    saved = json.loads(open(download.value.path(), encoding="utf-8").read())
+    moved = ", ".join(f"{route} newly failing" for route in deltas)
+    assert f"Compared with {COMPARED}: {moved}." in text, text
+    saved = json.loads(click_download(page.locator("#bench-json")).path().read_text(encoding="utf-8"))
     assert saved["name"] == SHOWN and saved["saved_at"], (saved.get("name"), saved.get("saved_at"))
-    with page.expect_download() as download:
-        page.locator("#bench-csv").click()
-    csv = open(download.value.path(), encoding="utf-8-sig").read()
-    header = csv.splitlines()[0].split(",")
-    for column in ("length_m", "signals", "progress", "pace", "compared_verdict", "score_delta"):
-        assert column in header, header
+    all_ids = [f"s1-{i}" for i in range(1, 13)]
+    assert [row["id"] for row in saved["results"]] == all_ids
+    with click_download(page.locator("#bench-csv")).path().open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["id"] for row in rows] == list(deltas), rows
+    for row in rows:
+        assert all(row[key] for key in ("length_m", "signals", "progress", "pace")), row
+        assert (row["pass"], row["compared_verdict"], row["compared_change"]) == ("false", "PASS", "newly failing"), row
+        assert float(row["score_delta"]) == deltas[row["id"]], row
 
-    # A reload keeps the view; "/" focuses the search; the newest matching run is one click away.
+    # Give the newest eligible comparison one score-only change and one verdict-only change.
+    match = "20261121-075100-cautious"
+    config = saved["config"]
+    runs = [
+        {"name": "different-weather", "config": {**config, "weather": "rain"}},
+        {"name": SHOWN, "config": config},
+        {"name": match, "config": config},
+        {"name": COMPARED, "config": {**config, "brain": "rules"}},
+    ]
+    saved["results"][0]["rms_jerk"] = 1
+    saved["results"][7].update({"pass": True, "failures": [], "red_lights": 0})
+    page.route("**/api/bench/runs?summary=1", lambda route: route.fulfill(json={"runs": runs}), times=1)
+    page.route(f"**/api/bench/runs?name={match}", lambda route: route.fulfill(json={**saved, "name": match}), times=1)
     page.reload()
-    expect(page.locator("#bench-changed")).to_be_checked(timeout=TIMEOUT_MS)
-    choose(page, "#saved-run", SHOWN)
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {SHOWN}", timeout=TIMEOUT_MS)
+    expect(page.locator("#comparison-note")).to_contain_text(f"Compared with {COMPARED}", timeout=TIMEOUT_MS)
+    expect(page.locator("#bench-changed")).to_be_checked()
+    expect(page.locator("#bench-failures")).to_be_checked()
+    assert visible_ids() == list(deltas)
+    page.locator("#bench-clear-filters").click()
+    page.locator("#compare").select_option("")
+    expect(page.locator("#comparison-note")).to_be_hidden()
+    page.locator("#bench-match").click()
+    expect(page.locator("#compare")).to_have_value(match)
+    expect(page.locator("#comparison-note")).to_contain_text(f"Compared with {match}: 1 route")
+    expect(page.locator("#route-s1-1 .delta")).to_have_text("-8.3")
+    expect(page.locator("#route-s1-8 .delta")).to_have_text("was PASS · 0.0")
+    assert visible_ids() == all_ids
+    page.locator("#bench-changed").check()
+    assert visible_ids() == ["s1-1", "s1-8"]
+
+    # Escape clears the search without disturbing the changed-only filter.
     page.locator("body").click(position={"x": 5, "y": 5})
     page.keyboard.press("/")
     expect(page.locator("#bench-search")).to_be_focused()
+    page.locator("#bench-search").fill("s1-8")
+    assert visible_ids() == ["s1-8"] and "find=s1-8" in page.url
     page.keyboard.press("Escape")
+    expect(page.locator("#bench-search")).to_have_value("")
+    assert visible_ids() == ["s1-1", "s1-8"] and "find=" not in page.url
     # Clear filters resets search and filter checkboxes in one click.
     page.locator("#bench-clear-filters").click()
     expect(page.locator("#bench-changed")).not_to_be_checked()
     expect(page.locator("#bench-count")).to_have_text("Showing 12 of 12 routes")
     expect(page.locator("#bench-clear-filters")).to_be_disabled()
-    page.locator("#bench-match").click()
-    page.wait_for_function(
-        f"document.querySelector('#compare').value && document.querySelector('#compare').value !== '{SHOWN}'"
-    )
+    assert visible_ids() == all_ids
     print("✓ bench: conditions, reasons, searches, comparison column and filter, exports, kept view", flush=True)
 
 
 def check_bench_tools(page, url):
     """The panels around the route table and the buttons that take a run elsewhere."""
-    root = Path(__file__).resolve().parents[1]
     # A link opens a run by name, even one too old for the list of the newest, and names the columns.
     page.goto("about:blank")
     page.goto(f"{url}/bench#run={OLD}")
@@ -260,21 +306,6 @@ def check_bench_tools(page, url):
         page.keyboard.press(key)
         expect(failed.nth(index)).to_be_focused()
     assert "pace" in page.locator('#results button[data-sort="score"]').get_attribute("title")
-    # A paid driver's form says what the run would cost, from its newest saved run. The list holds the
-    # newest 30 runs, which newer committed runs can push it out of: it joins the list first, as in choose().
-    page.evaluate("""async () => {
-      const list = document.querySelector("#compare");
-      const { runs } = await (await fetch("/api/bench/runs?summary=1&driver=jev&limit=1")).json();
-      if (runs[0] && !(list._runs || []).some((run) => run.name === runs[0].name))
-        list._runs = [...(list._runs || []), runs[0]];
-      const brain = document.querySelector("#brain");
-      brain.querySelector('option[value="jev"]').disabled = false;
-      brain.value = "jev";
-      brain.dispatchEvent(new Event("change"));
-    }""")
-    expect(page.locator("#bench-cost")).to_contain_text("for 12 routes")
-    page.locator("#brain").select_option("rules")
-    expect(page.locator("#bench-cost")).to_be_hidden()
     expect(page.locator("#bench-earlier")).to_be_hidden()
     # (the earlier runs under REPEATED's conditions join the list too: newer committed runs push them out
     # of the newest 30 it holds)
@@ -312,7 +343,7 @@ def check_bench_tools(page, url):
     expect(page.locator("#saved-run")).to_have_value(COMPARED)
 
     # A report from this device; one that is no report says so and leaves the run in place.
-    page.locator("#bench-file").set_input_files(str(root / "data/runs" / f"{SHOWN}.json"))
+    page.locator("#bench-file").set_input_files(SHOWN_PATH)
     expect(page.locator("#status")).to_have_text(f"Viewing {SHOWN}.json")
     expect(page.locator("#bench-conditions")).to_contain_text("cautious")
     page.evaluate("""() => {
@@ -321,9 +352,19 @@ def check_bench_tools(page, url):
       document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
     }""")
     expect(page.locator("#status")).to_contain_text("Could not open dropped.json")
-    page.locator("#bench-file").set_input_files(str(root / "package.json"))
-    expect(page.locator("#status")).to_contain_text("Could not open package.json")
+    # This one has valid route IDs but would fail during rendering. Filtering and exporting must still use SHOWN.
+    bad = {"config": {"brain": "rules", "without": "ice"}, "results": [{"id": "other", "pass": True}]}
+    page.locator("#bench-file").set_input_files(
+        {"name": "bad.json", "mimeType": "application/json", "buffer": json.dumps(bad).encode()}
+    )
+    expect(page.locator("#status")).to_contain_text("Could not open bad.json: Saved run needs a list for without")
+    page.locator("#bench-search").fill("s1-8")
+    expect(page.locator("#bench-count")).to_have_text("Showing 1 of 12 routes")
+    expect(page.locator("#route-s1-8")).to_contain_text("red light")
     expect(page.locator("#bench-conditions")).to_contain_text("cautious")
+    previous = json.loads(click_download(page.locator("#bench-json")).path().read_text(encoding="utf-8"))
+    assert previous["name"] == SHOWN and len(previous["results"]) == 12, previous.get("config")
+    page.locator("#bench-clear-filters").click()
 
     # A running benchmark shows its progress in the tab's title and asks before the tab closes.
     title = page.title()
@@ -333,6 +374,7 @@ def check_bench_tools(page, url):
     # (the settings few runs change are folded away, and the fold says which are set)
     expect(page.locator("#bench-save")).to_be_hidden()
     page.locator("#bench-more > summary").click()
+    expect(page.locator("#bench-save")).to_have_accessible_description(re.compile("local app saves runs on the server"))
     page.locator("#bench-save").uncheck()
     expect(page.locator("#bench-more-now")).to_have_text("the run is not saved")
     page.locator("#run").click()
@@ -345,9 +387,13 @@ def check_bench_tools(page, url):
     page.evaluate("Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true })")
     page.locator("#run").click()
     page.wait_for_function("/^[01]\\/1 passed/.test(document.title)", timeout=TIMEOUT_MS)
-    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.evaluate("""() => {
+      delete document.visibilityState;
+      if (document.visibilityState !== 'visible') throw Error('Expected the tab to be visible again');
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
     assert page.title() == title, page.title()
-    print("✓ bench: linked runs, strip, kinds, columns, copies, report files, cost, tab title")
+    print("✓ bench: linked runs, strip, kinds, columns, copies, report files, tab title")
 
 
 def check_bench_runs(page, url):
@@ -366,7 +412,13 @@ def check_bench_runs(page, url):
     page.goto(f"{url}/bench#run={PAID}")
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {PAID}", timeout=TIMEOUT_MS)
     expect(page.locator("#bench-cost")).to_be_hidden()
-    page.evaluate("document.querySelector('#brain option[value=\"jev\"]').disabled = false")
+    jev = page.locator('#brain option[value="jev"]')
+    jev.evaluate("option => option.disabled = true")
+    page.locator("#bench-settings").click()
+    expect(page.locator("#brain")).to_have_value("rules")
+    expect(page.locator("#features")).to_have_value("city")
+    expect(page.locator("#status")).to_contain_text("jev is not available here. The form uses Rules")
+    jev.evaluate("option => option.disabled = false")
     page.locator("#bench-settings").click()
     expect(page.locator("#brain")).to_have_value("jev")
     expect(page.locator("#bench-cost")).to_contain_text("for 12 routes")
@@ -382,8 +434,7 @@ def check_bench_runs(page, url):
     expect(page.locator("#bench-cost")).to_contain_text(f"({listed or PAID_EARLIER} cost")
 
     # A run the page saved names its map by the pack; the copied commands name one bench_node.mjs takes.
-    root = Path(__file__).resolve().parents[1]
-    report = json.loads((root / "data/runs" / f"{SHOWN}.json").read_text(encoding="utf-8"))
+    report = json.loads(SHOWN_PATH.read_text(encoding="utf-8"))
 
     def open_report(name, content):
         data = json.dumps(content).encode()
@@ -398,26 +449,52 @@ def check_bench_runs(page, url):
         command = page.evaluate("navigator.clipboard.readText()")
         assert "--map kitsilano " in command and ("--only s1-2,s1-8,s1-10" in command) == only, command
 
-    # A run on the held-out seeds is read in aggregate, also when it was not asked for as held out.
+    # The runner cannot reproduce a realtime run, even just its failures.
+    open_report("realtime.json", {**report, "config": {**report["config"], "mode": "realtime"}})
     expect(page.locator("#bench-strip")).to_be_visible()
-    open_report(
-        "heldout.json",
-        {
-            **report,
-            "config": {**report["config"], "seed": 101},
-            "results": [{**r, "id": f"s{101 + i // 4}-{i % 4 + 1}"} for i, r in enumerate(report["results"])],
-        },
-    )
-    expect(page.locator("#bench-heldout")).to_be_visible()
-    for hidden in ("#bench-strip", "#bench-score-dist", "#bench-kinds"):
-        expect(page.locator(hidden)).to_be_hidden()
-    for disabled in ("#bench-settings", "#bench-command", "#bench-only"):
-        expect(page.locator(disabled)).to_be_disabled()
+    expect(page.locator("#results tbody tr.fail")).to_have_count(3)
+    for button in ("#bench-command", "#bench-only"):
+        expect(page.locator(button)).to_be_disabled()
+
+    # A single flagged result or a held-out seed makes the run aggregate-only.
+    for name, content in (
+        ("mixed.json", {**report, "results": [{**r, "heldout": r["id"] == "s1-2"} for r in report["results"]]}),
+        (
+            "heldout.json",
+            {
+                **report,
+                "config": {**report["config"], "seed": 101},
+                "results": [{**r, "id": f"s{101 + i // 4}-{i % 4 + 1}"} for i, r in enumerate(report["results"])],
+            },
+        ),
+    ):
+        open_report(name, content)
+        expect(page.locator("#bench-heldout")).to_be_visible()
+        expect(page.locator("#results tbody tr.fail")).to_have_count(3)
+        expect(page.locator('#results tbody td[data-label="Score"]:not([title])')).to_have_count(12)
+        for hidden in ("#bench-strip", "#bench-score-dist", "#bench-kinds"):
+            expect(page.locator(hidden)).to_be_hidden()
+        for disabled in ("#bench-settings", "#bench-command", "#bench-only"):
+            expect(page.locator(disabled)).to_be_disabled()
     page.locator("#results thead").click(position={"x": 2, "y": 2})
     page.keyboard.press("n")
     expect(page.locator("#results tr:focus")).to_have_count(0)
-    for title in page.locator("#results tbody td[title^='score ']").all():
-        assert "\nlost " not in title.get_attribute("title"), title.get_attribute("title")
+
+    # The held-out plan sets the price even when the form's count differs. No drive starts.
+    priced = {"name": PAID, "config": {"brain": "jev"}, "summary": {"cost_usd": 6, "scenarios": 12}}
+    page.route("**/api/bench/runs?summary=1", lambda route: route.fulfill(json={"runs": [priced]}), times=2)
+    for city, count in (("kitsilano", 12), ("edmonton", 2)):
+        page.goto(f"{url}/bench?map={city}")
+        expect(page.locator("#bench-newest")).to_be_visible(timeout=TIMEOUT_MS)
+        expect(page.locator("#bench-map")).to_have_value(city)
+        jev.evaluate("option => option.disabled = false")
+        page.locator("#count").fill("1")
+        page.locator("#brain").select_option("jev")
+        expect(page.locator("#bench-cost")).to_contain_text("$0.5000 for 1 route")
+        page.locator("#heldout").check()
+        expect(page.locator("#bench-cost")).to_contain_text(f"${count / 2:.4f} for {count} routes")
+        page.locator("#brain").select_option("rules")
+        expect(page.locator("#bench-cost")).to_be_hidden()
     print("✓ bench: swapped old run, cost with a run's settings, page-saved commands, held-out runs", flush=True)
 
 
@@ -500,8 +577,4 @@ def check(url, chromium=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--url", default="http://127.0.0.1:8322")
-    parser.add_argument("--chromium")
-    args = parser.parse_args()
-    sys.exit(0 if check(args.url.rstrip("/"), args.chromium) else 1)
+    raise SystemExit(browser_main(check))

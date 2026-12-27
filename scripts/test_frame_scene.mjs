@@ -1,4 +1,3 @@
-// node --experimental-default-type=module scripts/test_frame_scene.mjs
 // FrameScene (static/js/render/frame-scene.js) lists what Three's own walk of the scene would reach, in
 // the same order, with the world matrices Object3D.updateMatrixWorld gives, and puts the scene back.
 import "./render_actor_test_support.mjs";
@@ -80,7 +79,7 @@ const twinIds = new Map(twin.map((object, i) => [object, i]));
 const tree = () => all.map((object) => object.children.map((child) => ids.get(child)).join()).join(";");
 const before = tree();
 for (let frame = 0; frame < 40; frame++) {
-  // Things move, hide, show and change layers between frames, parents and children alike.
+  // Things move, hide and show between frames, parents and children alike.
   for (let k = 0; k < 25; k++) {
     const i = 1 + Math.floor(random() * (all.length - 1));
     const what = random(),
@@ -120,7 +119,7 @@ for (let frame = 0; frame < 40; frame++) {
 {
   const scene = new THREE.Scene(),
     car = new THREE.Group(),
-    lamp = new THREE.Group(),
+    lamp = new THREE.Mesh(geometry, material),
     lens = new THREE.Mesh(geometry, material);
   scene.add(car.add(lamp.add(lens)));
   for (const object of [car, lamp, lens]) object.matrixAutoUpdate = false;
@@ -132,10 +131,17 @@ for (let frame = 0; frame < 40; frame++) {
   frames.enter(scene);
   frames.exit();
   lamp.visible = true;
-  frames.enter(scene);
-  assert.equal(scene.children[0] === lens, true);
-  frames.exit();
-  assert.equal(lens.matrixWorld.elements[12], 7);
+  // The lamp can join a batch and return to direct drawing. Its lens always draws separately.
+  for (const mask of [1, 0, 1]) {
+    lamp.layers.mask = mask;
+    frames.enter(scene);
+    assert.deepEqual(
+      scene.children.map((object) => object.id),
+      mask ? [lamp.id, lens.id] : [lens.id],
+    );
+    frames.exit();
+    assert.equal(lens.matrixWorld.elements[12], 7);
+  }
 }
 
 // A group with a render order, and a level of detail each camera picks, are left for Three to walk.
@@ -173,4 +179,3 @@ for (let frame = 0; frame < 40; frame++) {
   frames.exit();
   assert.equal(body.matrixWorld.elements[12], 4);
 }
-console.log("frame scene: order, matrices, hidden subtrees and restoration ok");

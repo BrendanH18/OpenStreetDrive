@@ -4,9 +4,9 @@ Drive Canadian streets in 3D and compare your decisions with an AI driver’s. O
 
 **[Drive now](https://brendanh18.github.io/OpenStreetDrive/)** · [Results](#results) · [Run locally](#run-locally)
 
-[![A blue sedan approaches a marked crossing on West 8th Avenue. A pedestrian has stepped out from behind a parked car.](docs/readme/west-8th-afternoon.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon)
+[![A blue sedan approaches a pedestrian at a marked crossing on West 8th Avenue.](docs/readme/west-8th-afternoon.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon)
 
-*West 8th Avenue, Vancouver.* Watch for the yellow coat just beyond the parked car on the left. Try the crossing [in the afternoon](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon) or [in rain at night](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=rain&time=night).
+*West 8th Avenue, Vancouver.* Watch for the pedestrian in the yellow coat crossing from the left. Try the crossing [in the afternoon](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon) or [in rain at night](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=rain&time=night).
 
 > For simulation only. Never connect OpenStreetDrive to a real vehicle.
 

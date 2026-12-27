@@ -9,7 +9,7 @@ import { challengeById, challengeConfig } from "../static/js/lab/challenges.js";
 import { challengeScoreInputs } from "../static/js/lab/score-inputs.js";
 import { DriveScore, SCORE_VERSION } from "../static/js/sim/drive-score.js";
 import { reviewPractice } from "./practice_review.mjs";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 const index = JSON.parse(readFileSync(new URL("../data/results.json", import.meta.url), "utf8"));
 const archivedRules = index.rows.find((row) => row.driver === "rules" && row.suite === "challenges");
@@ -66,15 +66,19 @@ function review(attempts, results = index, options) {
   return reviewPractice([{ name: "history.json", data: attempts }], results, options);
 }
 
-test("joins every published guarded Rules drive to an exact-config report", (context) => {
+test("joins guarded reports only to publications with the same setup", (context) => {
   const attempts = archivedRules.drives.map(({ id }) => reportFor(id));
   const result = review(attempts);
   assert.equal(result.format, "jev-practice-review/1");
-  assert.equal(result.coverage.matched_setup_attempts, 62);
-  assert.equal(result.coverage.cohorts, 62);
-  assert.equal(result.coverage.unmatched_attempts, 0);
+  assertFields(result.coverage, { matched_setup_attempts: 62, cohorts: 62, unmatched_attempts: 0 });
   for (const cohort of result.cohorts) {
     const [rules, cautious, jev, claude] = cohort.publications;
+    if (cohort.config.challenge === "bridges-freeze-first") {
+      assert.equal(cohort.config.version, 2);
+      assert.equal(archivedRules.manifest.suite.drives[cohort.config.challenge].version, 1);
+      assert.ok(cohort.publications.every((p) => p.status === "no-matching-publication"));
+      continue;
+    }
     assert.equal(rules.status, "matched");
     assert.equal(cautious.status, "matched");
     assert.equal(rules.provenance.authored_seed, cohort.config.seed);
@@ -124,8 +128,7 @@ test("deduplicates overlapping history and single reports, preserves their sourc
     ],
     index,
   );
-  assert.equal(result.coverage.received, 4);
-  assert.equal(result.coverage.duplicates, 2);
+  assertFields(result.coverage, { received: 4, duplicates: 2 });
   assert.deepEqual(
     result.cohorts[0].attempts.map((a) => a.sources.length),
     [2, 2],
@@ -181,8 +184,7 @@ test("separates map identities and handles missing identity and measurements exp
   assert.equal(cohorts.length, 2);
   assert.ok(cohorts.every((cohort) => cohort.attempts[0].previous === null));
   assert.ok(cohorts[1].publications.every((publication) => publication.status === "no-matching-publication"));
-  assert.equal(unmatched[0].eligibility, "eligible");
-  assert.equal(unmatched[0].comparison, "missing-map-identity");
+  assertFields(unmatched[0], { eligibility: "eligible", comparison: "missing-map-identity" });
   assert.equal(unmatched[0].benchmark_verdict.pass, true);
 
   const metrics = first.benchmarkMetrics;
@@ -222,8 +224,7 @@ test("walks earlier comparable attempts and measures recurring audit and retaine
     cohort.attempts.map(({ number }) => number),
     [3, 1, 2],
   );
-  assert.equal(cohort.benchmark_passes, 2);
-  assert.equal(cohort.first_benchmark_pass, 1);
+  assertFields(cohort, { benchmark_passes: 2, first_benchmark_pass: 1 });
   assert.deepEqual(cohort.audit_failure_frequency, [
     { type: "stop sign", attempts: 1 },
     { type: "timeout", attempts: 1 },
@@ -235,10 +236,7 @@ test("walks earlier comparable attempts and measures recurring audit and retaine
   assert.equal(cohort.attempts[0].incidents.events[0].at_m, 98);
   assert.equal(cohort.attempts[0].incidents.retained_by_type.hard_brake, 2);
   for (const attempt of cohort.attempts.slice(1)) {
-    assert.equal(attempt.previous.attempt, 3);
-    assert.equal(attempt.previous.elapsed_s, 7.5);
-    assert.equal(attempt.previous.arrival_context, "different");
-    assert.equal(attempt.previous.coaching_score, 21);
+    assertFields(attempt.previous, { attempt: 3, elapsed_s: 7.5, arrival_context: "different", coaching_score: 21 });
     assert.deepEqual(attempt.previous.resolved_failures, ["timeout", "stop sign"]);
     assert.deepEqual(attempt.previous.new_failures, []);
   }
@@ -247,7 +245,7 @@ test("walks earlier comparable attempts and measures recurring audit and retaine
 test("keeps road-test examiner results separate from benchmark verdicts and measures progress in demerits", () => {
   const first = reportFor("road-test-kitsilano", {
     wrong_way_s: 2,
-    incidents: [{ type: "examiner_late_stop" }],
+    incidents: [{ type: "late_stop" }],
   });
   const second = reportFor("road-test-kitsilano", {
     recording_id: "passed",
@@ -257,35 +255,27 @@ test("keeps road-test examiner results separate from benchmark verdicts and meas
   const {
     cohorts: [cohort],
   } = review([second, first]);
-  assert.equal(cohort.benchmark_passes, 2);
-  assert.equal(cohort.examiner_passes, 1);
-  assert.equal(cohort.first_examiner_pass, 1);
+  assertFields(cohort, { benchmark_passes: 2, examiner_passes: 1, first_examiner_pass: 1 });
   assert.equal(cohort.attempts[0].examiner.pass, false);
   assert.ok(cohort.attempts[0].examiner.failures.some((failure) => failure.reason === "wrong way"));
   assert.equal(cohort.attempts[1].coaching_score, null);
-  assert.equal(cohort.attempts[1].previous.coaching_score, null);
-  assert.equal(
-    cohort.attempts[1].previous.examiner_demerits,
-    cohort.attempts[1].examiner.demerits - cohort.attempts[0].examiner.demerits,
-  );
+  assertFields(cohort.attempts[1].previous, { coaching_score: null, examiner_demerits: -1 });
 });
 
 test("uses the newest eligible guarded publication, rejecting changes in conditions and custom runs", () => {
   const report = reportFor("door-zone");
   const matching = archivedRules.drives.find(({ id }) => id === "door-zone");
+  const newer = { ...archivedRules, date: "2026-12-03" };
   const alternatives = [
-    { ...archivedRules, track: "open", date: "2026-12-01" },
-    { ...archivedRules, suite_version: "custom", date: "2026-11-30" },
-    { ...archivedRules, drives: [{ ...matching, map_sha: "ffffffffffffffff" }], date: "2026-11-29" },
-    {
-      ...archivedRules,
-      manifest: { suite: { drives: { "door-zone": { seed: report.config.seed + 1 } } } },
-      date: "2026-11-28",
-    },
-    archivedRules,
+    { ...archivedRules, date: "2026-12-01" },
+    { ...newer, track: "open" },
+    { ...newer, suite_version: "custom" },
+    { ...newer, drives: [{ ...matching, map_sha: "ffffffffffffffff" }] },
+    { ...newer, manifest: { suite: { drives: { "door-zone": { seed: report.config.seed + 1 } } } } },
+    { ...archivedRules, date: "2026-12-02" },
   ];
   const { cohorts } = review([report], { ...index, rows: alternatives }, { drivers: ["rules"] });
-  assert.equal(cohorts[0].publications[0].provenance.date, archivedRules.date);
+  assert.equal(cohorts[0].publications[0].provenance.date, "2026-12-02");
 });
 
 test("command works from another directory with mixed exports, filtering and atomic gzip output", (ctx) => {
@@ -305,9 +295,7 @@ test("command works from another directory with mixed exports, filtering and ato
   const result = run(...files, "--drive", "door-zone", "--driver", "rules", "--output", output);
   assert.equal(result.status, 0, result.stderr);
   const saved = JSON.parse(gunzipSync(readFileSync(output)));
-  assert.equal(saved.coverage.selected, 1);
-  assert.equal(saved.coverage.duplicates, 1);
-  assert.equal(saved.coverage.published_pairs, 1);
+  assertFields(saved.coverage, { selected: 1, duplicates: 1, published_pairs: 1 });
   assert.equal(result.stdout, "");
   assert.match(run(...files, "--output", "original.json").stderr, /different files/);
   assert.match(run(...files, "--driver", "missing").stderr, /Unknown published driver/);

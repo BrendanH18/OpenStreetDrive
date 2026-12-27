@@ -5,7 +5,7 @@
 // never use these: they only shape manual input. Pure code, checked under Node
 // (scripts/test_k3_hud-input-a11y_input.mjs).
 
-// The limiter starts easing the accelerator this far under the limit and closes it this far over.
+// Width of the throttle ramp, by default from 0.9 m/s below the limit to 0.3 m/s above it.
 export const LIMITER_BAND_MPS = 1.2;
 
 // The accelerator the car receives with the limiter on: untouched well under the limit, eased to

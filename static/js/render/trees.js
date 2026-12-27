@@ -3,11 +3,12 @@
 // bare. Two materials draw all of them, wood and foliage; the foliage sways, casts dappled shadows and changes
 // its detail with distance in the vertex shader.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { sceneryFor } from "../map/scenery.js";
 import { PointGrid } from "./street-space.js";
 import { GeoBuilder, hash01 } from "./geo.js";
-import { snowable } from "./weather.js";
+import { leafMaterial, snowable } from "./weather.js";
 import { facadeLit } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 import { barkTexture, mulchTexture, treeTexture, LEAF_CUTOFF } from "./textures.js";
@@ -93,8 +94,8 @@ export function leafLitter(spots, forms) {
         a1 = ((i + 1) / SEG) * Math.PI * 2;
       for (const [x, y, d] of [
         [t.x, t.y, 0],
-        [t.x + Math.cos(a1) * r, t.y + Math.sin(a1) * r, 1],
         [t.x + Math.cos(a0) * r, t.y + Math.sin(a0) * r, 1],
+        [t.x + Math.cos(a1) * r, t.y + Math.sin(a1) * r, 1],
       ]) {
         pos.push(x, 0, -y);
         col.push(color.r, color.g, color.b);
@@ -112,15 +113,11 @@ export function leafLitter(spots, forms) {
       3,
     ),
   );
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   geo.setAttribute("aLitter", new THREE.Float32BufferAttribute(centre, 2));
   geo.computeBoundingSphere();
   const material = snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), "grass");
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "leaf-litter", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -154,8 +151,7 @@ export function leafLitter(spots, forms) {
           diffuseColor.rgb *= 0.65 + 0.6 * litterHash( cell + 9.0 );
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `leaf-litter-${prevKey}`;
+  });
   material.needsUpdate = true;
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = "Fallen leaves";
@@ -278,10 +274,7 @@ const morphSpan = ([inward]) => [inward * 0.76, inward * 0.98];
 // level's cards take the size they have in the next one, or shrink away if it has none (tree-shapes.js).
 // `cells`: also tell the atlas's pictures apart (twigs keep their own colours and snow; boughs hold it).
 function moving(material, cells = false) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, `tree-moving-${cells}`, (shader) => {
     shader.uniforms.uTime = lighting.time;
     Object.assign(shader.uniforms, eye);
     shader.vertexShader = shader.vertexShader
@@ -326,26 +319,21 @@ function moving(material, cells = false) {
             : ""
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `tree-moving-${cells}-${prevKey}`;
-  return material;
+  });
 }
 
 // The normals follow the crown, not each card, so they hold on both of a card's faces: flipping them on the back
 // turned the shading inside out on half of the leaves. They also bend a little toward the sun, for a softer turn
 // from light to shade.
 function foliageShading(material) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, "foliage", (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
         varying float vEdge;
         // Snow lies along the middle of a bough's upper side, in clumps.
-        #define SNOW_TRACK (vMapUv.y > 0.5 ? (gl_FrontFacing ? 1.1 : 0.35) * smoothstep(0.5, 0.2, abs(fract(vMapUv.x * ${TREE_COLUMNS.toFixed(1)}) - 0.5)) * (0.4 + 1.2 * snowNoise(snowAt * 3.1)) : 1.0)`,
+        #define SNOW_TRACK (vMapUv.y > 0.5 ? (gl_FrontFacing ? 1.1 : 0.35) * (1.0 - smoothstep(0.2, 0.5, abs(fract(vMapUv.x * ${TREE_COLUMNS.toFixed(1)}) - 0.5))) * (0.4 + 1.2 * snowNoise(snowAt * 3.1)) : 1.0)`,
       )
       .replace(
         "#include <normal_fragment_begin>",
@@ -373,17 +361,12 @@ function foliageShading(material) {
         }
         #endif`,
       );
-  };
-  material.customProgramCacheKey = () => `foliage-${prevKey}`;
-  return material;
+  });
 }
 
 // Snow driven against one side of the trunks and limbs, in patches, besides what lies on top of them.
 function windward(material) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, "windward", (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
@@ -394,9 +377,7 @@ function windward(material) {
       `#include <common>
       #define SNOW_TRACK (vUp > 0.62 ? 1.0 : smoothstep(0.35, 0.7, snowNoise(vMapUv * vec2(11.0, 7.0))))`,
     );
-  };
-  material.customProgramCacheKey = () => `windward-${prevKey}`;
-  return material;
+  });
 }
 
 let materials = null;
@@ -405,32 +386,7 @@ function treeMaterials() {
   if (materials) return materials;
   const map = treeTexture();
   const cut = { map, alphaTest: LEAF_CUTOFF, side: THREE.DoubleSide };
-  const leaves = foliageShading(
-    moving(
-      snowable(
-        new THREE.MeshStandardMaterial({
-          ...cut,
-          vertexColors: true,
-          roughness: 0.8,
-          // Alpha to coverage turns the cutout edge into a partial-coverage edge wherever the target is
-          // multisampled (Low draws to the antialiased canvas, High to a multisampled scene target). The
-          // view switches it off on single-sample targets (see SceneView.applyCoverage).
-          alphaToCoverage: true,
-          // Alpha chooses the covered MSAA samples. Each covered sample
-          // replaces the colour but keeps the sky or street's opaque alpha.
-          // Otherwise a PNG still shows through to the page along every leaf.
-          blending: THREE.CustomBlending,
-          blendSrc: THREE.OneFactor,
-          blendDst: THREE.ZeroFactor,
-          blendSrcAlpha: THREE.ZeroFactor,
-          blendDstAlpha: THREE.OneFactor,
-        }),
-        "leaf",
-        1.6,
-      ),
-      true,
-    ),
-  );
+  const leaves = foliageShading(moving(leafMaterial(cut, 0.8, 1.6), true));
   leaves.userData.coverageEdges = true;
   // Shadows sway with the leaves. A still shadow caster under moving leaves shadowed each card by
   // its own offset copy, so dark blotches swam across the crowns in any wind.

@@ -3,6 +3,7 @@
 import argparse
 import csv
 from fnmatch import fnmatchcase
+from functools import partial
 import gzip
 import io
 import json
@@ -44,6 +45,7 @@ else:
 
 # Reserved by static/js/bench/heldout.js. Explicit single-seed runs may omit the heldout flag.
 HELDOUT_SEEDS = (101, 102, 103)
+HELDOUT_PREFIXES = tuple(f"s{seed}-" for seed in HELDOUT_SEEDS)
 
 ARENA_CONFIG_KEYS = (
     "brain",
@@ -68,22 +70,34 @@ ARENA_CONFIG_KEYS = (
     "count",
     "heldout",
     "cover",
+    "stopped",
 )
 
 
-def heldout(config, rows):
+def _heldout_seed(seed):
+    # Older reports and recording headers can store suite seeds as decimal strings.
+    if isinstance(seed, str) and seed.isdecimal():
+        seed = int(seed)
+    return seed in HELDOUT_SEEDS
+
+
+def _heldout_id(value):
+    return isinstance(value, str) and value.startswith(HELDOUT_PREFIXES)
+
+
+def heldout(config, rows=(), *, ids=()):
+    if not isinstance(config, dict):
+        raise ValueError("invalid benchmark conditions")
     seeds = config.get("seeds")
-    if config.get("heldout") or config.get("seed") in HELDOUT_SEEDS:
+    if config.get("heldout") or _heldout_seed(config.get("seed")):
         return True
-    if isinstance(seeds, list) and any(seed in HELDOUT_SEEDS for seed in seeds):
+    if isinstance(seeds, list) and any(_heldout_seed(seed) for seed in seeds):
         return True
-    prefixes = tuple(f"s{seed}-" for seed in HELDOUT_SEEDS)
-    for row in rows:
-        for field in ("id", "challenge"):
-            value = row.get(field)
-            if isinstance(value, str) and value.startswith(prefixes):
-                return True
-    return False
+    return any(_heldout_id(drive) for drive in ids) or any(
+        isinstance(row, dict)
+        and (row.get("heldout") is True or _heldout_id(row.get("id")) or _heldout_id(row.get("challenge")))
+        for row in rows
+    )
 
 
 def reject_constant(value):
@@ -123,7 +137,46 @@ def _normalize_row(row):
     return row
 
 
-def load_run(path):
+def _arena_metadata(config, run, rows):
+    config["kind"] = "arena"
+    plan = run.get("plan")
+    if isinstance(plan, dict):
+        for field in ("mode", "track"):
+            if field in plan:
+                config.setdefault(field, plan[field])
+        attempts = plan.get("attempts")
+        planned = {
+            tuple(pair)
+            for pair in (attempts if isinstance(attempts, list) else ())
+            if isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, str) and v.strip() for v in pair)
+        }
+        if not planned or len(planned) != len(attempts):
+            config["stopped"] = "invalid attempt plan"
+        else:
+            drivers = {driver for _, driver in planned}
+            if len(drivers) == 1:
+                config.setdefault("brain", drivers.pop())
+            # A substituted attempt can leave the count unchanged. Check the whole
+            # plan here, before a route filter can hide a missing challenge or driver.
+            for row in rows:
+                drive = row.get("challenge", row.get("id"))
+                driver = comparison.arena_setting(config, row, "brain")
+                if not isinstance(drive, str) or not isinstance(driver, str) or (drive, driver) not in planned:
+                    config["stopped"] = "results disagree with planned attempts"
+                    break
+                planned.remove((drive, driver))
+            if planned and not config.get("stopped"):
+                config["stopped"] = "missing planned attempts"
+    # Older browser exports have only per-attempt settings.
+    for field in comparison.ARENA_SETTINGS:
+        values = {value for row in rows if isinstance(value := comparison.arena_setting(config, row, field), str)}
+        if len(values) == 1:
+            config.setdefault(field, values.pop())
+    if run.get("status") in ("stopped", "error", "running"):
+        config["stopped"] = run["status"]
+
+
+def _load_run_with_ids(path):
     path = Path(path)
     try:
         run = json.loads(
@@ -139,31 +192,44 @@ def load_run(path):
         raise ValueError(f"{path}: expected a benchmark object with a results array of route objects")
     rows = [_normalize_row(row) for row in raw_rows]
     has_challenges = any(isinstance(row.get("challenge"), str) and row["challenge"].strip() for row in raw_rows)
+    summary = run.get("summary")
+    if not isinstance(summary, dict):
+        summary = {}
     if "config" in run:
         raw_config = run["config"]
         if not isinstance(raw_config, dict):
             raise ValueError(f"{path}: expected a benchmark config object")
         config = dict(raw_config)
-    elif isinstance(run.get("summary"), dict):
-        summary = run["summary"]
-        config = {key: summary[key] for key in ARENA_CONFIG_KEYS if key in summary}
     else:
-        config = {}
+        config = {key: summary[key] for key in ARENA_CONFIG_KEYS if key in summary}
+    arena = config.get("kind") == "arena" or "set" in config or has_challenges or isinstance(run.get("plan"), dict)
     manifest = run.get("manifest")
+    suite = manifest.get("suite") if isinstance(manifest, dict) else None
+    if not isinstance(suite, dict):
+        suite = {}
+    suite_config = suite.get("config")
+    # The manifest's generated_ids can include routes the driver deliberately skipped.
+    ids = list(suite["drives"]) if arena and isinstance(suite.get("drives"), dict) else suite.get("ids")
+    declared = [drive for drive in ids if isinstance(drive, str)] if isinstance(ids, list) else []
+    if heldout(config, rows, ids=declared) or (isinstance(suite_config, dict) and heldout(suite_config)):
+        raise ValueError(f"{path}: held-out suites must be reported separately using the benchmark summary")
     if isinstance(manifest, dict) and manifest.get("model") is not None:
         config["model"] = manifest["model"]
-    if "set" in config or has_challenges:
-        config["kind"] = "arena"
+    if arena:
+        _arena_metadata(config, run, rows)
     if isinstance(run.get("suite_version"), str):
         if "suite_version" in config and config["suite_version"] != run["suite_version"]:
             raise ValueError(f"{path}: config and report disagree on the suite version")
         config["suite_version"] = run["suite_version"]
-    if run.get("stopped"):
-        config["stopped"] = run["stopped"]
-    if any(row.get("heldout") is True for row in rows):
-        config["heldout"] = True
-    if heldout(config, rows):
-        raise ValueError(f"{path}: held-out suites must be reported separately using the benchmark summary")
+    if stopped := run.get("stopped") or config.get("stopped") or summary.get("stopped"):
+        config["stopped"] = stopped
+    elif any(row.get("stopped") is True for row in rows):
+        config["stopped"] = "interrupted drive"
+    return config, rows, declared
+
+
+def load_run(path):
+    config, rows, _ = _load_run_with_ids(path)
     return config, rows
 
 
@@ -246,9 +312,27 @@ def _filter_rows(
     return filtered
 
 
+def _id_filters(filters):
+    return {key: filters[key] for key in ("route_ids", "route_globs", "exclude")}
+
+
+def _missing_declared(runs, filters):
+    membership = _id_filters(filters)
+    # A data filter needs a real observation on at least one side to select a drive.
+    if any(value for key, value in filters.items() if key not in membership):
+        membership = {"route_ids": {row["id"] for _, _, rows in runs for row in rows}}
+    missing = {}
+    for side, declared, rows in runs:
+        present = {row["id"] for row in rows}
+        absent = [{"id": drive} for drive in declared if drive not in present]
+        if skipped := _filter_rows(absent, **membership):
+            missing[side] = [row["id"] for row in skipped]
+    return missing
+
+
 def _filter_pair(left_rows, right_rows, *, only_failures=False, failure_reasons=(), **filters):
     left_rows = _filter_rows(left_rows, **filters)
-    right_rows = _filter_rows(right_rows, **{key: filters[key] for key in ("route_ids", "route_globs", "exclude")})
+    right_rows = _filter_rows(right_rows, **_id_filters(filters))
     if any(filters[key] for key in ("cohort_filters", "maps", "bounds")):
         keep_ids = {row.get("id") for row in left_rows}
         right_rows = [row for row in right_rows if row.get("id") in keep_ids]
@@ -404,15 +488,11 @@ def _report_sections(title, payload):
         dist_rows = [{"metric": name, **dist} for name, dist in payload["distributions"].items()]
         sections.append(_dict_rows_section(f"{title}: distributions", dist_rows))
         return sections
+    sections = []
     if "hazards" in payload and isinstance(payload["hazards"], dict):
         rows = [{"field": field, **entry} for field, entry in payload["hazards"].items()]
         sections = [_dict_rows_section(title, rows)]
-        if payload["off_road_incidents"]["affected_routes"]:
-            sections.append(
-                _dict_rows_section(f"{title}: off-road incidents", payload["off_road_incidents"]["affected_routes"])
-            )
-        return sections
-    if "ranked_hazards" in payload and isinstance(payload["ranked_hazards"], list):
+    elif "ranked_hazards" in payload and isinstance(payload["ranked_hazards"], list):
         families = [
             {"family": family, "measured_routes": info["measured_routes"], "triggered_routes": info["triggered_routes"]}
             for family, info in payload["by_family"].items()
@@ -421,10 +501,9 @@ def _report_sections(title, payload):
             _dict_rows_section(f"{title}: ranked hazards", payload["ranked_hazards"]),
             _dict_rows_section(f"{title}: families", families),
         ]
-        if payload["off_road_incidents"]["affected_routes"]:
-            sections.append(
-                _dict_rows_section(f"{title}: off-road incidents", payload["off_road_incidents"]["affected_routes"])
-            )
+    if sections:
+        if affected := payload["off_road_incidents"]["affected_routes"]:
+            sections.append(_dict_rows_section(f"{title}: off-road incidents", affected))
         return sections
     if payload and all(isinstance(v, dict) and "affected_routes" in v for v in payload.values()):
         rows = [
@@ -445,12 +524,14 @@ def _report_sections(title, payload):
         return sections
     if "counts" in payload and isinstance(payload["counts"], dict):
         rows = [{"label": label, "count": count} for label, count in payload["counts"].items()]
-        if "measured_routes" in payload:
-            return [
-                _dict_rows_section(title, rows),
-                _dict_rows_section(f"{title}: coverage", [{"measured_routes": payload["measured_routes"]}]),
-            ]
-        return [_dict_rows_section(title, rows)]
+        if "shares" in payload:
+            for row in rows:
+                row["share"] = payload["shares"][row["label"]]
+        sections = [_dict_rows_section(title, rows)]
+        coverage = {key: payload[key] for key in ("measured_routes", "routes_measured") if key in payload}
+        if coverage:
+            sections.append(_dict_rows_section(f"{title}: coverage", [coverage]))
+        return sections
     return [(title, ["key", "value"], [{"key": k, "value": v} for k, v in payload.items()])]
 
 
@@ -610,9 +691,10 @@ def main(argv=None):
     parser.add_argument(
         "--expected-repeats", type=int, help="check total attempts, including the positional run, against a plan"
     )
-    parser.add_argument(
+    add_flag = partial(parser.add_argument, action="store_true")
+    add_repeatable = partial(parser.add_argument, action="append")
+    add_flag(
         "--same-conditions",
-        action="store_true",
         help="require the same recorded driving conditions and JavaScript engine; allow a different driver",
     )
     parser.add_argument(
@@ -622,76 +704,42 @@ def main(argv=None):
     )
     parser.add_argument("--output", type=Path, help="write the result to this file instead of stdout (.gz to compress)")
     parser.add_argument("--top", type=int, help="limit ranked route lists and digest entries to top N")
-    parser.add_argument("--only-failures", action="store_true", help="include only failed routes")
-    parser.add_argument("--failure-reason", action="append", help="match a recorded failure reason (repeatable)")
-    parser.add_argument("--drive-map", action="append", help="filter by the recorded per-drive map (repeatable)")
-    parser.add_argument("--route", action="append", help="filter to a specific route ID (repeatable)")
-    parser.add_argument("--route-glob", action="append", help="include route IDs matching a shell pattern (repeatable)")
-    parser.add_argument("--exclude-route", action="append", help="omit an exact route ID (repeatable)")
-    parser.add_argument(
-        "--min-metric",
-        action="append",
-        help="require a measured FIELD to be at least NUMBER (FIELD=NUMBER; baseline side)",
-    )
-    parser.add_argument(
-        "--max-metric",
-        action="append",
-        help="require a measured FIELD to be at most NUMBER (FIELD=NUMBER; baseline side)",
-    )
-    parser.add_argument(
-        "--require-selection",
-        action="store_true",
-        help="fail when no drives satisfy selection, or none match across inputs",
-    )
-    parser.add_argument(
-        "--complete-coverage", action="store_true", help="fail when selected drives cannot all be matched across inputs"
-    )
-    parser.add_argument(
-        "--cohort",
-        action="append",
-        help="filter to routes matching <cohort>=<value> (repeatable; e.g. signals=0)",
-    )
+    add_flag("--only-failures", help="include only failed routes")
+    add_repeatable("--failure-reason", help="match a recorded failure reason (repeatable)")
+    add_repeatable("--drive-map", help="filter by the recorded per-drive map (repeatable)")
+    add_repeatable("--route", help="filter to a specific route ID (repeatable)")
+    add_repeatable("--route-glob", help="include route IDs matching a shell pattern (repeatable)")
+    add_repeatable("--exclude-route", help="omit an exact route ID (repeatable)")
+    add_repeatable("--min-metric", help="require a measured FIELD to be at least NUMBER (FIELD=NUMBER; baseline side)")
+    add_repeatable("--max-metric", help="require a measured FIELD to be at most NUMBER (FIELD=NUMBER; baseline side)")
+    add_flag("--require-selection", help="fail when no drives satisfy selection, or none match across inputs")
+    add_flag("--complete-coverage", help="fail when selected drives cannot all be matched across inputs")
+    add_repeatable("--cohort", help="filter to routes matching <cohort>=<value> (repeatable; e.g. signals=0)")
     parser.add_argument("--filter", help="case-insensitive substring filter for --list* commands")
-    parser.add_argument(
-        "--fail-on-regression",
-        action="store_true",
-        help="with --compare, exit 2 for a regression or 3 when coverage is incomplete",
-    )
+    add_flag("--fail-on-regression", help="with --compare, exit 2 for a regression or 3 when coverage is incomplete")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--list", action="store_true", help="list original report IDs and descriptions")
-    mode.add_argument("--list-profiles", action="store_true", help="list cohort profile IDs and descriptions")
-    mode.add_argument("--profiles", action="store_true", help="run all cohort profiles")
-    mode.add_argument("--list-paired-rates", action="store_true", help="list matched rate report IDs and descriptions")
-    mode.add_argument("--paired-rates", action="store_true", help="run all matched rate reports with --compare")
-    mode.add_argument("--list-scores", action="store_true", help="list composite score report IDs and descriptions")
-    mode.add_argument("--scores", action="store_true", help="run all composite score reports")
-    mode.add_argument(
+    add_mode = partial(mode.add_argument, action="store_true")
+    add_mode("--list", help="list original report IDs and descriptions")
+    add_mode("--list-profiles", help="list cohort profile IDs and descriptions")
+    add_mode("--profiles", help="run all cohort profiles")
+    add_mode("--list-paired-rates", help="list matched rate report IDs and descriptions")
+    add_mode("--paired-rates", help="run all matched rate reports with --compare")
+    add_mode("--list-scores", help="list composite score report IDs and descriptions")
+    add_mode("--scores", help="run all composite score reports")
+    add_mode(
         "--list-analytics",
-        action="store_true",
         help="list composite score, aggregate safety and decision summary report IDs and descriptions",
     )
-    mode.add_argument(
-        "--analytics",
-        action="store_true",
-        help="run composite score, aggregate safety and decision summary reports",
-    )
-    mode.add_argument(
-        "--list-paired-metrics",
-        action="store_true",
-        help="list matched score and continuous metric delta report IDs and descriptions",
-    )
-    mode.add_argument(
-        "--paired-metrics",
-        action="store_true",
-        help="run all matched score and continuous metric delta reports with --compare",
-    )
-    mode.add_argument("--summary", action="store_true", help="print a concise executive digest of the run")
-    mode.add_argument("--list-diagnostics", action="store_true", help="list forensic report IDs and descriptions")
-    mode.add_argument("--list-changes", action="store_true", help="list matched change reports")
-    mode.add_argument("--changes", action="store_true", help="run all matched change reports with --compare")
-    mode.add_argument("--list-repeats", action="store_true", help="list repeat spread and coverage reports")
-    mode.add_argument("--list-cohorts", action="store_true", help="list recognized --cohort keys")
-    mode.add_argument("--list-fields", action="store_true", help="list measured fields eligible for numeric filters")
+    add_mode("--analytics", help="run composite score, aggregate safety and decision summary reports")
+    add_mode("--list-paired-metrics", help="list matched score and continuous metric delta report IDs and descriptions")
+    add_mode("--paired-metrics", help="run all matched score and continuous metric delta reports with --compare")
+    add_mode("--summary", help="print a concise executive digest of the run")
+    add_mode("--list-diagnostics", help="list forensic report IDs and descriptions")
+    add_mode("--list-changes", help="list matched change reports")
+    add_mode("--changes", help="run all matched change reports with --compare")
+    add_mode("--list-repeats", help="list repeat spread and coverage reports")
+    add_mode("--list-cohorts", help="list recognized --cohort keys")
+    add_mode("--list-fields", help="list measured fields eligible for numeric filters")
     args = parser.parse_intermixed_args(argv)
 
     list_catalogs = (
@@ -713,7 +761,7 @@ def main(argv=None):
         if args.run or args.compare or args.repeat or args.reports:
             parser.error("catalog listing does not take saved runs or report IDs")
         if any(
-            getattr(args, flag) not in (None, False)
+            (value := getattr(args, flag)) is not None and value is not False
             for flag in (
                 "top",
                 "route",
@@ -836,9 +884,9 @@ def main(argv=None):
     try:
         if args.repeat:
             return _repeat_output(input_paths, args, filters)
-        config, rows = load_run(args.run)
+        config, rows, declared = _load_run_with_ids(args.run)
         if args.compare is not None:
-            other_config, other_rows = load_run(args.compare)
+            other_config, other_rows, other_declared = _load_run_with_ids(args.compare)
             if args.same_conditions:
                 differences = comparison.condition_differences(config, other_config)
                 differences.pop("driver", None)
@@ -900,12 +948,19 @@ def main(argv=None):
                 output = {key: report(rows) for key, report in selected.items()}
                 output = _apply_top(output, args.top, is_compare=False)
         if args.compare is not None:
-            selected_routes = output["routes"]
-            if args.require_selection and not selected_routes["matched"]:
+            matched = output["routes"]["matched"]
+            if args.require_selection and not matched:
                 raise ValueError("no matched drives satisfy the requested selection")
-            if args.complete_coverage and (
-                not selected_routes["matched"] or any(ids for key, ids in selected_routes.items() if key != "matched")
-            ):
+            if args.complete_coverage or regression is not None:
+                missing = _missing_declared(
+                    (("baseline", declared, rows), ("comparison", other_declared, other_rows)), filters
+                )
+                if missing and args.complete_coverage:
+                    details = ", ".join(f"{side} missing {ids!r}" for side, ids in missing.items())
+                    raise ValueError(f"incomplete match coverage ({details})")
+                if missing and regression is not None:
+                    regression["coverage"].update(incomplete=True, missing_declared=missing)
+            if args.complete_coverage and (not matched or len(matched) != len(rows) or len(matched) != len(other_rows)):
                 raise ValueError("incomplete match coverage; omit --complete-coverage to inspect excluded routes")
     except ValueError as exc:
         parser.error(str(exc))
@@ -964,7 +1019,7 @@ def _repeat_output(paths, args, filters):
     repeats.distinct_paths(path for path in paths if path != Path("-"))
     runs = [(str(path), *load_run(path)) for path in paths]
     repeats.validate_inputs(runs)
-    membership = {key: filters[key] for key in ("route_ids", "route_globs", "exclude")}
+    membership = _id_filters(filters)
     selected = [_filter_rows(rows, **membership) for _, _, rows in runs]
     if any(filters[key] for key in ("cohort_filters", "maps", "bounds")):
         baseline = _filter_rows(selected[0], **{key: filters[key] for key in ("cohort_filters", "maps", "bounds")})

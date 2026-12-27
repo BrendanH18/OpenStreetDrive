@@ -2,7 +2,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
   characterCount,
@@ -20,7 +19,7 @@ import {
   stateSizeFloor,
 } from "../static/js/brain/model-contract.js";
 
-import { checkFiles } from "./cli_tools.mjs";
+import { isMain, checkFiles } from "./cli_tools.mjs";
 
 export function checkAuditPath(path, otherPaths, fail) {
   const outputs = { "prompt-audit": path };
@@ -94,7 +93,10 @@ export function promptAudit({ top = 3 } = {}) {
     const stat = prompts.get(prompt) || { samples: 0, max_chars: 0, ...(question ? { over_4000: 0 } : {}) };
     stat.samples++;
     stat.max_chars = Math.max(stat.max_chars, chars);
-    if (question && chars > QUESTION_CHAR_TARGET) stat.over_4000++;
+    if (question && chars >= QUESTION_CHAR_TARGET) {
+      stat.over_4000++;
+      budget.question_over_target = (budget.question_over_target ?? 0) + 1;
+    }
     prompts.set(prompt, stat);
   }
 
@@ -128,10 +130,7 @@ export function promptAudit({ top = 3 } = {}) {
       if (typeof instructions === "string") {
         const chars = characterCount(instructions);
         count(id, chars, true);
-        sample(`${id}_instruction_chars`, chars, {
-          question_over_target: QUESTION_CHAR_TARGET,
-          question_too_large: MAX_QUESTION_CHARS,
-        });
+        sample(`${id}_instruction_chars`, chars, { question_too_large: MAX_QUESTION_CHARS });
         if (!nonblank(instructions)) issue("blank_instructions");
       } else issue("missing_instructions");
       const criteria = own(question, "criteria");
@@ -295,7 +294,7 @@ const USAGE = [
   "Usage: node --experimental-default-type=module scripts/prompt_audit.mjs [options] <requests.jsonl | ->",
   "  --top <N>            retain up to N largest requests per budgeted measurement (default 3, max 100)",
   "  --check              fail if requests exceed the prompt or choice limits",
-  "  --check-target       also fail above the 4,000-character question target",
+  "  --check-target       also fail at or above the 4,000-character question target",
   "  --require-complete   fail for empty input or malformed request entries",
   "  --help, -h           show this help",
 ].join("\n");
@@ -354,7 +353,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try {
     await main();
   } catch (error) {

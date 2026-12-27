@@ -21,8 +21,9 @@ synthetic practice grid and labels it. Refresh a bundled preset with
 | `JEV_FSD_RPM` | `240` | Cap live model calls per minute; an endpoint's own `rpm` replaces it (`0` = none) |
 | `JEV_FSD_DECISION_ENDPOINTS` | `data/decision-endpoints.json` | Decision-model drivers ([agent guide](../agents.md#decision-models-jev-and-others)) |
 | `JEV_FSD_LLM_ENDPOINTS` | `data/llm-endpoints.json` | LLM endpoint drivers ([agent guide](../agents.md#llm-endpoints-test-your-own-model)) |
-| `JEV_FSD_LLM_BASE_URL`, `_MODEL`, `_API_KEY`, `_NAME` | None | One OpenAI-compatible endpoint without a config file (`llm:default`) |
-| `JEV_FSD_LLM_PRICE_INPUT_PER_MTOK`, `_OUTPUT_PER_MTOK`, `_TIMEOUT_S` | None, None, `10` | Prices (USD per million tokens) and total per-decision deadline for that endpoint |
+| `JEV_FSD_LLM_BASE_URL`, `JEV_FSD_LLM_MODEL`, `JEV_FSD_LLM_API_KEY` | None | One LLM endpoint without a config file. Set the URL and model, plus a key if required |
+| `JEV_FSD_LLM_NAME`, `JEV_FSD_LLM_API` | `default`, `openai` | Driver name and protocol (`openai` or `anthropic`). See the [environment template](../../.env.example) for all single-endpoint settings |
+| `JEV_FSD_LLM_PRICE_INPUT_PER_MTOK`, `JEV_FSD_LLM_PRICE_OUTPUT_PER_MTOK`, `JEV_FSD_LLM_TIMEOUT_S` | None, None, `10` | Prices (USD per million tokens) and total per-decision deadline for that endpoint |
 | `JEV_FSD_NPCS` | `40` | Set traffic-car count |
 | `JEV_FSD_BBOX` | Kitsilano | Select a default area by bounding box or preset |
 | `PORT` | `8322` | Set the server port (`--port` overrides it) |

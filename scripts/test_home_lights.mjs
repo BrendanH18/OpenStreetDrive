@@ -1,19 +1,9 @@
-// node --experimental-default-type=module scripts/test_home_lights.mjs
-// Residential streets at night (render/home-lights.js, render/night-lights.js facadeLit): the porch
-// lamps buildings.js records are the lit ones it draws, each lighting its own porch and the door
-// drawn on its wall; the window spill lays each wall's windows and seeds their rooms with the facade
-// shader's own GLSL from the wall's own facade (its run's corners and plane, its door, its style), so a
-// patch lies under every window the wall draws, corner-laid walls, runs and gable ends included, and only
-// lit windows spill, on the walls that face a street; both are hidden by day and cost no draw,
-// and Low leaves out the spill; and walls, trim, hedges and trunks take the facade lamps, as many
-// as the quality preset allows (Low half of High's). The spill's and the facade's own statements that
-// lay a wall out (where along it a point lies, its distances to the run's corners, its planar u, its
-// window's row of the table, its plane) are run here as written, at points along every strip, and
-// must agree; a flipped sign planted in a copy of the spill's shader must be caught. They are built
-// after the first frame (main.js), and a sample of each is in the start's precompile.
+// Run the facade and spill GLSL at the same wall positions. Deliberately flip one sign to check that
+// the comparison detects displaced light.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { KITSILANO, loadMap, patched, THREE } from "./k2_render_world_env.mjs";
+import { test } from "./named_checks.mjs";
 
 const B = await import("../static/js/render/buildings.js");
 const H = await import("../static/js/render/home-lights.js");
@@ -24,13 +14,6 @@ const { decodeDoor, f, facadeWallsOf, groundWindows, keyOf } = await import("./f
 const { hash01 } = await import("../static/js/render/geo.js");
 const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { NearLights } = await import("../static/js/render/citylights.js");
-
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 
 const map = loadMap(KITSILANO);
 const group = B.buildBuildings(map);
@@ -230,8 +213,7 @@ function alongOf(w, x, y) {
 // --- GLSL as it stands, run in JavaScript ---
 // A shader's own statements, run here as written, for the scalar lines that lay a wall out: a float,
 // int or vec declaration becomes a var, vec3 builds an array, a swizzle reads a field of the object it
-// is given, the built-ins are GLSL's, and the FACADE_ROOMS functions that return one expression are
-// translated from their own text.
+// is given, and the built-ins are GLSL's.
 const squash = (text) => text.replace(/\s+/g, "");
 const GLSL = {
   floor: Math.floor,
@@ -239,19 +221,15 @@ const GLSL = {
   mod: (x, y) => x - y * Math.floor(x / y),
   clamp: (x, a, b) => Math.min(Math.max(x, a), b),
   step: (edge, x) => (x < edge ? 0 : 1),
+  smoothstep: (a, b, x) => THREE.MathUtils.smoothstep(x, a, b),
+  mix: THREE.MathUtils.lerp,
   max: Math.max,
   min: Math.min,
   int: Math.trunc,
-  dot: (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0),
+  dot: (a, b) => a.x * b.x + a.y * b.y,
+  vec2: (x, y) => ({ x, y }),
   vec3: (...a) => a,
 };
-for (const [, name, params, body] of B.FACADE_ROOMS.matchAll(
-  /float\s+(\w+)\s*\(([^)]*)\)\s*\{\s*return\s+([^;]*);\s*\}/g,
-)) {
-  const args = params.split(",").map((a) => a.trim().split(/\s+/).pop());
-  GLSL[name] = new Function(...Object.keys(GLSL), `return (${args.join(", ")}) => ${body};`)(...Object.values(GLSL));
-}
-assert.ok(["facadeWallU", "facadeWear", "facadeBayFirst"].every((k) => typeof GLSL[k] === "function"));
 const declarations = (glsl) => glsl.replace(/\b(?:float|int|ivec2|vec2|vec3|vec4)\s+(?=\w+\s*=)/g, "var ");
 // Run `glsl` (statements) with `scope`, returning the values of `out`.
 function runGlsl(glsl, scope, out) {
@@ -259,6 +237,17 @@ function runGlsl(glsl, scope, out) {
   const fn = new Function(...names, `${declarations(glsl)}\nreturn { ${out.join(", ")} };`);
   return fn(...Object.values(GLSL), ...Object.values(scope));
 }
+// Keep the wall and door functions, and the light level before the shader chooses the lamp colour.
+const layout = B.FACADE_ROOMS.match(/float\s+facadeWear\b[\s\S]*?(?=float\s+facadeRoom\b)/)[0];
+const roomLight = B.FACADE_ROOMS.match(/vec4\s+facadeRoomLight\b[\s\S]*?float\s+lit\s*=[^;]*;/)[0];
+const functions = `${layout}\n${roomLight} return lit; }`
+  .replace(/\b(?:float|vec[24])\s+(\w+)\s*\(/g, "function $1(")
+  .replace(/\b(?:float|vec[24]|bool)\s+(?=\w+\s*[,)])/g, "");
+Object.assign(
+  GLSL,
+  runGlsl(functions, {}, ["facadeWear", "facadeBayFirst", "facadeWallU", "facadeDoor", "facadeCut", "facadeRoomLight"]),
+);
+
 // The statement of a shader that declares `name` (its type to its semicolon).
 function declaring(shader, name) {
   const m = shader.match(new RegExp(`(?:float|int|vec2|vec4)\\s+[^;{}]*?\\b${name}\\s*=[^;]*;`));
@@ -345,25 +334,23 @@ test("the window spill lays out and lights its rooms with the facade shader's ow
 });
 
 // The spill's layout of strip i of `mesh` (buildWindowSpill) at t along it, from its own vertex and
-// fragment statements; null where it discards.
+// fragment statements, at the outer edge of the strip.
 function spillAt(sources, mesh, i, t) {
   const g = mesh.geometry;
   const [ax, az, rx, rz] = [0, 1, 2, 3].map((j) => g.getAttribute("aWall").getComponent(i, j));
   const [sx, sy, sz, sw] = [0, 1, 2, 3].map((j) => g.getAttribute("aSpill").getComponent(i, j));
-  const vDoor = g.getAttribute("aDoor").getX(i);
-  // the vertex: the strip's foot at t along its wall (its own line for vWall; the world point and the
-  // wall's direction, which the lines before it work out, given)
+  const position = { x: t, y: g.getAttribute("position").getY(2) };
   const len = Math.hypot(rx, rz);
-  const { vWall } = runGlsl(
+  const along = GLSL.vec2(rx / len, rz / len);
+  const away = sources.normal(along);
+  const xz = GLSL.vec2(
+    sources.coord({ xy: ax }, rx, away.x, position),
+    sources.coord({ xy: az }, rz, away.y, position),
+  );
+  const { vWall, vDoor } = runGlsl(
     sources.vWall,
-    {
-      position: { x: t, y: 0 },
-      len,
-      world: { xz: [ax + rx * t, az + rz * t] },
-      along: [rx / len, rz / len],
-      vWall: null,
-    },
-    ["vWall"],
+    { position, len, world: { xz }, along, aDoor: g.getAttribute("aDoor").getX(i), vWall: null, vDoor: null },
+    ["vWall", "vDoor"],
   );
   // the fragment's own lines, from the top of main to the window it looks up
   return runGlsl(
@@ -373,10 +360,11 @@ function spillAt(sources, mesh, i, t) {
       vWall: { x: vWall[0], y: vWall[1], z: vWall[2] },
       vSpill: { x: sx, y: sy, z: sz, w: sw },
       vDoor,
+      xz,
       vLength: len,
       SPILL_WINDOWS: sources.table,
     },
-    ["plane", "row", "shop", "fromStart", "toEnd", "wallU", "tileX", "bay", "win"],
+    ["plane", "row", "shop", "fromStart", "toEnd", "wallU", "tileX", "bay", "win", "vDoor", "xz"],
   );
 }
 // The facade's layout of wall `w` (facadeWallsOf) at t along it, from its own fragment statements, its
@@ -403,11 +391,18 @@ function facadeAt(sources, w, t) {
   return { ...out, tileX, bay, win: sources.table[out.facadeStyle * 16 + bay] };
 }
 function spillSources(material) {
-  const main = material.fragmentShader.match(/void main\(\) \{([\s\S]*?)if \( win\.z <= win\.x/)[1];
+  const { vertexShader, fragmentShader } = material;
+  const [, main, cut] = fragmentShader.match(/void main\(\) \{([\s\S]*?)(if \( win\.z <= win\.x[^;]*;)/);
+  // Evaluate the vector sum for x and z separately, with the mesh's identity model matrix.
+  const vertex = `
+    function normal(along) { ${declaring(vertexShader, "away")} return away; }
+    function coord(aWall, run, away, position) { ${declaring(vertexShader, "xz")} return xz; }`;
   return {
-    vWall: material.vertexShader.match(/vWall = vec3\([^;]*;/)[0],
+    ...runGlsl(vertex, {}, ["normal", "coord"]),
+    vWall: vertexShader.match(/v(?:Wall|Door)\s*=[^;]*;/g).join("\n"),
     main: main.replace(/discard;/g, "return null;"),
-    table: tableRows(material.fragmentShader, "SPILL_WINDOWS"),
+    cut: `${cut.replace("discard;", "return true;")} return false;`,
+    table: tableRows(fragmentShader, "SPILL_WINDOWS"),
   };
 }
 function facadeSources(material, house) {
@@ -442,6 +437,7 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
   }
   const seen = { strips: 0, both: 0, one: 0, run: 0, gable: 0, door: 0, block: 0, windows: 0, edge: 0, samples: 0 };
   let missing = 0,
+    doorCuts = 0,
     differ = 0,
     planes = 0,
     oldMissed = 0;
@@ -460,6 +456,12 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
           wrong++;
           continue;
         }
+        // Three's z points south. Measure from the actual facade along its outward normal.
+        const depth = (a.xz.x - wall.p[0]) * wall.n[0] - (a.xz.y + wall.p[1]) * wall.n[1];
+        assert.ok(
+          depth > 0 && Math.abs(depth - H.SPILL.depth) < 2e-3,
+          `strip ${i} reaches ${depth} m outside its wall`,
+        );
         // (a point within 2 mm of a bay's edge may fall either side)
         const edge = Math.abs(b.tileX / 3 - Math.round(b.tileX / 3)) < 7e-4;
         // (a wall laid in world space carries WORLD_LAID, from which the spill counts on along it: past
@@ -496,7 +498,8 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
     caught[name] = compare(faulty, 400);
     assert.ok(caught[name] > 0, `a planted fault is caught: ${name}`);
   }
-  for (const [x0, y0, x1, y1, plane, code, s0, s1, door] of strips) {
+  const doors = mesh.geometry.getAttribute("aDoor");
+  for (const [i, [x0, y0, x1, y1, plane, code, s0, s1]] of strips.entries()) {
     const key = `${keyOf(x0, y0)}>${keyOf(x1, y1)}`;
     const wall = walls.get(key);
     if (!wall) {
@@ -510,7 +513,7 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
       l: Math.hypot(x1 - x0, y1 - y0),
       s0: f(s0),
       s1: f(s1),
-      door: f(door),
+      door: doors.getX(i),
       facade: f(code - (block ? FACADE_STYLES.house.length : 0)),
       // (the planar u at its start, along the wall's tangent)
       u: (x0 * (x1 - x0) + y0 * (y1 - y0)) / Math.hypot(x1 - x0, y1 - y0),
@@ -546,7 +549,20 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
     else if (strip.s0 < corner || strip.s1 < corner) seen.one++;
     if (!block && ((strip.s0 > 0.01 && strip.s0 < corner) || (strip.s1 > 0.01 && strip.s1 < corner))) seen.run++;
     if (gables.has(key)) seen.gable++;
-    if (decodeDoor(wall.door).kind >= 0) seen.door++;
+    const door = decodeDoor(wall.door);
+    if (door.kind >= 0) {
+      seen.door++;
+      // Without the door a window would span this point. Only the uploaded doorway should cut it.
+      const at = door.at - wall.s0;
+      if (at > 0 && at < wall.l && groundWindows(wall, false).some(([a, b]) => a < at && at < b)) {
+        const sample = spillAt(built, mesh, i, at / wall.l);
+        const [x, , z] = sample.win;
+        const cut = (vDoor) => runGlsl(built.cut, { ...sample, win: { x, z }, vDoor }, []);
+        assert.equal(cut(B.DOOR_NONE), false, key);
+        assert.equal(cut(sample.vDoor), true, key);
+        doorCuts++;
+      }
+    }
     if (block) seen.block++;
     // (a spill laid on the world's 12 m grid would light under no window of many of these walls)
     if (!block && (strip.s0 < corner || strip.s1 < corner)) {
@@ -570,6 +586,7 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
   // (Kitsilano: about 3,000 walls laid from two corners, 750 from one, 1,900 under a gable, 1,700 by a door)
   assert.ok(seen.both > 1500 && seen.one > 300 && seen.gable > 1000 && seen.door > 800 && seen.block > 500);
   assert.ok(seen.run > 50, "walls that are part of a longer run");
+  assert.ok(doorCuts > 0, "doorways displace ground-floor windows");
   assert.equal(differ, 0, "every strip lights the windows its wall draws");
   assert.equal(planes, 0, "every strip seeds its rooms in its wall's plane");
   assert.ok(seen.samples > 10000);
@@ -589,19 +606,18 @@ test("each spill strip lies along a wall, on its outside, in the wall's own plan
       [0, 8],
     ],
   };
+  const code = B.facadeCode("house", B.facadeStyle("house", square.i, square.h), square.i);
+  assert.ok(groundWindows({ l: 10, s0: 0, s1: 0, facade: code, door: B.DOOR_NONE }).length > 0);
   const walls = H.spillWalls([square]);
-  if (walls.length) {
-    assert.equal(walls.length, 4);
-    const [x0, y0, x1, y1, plane, facade, s0, s1, door] = walls[0];
-    assert.deepEqual([x0, y0, x1, y1], [0, 0, 10, 0]);
-    // the outward normal of the south wall is -y: n.p = 0 there; the east wall's is +x at x = 10
-    assert.equal(plane, 0);
-    assert.equal(walls[1][4], Math.floor(10 * 2 + 0.5));
-    // a square's four corners: each wall laid from both; no door
-    assert.ok(s0 === 0 && s1 === 0);
-    assert.equal(facade, B.facadeCode("house", B.facadeStyle("house", 7, 6), 7));
-    assert.equal(door, B.DOOR_NONE);
-  }
+  assert.equal(walls.length, 4);
+  const [x0, y0, x1, y1, plane, facade, s0, s1, door] = walls[0];
+  assert.deepEqual([x0, y0, x1, y1], [0, 0, 10, 0]);
+  // the outward normal of the south wall is -y: n.p = 0 there; the east wall's is +x at x = 10
+  assert.equal(plane, 0);
+  assert.equal(walls[1][4], Math.floor(10 * 2 + 0.5));
+  assert.ok(s0 === 0 && s1 === 0);
+  assert.equal(facade, code);
+  assert.equal(door, B.DOOR_NONE);
   const near = H.spillWalls(shapes, map, faces);
   const all = H.spillWalls(shapes, null, faces);
   // (the walls that face a street: fronts and the street side of a corner lot, not the sides and backs)
@@ -734,18 +750,9 @@ test("walls, trim, porches, hedges and trunks take the facade lamps; the ground 
   // the buildings' own materials
   const keys = group.children.filter((m) => m.isMesh).map((m) => [m.material.customProgramCacheKey(), m.material]);
   const facade = keys.filter(([, m]) => m.defines?.NIGHT_FACADE === "");
-  assert.ok(
-    facade.some(([k]) => k.includes("facade-atlas")),
-    "the walls",
-  );
-  assert.ok(
-    facade.some(([, m]) => m.userData.surface === "roof" && !m.map),
-    "the trim and porches",
-  );
-  assert.ok(
-    facade.some(([, m]) => m.userData.surface === "leaf"),
-    "the hedges",
-  );
+  assert.ok(facade.some(([k]) => k.includes("facade-atlas")));
+  assert.ok(facade.some(([, m]) => m.userData.surface === "roof" && !m.map));
+  assert.ok(facade.some(([, m]) => m.userData.surface === "leaf"));
   assert.ok(
     keys.some(([, m]) => m.userData.surface === "roof" && m.map && m.defines?.NIGHT_FACADE === undefined),
     "the roofs keep the ground's lamps",
@@ -818,5 +825,4 @@ test("Low lights the facades with half of High's lamps, fading in and out of tha
   lighting.night.value = 0;
 });
 
-console.log(`${checks} home-light checks passed`);
 process.exit(0);

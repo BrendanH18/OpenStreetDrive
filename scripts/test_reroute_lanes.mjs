@@ -1,13 +1,7 @@
-// A re-plan replaces the route under a lane manoeuvre that was planned on the old one. Its lanes are
-// named by that route's chains and its arc lengths are along it, so on the new route it can name the
-// wrong lane: in Winnipeg (city smoke s1-1) the car, in the curb lane of Disraeli Freeway, was taken
-// to be two lanes to the left after a road-closure detour, lost sight of the pothole in its real lane
-// and hit it at 58 km/h while steering across. The autopilot now drops a lane manoeuvre when its
-// route is replaced and decides again at once, as the app does when the driver picks a destination.
-// node --experimental-default-type=module scripts/test_reroute_lanes.mjs
-import assert from "node:assert/strict";
+// Winnipeg s1-1. A detour on Disraeli Freeway reused the old route's lane chain, placing the car two
+// lanes to the left and hiding a pothole at 58 km/h.
+import assert, { assertFields, near } from "./safe_assert.mjs";
 import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
 const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
@@ -17,7 +11,7 @@ const { Autopilot } = await import("../static/js/brain/brain.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
 
 const key = "19bb885c9cae"; // Winnipeg
-const map = new MapData(JSON.parse(fs.readFileSync(`data/maps/${key}.v6.pack.json`)));
+const map = new MapData(JSON.parse(fs.readFileSync(`data/maps/${key}.v7.pack.json`)));
 setWeather("dry");
 const pose = (lane, s) => {
   const p = pointAt(lane.pts, lane.cum, s);
@@ -28,7 +22,7 @@ const at = (id, k, f) => {
   return pose(l, l.length * f);
 };
 
-function rig() {
+function rig(kind = "lane") {
   const world = new World(map, { seed: 1, parked: 0, pedestrians: 0 });
   const curb = map.lane("e10", 2);
   world.placeOnLane(curb, 20);
@@ -37,7 +31,8 @@ function rig() {
   const from = at("e437", 0, 0.3),
     goal = at("e407", 2, 0.7);
   world.route = new Route(browserRoute(map, from, goal), map, world.ego.spec);
-  world.destination = [at("e411", 0, 0.5).x, at("e411", 0, 0.5).y];
+  const destination = at("e411", 0, 0.5);
+  world.destination = [destination.x, destination.y];
   const autopilot = new Autopilot(world, {});
   autopilot.setBrain("rules");
   autopilot.enabled = true;
@@ -47,9 +42,9 @@ function rig() {
   assert.equal(lane.index, 2, "in the curb lane on the old route");
   // (the law the car was executing, as candidates name it: by the old route's chain)
   autopilot.executing = {
-    candidate: { id: "keep_lane_target" },
+    candidate: { id: kind === "lane" ? "keep_lane_target" : "hard_brake" },
     law: {
-      kind: "lane",
+      kind,
       offset: lane.center,
       center: lane.center,
       lane: lane.delta,
@@ -67,22 +62,29 @@ function rig() {
   const replan = async () => {
     await autopilot.reroute();
     world.roadClosures = real;
+    assert.ok(world.route !== old, "re-planned");
+    assert.equal(world.route.edges.join(), "e10,e407,e411", "onto Main Street, left from the freeway");
   };
-  return { world, autopilot, old, law: autopilot.executing.law, replan };
+  return { world, autopilot, law: autopilot.executing.law, replan };
 }
 
 {
-  const { world, autopilot, old, law, replan } = rig();
+  const { world, autopilot, law, replan } = rig();
   assert.ok(law.chain > 0, "the old route's chain for the freeway is not its first");
+  const pending = new AbortController();
+  autopilot.inFlight = pending;
+  let onAbort;
+  pending.signal.addEventListener("abort", () => {
+    onAbort = [autopilot.rerouting, autopilot.executing === null, autopilot.inFlight === null];
+  });
   await replan();
-  assert.ok(world.route !== old, "re-planned");
-  assert.equal(world.route.edges.slice(0, 3).join(","), "e10,e407,e411", "onto Main Street, left from the freeway");
+  assert.deepEqual(onAbort, [false, true, true], "cancellation sees the completed reroute");
   assert.equal(
     world.route.laneAt(world.route.project(world.ego.x, world.ego.y, 0).s).idx,
     0,
     "whose lane, ahead of the left turn, is the leftmost",
   );
-  assert.equal(autopilot.executing, null, "the old route's lane manoeuvre is dropped");
+  assert.ok(autopilot.executing === null, "the old route's lane manoeuvre is dropped");
   assert.equal(autopilot.lastStart, -Infinity, "and the car decides again at once");
   const snap = buildSnapshot(world, autopilot.executing);
   assert.equal(snap.lane.index, 2, "sensing finds the car in the curb lane, where it is");
@@ -92,12 +94,71 @@ function rig() {
   assert.equal(misled.lane.index, 0, "the old law names the wrong lane on the new route");
 }
 {
-  // A manoeuvre that is not a lane law (parking, a turnaround) carries on as it was.
+  const { autopilot, replan } = rig("hard_brake");
+  await replan();
+  assert.ok(autopilot.executing === null, "the brake also steered along the old route");
+  assert.equal(autopilot.lastStart, -Infinity);
+}
+{
+  // Parking carries on through the route change.
   const { autopilot, replan } = rig();
   const park = { kind: "park", id: "space", phase: "in" };
   autopilot.executing = { candidate: { id: "park" }, law: park, s0: 0 };
   await replan();
-  assert.equal(autopilot.executing?.law, park);
+  assert.ok(autopilot.executing?.law === park);
+}
+
+// From William Avenue, detour either way on Isabel Street to the same destination.
+const curb = map.lane("e481", 1);
+const start = curb.length - 100;
+const from = pose(curb, start);
+const goal = at("e345", 1, 0.5);
+const left = { ...browserRoute(map, from, goal, { avoid: ["e343", "e271"] }), id: "left" };
+const right = { ...browserRoute(map, from, goal, { avoid: ["e343", "e483"] }), id: "right" };
+assert.equal(left.edges.slice(0, 2).join(), "e481,e483");
+assert.equal(right.edges.slice(0, 2).join(), "e481,e271");
+for (const motion of ["drive", "stop"]) {
+  const world = new World(map, { seed: 1, parked: 0, pedestrians: 0 });
+  world.placeOnLane(curb, start);
+  world.ego.v = 8;
+  world.route = new Route(left, map);
+  world.destination = [goal.x, goal.y];
+  const autopilot = new Autopilot(world, {});
+  autopilot.brains.custom = {
+    decide: (_snap, _eligible, request) =>
+      request.questions.route
+        ? { motion, candidateId: "change_left_hold", routeId: "right" }
+        : { motion: "drive", candidateId: "keep_lane_target" },
+  };
+  autopilot.setBrain("custom");
+  autopilot.setEnabled(true);
+  autopilot.pendingRoutes = [left, right];
+  const snap = buildSnapshot(world);
+  assert.equal(snap.nav.next_turn, "left");
+  assertFields(snap.lane, { route_index: 0, delta: 1 });
+  const reply = autopilot.fire(snap, 0, []);
+  // The car travels four metres in the curb lane while the driver answers.
+  world.t = 0.5;
+  world.placeOnLane(curb, start + 4);
+  world.ego.v = 8;
+  await reply;
+  assert.equal(world.route.id, "right");
+  assert.ok(autopilot.snap.route === world.route);
+  assert.equal(autopilot.snap.lane.route_index, 1);
+  assert.equal(autopilot.lastStart, -Infinity);
+  assert.ok(autopilot.pendingRoutes === null);
+  if (motion === "drive") {
+    assert.ok(autopilot.executing === null, "no tick may execute the left change on the right turn");
+    autopilot.step(1 / 60, world.t * 1000);
+    await autopilot.firing;
+    assert.equal(autopilot.executing.candidate.id, "keep_lane_target");
+  } else {
+    assert.equal(autopilot.executing.candidate.id, "hard_brake", "the stop takes effect immediately");
+  }
+  const { law, s0 } = autopilot.executing;
+  near(s0, 4);
+  near(law.s0, 4);
+  assertFields(law, { laneIdx: 1, lane: 0, offset: 0 });
 }
 console.log("Re-planning drops the old route's lane manoeuvre and finds the car in its own lane");
 process.exit(0);

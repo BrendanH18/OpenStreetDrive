@@ -1,35 +1,11 @@
-// A contraflow rider turning across a car's way at a shallow angle (sim/contraflow.js riderConflict). On
-// Mount Pleasant, East 10th Avenue (one-way west, a contraflow lane on the driver's left) meets
-// Kingsway on the diagonal. A rider coming east along the contraflow lane turns left onto Kingsway; a car
-// going west turns right onto it. The rider's turn crosses the car's curve at about 50 degrees and joins
-// its lane. riderConflict took any part of the rider's way within 60 degrees of the car's as "going
-// the same way" and skipped it, so only a sliver of the turn, narrower than its 1 m samples, counted
-// as crossing: from one step to the next the car saw the rider, then not, braked, then sped up, and
-// cut it off (the audit, World's frontOnPath, takes only 30 degrees as going the same way). Covering
-// rows 2, 5, 7 and 9, seed 1, s1-2: failed to yield, and twice a collision and a stall. Checks:
-// - wherever the rider's samples fall along its way, the car sees the same conflict;
-// - a rider crossing a car's way at 45 degrees is crossing it, not going its way;
-// - a rider riding along the car's way, or joining it at less than 30 degrees, is not a conflict.
-// node --experimental-default-type=module scripts/test_contraflow_merge.mjs
-import assert from "./safe_assert.mjs";
+// Mount Pleasant s1-2, East 10th at Kingsway. Sampling a rider at different points must preserve the
+// distinction between a crossing and a shallow merge under 30 degrees.
+import assert, { near } from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
 const { cumulative } = await import("../static/js/map/mapdata.js");
 const { RiderPath, riderConflict } = await import("../static/js/sim/contraflow.js");
-const { CAR } = await import("../static/js/sim/vehicle.js");
+const { BIKE, CAR } = await import("../static/js/sim/vehicle.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-
-const BIKE = {
-  kind: "bike",
-  wheelbase: 1.05,
-  length: 1.8,
-  width: 0.65,
-  rearOverhang: 0.35,
-};
 // The car's route (arc length from 195.935) and the rider's way (from 99.656) round the junction of East
 // 10th Avenue and Kingsway, as the drive had them at t = 41.6 s.
 const ROUTE_FROM = 195.935;
@@ -84,22 +60,15 @@ test("the car sees the rider turning across its way wherever the rider's samples
   const way = [...RIDER];
   const lead = Math.hypot(RIDER[1][0] - RIDER[0][0], RIDER[1][1] - RIDER[0][1]);
   const shift = RIDER_FROM - lead;
-  let seen = 0,
-    missed = 0,
-    meets = 0;
+  // The two curves cross near (323.2, -52.8), about 30 m along ROUTE.
   // the rider 15.7 to 13.7 m short of the crossing, a step of the car's 60 Hz clock at a time, the car
   // 10 m short of it at 5.3 m/s
   for (let k = 0; k <= 20; k++) {
     const s = 97.6 + k * 0.1 - shift;
     const c = riderConflict(rider(way, s), line, approach(214.5 + k * 0.09, 5.3));
-    if (c && c.at !== null) {
-      seen++;
-      if (c.meet) meets++;
-    } else missed++;
+    assert.equal(c?.meet, false, `expected a crossing at sample ${k}`);
+    near(c.at, ROUTE_FROM + 30, 2, `crossing at sample ${k}`);
   }
-  assert.equal(missed, 0, `missed the crossing at ${missed} of 21 rider positions`);
-  assert.equal(seen, 21);
-  assert.equal(meets, 0);
 });
 
 // (the car's way: east along y = 0, its arc length the x coordinate; the car's front 20 m short of x = 40)
@@ -117,7 +86,8 @@ test("a rider crossing a car's way at 45 degrees is crossing it", () => {
       [50, 10],
     ];
     const c = riderConflict(rider(way, s, 4), STRAIGHT, approach(20, 4));
-    assert.equal(!!c && c.at !== null && !c.meet, true, `no crossing with the rider ${s} m along`);
+    assert.equal(c?.meet, false, `expected a crossing with the rider ${s} m along`);
+    near(c.at, 40, 2, `crossing with the rider ${s} m along`);
   }
 });
 
@@ -137,8 +107,6 @@ test("a rider riding along the car's way, or joining it at less than 30 degrees,
   ];
   for (let k = 0; k < 10; k++) {
     const c = riderConflict(rider(joining, k * 0.1, 5), STRAIGHT, approach(20, 5));
-    assert.equal(c === null || c.at === null, true, `a conflict with the rider ${k * 0.1} m along`);
+    assert.equal(c, null, `a conflict with the rider ${k * 0.1} m along`);
   }
 });
-
-console.log(`${checks} checks passed`);

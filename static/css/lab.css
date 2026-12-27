@@ -15,7 +15,7 @@
 /* The street's own controls wait out of sight, not out of reach: closing the menu gives focus back. */
 #hud, .touch-controls, .badge { transition: opacity var(--quick); }
 body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
-.lab-dialog .button { min-height: 40px; }
+.lab-dialog .button { min-height: max(40px, var(--control)); }
 .lab-dialog a { color: var(--lab); }
 .lab-dialog a.button { color: var(--text); }
 .lab-dialog a.button.quiet { color: var(--text-soft); }
@@ -237,7 +237,6 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 .library-practice .practice-aside { grid-column: 2; grid-row: 2 / 4; display: grid; gap: 20px; }
 
 @media (max-width: 1180px) {
-  .library-top { flex-wrap: wrap; }
   .library-top .lab-close { order: 1; margin-left: auto; }
   .library-tabs { order: 2; flex: 1 1 auto; }
   .challenge-driver { order: 2; }
@@ -628,18 +627,15 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 /* (docked in the HUD's bottom region under the instrument cluster: app.css "Docked HUD regions") */
 .replay-deck { width: min(680px, 100%); padding: 10px 14px; }
 .replay-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
-#hud[data-replay="deck"] .replay-deck { width: fit-content; max-width: 100%; padding: 4px 5px 4px 14px; }
-#hud[data-replay="deck"] .replay-heading .label { display: none; }
+#hud[data-replay="deck"] .replay-deck { max-width: 100%; }
 #hud[data-replay="deck"] .replay-heading .muted { font-size: 12px; color: var(--text-soft); }
-#hud[data-replay="deck"] .replay-heading button { min-height: 30px; padding-inline: 12px; color: var(--lab); background: var(--lab-tint-strong); border: 1px solid var(--lab-line); border-radius: var(--radius-md); font-size: 12px; font-weight: 600; }
 .comparison-delta { display: block; white-space: nowrap; font-size: 11px; color: var(--lab-text); font-variant-numeric: tabular-nums; }
 .comparison-delta.better { color: var(--good); }
 .comparison-delta.worse { color: var(--bad); }
 /* You against the models (third-thousand batch): debrief fixes, comparison extras, practice at a glance */
 .debrief-fixes, .comparison-parts { margin: 10px 0; }
 .debrief-fixes-heading, .comparison-parts-heading { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
-.practice-summary > summary { cursor: pointer; color: var(--text); font-size: 14px; font-weight: 600; }
-.practice-summary > summary { margin-bottom: 8px; padding: 4px 0; font-size: 19px; letter-spacing: -.02em; }
+.practice-summary > summary { cursor: pointer; color: var(--text); font-weight: 600; margin-bottom: 8px; padding: 4px 0; font-size: 19px; letter-spacing: -.02em; }
 .debrief-fix-list, .comparison-parts ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 8px; }
 .debrief-moment { color: var(--lab-text); }
 .debrief-advice { display: block; color: var(--text); }
@@ -684,12 +680,8 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 .drive-dialog .dialog-footer { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
 .drive-dialog .dialog-footer > .muted { flex-basis: 100%; }
 .drive-dialog .dialog-footer .toggle { flex-shrink: 0; white-space: nowrap; text-decoration: none; }
-.challenge-banner { background: var(--lab-tint); border: 1px solid var(--lab-line); border-radius: 10px; padding: 10px; margin-top: 10px; font-size: 11px; line-height: 1.5; color: var(--lab-text); }
-.challenge-banner strong { display: block; color: var(--lab); }
-details.challenge-banner { padding: 0 10px; }
-details.challenge-banner[open] { padding-bottom: 10px; }
-.challenge-banner summary { cursor: pointer; padding-block: 8px; color: var(--lab); font-size: 13px; font-weight: 650; }
-.challenge-banner summary::marker { color: var(--lab); }
+.challenge-banner strong { display: block; }
+.challenge-banner summary { cursor: pointer; }
 /* An event in the report: when and what, and the way back to it. */
 .report-events { list-style: none; padding: 0; }
 .report-dialog .report-events li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 44px; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -706,7 +698,6 @@ details.challenge-banner[open] { padding-bottom: 10px; }
 
 /* A road test's result slip (ui/road-test.js examinerSheet): paper, stamped, in every theme. */
 .examiner-sheet { position: relative; margin: 4px 0 20px; padding: 26px 30px 20px; color: var(--slip-ink); background: var(--slip); border-radius: 4px; box-shadow: var(--shadow-panel); }
-.report-dialog .examiner-sheet { margin: 4px 0 20px; }
 .examiner-sheet p { margin: 0; }
 .slip-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 28px; }
 .slip-kind { color: var(--slip-soft); }
@@ -784,7 +775,6 @@ details.challenge-banner[open] { padding-bottom: 10px; }
 /* The examiner's words over the road, above the instruments and any sound captions. */
 .examiner-subtitle { position: fixed; z-index: var(--z-hud); left: 50%; bottom: calc(var(--gap) + var(--touch-h, 0px) + 96px * var(--hud-zoom, 1) + 52px); width: max-content; max-width: min(620px, calc(100vw - 32px)); margin: 0; padding: 10px 18px; color: var(--text); background: var(--panel); border-radius: var(--radius); font-size: 19px; font-weight: 600; line-height: 1.35; text-align: center; text-wrap: balance; pointer-events: none; transform: translateX(-50%); animation: lab-fade var(--quick); }
 .examiner-subtitle b { display: block; color: var(--muted); font-size: var(--type-small); font-weight: 500; }
-body.photo-mode :is(.examiner-subtitle, .road-test-start) { display: none; }
 body.ui-scaled :is(.examiner-subtitle, .road-test-start) { zoom: var(--ui-scale, 1); }
 body.ui-scaled .road-test-start { bottom: calc(var(--gap) / var(--ui-scale, 1)); width: min(820px, calc((100vw - 2 * var(--gap)) / var(--ui-scale, 1))); max-height: calc((100dvh - 2 * var(--gap)) / var(--ui-scale, 1)); overflow-y: auto; }
 @media (max-width: 1100px) {
@@ -863,8 +853,6 @@ body.ui-scaled .road-test-start { bottom: calc(var(--gap) / var(--ui-scale, 1));
 .incident-model { position: fixed; z-index: var(--z-drawer); right: 12px; top: 72px; width: min(350px, 43vw); max-height: 55dvh; overflow: auto; padding: 12px; font-size: 12px; }
 .incident-model canvas { display: block; width: 100%; height: auto; }
 .incident-model p { margin: 5px 0; }
-/* Drive lab additions (500/06): examiner distance, comparison headline. */
-/* Second-thousand batch (lab-arena): library progress, last tried, history marks and the examiner sheet. */
 @media print {
   body.print-examiner-sheet > :not(.drive-dialog) { display: none !important; }
   body.print-examiner-sheet .drive-dialog { position: static; max-height: none; overflow: visible; box-shadow: none; border: 0; }

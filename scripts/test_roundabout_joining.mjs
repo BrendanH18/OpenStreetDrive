@@ -1,13 +1,7 @@
-// Coming up to a roundabout's yield line, the car also gives way to a vehicle about to come into the
-// ring at another entry, which will be in it first (sim/roundabout.js ringJoining). Before, only
-// vehicles already in the ring counted: on Kitsilano's West 8th Avenue traffic circle (city suite at
-// 23:30, s1-4) the car and a cyclist from the opposite entry reached the ring together, and the
-// audit, which counts the cyclist once it is at the ring, found the car had entered in front of it.
-// node --experimental-default-type=module scripts/test_roundabout_joining.mjs
+// Kitsilano s1-4 at 23:30 on West 8th. A cyclist at another entry can reach the ring first.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+import { fixtureMap } from "./drive_lab_maps.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
 const { ringBusy, ringJoining } = await import("../static/js/sim/roundabout.js");
@@ -34,7 +28,6 @@ const v = (x, y, deg, speed) => ({ x, y, psi: (deg * Math.PI) / 180, v: speed, a
   const far = v(17, 1.6, 180, 6.3);
   assert.equal(ringJoining(rb, west, [far]), false);
   assert.equal(ringJoining(rb, west, [far], 2), true);
-  console.log("✓ a vehicle about to come into the ring at another entry is due at the car's entry");
 }
 
 // The same car brakes hard on the eastern approach. Compare the yield decision with where the
@@ -53,17 +46,14 @@ for (const weather of ["dry", "snow"]) {
   assert.equal(shouldYield, reachedRing, `yield if the braking car will reach the ring on ${weather}`);
 }
 setWeather("dry");
-console.log("✓ roundabout entry stays held for the sliding car and clears for the car that stops short");
 
 {
   // The car's sensing on the Halifax ring of the "roundabout-gap" challenge, its traffic taken away
   // and one car put on another entry's approach, short of the ring and heading in.
-  const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/49db0d437c8c.v6.pack.json", import.meta.url)));
-  const map = new MapData(pack),
+  const map = fixtureMap("49db0d437c8c.v7.pack.json"),
     challenge = CHALLENGES.find((c) => c.id === "roundabout-gap");
   const { world, fleet } = setupChallenge(map, challenge);
   fleet.vehicles.length = 0;
-  world.npcs.length = 0;
   const c = world.route.controls[0],
     ring = map.roundabouts.get(c.control.roundabout),
     entry = map.nodes.get(map.edges.get(c.edge).to);
@@ -95,7 +85,5 @@ console.log("✓ roundabout entry stays held for the sliding car and clears for 
   }
   assert.ok(joining > 0, "an entry in sight whose traffic comes round to the car's soon");
   assert.ok(further > 0, "and one far enough round the ring not to hold the car up");
-  world.npcs = [];
-  console.log("✓ the car's sensing gives way to it at the yield line");
 }
 process.exit(0);

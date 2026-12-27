@@ -1,11 +1,11 @@
 // Run summaries, registry-derived audit fields and the Node runners' checks that need no server.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
 import { FEATURE_METRICS } from "../static/js/sim/features/index.js";
+import { fails, testCli } from "./check_support.mjs";
 import { AUDIT_FIELDS } from "./compare_repeats.mjs";
 import {
   appendSummary,
@@ -16,15 +16,9 @@ import {
   SUMMARY_ROWS,
 } from "./run_summary.mjs";
 
-const scripts = fileURLToPath(new URL(".", import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), "jev-500-reports-"));
-const node = (script, ...args) =>
-  spawnSync(process.execPath, ["--experimental-default-type=module", join(scripts, script), ...args], {
-    encoding: "utf8",
-    timeout: 20_000,
-    // (no server listens here: a check that needs one fails with a connection error instead)
-    env: { ...process.env, PORT: "9" },
-  });
+// (no server listens here: a check that needs one fails with a connection error instead)
+const node = (script, ...args) => testCli(script, args, { env: { PORT: "9" } });
 
 try {
   // Markdown cells stay on one line and cannot break a table or inject markup.
@@ -128,9 +122,7 @@ try {
     assert.equal(run.status, 1, option);
     assert.match(run.stderr, message);
   }
-  const listSummary = node("bench_node.mjs", "--list", "--summary", join(temp, "list.md"));
-  assert.equal(listSummary.status, 1);
-  assert.match(listSummary.stderr, /--list only plans the suite/);
+  fails(node("bench_node.mjs", "--list", "--summary", join(temp, "list.md")), /--list only plans the suite/);
 
   // arena_node's --start-at resumes a selection in set order and is checked like --only.
   const listed = (...args) => JSON.parse(node("arena_node.mjs", "--list", ...args).stdout).drives.map((d) => d.id);
@@ -139,49 +131,56 @@ try {
   assert.deepEqual(listed("--start-at", all[2]), all.slice(2));
   assert.deepEqual(listed("--start-at", all[1], "--limit", "1"), [all[1]]);
   const unknown = node("arena_node.mjs", "--list", "--start-at", "no-such-drive");
-  assert.equal(unknown.status, 1);
-  assert.match(unknown.stderr, /No drive no-such-drive in challenges/);
-  const blank = node("arena_node.mjs", "--list", "--start-at", " ");
-  assert.equal(blank.status, 1);
-  assert.match(blank.stderr, /--start-at needs a drive ID/);
-  const arenaSummary = node("arena_node.mjs", "--list", "--summary", join(temp, "list.md"));
-  assert.equal(arenaSummary.status, 1);
-  assert.match(arenaSummary.stderr, /--list only lists drives/);
+  fails(unknown, /No drive no-such-drive in challenges/);
+  fails(node("arena_node.mjs", "--list", "--start-at", " "), /--start-at needs a drive ID/);
+  fails(node("arena_node.mjs", "--list", "--summary", join(temp, "list.md")), /--list only lists drives/);
 
   // check_driver checks its own options before it needs a server.
   const agent = join(temp, "agent.mjs");
   const missing = node("check_driver.mjs", "--agent", join(temp, "none.mjs"), "--set", "compound");
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /--agent must name a readable module file/);
+  fails(missing, /--agent must name a readable module file/);
   writeFileSync(agent, "export default {};\n");
   const regressions = node("check_driver.mjs", "--agent", agent, "--check-regressions", "--no-baselines");
-  assert.equal(regressions.status, 1);
-  assert.match(regressions.stderr, /--check-regressions compares with Rules: drop --no-baselines/);
-  const overlap = node("check_driver.mjs", "--agent", agent, "--only", "a,b", "--skip", "b");
-  assert.equal(overlap.status, 1);
-  assert.match(overlap.stderr, /both selected and skipped: b/);
-  const summaryDir = node("check_driver.mjs", "--agent", agent, "--summary", join(temp, "absent", "s.md"));
-  assert.equal(summaryDir.status, 1);
-  assert.match(summaryDir.stderr, /no such file or directory/);
+  fails(regressions, /--check-regressions compares with Rules: drop --no-baselines/);
+  fails(node("check_driver.mjs", "--agent", agent, "--only", "a,b", "--skip", "b"), /both selected and skipped: b/);
+  fails(
+    node("check_driver.mjs", "--agent", agent, "--summary", join(temp, "absent", "s.md")),
+    /no such file or directory/,
+  );
   assert.match(node("check_driver.mjs", "--help").stdout, /--summary <file>/);
   const set = node("check_driver.mjs", "--agent", agent, "--set", "nope");
-  assert.equal(set.status, 1);
-  assert.match(set.stderr, /use challenges, road-tests, all, or compound/);
+  fails(set, /use challenges, road-tests, all, or compound/);
 
-  // Every option the two runners accept is in their --help.
+  // Read the expanded flags from the parser, including generated flags.
+  const probe = join(temp, "probe.mjs");
+  const tools = new URL("./cli_tools.mjs", import.meta.url);
+  writeFileSync(
+    probe,
+    `import { registerHooks } from "node:module";
+    import { pathToFileURL } from "node:url";
+    import { parseOptions as parse } from "${tools}";
+    export * from "${tools}";
+    const entry = pathToFileURL(process.argv[1]).href;
+    registerHooks({ resolve(name, context, next) {
+      if (context.parentURL === entry && name === "./cli_tools.mjs")
+        return { url: import.meta.url, shortCircuit: true };
+      return next(name, context);
+    } });
+    export function parseOptions(argv, names, switches) {
+      console.error(JSON.stringify([...names, ...switches, "help"]));
+      return parse(argv, names, switches);
+    }
+`,
+  );
+  const offline = (script, args) =>
+    testCli(script, args, { env: { PORT: "9", NODE_OPTIONS: `--import=${pathToFileURL(probe)}` } });
   for (const script of ["bench_node.mjs", "arena_node.mjs"]) {
-    const source = readFileSync(join(scripts, script), "utf8");
-    const values = [...source.match(/const OPTIONS = \[([\s\S]*?)\];/)[1].matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
-    const switches = [
-      ...source.match(/parseOptions\(process\.argv\.slice\(2\), OPTIONS, \[([\s\S]*?)\]\)/)[1].matchAll(/"([a-z-]+)"/g),
-    ].map((m) => m[1]);
-    const help = node(script, "--help");
-    assert.equal(help.status, 0, script);
-    assert.ok(values.length > 10 && switches.length > 3, script);
-    for (const option of [...values, ...switches])
-      assert.ok(help.stdout.includes(`--${option}`), `${script} --${option}`);
+    const help = offline(script, ["--help"]);
+    assert.equal(help.status, 0, help.stderr);
+    const flags = [...help.stdout.matchAll(/^\s*--([\w-]+)(?:\s+\/\s+--([\w-]+))?(?=[\s,]|$)/gm)];
+    const declared = flags.flatMap(([, first, second]) => (second ? [first, second] : [first]));
+    assert.deepEqual(declared.sort(), JSON.parse(help.stderr).sort(), script);
   }
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-console.log("500 tooling reports: ok");

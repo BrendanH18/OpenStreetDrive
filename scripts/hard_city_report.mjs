@@ -1,9 +1,12 @@
 // Consolidate the fixed slice's soak artifacts without running or replaying any drives.
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import hardCity from "../data/suites/hard-city-v1.json" with { type: "json" };
+import hardCityV1 from "../data/suites/hard-city-v1.json" with { type: "json" };
+import hardCity from "../data/suites/hard-city-v2.json" with { type: "json" };
+import { failures } from "../static/js/bench/metrics.js";
 import { driveScores } from "../static/js/bench/scores.js";
-import { checkFiles, readJson, writeArtifact } from "./cli_tools.mjs";
+import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
+import { reportProvenanceIssues } from "./canonical_suite.mjs";
+import { isMain, checkFiles, readJson, writeArtifact } from "./cli_tools.mjs";
 import { ERROR_CHARS } from "../static/js/bench/report.js";
 import { failureCounts, markdownCell } from "./run_summary.mjs";
 
@@ -15,18 +18,29 @@ const equalList = (left, right) =>
   Array.isArray(left) && left.length === right.length && right.every((value, index) => left[index] === value);
 
 export function hardCityTasks(shard, shards) {
-  return hardCity.legs
+  return sliceTasks(hardCity, shard, shards);
+}
+
+export function checkHardSlice(report, source, slice = hardCity) {
+  if (report?.schema !== 1 || report.slice !== slice.id)
+    throw new Error(`${source} is not a ${slice.id} soak artifact.`);
+  if (report.suite_version !== undefined && report.suite_version !== CUSTOM_SUITE)
+    throw new Error(`${source}: a hard city slice must use the custom suite.`);
+}
+
+function sliceTasks(slice, shard, shards) {
+  return slice.legs
     .filter((_, index) => index % shards === shard)
     .map(({ id, weather, hour, park, only }) => ({
       id,
       weather,
       only: [...only],
-      route_sha: hardCity.route_sha,
-      map_sha: hardCity.map_sha,
-      map: hardCity.map,
-      seed: hardCity.seed,
-      count: hardCity.count,
-      npcs: hardCity.npcs,
+      route_sha: slice.route_sha,
+      map_sha: slice.map_sha,
+      map: slice.map,
+      seed: slice.seed,
+      count: slice.count,
+      npcs: slice.npcs,
       options: { features: "city", hour, park },
     }));
 }
@@ -71,6 +85,29 @@ export function checkHardConditions(task, run) {
   if (run.stopped) throw new Error(`${task.id}: the run stopped early.`);
   if (run.manifest.suite.kind !== "bench" || !equalList(run.manifest.suite.ids, task.only))
     throw new Error(`${task.id}: manifest does not identify the fixed benchmark routes.`);
+  if (run.suite_version !== undefined && run.suite_version !== CUSTOM_SUITE)
+    throw new Error(`${task.id}: a single hard city leg must use the custom suite.`);
+  const [issue] = reportProvenanceIssues(run);
+  if (issue) throw new Error(`${task.id}: inconsistent benchmark provenance at ${issue.path}.`);
+}
+
+export function checkHardRun(task, run) {
+  if (!Array.isArray(run.results)) throw new Error(`${task.id}: missing results.`);
+  checkHardProvenance(task, run);
+  checkHardConditions(task, run);
+  for (const result of run.results) {
+    if (
+      typeof result.pass !== "boolean" ||
+      typeof result.arrived !== "boolean" ||
+      !Array.isArray(result.failures) ||
+      result.failures.some((reason) => typeof reason !== "string")
+    )
+      throw new Error(`${task.id}: malformed verdict for ${result.id}.`);
+    const passed = result.arrived && !result.failures.length && !result.simulation_error;
+    if (result.pass !== passed || (result.pass && (result.stopped || failures(result).length)))
+      throw new Error(`${task.id}: inconsistent verdict for ${result.id}.`);
+  }
+  return run.results.every((r) => r.pass);
 }
 
 function routeEvidence(result) {
@@ -90,14 +127,15 @@ function routeEvidence(result) {
 }
 
 export function hardCityReport(reports) {
-  const expected = hardCityTasks(0, 1);
+  // Only saved reports can select an older slice. All shards must declare the same one.
+  const slice = reports[0]?.slice === hardCityV1.id ? hardCityV1 : hardCity;
+  const expected = sliceTasks(slice, 0, 1);
   const found = new Map();
   const shards = new Set();
   let shardCount;
   for (const [index, report] of reports.entries()) {
     const source = `Report ${index + 1}`;
-    if (report?.schema !== 1 || report.slice !== hardCity.id)
-      throw new Error(`${source} is not a ${hardCity.id} soak artifact.`);
+    checkHardSlice(report, source, slice);
     if (
       !Number.isSafeInteger(report.shards) ||
       report.shards < 1 ||
@@ -113,7 +151,7 @@ export function hardCityReport(reports) {
     shards.add(report.shard);
     if (!Array.isArray(report.runs) || (report.skipped !== undefined && !Array.isArray(report.skipped)))
       throw new Error(`${source} needs runs and an optional skipped array.`);
-    const assigned = new Map(hardCityTasks(report.shard, report.shards).map((task) => [task.id, task]));
+    const assigned = new Map(sliceTasks(slice, report.shard, report.shards).map((task) => [task.id, task]));
     const claim = (id) => {
       if (!assigned.has(id)) throw new Error(`${source} includes unknown or out-of-shard leg ${id}.`);
       if (found.has(id)) throw new Error(`${source} repeats leg ${id}.`);
@@ -127,21 +165,7 @@ export function hardCityReport(reports) {
         found.set(run.id, { status: "error", error: run.harness_error });
         continue;
       }
-      if (!Array.isArray(run.results)) throw new Error(`${run.id}: missing results.`);
-      checkHardProvenance(task, run);
-      checkHardConditions(task, run);
-      for (const result of run.results) {
-        if (
-          typeof result.pass !== "boolean" ||
-          typeof result.arrived !== "boolean" ||
-          !Array.isArray(result.failures) ||
-          result.failures.some((reason) => typeof reason !== "string")
-        )
-          throw new Error(`${run.id}: malformed verdict for ${result.id}.`);
-        if (result.pass !== (result.arrived && !result.failures.length && !result.simulation_error))
-          throw new Error(`${run.id}: inconsistent verdict for ${result.id}.`);
-      }
-      const status = run.results.every((r) => r.pass) ? "pass" : "fail";
+      const status = checkHardRun(task, run) ? "pass" : "fail";
       found.set(run.id, { status, routes: run.results.map(routeEvidence) });
     }
     for (const id of report.skipped || []) {
@@ -164,11 +188,11 @@ export function hardCityReport(reports) {
     ]),
   );
   return {
-    slice: hardCity.id,
-    map: hardCity.map,
-    seed: hardCity.seed,
-    map_sha: hardCity.map_sha,
-    route_sha: hardCity.route_sha,
+    slice: slice.id,
+    map: slice.map,
+    seed: slice.seed,
+    map_sha: slice.map_sha,
+    route_sha: slice.route_sha,
     shards_received: [...shards].sort((a, b) => a - b),
     shards_expected: shardCount ?? null,
     // (every declared shard must report, even one with no legs: a missing artifact is not a pass)
@@ -213,7 +237,7 @@ export function hardCityMarkdown(report) {
   ].join("\n");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({
       options: {

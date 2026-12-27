@@ -23,11 +23,11 @@ import {
 } from "../static/js/bench/score-display.js";
 import { driverScores } from "../static/js/bench/scores.js";
 import { countInterval, detectableRates, drivesNeeded, quantile } from "../static/js/bench/stats.js";
-import { commaList, isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
-import { driveKey } from "./compare_runs.mjs";
+import { commaList, isMain, parseOptions, runCliSync, showHelp, wholeNumber } from "./cli_tools.mjs";
+import { driveKey, wallSeconds } from "./compare_runs.mjs";
 import {
   appendText,
-  loadReports,
+  loadReport,
   recordedTotal,
   requireSameRun,
   requireScores,
@@ -69,25 +69,26 @@ export function planSizeText(plan) {
 // asks, the other way round.
 export function detectText(rate, drives) {
   const { lower, higher } = detectableRates(rate, drives);
+  const baseline = rate.toLocaleString("en-US", { style: "percent", maximumFractionDigits: 15 });
   const reached = [
     lower === null ? null : `${pct(lower)} or lower`,
     higher === null ? null : `${pct(higher)} or higher`,
   ].filter(Boolean);
-  return `${drives} drives of each driver tell ${pct(rate)} apart from ${reached.join(" and from ") || "no other pass rate"}.\n`;
+  return `${drives} drives of each driver tell ${baseline} apart from ${reached.join(" and from ") || "no other pass rate"}.\n`;
 }
 
 // What the planned drives would cost and take, from a saved run of the driver: its mean cost and wall
 // time per drive times the drives needed. The cost is null when the run did not record it.
 export function planCost(plan, entry) {
+  requireWholeHeldout([entry]);
   const drives = entry.report.results.filter((result) => !result.stopped);
   if (plan.drives_per_driver === null || !drives.length) return null;
   const total = recordedTotal(drives, "cost_usd");
+  const seconds = wallSeconds({ results: drives });
   return {
     driver: entry.driver,
     cost_usd: total === null ? null : round((total / drives.length) * plan.drives_per_driver, 2),
-    wall_hours: Number.isFinite(entry.wall_s)
-      ? round(((entry.wall_s / drives.length) * plan.drives_per_driver) / 3600)
-      : null,
+    wall_hours: seconds === null ? null : round(((seconds / drives.length) * plan.drives_per_driver) / 3600),
   };
 }
 
@@ -96,6 +97,8 @@ export function planCost(plan, entry) {
 // Held-out reports are kept strictly aggregate-only: no drive IDs are listed and `--only` is refused.
 export function scoreReport(entry, { top = 10, only = null, compare = null, anyConditions = false } = {}) {
   if (entry.heldout && only) throw new Error("Held-out reports are aggregate only: drop --only.");
+  if (compare && (compare.heldout || entry.heldout))
+    throw new Error("Held-out reports are aggregate only: drop --compare.");
   requireWholeHeldout([entry]);
   requireScores(compare ? [entry, compare] : [entry]);
   const key = driveKey(entry.kind);
@@ -136,7 +139,6 @@ export function scoreReport(entry, { top = 10, only = null, compare = null, anyC
   let comparison = null;
   if (compare) {
     if (compare.kind !== entry.kind) throw new Error("Benchmark and arena reports cannot be compared with each other.");
-    if (compare.heldout || entry.heldout) throw new Error("Held-out reports are aggregate only: drop --compare.");
     if (!anyConditions) requireSameRun(entry, compare);
     const beforeById = new Map(
       compare.report.results.filter((result) => !result.stopped).map((result) => [key(result), result]),
@@ -155,10 +157,11 @@ export function scoreReport(entry, { top = 10, only = null, compare = null, anyC
         text: scoreDeltaText(before, result),
       });
     }
+    if (!deltas.length) throw new Error("No completed drives match the baseline report.");
     const meanDelta = Object.fromEntries(
       ["score", ...LOSS_KEYS].map((part) => [
         part,
-        deltas.length ? round(deltas.reduce((sum, item) => sum + item[part], 0) / deltas.length) : null,
+        round(deltas.reduce((sum, item) => sum + item[part], 0) / deltas.length),
       ]),
     );
     comparison = {
@@ -384,10 +387,7 @@ const VALUED = ["compare", "only", "top", "plan-size", "detect", "cost-from", "j
 export function main(argv, { out = (text) => process.stdout.write(text) } = {}) {
   const { options, paths } = splitCli(argv, VALUED);
   const parsed = parseOptions(options, VALUED, ["markdown", "any-conditions"]);
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const { args } = parsed;
   if (args.markdown && args.json === "-") throw new Error("Choose either --markdown or --json - for stdout.");
   if (args.detect !== undefined) {
@@ -403,7 +403,7 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
     if (parts.length !== 2 || parts.some((s) => !/^\d+(?:\.\d+)?$/.test(s)))
       throw new Error("--plan-size expects two numbers from 0 to 1, such as 0.9,0.7.");
     const plan = planSampleSize(Number(parts[0]), Number(parts[1]));
-    const cost = args["cost-from"] ? planCost(plan, loadReports([args["cost-from"]])[0]) : null;
+    const cost = args["cost-from"] ? planCost(plan, loadReport(args["cost-from"], args)) : null;
     if (args.json) writeJsonReport(args.json, cost ? { ...plan, cost } : plan);
     if (args.json !== "-")
       out(
@@ -418,8 +418,8 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
   if (paths.length !== 1) throw new Error("Name one saved report. Use --help for usage.");
   const top = wholeNumber("top", args.top, 10, { min: 1 });
   const only = commaList("only", args.only);
-  const [entry] = loadReports(paths);
-  const [compare] = args.compare ? loadReports([args.compare]) : [null];
+  const entry = loadReport(paths[0], args);
+  const compare = args.compare ? loadReport(args.compare, args) : null;
   const report = scoreReport(entry, { top, only, compare, anyConditions: Boolean(args["any-conditions"]) });
   if (args.json) writeJsonReport(args.json, report);
   if (args.summary) appendText(args.summary, scoreReportMarkdown(report));
@@ -427,11 +427,4 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
   return 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

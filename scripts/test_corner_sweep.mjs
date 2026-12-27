@@ -1,38 +1,17 @@
-// Long vehicles at corners (sim/corner-sweep.js). A school bus turning right with the right of way swept
-// its nose over a car waiting at a stop sign and stopped part way round, across the car's way (Mount
-// Pleasant city covering row 7 s1-1), and one on its green over a car at its red line (Kitsilano city
-// rain s1-5); school buses then checked their turns at signals and with no sign or signal on their
-// approach, but not at a stop sign or an all-way stop, and transit buses, snow plows, garbage trucks and
-// stood-down fire trucks not at all. Each now waits short of a turn that would sweep its body over a
-// vehicle waiting at the line where it turns, and turns once that one has gone; at an all-way stop it
-// lets that one go first. For each vehicle:
-// - an all-way stop (Kitsilano n249634278: e167 right into e519), the car standing at its line on e518;
-// - a corner with no sign or signal on its approach (Mount Pleasant: Main Street right into East 6th
-//   Avenue), the car standing at the stop sign on East 6th 17 m short of Main;
-// and a corner with no sign where the car creeps off its stop line (Mount Pleasant city s2-2: East
-// Broadway right into Guelph Street, the car at Guelph's stop sign); and for a school
-// bus, a two-way stop where both streets stop (Kitsilano n3458502750: e8 right into
-// e175, the car at e176's line), and the car's place in the all-way stop's queue: it stopped after the
-// bus, and the bus lets it go first. With nobody at the line each turns without waiting. A school bus
-// whose wait outlasts CORNER_GIVE_UP_S, the car standing at its stop sign for good (one waiting for the
-// bus to go first), goes another way; traffic at that stop sign goes first and the bus turns after it.
-// node --experimental-default-type=module scripts/test_corner_sweep.mjs
-import fs from "node:fs";
+// Mount Pleasant s1-1 and Kitsilano rain s1-5 exposed a bus nose sweeping through a stopped car.
+// Exercise the same turn with each long vehicle, including priority at all-way stops and rerouting
+// after CORNER_GIVE_UP_S.
+import { bareMap as pack } from "./drive_lab_maps.mjs";
 import assert from "./safe_assert.mjs";
-globalThis.document = { querySelector: () => null };
-const { MapData, headingAt, pointAt } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { BUS, CAR, COLLECTION_TRUCK, FIRE_TRUCK, SCHOOL_BUS, SNOW_PLOW, Vehicle } = await import(
-  "../static/js/sim/vehicle.js"
-);
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { rng } = await import("../static/js/common.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { pathLine } = await import("../static/js/sim/traffic-geometry.js");
+import { headingAt, pointAt } from "../static/js/map/mapdata.js";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { BUS, CAR, COLLECTION_TRUCK, FIRE_TRUCK, SCHOOL_BUS, SNOW_PLOW, Vehicle } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { rng } from "../static/js/common.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { pathLine } from "../static/js/sim/traffic-geometry.js";
 
-const pack = (key) =>
-  new MapData(JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url))));
 const kitsilano = pack("623b012bc8b5"),
   mountPleasant = pack("7165f1c807a8");
 
@@ -183,12 +162,12 @@ const PLACES = {
 // `kind`: the vehicle; `place`: where; `standing`: whether the car is there; `leaveAt`: when it drives
 // off (moved out of the way); `queue`: whether the car is in the all-way stop's queue, from 2 s after
 // the vehicle joined it (it stopped after it, by more than a tie); `npc`: a traffic car stands there
-// instead of the driven car, and drives as traffic. Returns what happened (`otherWay`: when the vehicle
-// gave up the turn and went another way).
+// instead of the driven car, and drives as traffic. `move` nudges the waiting car forward during the hold.
+// `otherWay` measures the uninterrupted wait before a reroute, excluding the approach.
 function drive(
   kind,
   placeName,
-  { standing = true, leaveAt = Infinity, queue = false, creep = 0, until = 60, npc = false } = {},
+  { standing = true, leaveAt = Infinity, queue = false, creep = 0, until = 60, npc = false, move = false } = {},
 ) {
   const place = PLACES[placeName],
     map = place.map;
@@ -237,6 +216,7 @@ function drive(
   }
   const FRONT = n.spec.length - n.spec.rearOverhang,
     control = place.from && map.edges.get(place.from).control;
+  const traffic = [];
   let touched = false,
     turned = null,
     past = -Infinity,
@@ -244,6 +224,8 @@ function drive(
     carGo = null,
     joined = null,
     left = false,
+    heldSince = null,
+    moved = false,
     otherWay = null,
     cleared = false;
   for (let k = 0; k < until * 60; k++) {
@@ -275,25 +257,40 @@ function drive(
         left = true;
       }
     }
+    if (n.cornerSweep?.hitId !== "ego" || Math.abs(n.v) >= 0.3) heldSince = null;
+    else {
+      heldSince ??= world.t;
+      if (move && !moved && world.t - heldSince >= 5) {
+        world.ego.x += 0.6 * Math.cos(carAt.psi);
+        world.ego.y += 0.6 * Math.sin(carAt.psi);
+        moved = true;
+        heldSince = world.t;
+      }
+    }
     fleet.step(1 / 60);
+    // The fleet replans at the start of the tick.
+    if (otherWay === null && !n.path.edges.some((e) => e.id === place.into))
+      otherWay = heldSince === null ? 0 : world.t - heldSince;
     world.t += 1 / 60;
     world.tick++;
-    touched ||= obbOverlap(n.obb(), world.ego.obb(), 0) || (other !== null && obbOverlap(n.obb(), other.obb(), 0));
+    const bus = n.obb(),
+      car = other?.obb(),
+      front = n.path.s + FRONT - lineS;
+    touched ||= obbOverlap(bus, world.ego.obb()) || (other !== null && obbOverlap(bus, car));
+    if (other)
+      traffic.push({ bus, car, t: world.t, front, distance: Math.hypot(other.x - carAt.x, other.y - carAt.y) });
     if (Math.abs(n.v) < 0.1) stood += 1 / 60;
-    // (gone another way: its path, planned again, no longer takes the turn)
-    if (otherWay === null && !n.path.edges.some((e) => e.id === place.into)) otherWay = world.t;
     if (otherWay !== null && Math.hypot(n.x - carAt.x, n.y - carAt.y) > 60) {
       cleared = true;
       break;
     }
     // (how far past its line its front gets while the car is there)
-    if (lineS !== undefined && !left && otherWay === null) past = Math.max(past, n.path.s + FRONT - lineS);
+    if (!left && otherWay === null) past = Math.max(past, front);
     if (n.path.edges.some((e) => e.id === place.into && n.path.s > e.sStart + 10)) {
       turned = world.t;
       break;
     }
   }
-  const npcMoved = other && Math.hypot(other.x - carAt.x, other.y - carAt.y);
   return {
     touched,
     turned,
@@ -302,9 +299,9 @@ function drive(
     carGo,
     otherWay,
     cleared,
-    npcMoved,
+    moved,
+    traffic,
     control: control?.all_way ?? null,
-    id: n.id,
   };
 }
 
@@ -317,10 +314,7 @@ for (const kind of Object.keys(VEHICLES)) {
     assert.ok(held.past <= 0.5, `${kind} at ${place}: short of its line: ${held.past.toFixed(2)} m past`);
     // (only a school bus gives the turn up, and only after CORNER_GIVE_UP_S standing)
     if (kind === "school_bus")
-      assert.ok(
-        held.otherWay !== null && held.otherWay > 20,
-        `${kind} at ${place}: went another way at ${held.otherWay}`,
-      );
+      assert.ok(held.otherWay >= 20, `${kind} at ${place}: waited ${held.otherWay} s before rerouting`);
     else assert.equal(held.otherWay, null, `${kind} at ${place}: it keeps to its way`);
     const gone = drive(kind, place, { leaveAt: kind === "school_bus" ? 15 : 25, until: 70 });
     assert.equal(gone.touched, false, `${kind} at ${place}: nor once the car goes`);
@@ -345,7 +339,6 @@ for (const kind of ["bus", "school_bus"]) {
   assert.equal(r.turned, null, `${kind}: it does not turn while the car creeps at its line`);
   assert.ok(r.past <= 0.5, `${kind}: it waits short of the corner: ${r.past.toFixed(2)} m past`);
 }
-console.log("✓ a car creeping off its stop line still holds a bus short of the corner");
 
 // The car at the stop sign waits for the school bus to go first, for good (a model that will not go;
 // Rules' sensing has it go first once the bus stands). The bus waits CORNER_GIVE_UP_S, then goes
@@ -354,15 +347,36 @@ console.log("✓ a car creeping off its stop line still holds a bus short of the
 for (const place of ["free", "freeStop"]) {
   const r = drive("school_bus", place, { until: 80 });
   assert.equal(r.touched, false, `${place}: it never touches the car that will not go`);
-  assert.ok(r.otherWay !== null && r.otherWay > 20, `${place}: it went another way at ${r.otherWay}`);
+  assert.ok(r.otherWay >= 20, `${place}: waited ${r.otherWay} s before rerouting`);
   assert.equal(r.turned, null, `${place}: it does not turn over the car`);
   assert.equal(r.cleared, true, `${place}: it drove on clear of the junction`);
   const t = drive("school_bus", place, { npc: true, until: 80 });
   assert.equal(t.touched, false, `${place}: it never touches the traffic car`);
-  assert.ok(t.npcMoved > 10, `${place}: the traffic car went first: ${t.npcMoved.toFixed(1)} m`);
+  const trace = t.traffic,
+    stop = trace[0].car,
+    start = trace.find((s) => s.distance > 0.1),
+    last = trace.findLast((s) => obbOverlap(s.car, stop)),
+    line = trace.find((s) => s.front >= 0);
+  assert.ok(
+    trace.some((s) => obbOverlap(s.bus, stop)),
+    `${place}: the turn sweeps the waiting car's footprint`,
+  );
+  assert.ok(
+    start?.t <= last.t && last.t < line?.t,
+    `${place}: car started at ${start?.t} s, occupied its spot through ${last.t} s, bus entered at ${line?.t} s`,
+  );
+  assert.ok(trace.at(-1).distance > 10, `${place}: the traffic car continues through`);
+  // At Guelph's controlled approach even a moving car holds the bus. Compare the car's poses with
+  // the whole measured turn. At Main the moving car can cross ground the bus will use later.
+  if (place === "freeStop") {
+    const occupied = trace.findLast(({ car }) => trace.some(({ bus }) => obbOverlap(car, bus)));
+    assert.ok(occupied.t < line.t, `the car left the sweep at ${occupied.t} s, the bus entered at ${line.t} s`);
+  }
   assert.ok(t.turned !== null && t.otherWay === null, `${place}: the bus turns after it: ${t.turned} ${t.otherWay}`);
 }
-console.log("✓ school_bus: neither it nor the one at the stop sign it would sweep over stands for good");
+const shifted = drive("school_bus", "freeStop", { until: 80, move: true });
+assert.ok(shifted.moved && !shifted.touched, "the waiting car crept forward after five seconds without contact");
+assert.ok(shifted.otherWay >= 20, `waited ${shifted.otherWay} s since the car last moved before rerouting`);
 
 // A school bus at a stop sign where the street it turns into stops too.
 {
@@ -374,7 +388,6 @@ console.log("✓ school_bus: neither it nor the one at the stop sign it would sw
   const gone = drive("school_bus", "twoWay", { leaveAt: 25, until: 70 });
   assert.ok(gone.turned !== null && !gone.touched, "it turns once the car has gone");
 }
-console.log("✓ school_bus: waits at a two-way stop for the car at the line it turns across");
 
 // At the all-way stop, the car stopped after the bus: the bus lets it go first, then turns.
 {
@@ -385,7 +398,6 @@ console.log("✓ school_bus: waits at a two-way stop for the car at the line it 
   assert.ok(r.past <= 0.5, `the bus waits at its line meanwhile: ${r.past.toFixed(2)} m past`);
   assert.ok(r.turned !== null && r.turned > r.carGo, "and turns once the car has gone");
 }
-console.log("✓ at an all-way stop the bus lets the car it would sweep over go first");
 
 // Three in a ring at an all-way stop: the bus B stopped first, turning right; D, opposite, turning left,
 // after it; C, on a side street, last, and B lets C go first. B goes before D, D before C and C before
@@ -411,5 +423,4 @@ console.log("✓ at an all-way stop the bus lets the car it would sweep over go 
   q.defer(B.vehicle, null);
   assert.equal(q.turnOf(B, world).go, true, "with nobody let go first, the first to stop goes as before");
 }
-console.log("✓ a long vehicle letting another go first never takes the turn that breaks a ring");
 process.exit(0);

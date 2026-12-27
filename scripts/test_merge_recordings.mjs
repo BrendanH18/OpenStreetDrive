@@ -1,15 +1,14 @@
 // Arena and seeded benchmark recordings made in parts merge with every drive, answer and result.
-// node --experimental-default-type=module scripts/test_merge_recordings.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import suiteV5 from "../data/suites/v5.json" with { type: "json" };
 import { setRecordingSuiteVersion } from "../static/js/bench/suite-version.js";
 import { authoredDriveMismatch } from "./recording_artifacts.mjs";
-globalThis.document = { querySelector: () => null };
 const { ModelRecording } = await import("../static/js/brain/recording.js");
 const { benchRouteFingerprint } = await import("./run_manifest.mjs");
 
@@ -79,7 +78,7 @@ const mergeTo = (destination, ...files) =>
     process.execPath,
     [
       "--experimental-default-type=module",
-      new URL("merge_recordings.mjs", import.meta.url).pathname,
+      fileURLToPath(new URL("merge_recordings.mjs", import.meta.url)),
       "--out",
       destination,
       ...files,
@@ -106,7 +105,6 @@ assert.equal(merged.header.arena.track, "open");
 assert.equal(merged.header.recorded_at, "2026-11-20T09:00:00.000Z");
 assert.deepEqual(merged.header.maps, { kitsilano: "aaaa", toronto: "bbbb" });
 assert.equal(merged.drives.three["k-three"][0].response.id, "three");
-console.log("✓ parts merge into one recording with every drive, the earliest time and every map");
 
 const source = fs.readFileSync(a, "utf8");
 assert.throws(() => mergeTo(a, a, b), /output must differ from its input recordings/);
@@ -177,8 +175,7 @@ const h = withManifest("eight", "toronto", "bbbb");
 assert.match(merge(g, h), /merged 2 drives from 2 recordings/);
 const legacy = ModelRecording.parse(fs.readFileSync(path.join(dir, "out.json"), "utf8"));
 const provenance = legacy.header.manifest;
-assert.equal(provenance.format, "jev-run-manifest/1");
-assert.equal(provenance.suite_version, undefined);
+assertFields(provenance, { format: "jev-run-manifest/1", suite_version: undefined });
 assert.equal(legacy.header.suite_version, undefined);
 assert.ok(Object.values(legacy.results).every((result) => result.suite_version === undefined));
 assert.deepEqual(Object.keys(provenance.suite.drives), ["seven", "eight"]);
@@ -195,7 +192,7 @@ refused([h, wrongMap], /conflicting manifest map data/, "a manifest fingerprint 
 
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
-const { activeSuite: canonical, authoredDrive } = await import("./canonical_suite.mjs");
+const { activeSuite: canonical, authoredDrive, suiteDefinition } = await import("./canonical_suite.mjs");
 const { heldoutPlan } = await import("../static/js/bench/heldout.js");
 const authored = [...CHALLENGES, ...ROAD_TESTS].map((c) => [c.id, authoredDrive(c)]);
 assert.deepEqual(Object.fromEntries(authored), canonical.arena.drives);
@@ -204,7 +201,8 @@ assert.deepEqual(heldoutPlan("kitsilano"), { seeds, count });
 
 // (a partial run is labelled custom and names the suite its writer was recording for)
 function arenaShard(name, entries, version = "custom", target = version === "custom" ? canonical.version : undefined) {
-  const maps = Object.fromEntries(entries.map(([, { map }]) => [map, canonical.maps[map]]));
+  const definition = suiteDefinition(target ?? version) ?? canonical;
+  const maps = Object.fromEntries(entries.map(([, { map }]) => [map, definition.maps[map]]));
   const ids = entries.map(([id]) => id);
   const recording = new ModelRecording({
     header: header(ids, {
@@ -251,13 +249,22 @@ refused([shardA, changed], /disagrees with its authored drive/, "arena results s
 // Parts that declare an earlier numbered suite are checked against that definition and keep its
 // label: merging on a tree whose active suite is newer must not relabel them.
 assert.notEqual(canonical.version, "v1");
+const initial = Object.entries(suiteDefinition("v1").arena.drives);
 merge(
-  arenaShard("arena-v1-a.json", authored.slice(0, division), "v1"),
-  arenaShard("arena-v1-b.json", authored.slice(division), "v1"),
+  arenaShard("arena-v1-a.json", initial.slice(0, division), "v1"),
+  arenaShard("arena-v1-b.json", initial.slice(division), "v1"),
 );
 assert.equal(ModelRecording.parse(fs.readFileSync(path.join(dir, "out.json"), "utf8")).header.suite_version, "v1");
+const previous = Object.entries(suiteV5.arena.drives);
+merge(
+  arenaShard("arena-v5-a.json", previous.slice(0, division), "custom", "v5"),
+  arenaShard("arena-v5-b.json", previous.slice(division), "custom", "v5"),
+);
+const previousMerge = ModelRecording.parse(fs.readFileSync(arenaOutput, "utf8"));
+assert.equal(previousMerge.header.suite_version, "v5");
+assert.deepEqual(previousMerge.header.maps, suiteV5.maps);
 refused(
-  [shardA, arenaShard("arena-v1-c.json", authored.slice(division), "v1")],
+  [shardA, arenaShard("arena-v1-c.json", initial.slice(division), "v1")],
   /differs from .* in its source/,
   "parts from two suite versions",
 );
@@ -278,6 +285,10 @@ assert.equal(ModelRecording.parse(fs.readFileSync(path.join(dir, "out.json"), "u
 
 const config = { map: "kitsilano", features: "city", count: 3, seed: 1, brain: "jev" };
 const benchScenarios = ["s1-1", "s1-2"].map((id) => ({ id, traffic_seed: 42 }));
+const benchAnswers = {
+  "s1-1": { key: [{ timeout: true }, { response: { motion: "stop" } }] },
+  "s1-2": { key: [{ response: { motion: "drive" } }] },
+};
 function benchPart(id, pass, traffic_seed = 42, name = id, version) {
   const manifest = {
     format: "jev-run-manifest/1",
@@ -297,7 +308,7 @@ function benchPart(id, pass, traffic_seed = 42, name = id, version) {
   const result = { id, arrived: pass, pass, cost_usd: 0.01, wall_ms: 10, suite_version: version };
   const tape = new ModelRecording({
     header: { driver: "jev", brain: "jev", bench: config, map_sha: "map-sha", manifest },
-    drives: { [id]: {} },
+    drives: { [id]: benchAnswers[id] },
   });
   if (version !== undefined) setRecordingSuiteVersion(tape, version);
   tape.keepResult(id, result, { id, traffic_seed });
@@ -316,7 +327,7 @@ const mergeBench = (...files) =>
   execFileSync(
     process.execPath,
     [
-      new URL("merge_bench_recordings.mjs", import.meta.url).pathname,
+      fileURLToPath(new URL("merge_bench_recordings.mjs", import.meta.url)),
       "--json",
       report,
       "--record",
@@ -325,6 +336,12 @@ const mergeBench = (...files) =>
     ],
     { stdio: "pipe" },
   ).toString();
+function checkCombinedTape(merged) {
+  const tape = ModelRecording.parse(gunzipSync(fs.readFileSync(`${report}.gz`)).toString("utf8"));
+  assert.deepEqual({ ...tape.drives }, benchAnswers);
+  assert.equal(tape.header.suite_version, merged.suite_version);
+  assert.deepEqual(tape.header.manifest, merged.manifest);
+}
 assert.throws(() => mergeBench(first, first), /need different files/);
 assert.throws(
   () => mergeBench(first, benchPart("s1-1", false, 42, "duplicate-drive")),
@@ -357,16 +374,12 @@ assert.deepEqual(
 );
 assert.equal(combined.summary.cost_usd, 0.02);
 assert.equal(combined.suite_version, undefined);
-assert.equal(combined.manifest.format, "jev-run-manifest/1");
-assert.equal(combined.manifest.suite_version, undefined);
+assertFields(combined.manifest, { format: "jev-run-manifest/1", suite_version: undefined });
 assert.ok(combined.results.every((result) => result.suite_version === undefined));
-const combinedTape = ModelRecording.parse(gunzipSync(fs.readFileSync(`${report}.gz`)).toString("utf8"));
-assert.equal(combinedTape.header.suite_version, undefined);
-assert.deepEqual(combinedTape.header.manifest, combined.manifest);
+checkCombinedTape(combined);
 assert.equal(combined.manifest.suite.only, undefined);
 assert.deepEqual(combined.manifest.suite.ids, ["s1-1", "s1-2"]);
 assert.equal(combined.name, "20261121-080000-jev");
-console.log("✓ city parts merge in suite order with failed verdicts kept and duplicate drives refused");
 
 fs.rmSync(report);
 fs.rmSync(`${report}.gz`);
@@ -375,6 +388,7 @@ const explicitLegacy = JSON.parse(fs.readFileSync(report, "utf8"));
 assert.equal(explicitLegacy.suite_version, "legacy");
 assert.equal(explicitLegacy.manifest.suite_version, "legacy");
 assert.ok(explicitLegacy.results.every((result) => result.suite_version === "legacy"));
+checkCombinedTape(explicitLegacy);
 
 function repeat(
   name,
@@ -395,7 +409,7 @@ function repeat(
   return file;
 }
 const compare = (...files) =>
-  execFileSync(process.execPath, [new URL("compare_repeats.mjs", import.meta.url).pathname, ...files], {
+  execFileSync(process.execPath, [fileURLToPath(new URL("compare_repeats.mjs", import.meta.url)), ...files], {
     stdio: "pipe",
   });
 const repeatOne = repeat("repeat-one.json", {
@@ -467,9 +481,11 @@ const missingAnswers = ModelRecording.parse(fs.readFileSync(repeatTwo, "utf8"));
 missingAnswers.drives = {};
 fs.writeFileSync(repeatTwo, missingAnswers.serialize());
 assert.throws(() => compare(repeatOne, repeatTwo), /complete arena recording/);
-console.log("✓ repeat comparison preserves per-run outcomes and costs and rejects duplicate and incomplete tapes");
 
-const plan = new URL("../docs/validation/arena-open-repeats-v5.json", import.meta.url).pathname;
+// Published repeats still use the frozen v5 map data, even after preflight advances to v6.
+const planFor = (version) =>
+  fileURLToPath(new URL(`../docs/validation/arena-open-repeats-${version}.json`, import.meta.url));
+const plan = planFor(suiteV5.version);
 const { drives: plannedDrives } = suiteV5.arena;
 const { maps: plannedMaps } = suiteV5;
 function plannedRepeat(driver, number, { track = "open", effort = "low", ids = Object.keys(plannedDrives) } = {}) {
@@ -552,6 +568,9 @@ assert.deepEqual(
   ["jev"],
 );
 const planned = JSON.parse(compare("--plan", plan, ...jevRepeats, ...haikuRepeats));
+assert.equal(planned.suite_version, "v5");
+const currentPlan = planFor(canonical.version);
+assert.throws(() => compare("--plan", currentPlan, ...jevRepeats, ...haikuRepeats), /must cover the complete v6 arena/);
 assert.equal(planned.drives_per_repeat, 62);
 assert.equal(planned.drivers.length, 2);
 for (const driver of planned.drivers) {
@@ -593,8 +612,6 @@ assert.throws(
     ),
   /must cover the complete v5 arena/,
 );
-console.log("✓ planned repeats check canonical coverage, driver counts and provider settings");
 
 fs.rmSync(dir, { recursive: true, force: true });
-console.log("\nmerge recordings checks passed");
 process.exit(0);

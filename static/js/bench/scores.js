@@ -93,8 +93,8 @@ export function scorePartsText(r) {
   return `comfort: jerk ${pct(c.jerk)}, hard brakes ${pct(c.hard_brakes)}, lateral ${pct(c.lateral)} · ${margin}`;
 }
 
-// A drive's raw (unrounded) numbers; driveScores rounds them for display.
-function rawScores(r) {
+// The parts in score-display.js have to add up exactly. Round only for display.
+export function unroundedScores(r) {
   const progress = r.arrived ? 1 : Math.max(0, Math.min(1, num(r.progress) ?? 0));
   const length = num(r.tags?.length_m) ?? num(r.distance_m) ?? 0;
   const ideal = (progress * length) / REFERENCE_MPS;
@@ -114,12 +114,8 @@ function rawScores(r) {
   };
 }
 
-// The same numbers before rounding, for displays that split a score into its parts
-// (bench/score-display.js) and must add up exactly.
-export const unroundedScores = (r) => rawScores(r);
-
 export function driveScores(r) {
-  const s = rawScores(r);
+  const s = unroundedScores(r);
   return {
     progress: round(s.progress, 3),
     pace: round(s.pace),
@@ -132,7 +128,7 @@ export function driveScores(r) {
 }
 
 export function driverScores(results) {
-  const raw = results.map(rawScores);
+  const raw = results.map(unroundedScores);
   const mean = (k, d = 1) => (raw.length ? round(raw.reduce((a, s) => a + s[k], 0) / raw.length, d) : null);
   const lost = raw.reduce((a, s) => a + s.time_lost_s, 0),
     km = raw.reduce((a, s) => a + s.length_m, 0) / 1000;

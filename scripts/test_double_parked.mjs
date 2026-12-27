@@ -1,18 +1,12 @@
-// Double-parked delivery vans: where they stop, the way round, when the way round is clear, traffic
-// waiting behind one and going round it, the driven car's sensing, its wait and its detour, what
-// models are told, the audit of going round into oncoming traffic, coaching, the HUD, free-drive vans,
-// checkpoints, and the "Round the van" challenge, where waiting a car length back for the oncoming
-// cars is what keeps the car out of their way.
-// node --experimental-default-type=module scripts/test_double_parked.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
+import assert from "./safe_assert.mjs";
+import { cityKeys, fixtureMap, names, v1Map } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
+const { pointAt, headingAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, CAR, DELIVERY_VAN } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { brunswickStreet } = await import("./drive_setup.mjs");
+const { NpcFleet } = await import("../static/js/sim/npc.js");
+const { Vehicle, DELIVERY_VAN } = await import("../static/js/sim/vehicle.js");
+const { step } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { LEAD_M, PASS_MPS, RETURN_M, VAN_COUNT, WAIT_M, passTime, queuedAhead, vanNotice, vanSites, wayRound } =
@@ -24,56 +18,15 @@ const { toJevState, situationClauses, buildQuestions } = await import("../static
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
+const { challengeDrive } = await import("./challenge_drives.mjs");
 const { DriveRecorder } = await import("../static/js/lab/recorder.js");
 const { Route } = await import("../static/js/map/route.js");
 const { routeFromLanes } = await import("../static/js/demo/routing.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  pack.utc_offset = -4;
-  return new MapData(pack);
-};
-const KEYS = [
-  "623b012bc8b5",
-  "7165f1c807a8",
-  "d7454a9751b7",
-  "4a96d42cb3f2",
-  "bb9df59633e0",
-  "a53c5bcf6438",
-  "d25b07def0d2",
-  "19bb885c9cae",
-  "8e99888cb743",
-  "ca5573a8d934",
-  "3e794edbefcb",
-  "49db0d437c8c",
-];
-const TOR = load("4a96d42cb3f2");
-const step = (ctx) => stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-const idle = { enabled: false, step() {} };
-const FRONT = CAR.length - CAR.rearOverhang;
-// Brunswick Avenue, The Annex: two-way, one lane each way, 30 km/h, parking both sides. The van stands
-// in the lane of its northbound edge, its rear 120 m along it.
-const EDGE = "e137",
-  REAR = 120;
-const BRUNSWICK = TOR.edges.get(EDGE);
-function brunswick({ parked = 0 } = {}) {
-  setWeather("dry");
-  const world = new World(TOR, { seed: 3, parked, pedestrians: 0 });
-  const van = world.doubleParked.place({ edge: EDGE, rear: REAR });
-  van.held = true;
-  return { world, van };
-}
+const utc = -4;
+const TOR = v1Map(names.toronto, utc);
+const { idle, EDGE, REAR, FRONT, BRUNSWICK, brunswick, npc } = brunswickStreet(TOR);
+
 // The car with its front `back` metres short of the van's rear, at `v`, on a route straight on.
 function drive(world, { back = 40, v = 0 } = {}) {
   const lane = TOR.lane(EDGE, 0),
@@ -85,35 +38,9 @@ function drive(world, { back = 40, v = 0 } = {}) {
     .map((id) => TOR.lane(id, 0))
     .sort((a, b) => Math.abs(TOR.turnAngle(EDGE, a.edge)) - Math.abs(TOR.turnAngle(EDGE, b.edge)))[0];
   world.route = new Route(routeFromLanes(TOR, [lane, next], s, next.length - 5), TOR, world.ego.spec);
-  return lane;
-}
-// A car of the traffic: on the van's edge `back` metres (its front) short of the van's rear, or
-// coming the other way with its front `past` metres past the van's front.
-function npc(world, fleet, { back = null, past = null, v = 0, id }) {
-  const own = back !== null,
-    edge = own ? BRUNSWICK : TOR.edges.get(world.doubleParked.vans[0].opposite),
-    lane = TOR.lane(edge.id, 0),
-    d = world.doubleParked.vans[0];
-  const sE = own ? REAR - back - FRONT : edge.length - (d.front + past) + FRONT;
-  const s = (sE * lane.length) / edge.length,
-    p = pointAt(lane.pts, lane.cum, s);
-  const n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
-  Object.assign(n, {
-    id,
-    color: 0x8d9299,
-    v0: 8.3,
-    driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(TOR, fleet.random),
-    frozen: 0,
-    waiting: 0,
-  });
-  n.path.start(edge.id, 0, s);
-  fleet.vehicles.push(n);
-  return n;
 }
 // Where a vehicle's front is along the van's street, and how far right of its centre line it is.
-const frontOn = (v) => projectPoint(BRUNSWICK.pts, BRUNSWICK.cum, [v.x, v.y], null).s + FRONT;
+const frontOn = (v) => projectPoint(BRUNSWICK.pts, BRUNSWICK.cum, v.front).s;
 const lateralOn = (v) => projectPoint(BRUNSWICK.pts, BRUNSWICK.cum, [v.x, v.y], null).lateral;
 // Any two of these touching, as "a|b".
 function contacts(list, seen) {
@@ -122,16 +49,16 @@ function contacts(list, seen) {
       if (Math.hypot(list[a].x - list[b].x, list[a].y - list[b].y) < 12 && obbOverlap(list[a].obb(), list[b].obb(), 0))
         seen.add(`${list[a].id}|${list[b].id}`);
     }
-  return seen;
 }
 
 await test("vans stop only on straight two-way blocks with one lane each way, clear of crosswalks, transit, level crossings and junctions, on every map", () => {
   let total = 0;
-  for (const key of KEYS) {
-    const map = key === "4a96d42cb3f2" ? TOR : load(key),
+  for (const key of cityKeys) {
+    const map = key === names.toronto ? TOR : v1Map(key, utc),
       sites = vanSites(map);
     total += sites.length;
     const routed = new Set((map.transit?.routes || []).flatMap((r) => r.runs.flatMap((run) => run.edges)));
+    for (const crossing of map.rail?.crossings || []) for (const { edge } of crossing.edges) routed.add(edge);
     for (const s of sites) {
       const e = map.edges.get(s.edge),
         o = map.edges.get(s.opposite);
@@ -143,7 +70,7 @@ await test("vans stop only on straight two-way blocks with one lane each way, cl
         key,
       );
       assert.ok(
-        s.lo - LEAD_M >= e.length - (o.control?.s_line ?? e.length) + 12 - 1e-6 &&
+        s.lo - LEAD_M >= e.length - (o.control?.s_line ?? e.length) + 12 + 15 - 1e-6 &&
           s.hi + DELIVERY_VAN.length + RETURN_M <= (e.control?.s_line ?? e.length) - 12 + 1e-6,
         "clear of the junctions and their lines",
       );
@@ -195,7 +122,9 @@ await test("the way round: clear with nobody coming; not with someone coming too
   );
   const way = (list) => wayRound(world, van, from, 0, list);
   assert.ok(way([]).clear);
+  const gap = (v) => frontOn(v) - frontOn(van.van);
   const near = npc(world, fleet, { past: 40, v: 8.3, id: "near" });
+  assert.ok(Math.abs(gap(near) - 40) < 0.01, `near car has a 40 m bumper gap (${gap(near)} m)`);
   const w = way([near]);
   assert.ok(
     !w.clear && w.oncoming?.vehicle.id === "near" && w.oncoming.eta_s < need,
@@ -203,13 +132,14 @@ await test("the way round: clear with nobody coming; not with someone coming too
   );
   fleet.vehicles.length = 0;
   const far = npc(world, fleet, { past: 100, v: 8.3, id: "far" });
+  assert.ok(Math.abs(gap(far) - 100) < 0.01, `far car has a 100 m bumper gap (${gap(far)} m)`);
   assert.ok(way([far]).clear, "100 m past the van at 30 km/h leaves time");
-  far.v = 0;
   const standing = npc(world, fleet, { past: 30, v: 0, id: "standing" });
   assert.ok(way([standing]).clear, "standing still beyond the way round");
   const past = npc(world, fleet, { past: -LEAD_M - DELIVERY_VAN.length - 12, v: 8.3, id: "past" });
   assert.ok(way([past]).clear, "already past it");
   const beside = npc(world, fleet, { past: -3, v: 1, id: "beside" });
+  assert.ok(Math.abs(gap(beside) + 3) < 0.01, "the oncoming car's nose is 3 m alongside the van");
   assert.ok(way([beside]).oncoming?.eta_s === 0, "beside the van in the oncoming lane");
   // (coming up to the junction ahead on the street across, signalling a turn into the oncoming lane,
   // past a van near that junction)
@@ -245,7 +175,7 @@ await test("the way round: clear with nobody coming; not with someone coming too
   // (and someone waiting behind the van ahead of a driver is waited for in turn)
   const queued = npc(world, fleet, { back: WAIT_M, v: 0, id: "queued" });
   assert.equal(queuedAhead(world, van, REAR - 20, null, [queued])?.id, "queued");
-  assert.equal(queuedAhead(world, van, REAR - WAIT_M + 1, queued, [queued]), null, "nobody ahead of the one waiting");
+  assert.ok(queuedAhead(world, van, REAR - WAIT_M + 1, queued, [queued]) === null, "nobody ahead of the one waiting");
 });
 
 await test("traffic waits a car length back while cars come the other way, then goes round on a gap, one after another, without touching anyone", () => {
@@ -255,8 +185,9 @@ await test("traffic waits a car length back while cars come the other way, then 
   const cars = [40, 52, 64].map((back, i) => npc(world, fleet, { back, v: 6, id: `same_${i}` }));
   const oncoming = [30, 55, 80].map((past, i) => npc(world, fleet, { past, v: 8.3, id: `onc_${i}` }));
   const hits = new Set();
+  const beside = [],
+    passed = [];
   let waited = 0,
-    minLat = Infinity,
     metInLane = 0;
   for (let i = 0; i < 60 * 50; i++) {
     step({ world, fleet, autopilot: idle });
@@ -264,13 +195,20 @@ await test("traffic waits a car length back while cars come the other way, then 
     // (where it waits: at its mark, or up to the 2 m short of it that traffic keeps from a stop)
     if (first.v < 0.1 && frontOn(first) > van.wait - 3 && frontOn(first) < van.wait + 1) waited += 1 / 60;
     for (const c of cars) {
-      const f = frontOn(c);
-      if (f > van.detour.from && f < van.detour.to) minLat = Math.min(minLat, lateralOn(c));
+      if (passed.includes(c.id)) continue;
+      assert.ok(
+        fleet.vehicles.includes(c) && c.path.currentEdge()?.id === EDGE,
+        `${c.id} left before clearing the van`,
+      );
+      const f = frontOn(c),
+        lat = lateralOn(c);
+      if (f >= van.rear && f <= van.front && lat < -1 && !beside.includes(c.id)) beside.push(c.id);
+      if (f - c.spec.length > van.detour.to && lat > 0 && beside.includes(c.id)) passed.push(c.id);
       // (nobody across the centre line beside the van while an oncoming car is within 15 m of it)
       if (
         f > van.rear - 2 &&
         f < van.front + 4 &&
-        lateralOn(c) < 0 &&
+        lat < 0 &&
         oncoming.some((o) => fleet.vehicles.includes(o) && Math.hypot(o.x - c.x, o.y - c.y) < 15)
       )
         metInLane++;
@@ -284,12 +222,9 @@ await test("traffic waits a car length back while cars come the other way, then 
       );
   }
   assert.ok(waited > 2, `the first waited ${waited.toFixed(1)} s at its mark`);
-  assert.ok(minLat < -1, "round through the oncoming lane");
+  assert.equal(beside.join(), "same_0,same_1,same_2", "each went alongside in the oncoming lane, in order");
+  assert.equal(passed.join(), "same_0,same_1,same_2", "each cleared the detour in order");
   assert.equal(metInLane, 0, "never in the oncoming lane beside the van with one coming");
-  assert.ok(
-    cars.every((c) => !fleet.vehicles.includes(c) || frontOn(c) > van.detour.to || c.path.currentEdge().id !== EDGE),
-    "all three got past",
-  );
   assert.equal(
     [...hits].filter((k) => !k.split("|").every((id) => id.startsWith("parked"))).length,
     0,
@@ -345,7 +280,7 @@ await test("sensing: the car waits behind the van while the way round is not cle
   const { world, van } = brunswick();
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
   drive(world, { back: 30, v: 6 });
-  const onc = npc(world, fleet, { past: 35, v: 8.3, id: "onc" });
+  npc(world, fleet, { past: 35, v: 8.3, id: "onc" });
   let snap = buildSnapshot(world);
   const d = snap.double_parked;
   assert.ok(d?.wait && !d.go && !d.detour && d.way.oncoming?.id === "onc", "waits for the oncoming car");
@@ -362,17 +297,10 @@ await test("sensing: the car waits behind the van while the way round is not cle
   const near = buildSnapshot(world),
     close = sampleCandidates(near, world);
   simulateAll(close, near, world);
-  assert.ok(
-    near.double_parked.wait && close.some((c) => c.reject === "no_room_to_go_round"),
-    "pulling up closer is ruled out",
-  );
-  assert.ok(
-    close.some((c) => c.eligible && c.sim.end_speed < 0.3),
-    "stopping is not",
-  );
+  assert.ok(near.double_parked.wait && close.some((c) => c.reject === "no_room_to_go_round"));
+  assert.ok(close.some((c) => c.eligible && c.sim.end_speed < 0.3));
   // (the oncoming car gone: the way is clear)
   fleet.vehicles.length = 0;
-  world.ego.v = 0;
   drive(world, { back: WAIT_M });
   snap = buildSnapshot(world);
   const g = snap.double_parked;
@@ -388,11 +316,10 @@ await test("sensing: the car waits behind the van while the way round is not cle
     eligible.some((c) => c.id.startsWith("keep_lane") && c.sim.progress_m > 2),
     "and going round is clear of the van",
   );
-  assert.ok(onc);
 });
 
 await test("sensing: the car cannot see far enough in fog, so it waits; once started round, it carries on; past the van nothing is reported", () => {
-  const { world, van } = brunswick();
+  const { world } = brunswick();
   new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
   setWeather("fog");
   drive(world, { back: WAIT_M });
@@ -415,7 +342,6 @@ await test("sensing: the car cannot see far enough in fog, so it waits; once sta
   assert.ok(going.going_round && going.go && going.detour, "committed");
   drive(world, { back: -(DELIVERY_VAN.length + RETURN_M + 2) });
   assert.ok(buildSnapshot(world).double_parked === null, "past it");
-  assert.ok(van);
 });
 
 await test("models are told: the van in the state, a situation line, the motion criterion and the prompt", () => {
@@ -483,8 +409,7 @@ await test("the audit counts going round into an oncoming car as a failure to yi
   drive(w2, { back: WAIT_M });
   w2.route = null;
   for (let s = REAR - WAIT_M - FRONT; s < d.to; s += 5 / 60) {
-    Object.assign(w2.ego, pose(Math.min(s, van.front)));
-    if (s > van.front) Object.assign(w2.ego, pose(van.front + (s - van.front)));
+    Object.assign(w2.ego, pose(s));
     const road = step({ world: w2, fleet: f2, autopilot: idle });
     s2.record(w2, road, 1 / 60);
   }
@@ -496,7 +421,7 @@ await test("the HUD says to wait behind the van while the way round is not clear
   const { world } = brunswick();
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 5 });
   drive(world, { back: 30, v: 6 });
-  const onc = npc(world, fleet, { past: 35, v: 8.3, id: "onc" });
+  npc(world, fleet, { past: 35, v: 8.3, id: "onc" });
   assert.equal(vanNotice(world).text, "DOUBLE-PARKED VAN · ONCOMING TRAFFIC · WAIT BEHIND IT");
   fleet.vehicles.length = 0;
   assert.equal(vanNotice(world).text, "DOUBLE-PARKED VAN · WAY CLEAR · GO ROUND IT");
@@ -504,7 +429,6 @@ await test("the HUD says to wait behind the van while the way round is not clear
   assert.equal(vanNotice(world).text, "DOUBLE-PARKED VAN · WAIT YOUR TURN BEHIND IT");
   drive(world, { back: 70 });
   assert.ok(vanNotice(world) === null, "not until the car is near");
-  assert.ok(onc);
 });
 
 await test("in a free drive one van stops 150 to 450 m away, out of the car's sight, by day; it drives off as traffic in sight, or goes once the car is well away", () => {
@@ -556,9 +480,10 @@ await test("in a free drive one van stops 150 to 450 m away, out of the car's si
   assert.equal(fog.doubleParked.vans.length, 0, "nor in fog");
 });
 
+const challenge = CHALLENGES.find((c) => c.id === "double-parked");
+const challengeMap = fixtureMap(names.toronto, { utc });
 await test("a restored checkpoint ties the vans back to the live world", () => {
-  const challenge = CHALLENGES.find((c) => c.id === "double-parked");
-  const ctx = setupChallenge(TOR, challenge);
+  const ctx = setupChallenge(challengeMap, challenge);
   const { world } = ctx;
   const recorder = new DriveRecorder();
   recorder.record({ world, fleet: ctx.fleet, autopilot: ctx.autopilot, drive: {}, clock: {} }, true);
@@ -581,31 +506,25 @@ await test("a restored checkpoint ties the vans back to the live world", () => {
 });
 
 await test("the challenge, closed loop: Rules and the cautious agent wait a car length back while the oncoming cars come by, then go round and arrive", async () => {
-  const challenge = CHALLENGES.find((c) => c.id === "double-parked");
   assert.equal(challenge.map, "toronto");
   for (const brain of ["rules", "cautious"]) {
-    let arrived = false;
-    const ctx = setupChallenge(TOR, challenge, {
-      brain,
-      onEvent: (e) => {
-        if (e.type === "arrived") arrived = true;
-      },
-    });
-    const { world, fleet, autopilot } = ctx,
+    const { ctx, run } = challengeDrive(challengeMap, challenge, brain);
+    const { world, fleet } = ctx,
       van = world.doubleParked.vans[0],
       score = new DriveScore(world);
-    assert.equal(TOR.edges.get(van.edge).name, "Brunswick Avenue", "on Brunswick Avenue");
+    assert.ok(
+      world.map.pxos.some((c) => c.id === "x67344971"),
+      "the Harbord Street pedestrian crossover",
+    );
+    assert.equal(world.map.edges.get(van.edge).name, "Brunswick Avenue", "on Brunswick Avenue");
     assert.equal(world.route.edges[0], van.edge, "in the car's lane");
-    const e = TOR.edges.get(van.edge),
+    const e = world.map.edges.get(van.edge),
       on = (v) => projectPoint(e.pts, e.cum, [v.x, v.y], null);
     let waited = 0,
       minLat = Infinity,
       metAcross = 0,
       passed = 0;
-    while (world.t < 90 && autopilot.enabled && !arrived) {
-      const road = step({ world, fleet, autopilot });
-      score.record(world, road, 1 / 60);
-      if (autopilot.firing) await autopilot.firing;
+    const arrived = await run({ limit: 90, score }, () => {
       const p = on(world.ego),
         f = p.s + FRONT;
       if (world.ego.v < 0.1 && Math.abs(f - van.wait) < 2) waited += 1 / 60;
@@ -616,7 +535,7 @@ await test("the challenge, closed loop: Rules and the cautious agent wait a car 
         if (p.lateral < 0 && Math.hypot(n.x - world.ego.x, n.y - world.ego.y) < 20) metAcross++;
         if (on(n).s + n.spec.rearOverhang < van.detour.from) passed |= 1 << Number(id.at(-1));
       }
-    }
+    });
     const v = world.violations;
     assert.ok(arrived, `${brain} arrives`);
     assert.equal(
@@ -632,5 +551,4 @@ await test("the challenge, closed loop: Rules and the cautious agent wait a car 
   }
 });
 
-console.log(`${checks} double-parked van checks passed`);
 process.exit(0);

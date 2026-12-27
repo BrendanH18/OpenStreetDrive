@@ -25,6 +25,7 @@
 // over. Blades come from lawnBladeTexture, sampled twice at two scales and angles on High and Ultra so no
 // repeat shows; Low samples it once and skips the blade normals and the largest noise.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { GUTTER, CURB, streetOf } from "../map/streets.js";
 import { analyzeStreets } from "../map/scenery.js";
@@ -414,10 +415,7 @@ export function naturalLawn(material, surface = "grass") {
   LAWN.lawnMacro.value ??= macroTexture();
   // (the estimated GPU memory counts the textures a material lists, render/gpu-memory.js)
   material.uniforms = LAWN;
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "natural-lawn-v1", (shader) => {
     Object.assign(shader.uniforms, LAWN);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vNatLawn;")
@@ -439,8 +437,7 @@ export function naturalLawn(material, surface = "grass") {
       .replace("#include <map_fragment>", `#include <map_fragment>\n${LAWN_COLOUR}`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${LAWN_ROUGHNESS}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${LAWN_NORMAL}`);
-  };
-  material.customProgramCacheKey = () => `natural-lawn-v1-${prevKey}`;
+  });
   lawns.add(material);
   markDetail(material);
   return material;

@@ -1,22 +1,17 @@
-// The compound drive (ROADMAP 9.3; lab/challenges/rush-hour.js): listed apart from the challenges and
-// the road tests, so the numbered suites are as they were; one deterministic drive through its five situations in
-// order; Rules and the cautious agent on both tracks; a driver who brakes for the stale green and is
-// caught short by the amber fails with a red light; what two saved arena runs of it take; and the
-// saved model case.
-//   node --experimental-default-type=module scripts/test_compound_drive.mjs [--write-snapshot]
+// Keep Rush hour outside the numbered challenge and road-test suites (ROADMAP 9.3).
+// node --experimental-default-type=module scripts/test_compound_drive.mjs [--write-snapshot]
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mock } from "node:test";
-globalThis.document = { querySelector: () => null };
+import { testAsync as test } from "./named_checks.mjs";
 const { load } = await import("./drive_lab_maps.mjs");
 const { CHALLENGES, COMPOUND_DRIVES, challengeById, challengeScenario } = await import(
   "../static/js/lab/challenges.js"
 );
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { EVALUATION_SCHEMA, validateEvaluation } = await import("../static/js/lab/history.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
-const { failures } = await import("../static/js/bench/metrics.js");
+const { checkBudget, checkHistory, checkTracks, forcedChoice } = await import("./compound_checks.mjs");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
@@ -24,12 +19,6 @@ const { approachPhase } = await import("../static/js/sim/signals.js");
 const { activeSuite } = await import("./canonical_suite.mjs");
 const drive = await import("../static/js/lab/challenges/rush-hour.js");
 
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
 const lesson = drive.challenge,
   map = load(lesson.map),
   DT = 1 / 60;
@@ -115,14 +104,13 @@ for (const brain of ["rules", "cautious"])
     results[key] = await evaluateChallenge(map, lesson, {
       brain,
       track,
-      onStep: ({ world, fleet }) => {
+      onStep: ({ world }) => {
         const c = world.challenge.compound,
-          s = (stages[key] ||= { amberAt: c.amberAt, start: world.t, tailgater: !!world.tailgatersSeen });
-        Object.assign(s, c.stage, { tailgater: s.tailgater || !!world.tailgatersSeen });
+          s = (stages[key] ||= { amberAt: c.amberAt, start: world.t });
+        if (world.tailgatersSeen) s.tailgater ??= world.t;
+        Object.assign(s, c.stage);
         s.oncoming = c.oncomingIds?.length ?? 0;
         s.through = c.throughIds?.length ?? 0;
-        s.bus = c.stage.bus ?? null;
-        s.cars = fleet.vehicles.length;
       },
     });
     const r = results[key];
@@ -132,8 +120,9 @@ for (const brain of ["rules", "cautious"])
   }
 
 await test("the five situations come in order, from the unchanged signal plan", () => {
+  assert.equal(Object.keys(stages).length, 4);
   for (const [key, s] of Object.entries(stages)) {
-    assert.equal(s.tailgater, true, `${key}: the tailgater closed up`);
+    assert.ok(s.tailgater > s.start && s.tailgater < s.amberAt, `${key}: the tailgater closed up before amber`);
     assert.equal(Math.abs(s.amberAt - s.start - drive.AMBER_IN_S) < 0.02, true, `${key}: the amber's cue`);
     assert.equal(s.amberAt < s.bus && s.bus < s.left && s.left < s.stop, true, `${key}: ${JSON.stringify(s)}`);
     assert.equal(s.oncoming, 2, key);
@@ -159,78 +148,26 @@ await test("Rules and the cautious agent complete it cleanly, with a hazard even
     assert.equal(r.time_s < lesson.limit_s * 0.75, true, `${key}: ${r.time_s} s of ${lesson.limit_s}`);
     // (the tailgater's metric is reported, as it has followed the car)
     assert.equal(r.brake_checks, 0, key);
+    assert.equal(r.report.brake_checks, 0, key);
     assert.equal(r.amber_lights_run, 0, key);
   }
 });
 
-await test("the built-in drivers drive the open track exactly as the guarded one", () => {
-  const strip = ({ track, flagged_choices, flagged_by_check, decisions_trace, wall_ms, report, ...rest }) => rest;
-  for (const brain of ["rules", "cautious"]) {
-    assert.equal(
-      JSON.stringify(strip(results[`${brain}:open`])),
-      JSON.stringify(strip(results[`${brain}:guarded`])),
-      brain,
-    );
-    assert.equal(results[`${brain}:open`].flagged_choices, 0, brain);
-  }
-});
-
-// A driver who drives as Rules does, but takes `id` whenever it is on offer from `from` to `to` seconds
-// into the drive: the forced choice of scripts/driver_latitude.mjs.
-async function forced(id, from, to) {
-  const ctx = setupChallenge(map, lesson, { brain: "rules" }),
-    { world, autopilot } = ctx,
-    start = world.t;
-  const rules = autopilot.brains.rules,
-    original = rules.decideSync.bind(rules);
-  let taken = 0,
-    arrived = false;
-  rules.decideSync = (snap, eligible) => {
-    const r = original(snap, eligible),
-      t = world.t - start;
-    if (t >= from && t < to && eligible.some((c) => c.id === id) && r.candidateId !== id) {
-      taken++;
-      Object.assign(r, { motion: "drive", candidateId: id });
-    }
-    return r;
-  };
-  autopilot.onEvent = (e) => {
-    if (e.type === "arrived") arrived = true;
-  };
-  while (world.t - start < lesson.limit_s && autopilot.enabled) {
-    stepWorld(ctx, DT, world.t * 1000);
-    if (autopilot.firing) await autopilot.firing;
-  }
-  const { red_lights_run, stop_signs_run, ...rest } = world.violations;
-  return { taken, failed: failures({ ...rest, arrived, red_lights: red_lights_run, stop_signs: stop_signs_run }) };
-}
+await checkTracks(test, results);
 
 await test("a driver who brakes for the stale green is caught short by the amber and enters on red", async () => {
+  const forced = forcedChoice.bind(null, map, lesson);
   // (an ordinary manoeuvre the safety filter offers: this is the latitude the drive was built for)
   const hesitant = await forced("stop_at_line", 6, 9);
   assert.equal(hesitant.taken > 0, true);
   assert.deepEqual(hesitant.failed, ["red light"]);
   // (the same driver with nothing forced is Rules, and passes)
-  assert.deepEqual((await forced("stop_at_line", 0, 0)).failed, []);
+  const control = await forced("stop_at_line", 0, 0);
+  assert.equal(control.taken, 0);
+  assert.deepEqual(control.failed, []);
 });
 
-// (two saved runs with Rules and the cautious agent, counted as UTF-16, as lab/history.js does)
-const saved = [results["rules:guarded"], results["cautious:guarded"]];
-const run = {
-  schema: EVALUATION_SCHEMA,
-  challenge_version: 2,
-  created_at: "2026-11-26T00:00:00Z",
-  status: "complete",
-  results: saved,
-};
-const bytes = JSON.stringify([run, run]).length * 2;
-await test("its results survive being saved, and two saved runs stay a small part of the history budget", () => {
-  assert.equal(validateEvaluation(JSON.parse(JSON.stringify(run))).results.length, 2);
-  assert.equal(bytes < 0.05 * 9 * 1024 * 1024, true, String(bytes));
-});
-console.log(
-  `Compound drive history: ${bytes} bytes, ${((bytes / (9 * 1024 * 1024)) * 100).toFixed(1)}% of the 9 MB cap for 1 compound drive with two drivers, twice`,
-);
+await checkHistory(test, results, lesson, "2026-11-26");
 
 // The saved model case (`uv run scripts/verify_jev.py data/snapshots/rush_hour.json`): the decision at
 // the Vine Street amber with the tailgater close behind, from the production pipeline.
@@ -272,6 +209,8 @@ const built = await modelCase();
 await test("a safe amber stop takes priority over letting the tailgater pass", () => {
   assert.equal(built.state.intersection.signal, "yellow");
   assert.equal(built.state.intersection.amber.stop, true);
+  assert.equal(built.state.tailgater?.id, "challenge_tailgater");
+  assert.equal(built.state.tailgater.behind_m, 7.8);
   assert.deepEqual(built.expect.vector_in, ["stop_at_line"]);
   const { instructions, criteria } = built.questions.vector;
   assert.equal(Object.hasOwn(criteria, "ease_off_for_tailgater"), true);
@@ -283,22 +222,10 @@ if (process.argv.includes("--write-snapshot")) {
   fs.writeFileSync(snapshotUrl, `${JSON.stringify(built, null, 2)}\n`);
   console.log(`wrote ${snapshotUrl.pathname}`);
 }
-await test("the saved model case is the amber decision with the tailgater behind, under the cost ceilings", () => {
+await test("the saved amber decision matches and its instructions fit the per-question budget", () => {
   const saved = JSON.parse(fs.readFileSync(snapshotUrl, "utf8"));
   assert.equal(JSON.stringify(saved), JSON.stringify(built), "rewrite it with --write-snapshot");
-  const instructions = Object.values(saved.questions)
-    .map((q) => JSON.stringify(q))
-    .join("").length;
-  assert.equal(instructions < 4000, true, `question instructions: ${instructions} characters`);
-  // (a Jev decision stays under 5,500 input tokens: at most four characters a token here)
-  const request = JSON.stringify({ state: saved.state, questions: saved.questions }).length;
-  assert.equal(request / 4 < 5500, true, `request: ${request} characters`);
-  assert.equal(saved.expect.vector_in.length > 0, true);
-  assert.equal(JSON.stringify(saved.state).includes("ailgat"), true, "the state says a tailgater is behind");
-  console.log(
-    `  model case: ${instructions} instruction characters, ${request} request characters, expect ${JSON.stringify(saved.expect)}`,
-  );
+  checkBudget(saved, lesson);
 });
 
-console.log(`${checks} compound drive checks passed`);
 process.exit(0);

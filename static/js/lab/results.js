@@ -86,14 +86,7 @@ export const fraction = (rows) => ({ passed: sum(rows, "passed"), total: sum(row
 export const fractionText = (f) => (f ? `${f.passed}/${f.total}` : "not run");
 
 export function checkResults(data) {
-  if (
-    !data ||
-    data.format !== RESULTS_FORMAT ||
-    !Array.isArray(data.rows) ||
-    !data.drivers ||
-    typeof data.drivers !== "object" ||
-    Array.isArray(data.drivers)
-  ) {
+  if (data?.format !== RESULTS_FORMAT || !Array.isArray(data.rows) || !record(data.drivers)) {
     throw new Error(`Not a results file (${RESULTS_FORMAT}).`);
   }
   if (!optional(data.maps, (maps) => record(maps) && Object.values(maps).every(text)))
@@ -190,10 +183,6 @@ export function summary(data, version = LEGACY_SUITE) {
   return { drivers, pilots };
 }
 
-function withFailures(run, drive) {
-  return { ...drive, failures: run.failed?.find((f) => f.id === drive.id)?.failures ?? [] };
-}
-
 // The challenge set as a matrix: one row per challenge or road test, in the order the first driver
 // drove them, one cell per driver that ran the full set; `suite` "open" for the open track's runs.
 export function challengeMatrix(data, suite = "challenges", version = LEGACY_SUITE) {
@@ -218,15 +207,17 @@ export function challengeMatrix(data, suite = "challenges", version = LEGACY_SUI
   };
 }
 
-// Result rows are newest first within each driver and suite.
-export function compatibleChallengeDrive(data, driver, config) {
+// Result rows are newest first within each driver and suite, "challenges" (guarded) or "open".
+export function publishedDrive(data, driver, config, suite = "challenges") {
   if (!config?.map_sha) return null;
+  const track = suite === "open" ? "open" : "guarded";
   for (const run of data.rows) {
     if (
-      run.suite !== "challenges" ||
+      run.suite !== suite ||
       run.driver !== driver ||
-      (run.track ?? "guarded") !== "guarded" ||
-      suiteVersion(run) === CUSTOM_SUITE
+      (run.track ?? "guarded") !== track ||
+      suiteVersion(run) === CUSTOM_SUITE ||
+      !Array.isArray(run.drives)
     )
       continue;
     const drive = run.drives.find(
@@ -237,9 +228,14 @@ export function compatibleChallengeDrive(data, driver, config) {
         d.pack === config.pack &&
         d.map_sha === config.map_sha,
     );
-    if (drive) return withFailures(run, drive);
+    if (drive) return { run, drive, failures: run.failed?.find((f) => f.id === drive.id)?.failures ?? [] };
   }
   return null;
+}
+
+export function compatibleChallengeDrive(data, driver, config) {
+  const match = publishedDrive(data, driver, config);
+  return match ? { ...match.drive, failures: match.failures } : null;
 }
 
 // The city suite: one row per map and weather, one column per driver that ran it.

@@ -29,7 +29,7 @@
 // keeps the sun the sky has always drawn (sim/speed-zones.js `sunAngles`: late September, around
 // 24 September, declination -1.5 degrees, no equation of time), so the sky, darkness and the glare
 // agree; the "Into the sun" challenge sets its own date (8 October) and offset.
-import { dayOfYear, solarAngles } from "./solar.js";
+import { azimuthOf, dayOfYear, solarAngles } from "./solar.js";
 import { sunAngles } from "./speed-zones.js";
 import { comfort } from "./vehicle.js";
 import { current as weather } from "./weather.js";
@@ -45,6 +45,10 @@ export const GLARE_REACTION_S = 1; // (as sensing's visibility speed: a second t
 export const GLARE_MARGIN_M = 5; //  and stopped this far short of what comes into view)
 export const GLARE_TOLERANCE_MPS = 1; // the audit allows this much over the ceiling
 export const GLARE_SPEEDING_THRESHOLD_S = 1; // more than this over the ceiling fails a drive
+export const GLARE_SPEEDING_DECIMALS = 2;
+const GLARE_SCALE = 10 ** GLARE_SPEEDING_DECIMALS;
+export const glareSpeedingFails = (seconds) =>
+  Math.round(seconds * GLARE_SCALE) / GLARE_SCALE > GLARE_SPEEDING_THRESHOLD_S;
 export const DEFAULT_SUN_DATE = "late September (as the sky draws it)";
 
 const RAD = Math.PI / 180;
@@ -55,15 +59,7 @@ const smooth = (t) => {
 const wrapDeg = (d) => (((d % 360) + 540) % 360) - 180;
 
 // (the sun's position on a date is the sky's too: sim/solar.js)
-export { dayOfYear, solarAngles };
-
-// Azimuth (rad, clockwise from north) of a sun at elevation `el` and hour angle `H` (+ afternoon):
-// the same formula the sky uses (render/atmosphere.js sunPosition).
-export function azimuthOf({ elevation: el, H, latitude, declination }) {
-  const cosAz = (Math.sin(declination) - Math.sin(el) * Math.sin(latitude)) / (Math.cos(el) * Math.cos(latitude));
-  const az = Math.acos(Math.max(-1, Math.min(1, cosAz)));
-  return H > 0 ? 2 * Math.PI - az : az;
-}
+export { azimuthOf, dayOfYear, solarAngles };
 
 // The place the sun is seen from and its date: { latitude, longitude, utcOffset, day? }.
 export function sunLocation(map, clock) {
@@ -137,10 +133,12 @@ export function glareFor(world, car = world.ego) {
 const egoMemo = new WeakMap();
 export function egoGlare(world) {
   const { ego, clock, visibility, sunGlare } = world;
+  const front = ego.spec.length - ego.spec.rearOverhang;
   let memo = egoMemo.get(world);
   if (
     memo &&
     memo.psi === ego.psi &&
+    memo.front === front &&
     memo.hour === clock?.hour &&
     memo.day === clock?.day &&
     memo.utc_offset === clock?.utc_offset &&
@@ -152,6 +150,7 @@ export function egoGlare(world) {
   const glare = glareFor(world, ego);
   if (!memo) egoMemo.set(world, (memo = {}));
   memo.psi = ego.psi;
+  memo.front = front;
   memo.hour = clock?.hour;
   memo.day = clock?.day;
   memo.utc_offset = clock?.utc_offset;
@@ -211,7 +210,7 @@ export function auditSunGlare(world, dt) {
   if (world.t < call.grace || ego.v <= g.ceiling_mps + GLARE_TOLERANCE_MPS) return;
   const before = world.violations.glare_speeding_seconds || 0;
   world.violations.glare_speeding_seconds = before + dt;
-  if (before <= GLARE_SPEEDING_THRESHOLD_S && world.violations.glare_speeding_seconds > GLARE_SPEEDING_THRESHOLD_S)
+  if (!glareSpeedingFails(before) && glareSpeedingFails(world.violations.glare_speeding_seconds))
     world.events.push({ type: "sun_glare" });
 }
 

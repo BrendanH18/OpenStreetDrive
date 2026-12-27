@@ -1,10 +1,10 @@
 // The shapes of a bicycle's rigid parts, in metres from the back axle's foot (x forward, y up). Every
 // bicycle shares one copy of each, so the moving-traffic batches (traffic-cars.js) see one shape a part.
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BIKE } from "../sim/vehicle.js";
 import { shareActorResources } from "./actor-resources.js";
 import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_H } from "./bike-rig.js";
+import { mergeParts as join } from "./vehicle-parts.js";
 
 export const BIKE_R = 0.34;
 export const BIKE_HEAD = [0.92, 0.82];
@@ -52,15 +52,6 @@ function tube(points, sides = 7) {
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   return g;
 }
-
-const join = (parts) => {
-  const g = mergeGeometries(
-    parts.map((part) => (part.index ? part.toNonIndexed() : part)),
-    false,
-  );
-  for (const part of parts) part.dispose();
-  return g;
-};
 
 // A saddle: broad at the back, a narrow nose, dished a little between.
 function saddleShape() {
@@ -125,6 +116,7 @@ export function bikeGeometry() {
   });
   shapes = {
     tire: new THREE.TorusGeometry(R - 0.019, 0.019, 7, 32),
+    frontGuard: mudguard(0.75, 2.9),
     hub: join([
       ...spokes,
       new THREE.TorusGeometry(0.3, 0.011, 5, 30),
@@ -303,24 +295,24 @@ export function crankGeometry() {
   return cranks;
 }
 
-// Mudguards over both wheels and, by `rack`, a carrier over the back one: 1 bare, 2 with a pannier each side.
+// A shell over the tire, relative to its axle.
+function mudguard(from, to) {
+  const g = new THREE.TorusGeometry(BIKE_R + 0.018, 0.024, 5, 18, to - from).scale(1, 1, 1.05).rotateZ(from);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const r = Math.hypot(p.getX(i), p.getY(i));
+    const k = Math.max(r, BIKE_R + 0.012) / r;
+    p.setXY(i, p.getX(i) * k, p.getY(i) * k);
+  }
+  return g;
+}
+
+// The rear mudguard and, by `rack`, a carrier: 1 bare, 2 with a pannier each side.
 const fittings = new Map();
 export function fittingsGeometry(rack) {
   if (fittings.has(rack)) return fittings.get(rack);
   const R = BIKE_R;
-  const parts = [];
-  const guard = (x, from, to) => {
-    const g = new THREE.TorusGeometry(R + 0.018, 0.024, 5, 18, to - from).scale(1, 1, 1.05).rotateZ(from);
-    // (only the outer half of the tube: a shell over the tire)
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const r = Math.hypot(p.getX(i), p.getY(i));
-      const k = Math.max(r, R + 0.012) / r;
-      p.setXY(i, p.getX(i) * k, p.getY(i) * k);
-    }
-    return g.translate(x, R, 0);
-  };
-  parts.push(guard(0, 0.3, 2.75), guard(BIKE.wheelbase, 0.75, 2.9));
+  const parts = [mudguard(0.3, 2.75).translate(0, R, 0)];
   if (rack) {
     const top = R * 2 + 0.075;
     for (const z of [-0.055, 0, 0.055])

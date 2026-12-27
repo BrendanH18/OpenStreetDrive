@@ -1,25 +1,15 @@
-// node --experimental-default-type=module scripts/test_static_collision.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
+import { test } from "./named_checks.mjs";
+import { obbPolygonOverlap } from "../static/js/sim/collision.js";
+import { StaticObstacles } from "../static/js/sim/static-obstacles.js";
+import { Vehicle, CAR } from "../static/js/sim/vehicle.js";
+import { DriveScore } from "../static/js/sim/drive-score.js";
+import { stepWorld } from "../static/js/sim/step.js";
+import { World } from "../static/js/sim/world.js";
+import { MapData } from "../static/js/map/mapdata.js";
+import { simulateAll, pathHazard } from "../static/js/brain/candidates.js";
+import { applyLaw } from "../static/js/sim/controller.js";
 
-// Stub document before modules that transitively import static/js/common.js.
-globalThis.document = { querySelector: () => null };
-
-const { obbPolygonOverlap } = await import("../static/js/sim/collision.js");
-const { StaticObstacles } = await import("../static/js/sim/static-obstacles.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { DriveScore } = await import("../static/js/sim/drive-score.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
-const { World } = await import("../static/js/sim/world.js");
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { simulateAll, pathHazard } = await import("../static/js/brain/candidates.js");
-const { applyLaw } = await import("../static/js/sim/controller.js");
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`✓ ${name}`);
-};
 const rect = (x0, y0, x1, y1) => [
   [x0, y0],
   [x1, y0],
@@ -154,10 +144,8 @@ test("production physics resolves wall penetration and audits an at-fault collis
   world.ego.vy = 0.2;
   world.ego.r = 0.02;
   tick(world, 1);
-  assert.equal(world.violations.collisions, 1);
-  assert.equal(world.violations.collisions_at_fault, 1);
-  assert.equal(world.events[0].kind, "building");
-  assert.equal(world.events[0].fault, "ego");
+  assertFields(world.violations, { collisions: 1, collisions_at_fault: 1 });
+  assertFields(world.events[0], { kind: "building", fault: "ego" });
   assert.equal(world.staticObstacles.overlaps(world.ego.obb()).length, 0);
   for (const key of ["v", "a", "vy", "r", "ax", "latAccel"]) assert.equal(world.ego[key], 0);
 });
@@ -183,8 +171,7 @@ test("lane resets clear sweep history and residual lateral/yaw motion", () => {
   tick(world);
   assert.equal(world.violations.collisions, 1);
   assert.equal(world.staticContacts.size, 0);
-  assert.equal(world.ego.vy, 0);
-  assert.equal(world.ego.r, 0);
+  assertFields(world.ego, { vy: 0, r: 0 });
   // This explicit placement crosses the building in world coordinates, without driving there.
   world.placeOnLane(world.map.lane("e", 0), 80);
   tick(world);
@@ -200,8 +187,7 @@ test("static collisions inherit the score cap and separate at-fault counter", ()
   tick(world, 1);
   score.record(world, world.roadInfo(), 1);
   const report = score.snapshot();
-  assert.equal(report.collisions, 1);
-  assert.equal(report.at_fault, 1);
+  assertFields(report, { collisions: 1, at_fault: 1 });
   assert(report.score <= 59);
 });
 test("candidate safety rejects buildings with no observed traffic, and exposes path hazards", () => {
@@ -250,4 +236,3 @@ test("predicted first building impact matches executing that maneuver", () => {
   assert.equal(candidate.sim.collision.id, impact.with);
   assert(Math.abs(candidate.sim.collision.t - impact.t) <= 0.100001);
 });
-console.log(`${passed} static collision tests passed`);

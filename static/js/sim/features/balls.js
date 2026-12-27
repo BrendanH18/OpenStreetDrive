@@ -1,6 +1,7 @@
-import { ballNotice } from "../ball-chase.js";
+import { drivingNotice } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { r1 } from "../../common.js";
-import { BallChase, auditBalls, ballInRoad, ballYield, coverAfter } from "../ball-chase.js";
+import { BallChase, REACT_S, auditBalls, ballInRoad, ballNotice, ballYield, coverAfter } from "../ball-chase.js";
 
 // Who models are told has come after a ball that rolled into the street (sim/ball-chase.js).
 const BALL_CHILD = {
@@ -9,13 +10,22 @@ const BALL_CHILD = {
   clear: "back at the kerb",
 };
 
-// A ball rolled into the street ahead from between parked cars (sim/ball-chase.js).
+function gapPosition(gap) {
+  if (gap < 0) return "behind the front of the car";
+  return gap === 0 ? "at the front of the car" : `${Math.round(gap)} m ahead`;
+}
+
+function ballAdvice(b) {
+  if (b.child === "in_road") return "A child is in the road after it. Stop for them.";
+  if (b.child === "clear") return "The child is back at the kerb. Drive on with care.";
+  if (b.gap_m < 0) return "The car is past where it came out.";
+  if (b.gap_m === 0) return "The car is at the gap. Watch for a child.";
+  return b.seen_for_s < REACT_S ? "A child may follow it." : "The warning has expired. No child has been seen.";
+}
+
 function ballClause(b) {
-  const lead = `A ball has rolled into the street from between the parked cars on the ${b.side}, ${Math.max(0, Math.round(b.gap_m))} m ahead.`;
-  if (b.limit_mps == null)
-    return b.child === "clear"
-      ? `${lead} The child who ran out after it is back at the kerb; drive on with care.`
-      : `${lead} The car is past where it came out.`;
+  const lead = `A ball has rolled into the street from between the parked cars on the ${b.side}, ${gapPosition(b.gap_m)}.`;
+  if (b.limit_mps == null) return `${lead} ${ballAdvice(b)}`;
   if (b.child === "in_road")
     return `${lead} A child has run out after it and is in the road: stop for them (\`pedestrian\`), and keep to ${r1(b.limit_mps)} m/s or less (\`car.target_speed\` already does) until they are back at the kerb.`;
   return `${lead} A child may run out after it at any moment, hidden by the parked cars until they are in the road. Choose \`slow_for_ball\` while this warning stands: slow to ${r1(b.limit_mps)} m/s or less (\`car.target_speed\` already does), the speed from which the car can stop short of where the ball came out, and keep to it until the child has come and gone back to the kerb${b.cover_left_s != null ? `, or ${Math.round(b.cover_left_s)} s more pass with no child` : ""}.`;
@@ -30,52 +40,35 @@ export default {
     snap.ball_in_road?.limit_mps != null && !snap.pedestrian ? eligible.find((c) => c.id === "slow_for_ball") : null,
   key: "balls",
   view: () => import("../../render/ball-chase.js"),
-  coach: {
-    init: () => ({
-      balls: false,
-      ballWarnings: 0,
-    }),
+  coach: incidentCoach({
     seen: "balls",
-    events: {
-      ball_warning_ignored(score, ev) {
-        score.ballWarnings++;
-        score.incident(
-          "ball_warning_ignored",
-          "Drove on past where a ball rolled out, too fast to stop for a child after it",
-          { ball: ev.ball, kmh: ev.kmh },
-        );
-      },
+    counter: "ballWarnings",
+    event: "ball_warning_ignored",
+    message: () => "Drove on past where a ball rolled out, too fast to stop for a child after it",
+    details: (ev) => ({ ball: ev.ball, kmh: ev.kmh }),
+    report: "ball_warnings_ignored",
+    reportOrder: 10,
+    deductions: [{ at: "safety", order: 6, weight: 25 }],
+    tip: {
+      at: "afterMerge",
+      order: 3,
+      text: "A ball bouncing into the street means a child may be right behind it, hidden by the parked cars. Slow right down, to a speed you can stop from short of where it came out, and stay ready to stop until the child has come and gone back to the curb.",
     },
-    reports: [
-      { at: "end", order: 10, read: (score) => (score.balls ? { ball_warnings_ignored: score.ballWarnings } : {}) },
-    ],
-    deductions: [{ at: "safety", order: 6, counter: "ballWarnings", weight: 25 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 3,
-        when: (score) => score.ballWarnings,
-        text: "A ball bouncing into the street means a child may be right behind it, hidden by the parked cars. Slow right down, to a speed you can stop from short of where it came out, and stay ready to stop until the child has come and gone back to the curb.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 4,
-    duration: 2500,
-    read: (world, autopilot, views) =>
-      views.balls ? ballNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
-    style: "safety",
-  },
+  }),
+  notice: drivingNotice("beforeLeftOnRed", 4, (world, autopilot, views) =>
+    views.balls ? ballNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
+  ),
   eventBadges: {
     ball_warning_ignored: "TOO FAST PAST WHERE A BALL ROLLED OUT",
   },
   perceptionLine(snap) {
-    const bl = snap.ball_in_road;
-    const text = bl
-      ? `Ball in the road ${Math.max(0, Math.round(bl.gap_m))} m ahead: ${bl.child === "in_road" ? "child after it, stop for them" : bl.child === "clear" ? "child back at the kerb" : bl.limit_mps != null ? `a child may follow, ${Math.round(bl.limit_mps * 3.6)} km/h` : "past it"}`
-      : null;
-    return text ? { order: 24, label: "Ball chase", text } : null;
+    const b = snap.ball_in_road;
+    if (!b) return null;
+    const advice =
+      b.limit_mps != null && b.child === "not_seen"
+        ? `a child may follow, ${Math.round(b.limit_mps * 3.6)} km/h`
+        : ballAdvice(b);
+    return { order: 24, label: "Ball chase", text: `Ball in the road ${gapPosition(b.gap_m)}: ${advice}` };
   },
   perceptionFocus: (snap, o) => snap.ball_in_road?.child_id && o.id === snap.ball_in_road.child_id,
   perceptionRejections: {

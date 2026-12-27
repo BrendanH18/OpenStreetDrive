@@ -5,8 +5,7 @@ bench. The browser builds the prompt (static/js/brain/llm-prompt.js) from the sa
 Jev sees and posts it to /api/llm/decide with the endpoint's *name*. This module looks the name up
 in server-side config, calls `POST {base_url}/chat/completions` (or, for an entry with
 `"api": "anthropic"`, `POST {base_url}/messages`), parses the reply leniently and
-checks the chosen manoeuvre against the ids the browser offered. Only already-safe candidates are
-offered, and the browser re-checks the answer with validAgentChoice before anything executes.
+checks for an offered id, including flagged choices on the open track. The browser rechecks eligibility.
 
 Configuration lives only on the server, so a page can never read a key, and decisions name an endpoint,
 never a URL. Endpoints change only by editing these files or through the token-protected setup API
@@ -48,7 +47,6 @@ import http.client
 import json
 import math
 import re
-import socket
 import time
 import urllib.error
 from pathlib import Path
@@ -58,6 +56,7 @@ from .client import token_count, usage_tokens
 from .config import Settings
 from .decide import request_sequence, utf8_text
 from .endpoints import (
+    ANTHROPIC_VERSION,
     COMMON_FIELDS,
     MAX_SCRUB_DEPTH,  # noqa: F401  (tests read it as llm.MAX_SCRUB_DEPTH)
     MAX_TRACE_DEPTH,
@@ -239,7 +238,6 @@ class EndpointConfig:
             problems.append("%s: %s" % (where, err))
             return
         self.api = api
-        # (where calls go, after base_url)
         self.call_path = "/messages" if anthropic else "/chat/completions"
         self.name = name
         self.label = common["label"]
@@ -319,7 +317,7 @@ def load_configs(settings: Settings) -> Tuple[List[EndpointConfig], List[str]]:
     for raw, where in entries:
         config = EndpointConfig(raw, where, problems)
         if config.ok:
-            config_notes(raw, LLM_FIELDS, where, problems)
+            config_notes(raw, LLM_FIELDS, problems)
             configs.append(config)
     return unique(configs, problems), problems
 
@@ -409,6 +407,8 @@ class LlmResult:
         return {
             "model": self.model,
             "endpoint": config.name,
+            "api": config.api,
+            **({"anthropic_version": ANTHROPIC_VERSION} if self.anthropic else {}),
             "latency_ms": round(self.latency_ms, 1),
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
@@ -556,8 +556,7 @@ def extract_json(text: str) -> Optional[dict]:
     while start != -1:
         try:
             value, _ = decoder.raw_decode(text, start)
-            if isinstance(value, dict):
-                return None if deeper_than(value, 16) else value
+            return None if deeper_than(value, 16) else value
         except (_DuplicateField, RecursionError):
             return None
         except ValueError:
@@ -785,9 +784,6 @@ class LlmEndpoint(Endpoint):
             **({"price_per_mtok_cached_input": c.price_cached} if c.price_cached is not None else {}),
         }
 
-    def check_url(self) -> str:
-        return self.config.base_url + self.config.check_path
-
     def chat(self, messages: List[dict], expect: dict) -> LlmResult:
         """One decision call. `timeout_s` is a single deadline for every attempt, including the plain
         retry after a rejected response_format, and each attempt passes the budget and rate limit."""
@@ -880,14 +876,8 @@ class LlmEndpoint(Endpoint):
                 if err.code == 404:
                     raise self.fail("HTTP 404: check the model id and base_url: %s" % detail, 502, body)
                 raise self.fail("HTTP %d: %s" % (err.code, detail), 502, body)
-            except (socket.timeout, TimeoutError):
-                raise self.fail("no reply within %g s (timeout_s)" % self.config.timeout_s, 504)
-            except urllib.error.URLError as err:
-                if isinstance(err.reason, (socket.timeout, TimeoutError)):
-                    raise self.fail("no reply within %g s (timeout_s)" % self.config.timeout_s, 504)
-                raise self.fail("could not reach %s: %s" % (public_url(self.config.base_url), err.reason), 502)
             except (ValueError, OSError, http.client.HTTPException) as err:
-                raise self.fail(str(err) or type(err).__name__, 502)
+                raise self.transport_error(err)
         # The call happened, so its usage is recorded whatever the reply holds. A completion without a
         # usable message, or one too deep to parse, comes back as `malformed`: an invalid answer, not an error.
         return result

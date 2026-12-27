@@ -1,10 +1,11 @@
 // The plants, fences, walls and parking hardware that yards.js stands on the plan of yard-plan.js. Every
 // piece is a small shape in one picture atlas with one material, so a whole neighbourhood is a single draw.
 // Shapes are in metres: x along the street, y up, +z away from the street, at the sizes PIECES gives.
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { PIECES } from "./yard-plan.js";
 import { LEAF_CUTOFF, levelsTexture } from "./textures.js";
-import { snowable } from "./weather.js";
+import { leafMaterial } from "./weather.js";
 import { facadeLit } from "./night-lights.js";
 // (the atlas's pictures and where each lies in it: paint/yard-atlas.js)
 import { ATLAS, CELL, PICTURES, atlasSteps, hash } from "../paint/yard-atlas.js";
@@ -47,7 +48,6 @@ class Shape {
     this.vertex(c, n, u1, v1, color, soft);
     this.vertex(d, n, u0, v1, color, soft);
     this.index.push(i, i + 1, i + 2, i, i + 2, i + 3);
-    return this;
   }
 
   // A block on its own footprint: only the faces asked for ("f"ront, "b"ack, "l"eft, "r"ight, "t"op).
@@ -58,14 +58,34 @@ class Shape {
     if (faces.includes("l")) this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], side);
     if (faces.includes("r")) this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], side);
     if (faces.includes("t")) this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], { ...look, shade: 1 });
-    return this;
+  }
+
+  // Four sides from the base to the rim, with half widths and depths at each.
+  taper(x, w0, d0, w1, d1, top, look) {
+    const ring = [
+      [1, -1],
+      [-1, -1],
+      [-1, 1],
+      [1, 1],
+    ];
+    for (let k = 0; k < 4; k++) {
+      const [a, b] = ring[k],
+        [c, d] = ring[(k + 1) % 4];
+      this.quad(
+        [x + a * w0, 0, b * d0],
+        [x + c * w0, 0, d * d0],
+        [x + c * w1, top, d * d1],
+        [x + a * w1, top, b * d1],
+        look,
+      );
+    }
   }
 
   // An upright face from x0 to x1 and y0 to y1 at depth z, facing -z (or +z, `back`), with its picture turned a
   // quarter so that the grain runs up. (Its corners in the picture's order, so no foot is shaded.)
   upright(x0, x1, y0, y1, z, back, look) {
-    if (back) return this.quad([x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z], { ...look, shade: 1 });
-    return this.quad([x0, y0, z], [x0, y1, z], [x1, y1, z], [x1, y0, z], { ...look, shade: 1 });
+    if (back) [x0, x1] = [x1, x0];
+    this.quad([x0, y0, z], [x0, y1, z], [x1, y1, z], [x1, y0, z], { ...look, shade: 1 });
   }
 
   // An upright picture centred at (x, z), turned by `turn`, leaning back by `lean`. Plants take the light
@@ -77,7 +97,7 @@ class Shape {
     const a = [x - (c * wide) / 2, y, z + (s * wide) / 2],
       b = [x + (c * wide) / 2, y, z - (s * wide) / 2];
     const up = (p) => [p[0] + back[0], p[1] + back[1], p[2] + back[2]];
-    return this.quad(a, b, up(b), up(a), { normal: out ?? [s * 0.3, 1, c * 0.3], shade: 0.55, ...look });
+    this.quad(a, b, up(b), up(a), { normal: out ?? [s * 0.3, 1, c * 0.3], shade: 0.55, ...look });
   }
 
   // A leafy mound: `rings` bands up from the ground to a cap.
@@ -125,7 +145,6 @@ class Shape {
       const top = this.vertex([x, y + tall, z], [0, 1, 0], u0 + ((u1 - u0) * (k + 0.5)) / sides, v1, color, soft);
       this.index.push(last[k], top, last[k + 1]);
     }
-    return this;
   }
 
   // Snow along the top of a fence, wall or hedge from x0 to x1: a rounded ridge `half` deep either side of z,
@@ -143,7 +162,7 @@ class Shape {
     if (level) {
       face(row[0], [0, y + tall]);
       face([0, y + tall], row[3]);
-      return this;
+      return;
     }
     const crest = [half * 0.05, y + tall];
     face(row[0], row[1]);
@@ -152,11 +171,12 @@ class Shape {
     face(row[2], row[3]);
     if (ends)
       for (const x of [x0, x1]) {
-        const out = [x === x0 ? -1 : 1, 0.3, 0];
+        const end = { ...look, normal: [x === x0 ? -1 : 1, 0.3, 0] };
         const [a, b, c, d] = row.map(([dz, h]) => [x, h, z + dz]);
-        this.quad(a, d, c, b, { ...look, normal: out });
+        const peak = [x, crest[1], z + crest[0]];
+        this.quad(a, d, c, b, end);
+        this.quad(b, c, peak, peak, end);
       }
-    return this;
   }
 
   // Snow on something flat: a pillow with sloped sides.
@@ -169,10 +189,9 @@ class Shape {
     this.quad([a, top, d], [b, top, d], [b, top, c], [a, top, c], look);
     this.quad([x1, foot, z0], [x0, foot, z0], [a, top, c], [b, top, c], look);
     this.quad([x0, foot, z1], [x1, foot, z1], [b, top, d], [a, top, d], look);
-    if (level) return this;
+    if (level) return;
     this.quad([x0, foot, z0], [x0, foot, z1], [a, top, d], [a, top, c], look);
     this.quad([x1, foot, z1], [x1, foot, z0], [b, top, c], [b, top, d], look);
-    return this;
   }
 
   geometry() {
@@ -209,6 +228,13 @@ const linear = (hex, k = 1) => {
 };
 const SOIL = linear(0x3a281b),
   STRAW = linear(0xb39a6c);
+const POSTS = [
+  [0.05, 0.95, "wood"],
+  [0.026, 1, "plain"],
+  [0.05, 0.94, "wood"],
+  [0.032, 1, "plain"],
+  [0.07, 0.85, "wood"],
+];
 const VARIANTS = {
   border: 8,
   low: 6,
@@ -221,7 +247,7 @@ const VARIANTS = {
   planter: 4,
   board: 4,
   cedar: 3,
-  gate: 2,
+  post: POSTS.length,
   tallpost: 2,
   bins: 3,
   shed: 4,
@@ -229,7 +255,6 @@ const VARIANTS = {
   climber: 3,
   table: 2,
 };
-const POSTS = 5;
 const ROOF = linear(0x3c3d3f);
 // A flower's colour as a whole head of it looks from across the street: a little greyer and darker.
 const gentle = (c) => {
@@ -251,22 +276,22 @@ export class YardKit {
   }
 
   variant(kind, v) {
-    if (kind === "post") return v;
-    return v % (VARIANTS[kind] ?? 1);
+    return kind === "post" ? v : v % this.variants(kind);
   }
 
   // How many shapes of a kind there are (a post's is the fence it ends).
   variants(kind) {
-    return kind === "post" ? POSTS : (VARIANTS[kind] ?? 1);
+    return VARIANTS[kind] ?? 1;
   }
 
   levels(kind, v) {
-    const key = `${kind}:${this.variant(kind, v)}`;
+    const variant = this.variant(kind, v);
+    const key = `${kind}:${variant}`;
     if (!this.shapes.has(key)) {
       const draw = this[kind];
       const levels = [0, 1, 2].map((level) => {
         const shape = new Shape();
-        draw.call(this, shape, level, this.variant(kind, v));
+        draw.call(this, shape, level, variant);
         return shape.index.length ? shape.geometry() : null;
       });
       this.shapes.set(key, levels);
@@ -333,13 +358,7 @@ export class YardKit {
   }
 
   post(s, level, v, x = 0) {
-    const [half, top, picture] = [
-      [0.05, 0.95, "wood"],
-      [0.026, 1, "plain"],
-      [0.05, 0.94, "wood"],
-      [0.032, 1, "plain"],
-      [0.07, 0.85, "wood"],
-    ][v];
+    const [half, top, picture] = POSTS[v];
     if (level === 2) return;
     s.block(x - half, x + half, 0, top - 0.03, -half, half, { picture, shade: 0.7 });
     if (level) return;
@@ -392,18 +411,9 @@ export class YardKit {
     const bright = green.map((c) => c * 1.12);
     s.quad([1, 0, -half], [-1, 0, -half], [-1, low, -half], [1, low, -half], { ...look, shade: 0.45 });
     s.quad([-1, 0, half], [1, 0, half], [1, low, half], [-1, low, half], { ...look, shade: 0.45 });
-    s.quad([1, low, -half], [-1, low, -half], [-1, top, -inner], [1, top, -inner], {
-      ...look,
-      color: bright,
-      shade: 0.9,
-      part: [0, 0, 1, 0.3],
-    });
-    s.quad([-1, low, half], [1, low, half], [1, top, inner], [-1, top, inner], {
-      ...look,
-      color: bright,
-      shade: 0.9,
-      part: [0, 0, 1, 0.3],
-    });
+    const upper = { ...look, color: bright, shade: 0.9, part: [0, 0, 1, 0.3] };
+    s.quad([1, low, -half], [-1, low, -half], [-1, top, -inner], [1, top, -inner], upper);
+    s.quad([-1, low, half], [1, low, half], [1, top, inner], [-1, top, inner], upper);
     s.quad([-1, top, inner], [1, top, inner], [1, top, -inner], [-1, top, -inner], { ...look, color: bright });
     for (const x of [-1, 1]) {
       const e = x * 0.999;
@@ -553,24 +563,7 @@ export class YardKit {
     for (let k = 0; k < 3; k++) {
       const x = -0.62 + k * 0.62;
       const color = this.carts[order[k] % this.carts.length];
-      const look = { color, shade: 0.7 };
-      const ring = [
-        [1, -1],
-        [-1, -1],
-        [-1, 1],
-        [1, 1],
-      ];
-      for (let j = 0; j < 4; j++) {
-        const [a0, b0] = ring[j],
-          [a1, b1] = ring[(j + 1) % 4];
-        s.quad(
-          [x + a0 * 0.26, 0, b0 * 0.31],
-          [x + a1 * 0.26, 0, b1 * 0.31],
-          [x + a1 * 0.29, 0.93, b1 * 0.34],
-          [x + a0 * 0.29, 0.93, b0 * 0.34],
-          look,
-        );
-      }
+      s.taper(x, 0.26, 0.31, 0.29, 0.34, 0.93, { color, shade: 0.7 });
       s.block(x - 0.3, x + 0.3, 0.93, 0.98, -0.36, 0.35, { color, faces: level ? "t" : "fblrt", shade: 0.85 });
       s.pillow(x - 0.3, x + 0.3, -0.36, 0.35, 0.98, 0.13, level);
       if (!level)
@@ -624,7 +617,10 @@ export class YardKit {
       if (level === 2) continue;
       s.quad([a, eave - 0.01, edge], [b, eave - 0.01, edge], [b, eave + deep, edge], [a, eave + deep, edge], look);
       for (const x of level ? [] : [-half, half])
-        s.quad([x, eave - 0.01, edge], [x, eave + deep, edge], [x, ridge + deep, 0], [x, ridge - 0.01, 0], look);
+        s.quad([x, eave - 0.01, edge], [x, eave + deep, edge], [x, ridge + deep, 0], [x, ridge - 0.01, 0], {
+          ...look,
+          normal: [x, 0, 0],
+        });
     }
   }
 
@@ -693,7 +689,7 @@ export class YardKit {
       });
     for (const y of [0.3, 0.6, 0.9]) s.block(-0.69, -0.63, y, y + 0.04, -0.22, 0.22, { ...wood, faces: "ft" });
     for (const x of [-0.7, 0.7]) {
-      const gable = { ...wood, shade: 1 };
+      const gable = { ...wood, shade: 1, normal: [x, 0, 0] };
       s.quad([x, 1.82, -0.66], [x, 1.82, 0.66], [x, top - 0.03, 0], [x, top - 0.03, 0], gable);
     }
   }
@@ -868,17 +864,10 @@ export class YardKit {
         });
         continue;
       }
-      s.card(x, 0, z, 0.42, 0.3, r(k + 5) * 3, {
-        picture: v % 3 ? "sprig" : "broad",
-        color: this.green(v, k),
-        soft: SUMMER,
-      });
-      if (!level)
-        s.card(x, 0, z, 0.42, 0.28, r(k + 5) * 3 + 1.6, {
-          picture: v % 3 ? "sprig" : "broad",
-          color: this.green(v, k),
-          soft: SUMMER,
-        });
+      const look = { picture: v % 3 ? "sprig" : "broad", color: this.green(v, k), soft: SUMMER };
+      const turn = r(k + 5) * 3;
+      s.card(x, 0, z, 0.42, 0.3, turn, look);
+      if (!level) s.card(x, 0, z, 0.42, 0.28, turn + 1.6, look);
     }
   }
 
@@ -1034,20 +1023,7 @@ export class YardKit {
     const a = 0.27,
       b = 0.33,
       top = 0.46;
-    const ring = [
-      [1, -1],
-      [-1, -1],
-      [-1, 1],
-      [1, 1],
-    ];
-    for (let k = 0; k < 4; k++) {
-      const [x0, z0] = ring[k],
-        [x1, z1] = ring[(k + 1) % 4];
-      s.quad([x0 * a, 0, z0 * a], [x1 * a, 0, z1 * a], [x1 * b, top, z1 * b], [x0 * b, top, z0 * b], {
-        color: pot,
-        shade: 0.75,
-      });
-    }
+    s.taper(0, a, a, b, b, top, { color: pot, shade: 0.75 });
     s.quad([-b, top, b], [b, top, b], [b, top, -b], [-b, top, -b], { color: SOIL });
     if (level < 2) s.pillow(-b, b, -b, b, top, 0.1, level);
     if (level < 2 && v % 2) {
@@ -1135,10 +1111,7 @@ const pressed = (source, caps = "") =>
 
 // Cut-out leaves keep the light of their clump on both faces (as the tree crowns do).
 function yardShader(material, snow) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "yard", (shader) => {
     shader.uniforms.uSnow = snow;
     // (a cap is snow all through)
     shader.vertexShader = pressed(shader.vertexShader, "\nif ( abs( soft - 2.0 ) < 0.1 ) vUp = 2.0;");
@@ -1160,8 +1133,7 @@ function yardShader(material, snow) {
         #endif`,
       ],
     ]);
-  };
-  material.customProgramCacheKey = () => `yard-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
@@ -1176,22 +1148,8 @@ export function* yardMaterialSteps(levels = null) {
   }
   const map = levelsTexture(levels);
   const cut = { map, alphaTest: LEAF_CUTOFF, side: THREE.DoubleSide };
-  const material = snowable(
-    new THREE.MeshStandardMaterial({
-      ...cut,
-      vertexColors: true,
-      roughness: 0.86,
-      alphaToCoverage: true,
-      // (covered samples replace the colour but keep the picture opaque: see trees.js)
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.OneFactor,
-      blendDst: THREE.ZeroFactor,
-      blendSrcAlpha: THREE.ZeroFactor,
-      blendDstAlpha: THREE.OneFactor,
-    }),
-    "leaf",
-    1.65, // (cover like the ground's: these are flat tops and thick hedges, not the leaves of a tree)
-  );
+  // Flat tops and thick hedges hold more snow than the leaves of a tree.
+  const material = leafMaterial(cut, 0.86, 1.65);
   material.name = "Yards";
   material.userData.coverageEdges = true;
   const snow = material.userData.snow;

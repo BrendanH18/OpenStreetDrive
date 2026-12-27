@@ -9,7 +9,7 @@ import { driveIcon } from "./drive-icons.js";
 import { cityUrl, titleScreen } from "./lab-title.js";
 import { driveLibrary } from "./lab-library.js";
 import { drawStreets, showDone } from "./title-backdrop.js";
-import { $, appUrl, h } from "../common.js";
+import { actionButton, $, appUrl, h } from "../common.js";
 import { shown } from "../slices.js";
 import { challengeById } from "../lab/challenges.js";
 import { agentDefinitions, registerAgent, agentOptionLabel } from "../brain/registry.js";
@@ -71,7 +71,7 @@ const trailOf = (state) => {
 export class DriveLab {
   // With `later`, only the menu is made, so it can open while the street is still being built: mount()
   // then adds the parts that need a street, and streetReady() runs what was chosen meanwhile.
-  constructor({ city, demo, navigate, later = false, ...street }) {
+  constructor({ city, demo, navigate, later = false, signal, ...street }) {
     this.city = city;
     this.demo = demo;
     this.ready = !later;
@@ -139,13 +139,17 @@ export class DriveLab {
       this.onView?.(null);
       if (this.ready) this.onPause(false);
     });
-    window.addEventListener("popstate", (ev) => {
-      if (this.walking) return this.walking();
-      const trail = trailOf(ev.state);
-      // (forward again to the entry Explore was left on)
-      if (ev.state?.lab?.explore && !trail.length && this.dialog.open) this.exploreOnceClosed();
-      this.follow(trail, ev.state?.lab?.street);
-    });
+    window.addEventListener(
+      "popstate",
+      (ev) => {
+        if (this.walking) return this.walking();
+        const trail = trailOf(ev.state);
+        // (forward again to the entry Explore was left on)
+        if (ev.state?.lab?.explore && !trail.length && this.dialog.open) this.exploreOnceClosed();
+        this.follow(trail, ev.state?.lab?.street);
+      },
+      { signal },
+    );
     document.body.append(this.dialog);
     if (!later) this.mount(street);
   }
@@ -516,10 +520,7 @@ export class DriveLab {
       this.dialog.showModal();
     }
     screen.dataset.enter = from ? (back ? "back" : "forward") : "fade";
-    if (view === "library") {
-      this.library.scroller.scrollTop = back ? (this.libraryAt ?? 0) : 0;
-      this.library.element.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
-    }
+    if (view === "library") this.library.scroller.scrollTop = back ? (this.libraryAt ?? 0) : 0;
     this.focusOn(view, from, back);
     this.onView?.(view);
   }
@@ -541,10 +542,14 @@ export class DriveLab {
   redrawDrive() {
     if (this.view !== "drive") return;
     const old = this.stage.querySelector(".drive-detail");
-    const active = old?.contains(document.activeElement) ? document.activeElement.dataset.way : null;
-    const drawn = this.library.detail(challengeById(this.trail.at(-1).id));
-    old?.replaceWith(drawn);
-    if (active) drawn.querySelector(`[data-way="${active}"]`)?.focus({ preventScroll: true });
+    if (!old) return;
+    const active = old.contains(document.activeElement) ? document.activeElement : null;
+    const drawn = this.library.detail(challengeById(this.shownDrive), old.querySelector(".detail-watch select").value);
+    old.replaceWith(drawn);
+    if (!active) return;
+    const { way, step } = active.dataset;
+    const selector = way ? `[data-way="${way}"]` : step ? `[data-step="${step}"]:enabled` : active.localName;
+    (drawn.querySelector(selector) ?? drawn.querySelector('[data-way="start"]')).focus({ preventScroll: true });
   }
   // Forwards, the screen's main action; back, where you were.
   focusOn(view, from, back) {
@@ -829,18 +834,13 @@ export class DriveLab {
     const rows = visible.map((c) => h("div", {}, h("span", {}, c.id.replaceAll("_", " ")), h("b", {}, c.reason)));
     if (hiddenCount > 0) {
       rows.push(
-        h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button perception-more",
-            "aria-expanded": String(!!this.rejectionsExpanded),
-            onclick: () => {
-              this.rejectionsExpanded = !this.rejectionsExpanded;
-              this.renderRejections(this.lastPerceptionData?.rejected || rejected);
-            },
-          },
+        actionButton(
           this.rejectionsExpanded ? "Show fewer" : `Show ${hiddenCount} more`,
+          () => {
+            this.rejectionsExpanded = !this.rejectionsExpanded;
+            this.renderRejections(this.lastPerceptionData?.rejected || rejected);
+          },
+          { class: "chip-button perception-more", "aria-expanded": String(!!this.rejectionsExpanded) },
         ),
       );
     }
@@ -924,10 +924,7 @@ export class DriveLab {
       if (position.index !== Number(this.slider.value)) this.seek(position.index, true);
       this.replayElapsed = position.elapsed;
       this.replayAlpha = position.alpha;
-      if (position.ended) {
-        this.playing = false;
-        this.play.textContent = "Play replay";
-      }
+      if (position.ended) this.pausePlayback();
       this.lastTick = now;
       this.showReplayTime();
     }
@@ -952,16 +949,12 @@ export class DriveLab {
   // Jump to the oldest or latest recorded checkpoint, paused.
   jump(index) {
     if (!this.reviewing || !this.recorder?.frames.length) return;
-    this.playing = false;
-    this.play.textContent = "Play replay";
-    this.seek(Math.max(0, Math.min(this.recorder.frames.length - 1, index)));
+    this.pausePlayback();
+    this.seek(Math.max(0, Math.min(this.recorder.frames.length - 1, index)), false);
   }
   stepFrame(delta) {
-    if (!this.reviewing || !this.recorder?.frames.length) return;
-    this.playing = false;
-    this.play.textContent = "Play replay";
-    const next = Math.max(0, Math.min(this.recorder.frames.length - 1, Number(this.slider.value) + delta));
-    this.seek(next);
+    if (!this.slider) return;
+    this.jump(Number(this.slider.value) + delta);
   }
   // Rewind, or back to the drive. (`event`: the tap, so the second of a double tap can't land on what opens)
   toggleReview(event) {
@@ -1003,8 +996,7 @@ export class DriveLab {
     this.controls.hidden = false;
     this.rewind.textContent = "Return to drive";
     this.replay.scrollTop = 0;
-    this.playing = false;
-    this.play.textContent = "Play replay";
+    this.pausePlayback();
     this.slider.max = this.recorder.frames.length - 1;
     this.scrubTo = null;
     this.replayWords = "";
@@ -1094,12 +1086,11 @@ export class DriveLab {
     this.modelView = null;
     this.reviewing = false;
     this.onReview?.(false);
-    this.playing = false;
+    this.pausePlayback();
     this.replayElapsed = 0;
     this.replayAlpha = 0;
     this.controls.hidden = true;
     this.rewind.textContent = "Rewind";
-    this.play.textContent = "Play replay";
     this.replayStatus.textContent = "Recording · last 120 seconds";
   }
 }

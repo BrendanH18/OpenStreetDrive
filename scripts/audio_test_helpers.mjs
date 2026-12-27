@@ -18,12 +18,6 @@ class Param {
   setValueAtTime(value) {
     this.send(value);
   }
-  linearRampToValueAtTime(value) {
-    this.send(value);
-  }
-  exponentialRampToValueAtTime(value) {
-    this.send(value);
-  }
   cancelScheduledValues() {}
 }
 

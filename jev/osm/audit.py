@@ -154,6 +154,17 @@ class Checks:
             )
         return edge
 
+    def control_edge(self, refs, item, path, kind, control_id):
+        edge = self.station(refs, item, path, "s_line")
+        if edge is not None:
+            control = edge.get("control", {})
+            self.require(
+                control.get("type") == kind and control.get("id") == control_id,
+                f"{path}.edge",
+                f"edge {item['edge']!r} does not name {kind} {control_id!r} as its control",
+            )
+        return edge
+
     def span(self, refs, item, path):
         self.station(refs, item, path, "to")
         self.require(item["from"] < item["to"], path, "span must end after it starts")
@@ -189,13 +200,12 @@ def check_pack(artifact, pack, bbox, refs):
             controls[(kind, item["id"])] = item
             if kind == "signal":
                 checks.require(item["offset_s"] <= item["cycle_s"], f"{path}.offset_s", "offset exceeds signal cycle")
-                for j, approach in enumerate(item["approaches"]):
-                    checks.station(refs, approach, f"{path}.approaches[{j}]", "s_line")
                 for j, vertex in enumerate(item["vertices"]):
                     checks.reference(refs.nodes, vertex, f"{path}.vertices[{j}]", "signal vertex")
                 members = set(item["vertices"])
+                checks.unique((a["edge"] for a in item["approaches"]), f"{path}.approaches")
                 for j, approach in enumerate(item["approaches"]):
-                    edge = refs.edges.get(approach["edge"])
+                    edge = checks.control_edge(refs, approach, f"{path}.approaches[{j}]", kind, item["id"])
                     if edge is not None:
                         checks.require(
                             edge["to"] in members,
@@ -203,7 +213,7 @@ def check_pack(artifact, pack, bbox, refs):
                             "approach edge does not end at one of the signal's vertices",
                         )
             else:
-                edge = checks.station(refs, item, path, "s_line")
+                edge = checks.control_edge(refs, item, path, kind, item["id"])
                 if edge is not None:
                     checks.require(
                         item["junction"] == edge["to"], f"{path}.junction", "junction must match the edge destination"
@@ -313,13 +323,16 @@ def check_pack_geometry(checks, pack, refs):
             f"$.lanes[{i}].pts",
             f"lane has {len(lane['pts'])} points, its edge {len(edge['pts'])}",
         )
-        offset = abs(edge["lane_offsets"][lane["idx"]])
-        for end, j in (("start", 0), ("end", -1)):
-            gap = g.dist(lane["pts"][j], edge["pts"][j])
+        offset = edge["lane_offsets"][lane["idx"]]
+        tolerance = 0.03 + POINT_TOLERANCE_M
+        for end, j, segment in (("start", 0, edge["pts"][:2]), ("end", -1, edge["pts"][-2:])):
+            point = lane["pts"][j]
+            gap = g.dist(point, segment[j])
+            lateral = g.project_point(segment, point)["lateral"]
             checks.require(
-                abs(gap - offset) <= 0.03 + POINT_TOLERANCE_M,
+                abs(gap - abs(offset)) <= tolerance and abs(lateral - offset) <= tolerance,
                 f"$.lanes[{i}].pts",
-                f"lane {end}s {gap:.2f} m from its edge, not at its {offset:.2f} m offset",
+                f"lane {end}s {gap:.2f} m from its edge (lateral {lateral:.2f} m), expected offset {offset:.2f} m",
             )
     for i, node in enumerate(pack["nodes"]):
         checks.require(node["id"] in used, f"$.nodes[{i}]", f"node {node['id']!r} is on no edge")
@@ -341,7 +354,9 @@ def check_pack_geometry(checks, pack, refs):
         if control["type"] == "stop" and control["id"] in stops:
             stop = stops[control["id"]]
             checks.require(
-                stop["edge"] == edge["id"] and abs(stop["s_line"] - control["s_line"]) <= 0.011,
+                stop["edge"] == edge["id"]
+                and abs(stop["s_line"] - control["s_line"]) <= 0.011
+                and stop["all_way"] == control.get("all_way"),
                 path,
                 f"stop control disagrees with stop record {control['id']!r}",
             )
@@ -355,11 +370,16 @@ def check_pack_geometry(checks, pack, refs):
                 f"yield control disagrees with yield record {control['id']!r}",
             )
         elif control["type"] == "signal" and control["id"] in refs.signals:
-            lines = [a["s_line"] for a in refs.signals[control["id"]]["approaches"] if a["edge"] == edge["id"]]
+            approaches = refs.signals[control["id"]]["approaches"]
             checks.require(
-                any(abs(line - control["s_line"]) <= 0.011 for line in lines),
+                any(
+                    a["edge"] == edge["id"]
+                    and abs(a["s_line"] - control["s_line"]) <= 0.011
+                    and a["group"] == control.get("group")
+                    for a in approaches
+                ),
                 path,
-                f"edge is not an approach of signal {control['id']!r} at this stop line",
+                f"edge is not an approach of signal {control['id']!r} at this stop line and group",
             )
     for i, stop in enumerate(pack.get("stops", [])):
         edge = refs.edges.get(stop["edge"])
@@ -624,7 +644,6 @@ def check_scrambles(checks, layer, refs):
 
 
 def check_transit(checks, layer, refs):
-    stops = {stop["id"] for stop in layer["stops"]}
     positions = {stop["id"]: _position(stop) for stop in layer["stops"]}
     for i, route in enumerate(layer["routes"]):
         for j, run in enumerate(route["runs"]):
@@ -652,12 +671,9 @@ def check_transit(checks, layer, refs):
             last_station = -1
             for k, stop in enumerate(run["stops"]):
                 location = f"{path}.stops[{k}]"
-                checks.reference(stops, stop["id"], f"{location}.id", "transit stop")
+                point = checks.reference(positions, stop["id"], f"{location}.id", "transit stop")
                 edge = checks.station(refs, stop, location)
-                if stop["id"] in positions:
-                    _near_station(
-                        checks, edge, stop, positions[stop["id"]], ROADSIDE_POSITION_M, location, "transit stop"
-                    )
+                _near_station(checks, edge, stop, point, ROADSIDE_POSITION_M, location, "transit stop")
                 if stop["edge"] not in run_edges:
                     checks.require(False, f"{location}.edge", "stop is on an edge outside its run")
                     continue
@@ -735,25 +751,23 @@ def audited_map_data(
     for name, versions in LAYER_VERSIONS.items():
         if include_layers is not None and name not in include_layers:
             continue
-        found = False
         present = False
         for version in versions:
             layer_path = maps_dir / f"{cache_key(bbox)}.{name}.v{version}.json"
-            artifact, layer = _read(layer_path, name, version, selected=not found)
+            artifact, layer = _read(layer_path, name, version, selected=False)
             if artifact.status == "missing":
                 continue
             present = True
             # A corrupt preferred file remains an error, but a readable fallback is still
             # identified as the selected format. Valid shadowed files are also checked.
-            if layer is not None and name != "restrictions":
-                Checks(artifact).require(
-                    layer.get("name") == cache_key(bbox), "$.name", "layer belongs to a different extract"
-                )
-            artifact.selected = artifact.status == "ok" and not found
-            found = found or artifact.selected
             if layer is not None:
+                if name != "restrictions":
+                    Checks(artifact).require(
+                        layer.get("name") == cache_key(bbox), "$.name", "layer belongs to a different extract"
+                    )
                 check_layer(artifact, layer, refs)
-                if artifact.selected and artifact.status == "ok":
+                if artifact.status == "ok" and name not in selected_data:
+                    artifact.selected = True
                     selected_data[name] = layer
             artifacts.append(artifact)
         if not present:

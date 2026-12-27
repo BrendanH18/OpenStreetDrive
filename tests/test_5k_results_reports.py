@@ -6,11 +6,10 @@ import subprocess
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+from helpers import temp_dir
 
 from scripts import report_replay_drift as replay
 from scripts import soak_summary as soak
@@ -72,28 +71,27 @@ class ReplayReportsTest(TestCase):
             with self.subTest(filters=filters):
                 matrix = replay.replay_matrix(rows, **filters)
                 self.assertEqual([job["tape"] for job in matrix["include"]], expected)
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "results.json"
-            path.write_text(json.dumps({"rows": rows}))
-            stdout = StringIO()
-            with redirect_stdout(stdout):
-                self.assertEqual(
-                    replay.main(
-                        [
-                            "matrix",
-                            "--results",
-                            str(path),
-                            "--driver",
-                            "jev",
-                            "--track",
-                            "open",
-                            "--suite-version",
-                            "custom",
-                        ]
-                    ),
-                    0,
-                )
-            self.assertEqual(json.loads(stdout.getvalue())["include"][0]["tape"], "alt.json.gz")
+        path = temp_dir(self) / "results.json"
+        path.write_text(json.dumps({"rows": rows}))
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            self.assertEqual(
+                replay.main(
+                    [
+                        "matrix",
+                        "--results",
+                        str(path),
+                        "--driver",
+                        "jev",
+                        "--track",
+                        "open",
+                        "--suite-version",
+                        "custom",
+                    ]
+                ),
+                0,
+            )
+        self.assertEqual(json.loads(stdout.getvalue())["include"][0]["tape"], "alt.json.gz")
 
     def test_transcript_errors_explain_the_count_or_id_issue(self):
         for line, count, verdict in [
@@ -117,6 +115,7 @@ class ReplayReportsTest(TestCase):
             replay.run_replay(Path("."), Path("tape.json.gz"), "test.mjs", 1)
         with (
             patch.object(replay.subprocess, "Popen") as server,
+            patch.object(replay.os, "killpg", create=True),
             patch.object(replay, "urlopen"),
             patch.object(
                 replay.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")
@@ -137,6 +136,7 @@ class ReplayReportsTest(TestCase):
             with (
                 self.subTest(exited=exited),
                 patch.object(replay.subprocess, "Popen") as server,
+                patch.object(replay.os, "killpg", create=True),
                 patch.object(replay.time, "monotonic", side_effect=times),
                 patch.object(replay.subprocess, "run") as runner,
             ):
@@ -147,56 +147,54 @@ class ReplayReportsTest(TestCase):
                 runner.assert_not_called()
 
     def test_json_status_and_summary_survive_a_failed_summary_write(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            tape = root / "test_*.json.gz"
-            tape.touch()
-            summary = root / "report.md"
-            command = ["run", str(root), str(tape), "arena_node.mjs", "2", "main", "--json"]
-            for setup, error in [(root / "missing", "checkout does not exist"), (root, "runner is missing")]:
-                stdout = StringIO()
-                with patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(summary)), redirect_stdout(stdout):
-                    self.assertEqual(replay.main([command[0], str(setup), *command[2:]]), 0)
-                self.assertIn(error, json.loads(stdout.getvalue())["detail"])
-            self.assertIn(r"test\_\*.json.gz", summary.read_text())
-            stderr, stdout = StringIO(), StringIO()
-            with (
-                patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(root)),
-                redirect_stdout(stdout),
-                redirect_stderr(stderr),
-            ):
-                self.assertEqual(replay.main([*command, "--check"]), 1)
-            verdict = json.loads(stdout.getvalue())
-            self.assertEqual(verdict["status"], "Error")
-            self.assertEqual(verdict["count"], 2)
-            self.assertEqual(verdict["target"], "main")
-            self.assertIn("Could not write the replay step summary", stderr.getvalue())
+        root = temp_dir(self)
+        tape = root / "test_*.json.gz"
+        tape.touch()
+        summary = root / "report.md"
+        command = ["run", str(root), str(tape), "arena_node.mjs", "2", "main", "--json"]
+        for setup, error in [(root / "missing", "checkout does not exist"), (root, "runner is missing")]:
+            stdout = StringIO()
+            with patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(summary)), redirect_stdout(stdout):
+                self.assertEqual(replay.main([command[0], str(setup), *command[2:]]), 0)
+            self.assertIn(error, json.loads(stdout.getvalue())["detail"])
+        self.assertIn(r"test\_\*.json.gz", summary.read_text())
+        stderr, stdout = StringIO(), StringIO()
+        with (
+            patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(root)),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            self.assertEqual(replay.main([*command, "--check"]), 1)
+        verdict = json.loads(stdout.getvalue())
+        self.assertEqual(verdict["status"], "Error")
+        self.assertEqual(verdict["count"], 2)
+        self.assertEqual(verdict["target"], "main")
+        self.assertIn("Could not write the replay step summary", stderr.getvalue())
 
     def test_runner_logs_do_not_pollute_json_verdict(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            tape = root / "tape.json.gz"
-            tape.touch()
-            runner = root / "scripts" / "arena_node.mjs"
-            runner.parent.mkdir()
-            runner.touch()
+        root = temp_dir(self)
+        tape = root / "tape.json.gz"
+        tape.touch()
+        runner = root / "scripts" / "arena_node.mjs"
+        runner.parent.mkdir()
+        runner.touch()
 
-            def replay_drive(*_args, **_kwargs):
-                print("runner output")
-                return "Exact", "2 drives matched"
+        def replay_drive(*_args, **_kwargs):
+            print("runner output")
+            return "Exact", "2 drives matched"
 
-            stdout, stderr = StringIO(), StringIO()
-            with (
-                patch.dict("os.environ", clear=True),
-                patch.object(replay, "run_replay", side_effect=replay_drive),
-                redirect_stdout(stdout),
-                redirect_stderr(stderr),
-            ):
-                self.assertEqual(
-                    replay.main(["run", str(root), str(tape), runner.name, "2", "main", "--json", "--check"]), 0
-                )
-            self.assertEqual(json.loads(stdout.getvalue())["status"], "Exact")
-            self.assertIn("runner output", stderr.getvalue())
+        stdout, stderr = StringIO(), StringIO()
+        with (
+            patch.dict("os.environ", clear=True),
+            patch.object(replay, "run_replay", side_effect=replay_drive),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            self.assertEqual(
+                replay.main(["run", str(root), str(tape), runner.name, "2", "main", "--json", "--check"]), 0
+            )
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "Exact")
+        self.assertIn("runner output", stderr.getvalue())
 
 
 class SoakReportsTest(TestCase):
@@ -219,24 +217,23 @@ class SoakReportsTest(TestCase):
     env:
       LEG: '${{ matrix.city }} / ${{ matrix.weather }} / ${{ matrix.park }}''s'
 """
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "soak.yml"
-            path.write_text(workflow, encoding="utf-8-sig")
-            self.assertEqual(
-                soak.expected_legs(path),
-                [
-                    "ottawa / wet,#day / off's",
-                    "toronto / dry / on's",
-                    "toronto / wet,#day / on's",
-                    'calgary / snow / next "door"\'s',
-                ],
-            )
-            path.write_text(workflow.replace("matrix.city", "matrix.missing"))
-            with self.assertRaisesRegex(ValueError, "missing matrix keys: missing"):
-                soak.expected_legs(path)
-            path.write_text("jobs:\n  urban:\n    env:\n      LEG: ${{ matrix.city }}\n")
-            with self.assertRaisesRegex(ValueError, "references a missing matrix"):
-                soak.expected_legs(path)
+        path = temp_dir(self) / "soak.yml"
+        path.write_text(workflow, encoding="utf-8-sig")
+        self.assertEqual(
+            soak.expected_legs(path),
+            [
+                "ottawa / wet,#day / off's",
+                "toronto / dry / on's",
+                "toronto / wet,#day / on's",
+                'calgary / snow / next "door"\'s',
+            ],
+        )
+        path.write_text(workflow.replace("matrix.city", "matrix.missing"))
+        with self.assertRaisesRegex(ValueError, "missing matrix keys: missing"):
+            soak.expected_legs(path)
+        path.write_text("jobs:\n  urban:\n    env:\n      LEG: ${{ matrix.city }}\n")
+        with self.assertRaisesRegex(ValueError, "references a missing matrix"):
+            soak.expected_legs(path)
 
     def test_invalid_harness_metadata_and_route_evidence(self):
         for payload, error in [
@@ -278,48 +275,46 @@ class SoakReportsTest(TestCase):
         self.assertEqual(soak.leg_failures({"runs": [run]}), (1, ["a: stuck"]))
 
     def test_gzip_artifact_and_output_failures_are_reported(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            payload = {
-                "results": [
-                    {"id": "a", "pass": False, "failures": ["<hold>", "against | sign"]},
-                    {"id": "b", "pass": False, "failures": ["red light"]},
-                ]
-            }
-            report = root / "soak.json.gz"
-            report.write_bytes(gzip.compress(json.dumps(payload).encode()))
+        root = temp_dir(self)
+        payload = {
+            "results": [
+                {"id": "a", "pass": False, "failures": ["<hold>", "against | sign"]},
+                {"id": "b", "pass": False, "failures": ["red light"]},
+            ]
+        }
+        report = root / "soak.json.gz"
+        report.write_bytes(gzip.compress(json.dumps(payload).encode()))
+        stdout = StringIO()
+        with (
+            patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(root)),
+            patch.object(soak, "expected_legs", return_value=[]),
+            redirect_stdout(stdout),
+        ):
+            self.assertEqual(soak.main(root), 0)
+        output = stdout.getvalue()
+        self.assertIn("a: &lt;hold&gt;, against \\| sign<br>b: red light", output)
+        self.assertIn("could not write step summary", output)
+        for name, data, reason in [
+            ("run.json", b"{}", "multiple report files in one artifact"),
+            ("soak.json.gz", report.read_bytes()[:14], "unreadable soak.json.gz"),
+        ]:
+            path = root / name
+            path.write_bytes(data)
             stdout = StringIO()
             with (
-                patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(root)),
+                patch.dict("os.environ", clear=True),
                 patch.object(soak, "expected_legs", return_value=[]),
                 redirect_stdout(stdout),
             ):
                 self.assertEqual(soak.main(root), 0)
-            output = stdout.getvalue()
-            self.assertIn("a: &lt;hold&gt;, against \\| sign<br>b: red light", output)
-            self.assertIn("could not write step summary", output)
-            for name, data, reason in [
-                ("run.json", b"{}", "multiple report files in one artifact"),
-                ("soak.json.gz", report.read_bytes()[:14], "unreadable soak.json.gz"),
-            ]:
-                path = root / name
-                path.write_bytes(data)
-                stdout = StringIO()
-                with (
-                    patch.dict("os.environ", clear=True),
-                    patch.object(soak, "expected_legs", return_value=[]),
-                    redirect_stdout(stdout),
-                ):
-                    self.assertEqual(soak.main(root), 0)
-                self.assertIn(reason, stdout.getvalue())
-                path.unlink()
+            self.assertIn(reason, stdout.getvalue())
+            path.unlink()
 
     def test_missing_workflow_preserves_uploaded_leg_report(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "run.json").write_text(json.dumps({"results": [ROUTE]}))
-            stdout = StringIO()
-            with patch.dict("os.environ", clear=True), redirect_stdout(stdout):
-                self.assertEqual(soak.main(root, workflow=root / "missing.yml"), 0)
-            self.assertIn("could not read the expected legs", stdout.getvalue())
-            self.assertIn("| 1 | passed |", stdout.getvalue())
+        root = temp_dir(self)
+        (root / "run.json").write_text(json.dumps({"results": [ROUTE]}))
+        stdout = StringIO()
+        with patch.dict("os.environ", clear=True), redirect_stdout(stdout):
+            self.assertEqual(soak.main(root, workflow=root / "missing.yml"), 0)
+        self.assertIn("could not read the expected legs", stdout.getvalue())
+        self.assertIn("| 1 | passed |", stdout.getvalue())

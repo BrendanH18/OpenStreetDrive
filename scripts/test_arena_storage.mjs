@@ -1,12 +1,6 @@
-// Saved arena history in IndexedDB (lab/history.js openEvaluationHistory): the outlines it lists and the
-// whole runs it reads, the move of the localStorage history into it, the history an earlier version saved,
-// the newest-runs and byte limits, a browser quota, and the fallback to localStorage when IndexedDB is
-// missing or fails. Node has no IndexedDB, so a small fake one stands
-// in: asynchronous requests, transactions that commit once idle and roll back on abort, and a quota
-// checked at a write request or at commit.
-import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
+import assert, { assertFields } from "./safe_assert.mjs";
 import {
-  EVALUATION_SCHEMA,
   EVALUATION_HISTORY_KEY,
   EVALUATION_DB,
   MAX_SAVED_RUNS,
@@ -15,242 +9,18 @@ import {
   validateEvaluation,
 } from "../static/js/lab/history.js";
 import { failures } from "../static/js/bench/metrics.js";
+import { testAsync as test } from "./named_checks.mjs";
+import { at, big, local, result, times } from "./arena_history_fixtures.mjs";
+import { FakeIndexedDB, Request, fail } from "./k3_arena_replay_fake_idb.mjs";
 
-const fail = (name, message = name) => Object.assign(new Error(message), { name });
-class Request {
-  onsuccess = null;
-  onerror = null;
-  result;
-  error = null;
-}
-class FakeIndexedDB {
-  constructor({ quota = Infinity, quotaOnWrite = false, failOpen = false, throwOpen = false } = {}) {
-    Object.assign(this, { quota, quotaOnWrite, failOpen, throwOpen, dbs: new Map(), failWrites: false });
-    this.reads = [];
-    this.bodies = 0; // (whole runs read)
-    this.failReads = false;
-  }
-  open(name, version) {
-    if (this.throwOpen) throw fail("SecurityError");
-    const req = new Request();
-    setTimeout(() => {
-      if (this.failOpen) {
-        req.error = fail("InvalidStateError");
-        req.onerror?.();
-        return;
-      }
-      let data = this.dbs.get(name);
-      if (!data) this.dbs.set(name, (data = { version: 0, stores: new Map() }));
-      req.result = new FakeDatabase(this, data);
-      if (data.version < version) {
-        req.onupgradeneeded?.();
-        data.version = version;
-      }
-      req.onsuccess?.();
-    });
-    return req;
-  }
-  bytes() {
-    let n = 0;
-    for (const db of this.dbs.values())
-      for (const s of db.stores.values()) for (const v of s.records.values()) n += JSON.stringify(v).length;
-    return n;
-  }
-}
-class FakeDatabase {
-  constructor(idb, data) {
-    this.idb = idb;
-    this.data = data;
-    this.objectStoreNames = { contains: (n) => data.stores.has(n) };
-  }
-  createObjectStore(name, { keyPath } = {}) {
-    this.data.stores.set(name, { keyPath, records: new Map() });
-  }
-  transaction(names, mode = "readonly") {
-    const stores = [names].flat();
-    if (mode === "readonly") {
-      this.idb.reads.push(stores.join("|"));
-      if (this.idb.failReads) throw fail("UnknownError", "temporary read failure");
-    }
-    return new Transaction(this, stores, mode);
-  }
-  close() {}
-}
-class Transaction {
-  constructor(db, names, mode) {
-    Object.assign(this, {
-      db,
-      mode,
-      pending: 0,
-      state: "active",
-      error: null,
-      oncomplete: null,
-      onerror: null,
-      onabort: null,
-    });
-    this.snapshot = new Map(names.map((n) => [n, new Map(db.data.stores.get(n).records)]));
-    this.check();
-  }
-  objectStore(name) {
-    const store = this.db.data.stores.get(name);
-    const write = (fn) => {
-      if (this.mode !== "readwrite") throw fail("ReadOnlyError");
-      return this.request(() => {
-        const idb = this.db.idb;
-        if (idb.failWrites) throw fail("UnknownError", "disk failed");
-        const result = fn();
-        if (idb.quotaOnWrite && idb.bytes() > idb.quota) throw fail("QuotaExceededError");
-        return result;
-      });
-    };
-    return {
-      get: (key) =>
-        this.request(() => {
-          if (name === "evaluations") this.db.idb.bodies++;
-          return structuredClone(store.records.get(key));
-        }),
-      getAll: () =>
-        this.request(() =>
-          [...store.records.keys()].sort((a, b) => a - b).map((k) => structuredClone(store.records.get(k))),
-        ),
-      put: (value, key) =>
-        write(() => {
-          const k = store.keyPath ? value[store.keyPath] : key;
-          store.records.set(k, structuredClone(value));
-          return k;
-        }),
-      delete: (key) =>
-        write(() => {
-          store.records.delete(key);
-        }),
-    };
-  }
-  request(fn) {
-    if (this.state !== "active") throw fail("TransactionInactiveError");
-    const req = new Request();
-    this.pending++;
-    setTimeout(() => {
-      if (this.state !== "active") return;
-      this.pending--;
-      try {
-        req.result = fn();
-        req.onsuccess?.();
-      } catch (error) {
-        req.error = error;
-        req.onerror?.();
-        this.onerror?.({ target: req });
-        this.end(error);
-        return;
-      }
-      this.check();
-    });
-    return req;
-  }
-  check() {
-    setTimeout(() => {
-      if (this.state === "active" && this.pending === 0) this.commit();
-    });
-  }
-  commit() {
-    if (this.mode === "readwrite" && this.db.idb.bytes() > this.db.idb.quota) {
-      this.end(fail("QuotaExceededError"));
-      return;
-    }
-    this.state = "done";
-    const pauseRead = this.mode === "readonly" && this.db.idb.pauseRead;
-    if (pauseRead) pauseRead(() => this.oncomplete?.());
-    else this.oncomplete?.();
-  }
-  abort() {
-    if (this.state !== "active") throw fail("InvalidStateError");
-    this.end(null);
-  }
-  end(error) {
-    for (const [n, records] of this.snapshot) this.db.data.stores.get(n).records = records;
-    this.state = "aborted";
-    this.error = error;
-    this.onerror?.();
-    this.onabort?.();
-  }
-}
-
-const result = {
-  challenge: "door-zone",
-  version: 1,
-  map: "kitsilano",
-  pack: 5,
-  seed: 1042,
-  weather: "dry",
-  time: "afternoon",
-  car: "compact",
-  brain: "rules",
-  mode: "lockstep",
-  engine_version: "drive-lab-2",
-  limit_s: 180,
-  arrived: true,
-  stopped: false,
-  pass: true,
-  failures: [],
-  time_s: 30,
-  collisions: 0,
-  red_lights: 0,
-  stop_signs: 0,
-  failed_to_yield: 0,
-  off_road_s: 0,
-  hard_brakes: 1,
-  latency_p50_ms: 0,
-  cost_usd: 0,
-  report: { model_version: 1, status: "arrived", score: 95, qualified: true, incidents: [] },
-};
-const at = (m, extra = {}) => ({
-  schema: EVALUATION_SCHEMA,
-  challenge_version: 2,
-  created_at: new Date(Date.UTC(2026, 9, 3, 12, m)).toISOString(),
-  status: "complete",
-  results: [result],
-  ...extra,
-});
-// (a run of every challenge with two drivers, some 1.1 million characters, mostly decision traces)
-const decisions = Array.from({ length: 600 }, (_, i) => ({
-  id: i + 1,
-  at_s: i * 0.2,
-  chosen_id: "keep_lane_target",
-  motion: "drive",
-  source: "rules",
-  error: null,
-  context_recorded: false,
-  flags: [],
-  state: null,
-  candidates: null,
-}));
-const big = (m) =>
-  at(m, { results: Array.from({ length: 13 }, () => ({ ...result, decisions_trace: decisions, events: [] })) });
-const local = (entries = []) => {
-  const values = new Map(entries);
-  return {
-    values,
-    getItem: (k) => values.get(k) ?? null,
-    setItem: (k, v) => values.set(k, String(v)),
-    removeItem: (k) => values.delete(k),
-  };
-};
-const times = (runs) => runs.map((r) => r.created_at);
 const minutes = (...ms) => ms.map((m) => at(m).created_at);
 const stored = (idb, store) => idb.dbs.get(EVALUATION_DB).stores.get(store).records;
-
-let checks = 0;
-async function test(label, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${label}`);
-}
 
 await test("without IndexedDB (Node, old browsers) history is the localStorage history with its cap", async () => {
   assert.equal(globalThis.indexedDB, undefined);
   const storage = local(),
     history = await openEvaluationHistory({ storage });
-  assert.equal(history.kind, "localStorage");
-  assert.equal(history.limit, 10);
+  assertFields(history, { kind: "localStorage", limit: 10 });
   for (let m = 0; m < 12; m++) await history.save(at(m));
   assert.equal((await history.list()).length, 10);
   assert.deepEqual(times(readEvaluations(storage)), times(await history.list()));
@@ -310,8 +80,7 @@ await test("the localStorage history moves into IndexedDB once, newest first, an
   const idb = new FakeIndexedDB(),
     storage = local([[EVALUATION_HISTORY_KEY, JSON.stringify([at(3), at(2), { schema: "other" }, at(1)])]]);
   const history = await openEvaluationHistory({ indexedDB: idb, storage });
-  assert.equal(history.kind, "indexedDB");
-  assert.equal(history.limit, MAX_SAVED_RUNS);
+  assertFields(history, { kind: "indexedDB", limit: MAX_SAVED_RUNS });
   assert.deepEqual(times(await history.list()), minutes(3, 2, 1));
   assert.equal(storage.values.has(EVALUATION_HISTORY_KEY), false);
   assert.ok(idb.dbs.has(EVALUATION_DB));
@@ -622,7 +391,7 @@ await test("an earlier version's history is outlined once, keeping its runs, ids
     true,
   );
   assert.deepEqual(withoutOutlines(idb), index);
-  assert.deepEqual([...stored(idb, "evaluations")], runs);
+  assert.ok(isDeepStrictEqual([...stored(idb, "evaluations")], runs), "migration preserves the full run bodies");
   const again = await openEvaluationHistory({ indexedDB: idb, storage: local(), maxRuns: 4 }),
     listed = await again.list();
   assert.equal(idb.bodies, 4, "the second opening reads no run");
@@ -785,6 +554,27 @@ await test("deleting one saved run keeps the others, after reopening too", async
   assert.deepEqual(times(await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list()), minutes(1));
 });
 
+await test("delete-all requires confirmation of the current entries in either store", async () => {
+  for (const indexedDB of [null, new FakeIndexedDB()]) {
+    const storage = local();
+    const a = await openEvaluationHistory({ indexedDB, storage });
+    const b = await openEvaluationHistory({ indexedDB, storage });
+    assert.equal(a.kind, indexedDB ? "indexedDB" : "localStorage");
+    assert.equal(b.kind, a.kind);
+    const initial = await a.save(at(1));
+    await b.save(at(2));
+    await assert.rejects(a.clear(initial), /changed.*confirm again/);
+    const both = await a.list();
+    assert.deepEqual(times(both), minutes(2, 1));
+    await a.remove(both[0]);
+    await a.save(at(3));
+    await assert.rejects(a.clear(both), /changed.*confirm again/);
+    assert.deepEqual(times(await b.list()), minutes(3, 1));
+    await a.clear(await a.list());
+    assert.deepEqual(await b.list(), []);
+  }
+});
+
 await test("a deleted run's id is never used again, so another tab cannot delete the new run by it", async () => {
   const idb = new FakeIndexedDB(),
     a = await openEvaluationHistory({ indexedDB: idb, storage: local() }),
@@ -894,7 +684,6 @@ await test("a damaged record is left out, and runs saved in another tab are pick
   );
 });
 
-// Lab validation additions
 await test("Check that the IndexedDB history budget counts UTF-8 bytes for multilingual incident text", async () => {
   const run = at(1, {
     results: [
@@ -927,20 +716,12 @@ await test("Check that invalid IndexedDB saves are rejected before history can b
   await assert.rejects(history.save(at(2, { results: [] })), /invalid dates, versions or results/);
   assert.deepEqual(times(await history.list()), minutes(1));
 });
-await test("Check that migration keeps valid entries alongside malformed legacy runs", async () => {
-  const storage = local([[EVALUATION_HISTORY_KEY, JSON.stringify([at(2), { schema: "unsupported" }, at(1)])]]);
-  const history = await openEvaluationHistory({ indexedDB: new FakeIndexedDB(), storage });
-  assert.equal(history.kind, "indexedDB");
-  assert.deepEqual(times(await history.list()), minutes(2, 1));
-  assert.equal(storage.getItem(EVALUATION_HISTORY_KEY), null);
-});
 await test("Check that deleting one duplicate fallback entry leaves the other copy", async () => {
   const storage = local([[EVALUATION_HISTORY_KEY, JSON.stringify([at(2), at(1), at(1)])]]);
   const history = await openEvaluationHistory({ indexedDB: null, storage });
   const repeated = (await history.list()).at(-1);
   assert.deepEqual(times(await history.remove(repeated)), minutes(2, 1));
 });
-// End lab validation additions
 
 await test("migration keeps an oversized fallback evaluation and existing IndexedDB history", async () => {
   const idb = new FakeIndexedDB();
@@ -1037,5 +818,3 @@ await test("an older IndexedDB read cannot replace the visible history after a s
   }
   assert.equal(times(await oldList).join("|"), minutes(2, 1).join("|"));
 });
-
-console.log(`${checks} arena storage checks passed`);

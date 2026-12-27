@@ -1,20 +1,16 @@
-// Offline checks of the scores beyond pass or fail (static/js/bench/scores.js, ROADMAP 4.3) and the
-// held-out seeds (static/js/bench/heldout.js, ROADMAP 4.4), on hand-made results and on committed runs
-// and model recordings. Assertions receive primitives only.
-import assert from "node:assert/strict";
+// Offline scores and held-out seeds (ROADMAP 4.3 and 4.4).
+import assert, { assertFields } from "./safe_assert.mjs";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import zlib from "node:zlib";
-globalThis.document = { querySelector: () => null };
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isRecord, readRecordingJson } from "./recording_artifacts.mjs";
 const { driveScores, driverScores, rankDrivers, ramp, scoresText, REFERENCE_KMH, SCORES_VERSION } = await import(
   "../static/js/bench/scores.js"
 );
-const { HELDOUT, HELDOUT_DEFAULT, HELDOUT_SEEDS, heldoutPlan } = await import("../static/js/bench/heldout.js");
+const { HELDOUT, HELDOUT_SEEDS, heldoutPlan, isHeldoutRun } = await import("../static/js/bench/heldout.js");
 const { soakPlan } = await import("./soak.mjs");
 const { failures } = await import("../static/js/bench/metrics.js");
-
-const root = new URL("../", import.meta.url);
-const run = (name) => JSON.parse(fs.readFileSync(new URL(`data/runs/${name}.json`, root)));
-const recording = (name) => JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`data/recordings/${name}`, root))));
 
 // --- formulas on a hand-made drive -------------------------------------------------------------
 assert.equal(SCORES_VERSION, 1);
@@ -61,18 +57,14 @@ assert.equal(s.margin, 35);
 assert.equal(driveScores({ ...base, collisions: 1 }).margin, 0);
 // a drive that did not arrive: half the route in 144 s, so 108 s lost against the 36 s it needed
 s = driveScores({ ...base, arrived: false, pass: false, progress: 0.5 });
-assert.equal(s.progress, 0.5);
-assert.equal(s.time_lost_s, 108);
-assert.equal(s.pace, 25);
+assertFields(s, { progress: 0.5, time_lost_s: 108, pace: 25 });
 assert.equal(s.score, (0.5 * Math.round(((25 + 100 + 100) / 3) * 10)) / 10);
 // a drive faster than the reference speed loses no time and its pace stops at 100
 s = driveScores({ ...base, time_s: 60 });
-assert.equal(s.time_lost_s, 0);
-assert.equal(s.pace, 100);
+assertFields(s, { time_lost_s: 0, pace: 100 });
 // arena results have no route length: the distance driven stands in
 s = driveScores({ ...base, tags: undefined, distance_m: 500, time_s: 72 });
-assert.equal(s.time_lost_s, 36);
-assert.equal(s.time_lost_s_per_km, 72);
+assertFields(s, { time_lost_s: 36, time_lost_s_per_km: 72 });
 // an arrival scores progress 1 whatever the route projection said (a detour re-plans the route)
 assert.equal(driveScores({ ...base, progress: 0.7 }).progress, 1);
 assert.ok(scoresText(driverScores([base])).startsWith("score 83.3 · progress 100%"));
@@ -82,14 +74,11 @@ driveScores(base);
 driverScores([base]);
 rankDrivers([{ driver: "a", results: [base] }]);
 assert.equal(JSON.stringify(base), before);
-console.log("✓ formulas, units and edge cases");
 
 // --- per driver and ranking ---------------------------------------------------------------------
 const slow = { ...base, id: "x-2", time_s: 288, tags: { length_m: 1000 } };
 const d = driverScores([base, slow]);
-assert.equal(d.drives, 2);
-assert.equal(d.passed, 2);
-assert.equal(d.km, 2);
+assertFields(d, { drives: 2, passed: 2, km: 2 });
 assert.equal(d.time_lost_s, 72 + 216);
 assert.equal(d.time_lost_s_per_km, 144);
 // two passing drivers: the smoother, quicker one ranks first
@@ -125,13 +114,44 @@ ranked = rankDrivers([
   },
 ]);
 assert.equal(ranked.matched.join(","), "door-zone");
-console.log("✓ per-driver aggregates and ranking");
 
 // --- committed results ----------------------------------------------------------------------------
+// Local benchmark caches can contain anything. Only check tracked reports and tapes, and keep
+// held-out results out of individual drive scores and rankings.
+const root = fileURLToPath(new URL("../", import.meta.url));
+const files = execFileSync("git", ["ls-files", "-z", "--", "data/runs/*.json", "data/recordings/*.json*"], {
+  cwd: root,
+  encoding: "utf8",
+}).split("\0");
+const committed = new Map();
+let scored = 0;
+for (const file of files) {
+  if (!/\.json(?:\.gz)?$/.test(file)) continue;
+  const report = readRecordingJson(join(root, file));
+  const { results, header } = report;
+  const tape = file.startsWith("data/recordings/");
+  assert.ok(tape ? isRecord(results) : Array.isArray(results), `${file} needs results`);
+  const run = tape ? { config: header.bench, manifest: header.manifest, results: Object.values(results) } : report;
+  assert.ok(run.results.length > 0, `${file} has no recorded drives`);
+  if (run.config?.heldout === true) continue;
+  assert.ok(!isHeldoutRun(run), `${file} uses held-out routes without a held-out flag`);
+  for (const r of run.results) {
+    const x = driveScores(r);
+    for (const k of ["progress", "pace", "comfort", "margin", "score", "time_lost_s"])
+      assert.ok(Number.isFinite(x[k]) && x[k] >= 0, `${file} ${r.id ?? r.challenge} ${k}`);
+    assert.ok(x.progress <= 1 && x.score <= 100 && x.comfort <= 100 && x.margin <= 100 && x.pace <= 100, file);
+    scored++;
+  }
+  committed.set(file, results);
+}
+for (const r of Object.values(committed.get("data/recordings/stub-llm-kitsilano-s1.json")))
+  assert.equal(failures(r).length === 0, r.pass);
+console.log(`✓ ${scored} committed non-held-out drives score in range`);
+
 // Jev and DeepSeek V4.1 Flash on the challenges (model recordings, 2026-11-11): rank them on the
 // challenges both passed.
-const jev = recording("jev-arena-2026-11-11.json.gz").results,
-  deepseek = recording("deepseek-arena-2026-11-11.json.gz").results;
+const jev = committed.get("data/recordings/jev-arena-2026-11-11.json.gz"),
+  deepseek = committed.get("data/recordings/deepseek-arena-2026-11-11.json.gz");
 const bothPassed = Object.keys(jev).filter((id) => jev[id].pass && deepseek[id]?.pass);
 assert.ok(bothPassed.length >= 60, `${bothPassed.length} challenges both passed`);
 ranked = rankDrivers([
@@ -142,15 +162,14 @@ assert.equal(ranked.matched.length, bothPassed.length);
 assert.equal(ranked.ranking[0].passed, bothPassed.length);
 assert.equal(ranked.ranking[1].passed, bothPassed.length);
 // both pass every one of them, yet the scores tell them apart
-assert.notEqual(ranked.ranking[0].score, ranked.ranking[1].score);
 assert.ok(ranked.ranking[0].score > ranked.ranking[1].score);
 assert.equal(ranked.ranking.map((r) => r.driver).join(","), "deepseek,jev");
 console.log(
   `✓ Jev and DeepSeek both pass ${bothPassed.length} challenges; scores ${ranked.ranking.map((r) => `${r.driver} ${r.score}`).join(", ")}`,
 );
 // Rules and the cautious agent on the Kitsilano city suite: rank them on the routes both passed
-const rules = run("20261112-190001-rules").results,
-  cautious = run("20261111-172000-cautious").results;
+const rules = committed.get("data/runs/20261112-190001-rules.json"),
+  cautious = committed.get("data/runs/20261111-172000-cautious.json");
 const passedBoth = rules.filter((r) => r.pass && cautious.find((c) => c.id === r.id)?.pass).map((r) => r.id);
 assert.ok(passedBoth.length >= 8);
 ranked = rankDrivers([
@@ -167,51 +186,35 @@ ranked = rankDrivers([
   { driver: "rules", results: rules },
   { driver: "cautious", results: cautious },
 ]);
-assert.equal(ranked.ranking[0].driver, "rules");
-assert.equal(ranked.ranking[0].passed, 12);
+assertFields(ranked.ranking[0], { driver: "rules", passed: 12 });
 console.log(
   `✓ Rules and the cautious agent on ${passedBoth.length} routes both passed: ${Object.values(by)
     .map((r) => `${r.driver} ${r.score}`)
     .join(", ")}`,
 );
-// every committed run and recording scores without a missing number
-const files = fs.readdirSync(new URL("data/runs/", root)).filter((f) => f.endsWith(".json"));
-let scored = 0;
-for (const f of files) {
-  const results = JSON.parse(fs.readFileSync(new URL(`data/runs/${f}`, root))).results || [];
-  for (const r of results) {
-    const x = driveScores(r);
-    for (const k of ["progress", "pace", "comfort", "margin", "score", "time_lost_s"])
-      assert.ok(Number.isFinite(x[k]) && x[k] >= 0, `${f} ${r.id} ${k}`);
-    assert.ok(x.score <= 100 && x.comfort <= 100 && x.margin <= 100 && x.pace <= 100);
-    scored++;
-  }
-}
-const stub = JSON.parse(fs.readFileSync(new URL("data/recordings/stub-llm-kitsilano-s1.json", root)));
-for (const r of Object.values(stub.results)) {
-  assert.ok(Number.isFinite(driveScores(r).score));
-  assert.equal(failures(r).length === 0, r.pass);
-  scored++;
-}
-console.log(`✓ ${scored} committed drives score in range`);
 
 // --- held-out seeds ------------------------------------------------------------------------------------
+assert.equal(Object.keys(HELDOUT).join(","), "kitsilano");
 assert.equal(heldoutPlan("kitsilano").seeds.join(","), "101,102,103");
-assert.equal(heldoutPlan("kitsilano").count * heldoutPlan("kitsilano").seeds.length, 12);
-assert.equal(heldoutPlan("toronto").seeds.join(","), HELDOUT_DEFAULT.seeds.join(","));
-assert.equal(heldoutPlan("-123.2,49.2,-123.1,49.3").count, 2);
+assert.equal(heldoutPlan("kitsilano").count, 4);
+for (const map of ["toronto", "-123.2,49.2,-123.1,49.3"]) {
+  assert.equal(heldoutPlan(map).seeds.join(","), "101");
+  assert.equal(heldoutPlan(map).count, 2);
+}
 assert.equal(HELDOUT_SEEDS.join(","), "101,102,103");
-assert.ok(Object.keys(HELDOUT).every((m) => typeof m === "string"));
-// no committed run and no CI job uses a held-out seed for anything but a held-out run
-for (const f of files) {
-  const config = JSON.parse(fs.readFileSync(new URL(`data/runs/${f}`, root))).config || {};
-  if (!config.heldout) assert.ok(!HELDOUT_SEEDS.includes(config.seed), `${f} uses held-out seed ${config.seed}`);
+// Literal --seed and --seeds arguments in workflow commands, including quoted lists and line continuations.
+function usesReservedSeed(text) {
+  const flags = /(?:^|\s)["']?--seeds?["']?(?:=|\s+)["']?\s*(\d+(?:\s*,\s*\d+)*)/g;
+  for (const [, values] of text.replaceAll(/\\\r?\n/g, "").matchAll(flags))
+    if (values.split(",").some((n) => HELDOUT_SEEDS.includes(Number(n)))) return true;
+  return false;
 }
-for (const f of fs.readdirSync(new URL(".github/workflows/", root))) {
-  const text = fs.readFileSync(new URL(`.github/workflows/${f}`, root), "utf8");
-  for (const seed of HELDOUT_SEEDS)
-    assert.ok(!new RegExp(`--seeds? [0-9,]*\\b${seed}\\b`).test(text), `${f} tunes on held-out seed ${seed}`);
-}
+for (const text of ['--seeds "1,101"', "--seed\t'102'", "--seeds=1,103", "--seed  \\\n 101"])
+  assert.ok(usesReservedSeed(text), text);
+assert.ok(!usesReservedSeed('--seeds "1, 2,1010" --seed 1102 --count 103'));
+const workflows = join(root, ".github/workflows");
+for (const file of fs.readdirSync(workflows))
+  assert.ok(!usesReservedSeed(fs.readFileSync(join(workflows, file), "utf8")), `${file} tunes on a held-out seed`);
 // soak: one configuration per map, flagged so bench_node runs the held-out suite
 const plan = soakPlan({ maps: ["kitsilano", "toronto"], heldout: true });
 assert.equal(plan.map((t) => t.id).join(","), "heldout/kitsilano,heldout/toronto");
@@ -228,6 +231,10 @@ assert.equal(
   "heldout/toronto",
 );
 assert.throws(() => soakPlan({ mode: "pairs", heldout: true }));
+for (const seed of HELDOUT_SEEDS)
+  for (const mode of ["city", "pairs"])
+    for (const seeds of [[seed], [1, seed]])
+      assert.throws(() => soakPlan({ mode, seeds }), /cannot include a held-out seed/);
 // and the tuned plan is as it was
 assert.equal(
   soakPlan({ mode: "city", maps: ["kitsilano"], seeds: [1] })
@@ -235,5 +242,4 @@ assert.equal(
     .join(","),
   "city/kitsilano/seed-1",
 );
-console.log("✓ held-out seeds, plans and soak configurations");
 process.exit(0);

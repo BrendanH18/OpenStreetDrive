@@ -1,3 +1,4 @@
+import { extendShader } from "./material-shader.js";
 import { animationTime, onMotionReset } from "./actor-motion.js";
 // Spring potholes (sim/potholes.js), drawn as broken asphalt: a ragged rim of cracked, crumbled surface
 // round a dark hole with rubble on its floor, one wall catching the light. In rain or snow the hole holds water, a puddle that mirrors the sky like the wet
@@ -9,6 +10,7 @@ import { animationTime, onMotionReset } from "./actor-motion.js";
 
 import * as THREE from "three";
 import { rng } from "../common.js";
+import { rememberActorMaterial } from "./actor-resources.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { paintBlend } from "./road-marks.js";
 import { ASPHALT_TILE, asphaltTexture, macroTexture } from "./textures.js";
@@ -64,10 +66,7 @@ function fan(h, radii, scale, { P, U, D, I }) {
 // between crumbling pieces, the outermost of them lost in the road.
 function broken(material, hole) {
   const macro = macroTexture();
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, `pothole-${hole ? "hole" : "rim"}`, (shader) => {
     shader.uniforms.pitNoise = { value: macro };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec2 aPit;\nvarying vec2 vPit;\nvarying vec2 vPitXZ;")
@@ -99,24 +98,21 @@ function broken(material, hole) {
         `#include <normal_fragment_maps>
         normal = normalize( normal - 0.85 * pitWall * ( viewMatrix * vec4( vPit.x, 0.0, vPit.y, 0.0 ) ).xyz );`,
       );
-  };
-  material.customProgramCacheKey = () => `pothole-${hole ? "hole" : "rim"}-${prevKey}`;
-  return material;
+  });
 }
 
 // The potholes of `world`, in its weather: one mesh for the rims and one for the holes.
 export function buildPotholes(world) {
   const group = new THREE.Group();
   group.name = "potholes";
-  const wet = world.weather === "rain" || world.weather === "snow";
   const rim = { P: [], U: [], D: [], I: [] },
     hole = { P: [], U: [], D: [], I: [] };
   for (const h of world.potholes?.list || []) {
     fan(h, outline(h.shape * 7 + 1, 0.5), RIM, rim);
     fan(h, outline(h.shape, 0.35), 1, hole);
   }
+  if (!hole.I.length) return group;
   const mesh = ({ P, U, D, I }, material, order) => {
-    if (!I.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
@@ -126,17 +122,17 @@ export function buildPotholes(world) {
     const drawn = groundLayer(new THREE.Mesh(g, material), order);
     new NearGround(drawn, POINTS * 3);
     group.add(drawn);
+    return drawn;
   };
   // (the rim: crumbled asphalt, lighter and rougher than the road; the weather wets and snows it as it
   // does the road)
-  mesh(
+  const edge = mesh(
     rim,
     wetReflective(
       broken(
         snowable(
           new THREE.MeshStandardMaterial({
             map: asphaltTexture(),
-            color: wet ? 0x8a8984 : 0x9d9a93,
             roughness: 1,
             side: THREE.DoubleSide,
             ...paintBlend,
@@ -150,31 +146,44 @@ export function buildPotholes(world) {
     LAYER.patch,
   );
   // (the hole: dark, or full of water, mirroring the sky as the wet road does, and much like it)
-  mesh(
-    hole,
-    wet
-      ? wetReflective(
-          new THREE.MeshStandardMaterial({
-            color: 0x3e4349,
-            roughness: 0.06,
-            metalness: 0.05,
-            envMapIntensity: 1.6,
-            side: THREE.DoubleSide,
-          }),
-          1.6,
-        )
-      : broken(
-          new THREE.MeshStandardMaterial({
-            map: asphaltTexture(),
-            color: 0x2c2a27,
-            roughness: 1,
-            side: THREE.DoubleSide,
-          }),
-          true,
-        ),
-    LAYER.patch + 0.5,
-  );
+  const floors = new Map();
+  const floorFor = (weather) => {
+    const wet = weather === "rain" || weather === "snow";
+    const rimMaterial = edge.material;
+    rimMaterial.color.set(wet ? 0x8a8984 : 0x9d9a93);
+    rimMaterial.userData.base?.color.copy(rimMaterial.color);
+    if (!floors.has(wet)) floors.set(wet, rememberActorMaterial(group, holeMaterial(wet)));
+    return floors.get(wet);
+  };
+  const floor = mesh(hole, floorFor(world.weather), LAYER.patch + 0.5);
+  group.userData.onWeather = (name) => {
+    floor.material = floorFor(name);
+    groundLayer(floor, LAYER.patch + 0.5);
+  };
   return group;
+}
+
+function holeMaterial(wet) {
+  if (wet)
+    return wetReflective(
+      new THREE.MeshStandardMaterial({
+        color: 0x3e4349,
+        roughness: 0.06,
+        metalness: 0.05,
+        envMapIntensity: 1.6,
+        side: THREE.DoubleSide,
+      }),
+      1.6,
+    );
+  return broken(
+    new THREE.MeshStandardMaterial({
+      map: asphaltTexture(),
+      color: 0x2c2a27,
+      roughness: 1,
+      side: THREE.DoubleSide,
+    }),
+    true,
+  );
 }
 
 // Jolt a vehicle's mesh (placed with rotation.y = heading) as its tyres drop into potholes: the body

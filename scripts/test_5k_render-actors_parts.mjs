@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
@@ -71,7 +71,7 @@ const details = [
 test("each equipment part has vertex colors and nonzero geometry within its actor's bounds", () => {
   for (const [factory, names] of details) {
     const actor = factory();
-    const byPart = new Map();
+    const byPart = new Set();
     actor.traverse((node) => {
       if (node.name !== "body-details") return;
       const { position, normal, color } = node.geometry.attributes;
@@ -79,7 +79,8 @@ test("each equipment part has vertex colors and nonzero geometry within its acto
       assert.equal(normal.count, position.count);
       for (const [name, ranges] of Object.entries(node.geometry.userData.parts)) {
         assert.equal(byPart.has(name), false, `${actor.name}: duplicate ${name}`);
-        byPart.set(name, ranges.length);
+        byPart.add(name);
+        assert.ok(ranges.length > 0, `${actor.name}: empty ${name}`);
         for (const { start, count } of ranges) {
           assert.ok(count > 0 && count % 3 === 0 && start + count <= position.count);
           const bounds = new THREE.Box3();
@@ -92,11 +93,11 @@ test("each equipment part has vertex colors and nonzero geometry within its acto
           );
           assert.ok(Math.abs(bounds.min.x) < 32 && Math.abs(bounds.max.x) < 32, name);
           assert.ok(bounds.min.y >= (name.startsWith("blade-") ? -0.6 : 0), name);
-          assert.ok(bounds.max.y < 6 && Math.abs(bounds.max.z) < 2, name);
+          assert.ok(bounds.max.y < 6 && bounds.min.z > -2 && bounds.max.z < 2, name);
         }
       }
     });
-    assert.equal([...byPart.keys()].sort().join(" "), names.split(" ").sort().join(" "), actor.name);
+    assert.equal([...byPart].sort().join(" "), names.split(" ").sort().join(" "), actor.name);
   }
 });
 
@@ -117,8 +118,7 @@ test("details are batched and reused without retiring another actor's shared buf
   const parts = a.getObjectByName("body-details");
   assert.equal(parts.geometry === b.getObjectByName("body-details").geometry, true);
   assert.equal(parts.material === b.getObjectByName("body-details").material, true);
-  assert.equal(parts.castShadow, false);
-  assert.equal(parts.receiveShadow, true);
+  assertFields(parts, { castShadow: false, receiveShadow: true });
   assert.equal(parts.material.vertexColors, true);
   let disposed = 0;
   parts.geometry.addEventListener("dispose", () => disposed++);
@@ -159,8 +159,7 @@ test("the same style survives parking and an open door uses the obstacle panel's
   );
   const door = createDoorMesh(car, { spec: { length: 1.35, width: 0.1 } });
   const panel = door.userData.swing.children[0];
-  assert.equal(panel.geometry.parameters.width, 1.35);
-  assert.equal(panel.geometry.parameters.depth, 0.1);
+  assertFields(panel.geometry.parameters, { width: 1.35, depth: 0.1 });
   assert.equal(door.children[0].position.z, -1.015);
   assert.equal(parked.userData.count, 1);
   assert.equal(buildParkedCars([]).children.length, 0);

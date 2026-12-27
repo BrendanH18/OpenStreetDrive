@@ -10,7 +10,7 @@ import { markdownCell, markdownTable } from "../static/js/bench/report.js";
 import { sparkBar } from "../static/js/bench/stats.js";
 import { suiteVersion } from "../static/js/bench/suite-version.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
-import { isMain, parseOptions, wholeNumber } from "./cli_tools.mjs";
+import { isMain, parseOptions, runCliSync, wholeNumber } from "./cli_tools.mjs";
 import { driveKey } from "./compare_runs.mjs";
 import {
   appendText,
@@ -36,9 +36,9 @@ const drivenSet = ({ kind, report }) =>
 // When a report was made: its saved time, else the time in its name (20261121-075044-rules.json).
 export function runTime(entry) {
   const saved = Date.parse(entry.report.saved_at ?? entry.report.config?.started_at ?? "");
-  if (Number.isFinite(saved)) return new Date(saved).toISOString().slice(0, 16).replace("T", " ");
-  const stamp = entry.name.match(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d/);
-  return stamp ? `${stamp[1]}-${stamp[2]}-${stamp[3]} ${stamp[4]}:${stamp[5]}` : null;
+  if (Number.isFinite(saved)) return new Date(saved).toISOString();
+  const stamp = entry.name.match(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/);
+  return stamp ? `${stamp[1]}-${stamp[2]}-${stamp[3]}T${stamp[4]}:${stamp[5]}:${stamp[6]}.000Z` : null;
 }
 
 // The commit a report was driven on, when it says.
@@ -62,10 +62,10 @@ export function runTrends(entries, { last = 10 } = {}) {
   return [...groups.values()].map((group) => {
     const runs = group
       .sort((a, b) => a.time.localeCompare(b.time) || a.entry.name.localeCompare(b.entry.name))
-      .slice(-last)
+      .slice(-(last + 1))
       .map(({ entry, time }) => ({
         entry,
-        time,
+        time: time.slice(0, 16).replace("T", " "),
         name: entry.name,
         commit: sourceCommit(entry),
         passed: entry.report.results.filter((result) => result.pass).length,
@@ -77,14 +77,16 @@ export function runTrends(entries, { last = 10 } = {}) {
       conditions: entry.heading,
       heldout: entry.heldout,
       drives: entry.report.results.length,
-      runs: runs.map((run, i) => ({
-        ...run,
-        change: i ? run.passed - runs[i - 1].passed : null,
-        score_change:
-          i && run.score !== null && runs[i - 1].score !== null
-            ? Math.round((run.score - runs[i - 1].score) * 10) / 10
-            : null,
-      })),
+      runs: runs
+        .map((run, i) => ({
+          ...run,
+          change: i ? run.passed - runs[i - 1].passed : null,
+          score_change:
+            i && run.score !== null && runs[i - 1].score !== null
+              ? Math.round((run.score - runs[i - 1].score) * 10) / 10
+              : null,
+        }))
+        .slice(-last),
     };
   });
 }
@@ -215,9 +217,9 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
     return 0;
   }
   if (!paths.length) throw new Error("Name saved reports or a directory of them. Use --help for usage.");
-  const entries = filterReports(loadReports(paths), args);
+  const entries = filterReports(loadReports(paths, args), args);
   const trends = runTrends(entries, { last: wholeNumber("last", args.last, 10, { min: 1 }) }).filter(
-    (trend) => (args.all || trend.runs.length > 1) && (!args.drive || driveSince(trend, args.drive)),
+    (trend) => (args.all || trend.runs.at(-1).change !== null) && (!args.drive || driveSince(trend, args.drive)),
   );
   if (!trends.length) throw new Error("No two of these reports are runs of one driver under the same conditions.");
   const markdown = trends.map((trend) => trendMarkdown(trend, { drive: args.drive })).join("\n");
@@ -243,11 +245,4 @@ export function main(argv, { out = (text) => process.stdout.write(text) } = {}) 
   return worse.length ? 1 : 0;
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runCliSync(() => main(process.argv.slice(2)));

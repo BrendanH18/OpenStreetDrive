@@ -47,3 +47,10 @@ export function solarAngles(hour, { latitude, longitude, utcOffset = null, day }
   );
   return { elevation, H, latitude: lat, declination, eot_min: eot };
 }
+
+// Azimuth (rad, clockwise from north) of a sun at elevation `el` and hour angle `H` (+ afternoon).
+export function azimuthOf({ elevation: el, H, latitude, declination }) {
+  const cosAz = (Math.sin(declination) - Math.sin(el) * Math.sin(latitude)) / (Math.cos(el) * Math.cos(latitude));
+  const az = Math.acos(Math.max(-1, Math.min(1, cosAz)));
+  return H > 0 ? 2 * Math.PI - az : az;
+}

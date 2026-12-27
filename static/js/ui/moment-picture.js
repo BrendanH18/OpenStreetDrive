@@ -15,13 +15,13 @@ import {
   bus,
   car,
   circle,
+  goose,
   person,
   rect,
   shape,
   stroke,
   words,
 } from "./challenge-art.js";
-import { pointAt } from "../map/mapdata.js";
 import { SCENE_REACH_M } from "../lab/key-moment.js";
 
 export const PICTURE_WIDTH = 640,
@@ -131,6 +131,7 @@ function actor(other, x, y, turn, look, i) {
   let body;
   if (other.kind === "person") body = person(0, 0, 0, other.about ? WATCH : "#cdd8e2", 0.72);
   else if (other.kind === "bike") body = bike(0, 0, 0, other.about ? WATCH : "#cdd8e2");
+  else if (other.kind === "goose") body = goose(-long / 4, 0, long / 12, 0);
   else if (LONG.has(other.kind) || TALL.has(other.kind))
     body =
       other.kind === "bus" || other.kind === "school_bus"
@@ -223,11 +224,35 @@ const burst = (x, y) =>
     `stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"`,
   );
 
-// The whole route, north up, with a numbered mark for each timed event (lab/key-moment.js routeScene).
+// Search outwards in steps of one badge diameter, keeping clustered numbers inside the picture.
+function numberMark([cx, cy], number, placed) {
+  const step = 24;
+  for (let radius = 0; radius <= PICTURE_WIDTH; radius += step) {
+    for (let dx = -radius; dx <= radius; dx += step) {
+      const x = cx + dx;
+      if (x < step / 2 || x > PICTURE_WIDTH - step / 2) continue;
+      const dy = radius - Math.abs(dx);
+      for (const y of [cy - dy, cy + dy]) {
+        if (y < step / 2 || y > PICTURE_HEIGHT - step / 2) continue;
+        if (placed.some(([a, b]) => Math.hypot(a - x, b - y) < step)) continue;
+        placed.push([x, y]);
+        return (
+          circle(x, y, 11, WATCH, 'stroke="#0b1119" stroke-width="2"') +
+          words(x, y + 4.5, 13, "#0b1119", String(number))
+        );
+      }
+    }
+  }
+  return "";
+}
+
+// The last planned route, north up, with numbers for events the recording can locate.
 export function routePicture(map, scene) {
   const look = lookOf(scene);
-  const xs = scene.route.map(([x]) => x),
-    ys = scene.route.map(([, y]) => y);
+  const marks = scene.marks.slice(0, 12);
+  const points = [...scene.route, scene.end, ...marks.map((mark) => mark.position)];
+  const xs = points.map(([x]) => x),
+    ys = points.map(([, y]) => y);
   const [west, east, south, north] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const middle = [(west + east) / 2, (south + north) / 2];
   const scale = Math.min(
@@ -236,19 +261,9 @@ export function routePicture(map, scene) {
   );
   const toPx = ([x, y]) => [PICTURE_WIDTH / 2 + (x - middle[0]) * scale, PICTURE_HEIGHT / 2 - (y - middle[1]) * scale];
   const way = line(scene.route.map(toPx));
-  const total = scene.cum.at(-1);
   const [sx, sy] = toPx(scene.route[0]),
     [ex, ey] = toPx(scene.end);
-  // (events close together share one place: the later ones step aside so every number can be read)
   const placed = [];
-  const marks = scene.marks.slice(0, 12).map((mark, i) => {
-    let [x, y] = toPx(pointAt(scene.route, scene.cum, Math.min(total, mark.at_m)));
-    while (placed.some(([a, b]) => Math.hypot(a - x, b - y) < 22)) x += 23;
-    placed.push([x, y]);
-    return (
-      circle(x, y, 11, WATCH, 'stroke="#0b1119" stroke-width="2"') + words(x, y + 4.5, 13, "#0b1119", String(i + 1))
-    );
-  });
   return page(
     [
       streets(map, middle, PICTURE_WIDTH / 2 / scale + 30, toPx, scale, look, { fine: false }),
@@ -256,7 +271,7 @@ export function routePicture(map, scene) {
       stroke(way, YOU, 6),
       circle(sx, sy, 7, WHITE, `stroke="${YOU}" stroke-width="4"`),
       circle(ex, ey, 9, scene.arrived ? "#57d27f" : STOP, 'stroke="#0b1119" stroke-width="3"'),
-      ...marks,
+      ...marks.map(({ position, number }) => numberMark(toPx(position), number, placed)),
     ].join(""),
     look,
   );

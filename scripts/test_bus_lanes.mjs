@@ -1,32 +1,15 @@
-globalThis.document = { querySelector: () => null };
-import assert from "node:assert/strict";
-import fs from "node:fs";
-const { MapData } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { pathToFileURL } from "node:url";
+import { fixtureMap } from "./drive_lab_maps.mjs";
 const { busLaneActive, legalBusLane, auditBusLanes } = await import("../static/js/sim/bus-lanes.js");
-const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
+const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
 const { busTravelLane } = await import("../static/js/sim/bus.js");
 const { NpcPath } = await import("../static/js/sim/npc.js");
 const { toJevState, situationClauses } = await import("../static/js/brain/state.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { failures } = await import("../static/js/bench/metrics.js");
-const key = "7165f1c807a8";
-const pack = JSON.parse(fs.readFileSync(`data/maps/${key}.v6.pack.json`));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-]) {
-  const file = [2, 1].map((v) => `data/maps/${key}.${layer}.v${v}.json`).find((f) => fs.existsSync(f));
-  if (file) pack[layer] = JSON.parse(fs.readFileSync(file));
-}
-const map = new MapData(pack),
+const map = fixtureMap("7165f1c807a8", { directory: pathToFileURL("data/maps/") }),
   c = CHALLENGES.find((c) => c.id === "bus-lanes");
 assert.equal(map.buslanes.length > 0, true);
 const timed = { hours: [{ days: [0, 1, 2, 3, 4], start: 420, end: 540 }], allowed: ["bus"] };
@@ -41,12 +24,8 @@ assert.equal(legalBusLane(map, e.id, r.lane, { hour: 8 }, "right", 50), true);
 assert.equal(legalBusLane(map, e.id, r.lane, { hour: 8 }, "right", 51), false);
 assert.equal(legalBusLane(map, e.id, r.lane, { hour: 8 }, "straight", 100, false, "bus"), true);
 assert.equal(legalBusLane(map, e.id, r.lane, { hour: 8 }, "straight", 100, true), true);
-const scenario = challengeScenario(map, c);
-assert.equal(
-  scenario.route.turns.some((t) => t.dir === "right"),
-  true,
-);
 const ctx = setupChallenge(map, c);
+assert.ok(ctx.scenario.route.turns.some((t) => t.dir === "right"));
 const snap = buildSnapshot(ctx.world);
 assert.equal(snap.bus_lane.in_effect, true);
 assert.equal(toJevState(snap, [], {}).bus_lane.in_effect, true);
@@ -55,16 +34,21 @@ assert.equal(
   true,
 );
 const path = new NpcPath(map, () => 0.5);
+const main = ctx.scenario.start.edge;
+assert.equal(main, "e708");
+assert.ok(map.successors("e706").includes(main));
+assert.equal(map.classifyTurn(map.turnAngle("e706", main)), "straight");
+assert.equal(map.lane("e706", 2).idx, 2);
+assert.equal(path.laneInto("e706", 2, main), 2);
 path.busLanePolicy = { clock: ctx.world.clock };
-const predecessor = (map.inn.get(map.edges.get(scenario.start.edge).from) || [])[0];
-if (predecessor) assert.equal(path.laneInto(predecessor, busLaneIndex(), scenario.start.edge) < busLaneIndex(), true);
+assert.equal(path.laneInto("e706", 2, main), 1);
 path.busLanePolicy.bus = true;
-assert.equal(busTravelLane(map, map.edges.get(scenario.start.edge), ctx.world.clock), busLaneIndex());
-if (predecessor) assert.equal(path.laneInto(predecessor, 0, scenario.start.edge), busLaneIndex());
-function busLaneIndex() {
-  return map.edges.get(scenario.start.edge).lanes - 1;
-}
-const buslane = map.lane(scenario.start.edge, map.edges.get(scenario.start.edge).lanes - 1);
+assert.equal(path.laneInto("e706", 0, main), 2);
+assert.equal(busTravelLane(map, map.edges.get(main), ctx.world.clock), 2);
+const west8th = map.edges.get("e629");
+assert.equal(busTravelLane(map, west8th, ctx.world.clock), 0);
+assert.equal(busTravelLane(map, west8th, null), 1);
+const buslane = map.lane(main, 2);
 ctx.world.placeOnLane(buslane, 15);
 ctx.world.ego.v = 5;
 auditBusLanes(ctx.world, 1);
@@ -86,10 +70,10 @@ ctx.world.busLanes = false;
 delete ctx.world.route.busLanePolicy;
 assert.equal("bus_lane" in buildSnapshot(ctx.world), false);
 assert.equal(failures({ bus_lane_driving: 2 }).includes("drove in a reserved bus lane"), true);
+
 for (const brain of ["rules", "cautious"]) {
   const result = await evaluateChallenge(map, c, { brain, limit: 120 });
-  assert.equal(result.pass, true);
-  assert.equal(result.bus_lane_driving, 0);
+  assertFields(result, { pass: true, bus_lane_driving: 0 });
   assert.equal(result.lane_changes > 0, true);
   console.log(
     brain,
@@ -102,5 +86,4 @@ for (const brain of ["rules", "cautious"]) {
     }),
   );
 }
-console.log("bus lane policy checks passed");
 process.exit(0);

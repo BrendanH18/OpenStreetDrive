@@ -1,15 +1,11 @@
-import io
 import json
 import os
 import shutil
 import subprocess
-import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
+import helpers
 
 from jev.config import MAPS_DIR, PRESET_BBOXES
 from jev.osm.fetch import cache_key
@@ -18,12 +14,7 @@ from scripts import compare_maps, map_evolution
 
 
 def command(*args):
-    with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors:
-        try:
-            code = compare_maps.main(["--area", "toronto", "--format", "json", *args])
-        except SystemExit as error:
-            code = error.code
-    return code, json.loads(output.getvalue()) if output.getvalue() else None, errors.getvalue()
+    return helpers.run_json(compare_maps.main, "--area", "toronto", "--format", "json", *args)
 
 
 def git(root, *args):
@@ -32,9 +23,7 @@ def git(root, *args):
 
 class MapEvolutionTest(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = helpers.temp_dir(self)
         self.before = self.root / "before"
         self.after = self.root / "after"
         self.before.mkdir()

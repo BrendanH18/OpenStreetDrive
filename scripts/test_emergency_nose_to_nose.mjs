@@ -1,89 +1,22 @@
-// An emergency vehicle squeezing past the driven car must not lose the line just clear of it to a
-// rounding error and stand beside the car, or in front of it, until it stands down.
-//
-// Kitsilano city s1-5 (the 3 December model runs, ROADMAP 1.8, reported as a fire truck stopped nose to
-// nose with the car): the tapes no longer replay past the re-route at about 50 s, so the drive
-// was replayed with the tape's answers and Rules where they ran out. On Trafalgar Street the car stood in
-// its lane, not pulled over, and a fire truck came up behind it. The only line clear of the car ran
-// EV_SQUEEZE_M from its body: `threadGap`'s candidate `left - half`. Its check `c + half <= left` came out
-// a hair over and rejected it, so the search picked a line beyond the cars parked on the far side, and
-// steering toward it from alongside swung the truck's rear overhang into the car. It stopped beside the
-// car, and with both standing still the rounding never changed: neither moved for 20 s, until the truck
-// stood down. Coming toward the car the same loss would leave no line at all; that is checked below too.
-// node --experimental-default-type=module scripts/test_emergency_nose_to_nose.mjs
+// Kitsilano s1-5, Trafalgar Street. The Dec 3 tape needed Rules after a reroute. Rounding erased the
+// last safe path, leaving a fire truck stuck beside the car until stand-down.
 import assert from "./safe_assert.mjs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { World } = await import("../static/js/sim/world.js");
-const { CAR, Vehicle, FIRE_TRUCK } = await import("../static/js/sim/vehicle.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { EV_SQUEEZE_M, evOffset, threadGap } = await import("../static/js/sim/emergency.js");
+import { emergencyStreet } from "./straight_roads.mjs";
+import { World } from "../static/js/sim/world.js";
+import { CAR, Vehicle, FIRE_TRUCK } from "../static/js/sim/vehicle.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+import { EV_SQUEEZE_M, evOffset, threadGap } from "../static/js/sim/emergency.js";
 
-// A two-way residential street as Kitsilano's: one 3.2 m lane each way, parking lanes on both sides.
-const street = (id, from, to, pts) => ({
-  id,
-  from,
-  to,
-  pts,
-  length: 400,
-  lanes: 1,
-  lane_width: 3.2,
-  width: 6.4,
-  lane_offsets: [1.6],
-  asphalt: [-5.3, 5.3],
-  parking: [2.1, 2.1],
-  cls: "residential",
-  limit: 8.3,
-  oneway: false,
-});
-const east = street("east", "a", "b", [
-  [0, 0],
-  [400, 0],
-]);
-const west = street("west", "b", "a", [
-  [400, 0],
-  [0, 0],
-]);
-const map = new MapData({
-  bbox: [0, 0, 1, 1],
-  extent: [-20, -40, 420, 40],
-  edges: [east, west],
-  lanes: [
-    {
-      edge: "east",
-      idx: 0,
-      pts: [
-        [0, -1.6],
-        [400, -1.6],
-      ],
-    },
-    {
-      edge: "west",
-      idx: 0,
-      pts: [
-        [400, 1.6],
-        [0, 1.6],
-      ],
-    },
-  ],
-  nodes: [
-    { id: "a", x: 0, y: 0 },
-    { id: "b", x: 400, y: 0 },
-  ],
-  intersections: [],
-  stops: [],
-  buildings: [],
-});
+const { map, east, west } = emergencyStreet();
 
 // The gap search itself: whenever a car's body blocks the middle of the road, the line just clear of it
 // on either side is found, never lost to rounding.
 {
   const half = FIRE_TRUCK.width / 2 + EV_SQUEEZE_M,
     preferred = evOffset(east, 0, FIRE_TRUCK);
-  let lost = 0,
-    checked = 0;
+  let checked = 0;
   for (let k = 0; k <= 2000; k++) {
     // (a car in the next lane over, or in this one, its left side anywhere from 4.6 m to 0.6 m left)
     const left = -4.6 + k * 0.002,
@@ -98,12 +31,10 @@ const map = new MapData({
     checked++;
     const best = sides.reduce((p, c) => (Math.abs(c - preferred) < Math.abs(p - preferred) ? c : p));
     const got = threadGap(east, 0, FIRE_TRUCK, preferred, spans);
-    if (got === null || Math.abs(got - best) > 1e-6) lost++;
+    assert.ok(Number.isFinite(got) && Math.abs(got - best) <= 1e-6, `span ${k}: expected ${best}, got ${got}`);
   }
   assert.equal(checked > 500, true, `the sweep reaches the squeeze lines (${checked})`);
-  assert.equal(lost, 0, `the line just clear of the car is found every time (lost ${lost} of ${checked})`);
 }
-console.log("✓ the gap search keeps the line just clear of a car beside the truck's way");
 
 // A fire truck answering a call along the street, behind the car (going its way) or ahead of it (coming
 // toward it). Driving up from 30 m off at 8 m/s, or standing where it stopped in s1-5: alongside the car

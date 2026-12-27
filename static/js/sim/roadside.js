@@ -1,4 +1,7 @@
 import { reserveSlot } from "./parking.js";
+import { rightKerbBays } from "./placement.js";
+import { CORNER_LOOK_M, cornerSpeed, turnSweeps } from "./corner-sweep.js";
+import { featureObstacle } from "./features/index.js";
 // Slow down, move over (BC Motor Vehicle Act Regulations s. 47.02): a driver coming up to a vehicle
 // stopped at the roadside with its flashing lights on (a police car, an ambulance or fire truck, a tow
 // truck, a road crew's or a utility's truck; not a school bus) must slow to 40 km/h where the limit is
@@ -33,10 +36,11 @@ const FAST_LIMIT_MPS = 80 / 3.6 - 0.05;
 export const APPROACH_M = 30;
 export const SIDE_M = 9;
 export const ADJACENT_M = 3;
+export const MOVE_OVER_PAST_M = 10;
 const SAME_WAY = Math.PI / 6;
 // Free drive: how many stand at once, where they turn up, for how long, and how far away the car must
 // be before one leaves.
-export const ROADSIDE_COUNT = 2;
+export { ROADSIDE_COUNT } from "./placement.js";
 const SPAWN_M = [150, 450];
 const STAY_S = [150, 360];
 const LEAVE_M = 150;
@@ -90,6 +94,24 @@ export function roadsideRelation(o, v) {
   return { ahead_m: ahead, side_m: side, holds: ahead <= APPROACH_M, adjacent: side < ADJACENT_M };
 }
 
+// A long vehicle already turning into the street can swing its nose over the first bays.
+// Check both bodies before displacing anyone or reserving those bays.
+function blocksTurn(world, edge, bodies) {
+  for (const n of world.npcs) {
+    const path = n.path;
+    if (!path?.edges || !featureObstacle(n)?.long) continue;
+    for (let i = 1; i < path.edges.length; i++) {
+      if (path.edges[i].id !== edge) continue;
+      const cur = path.edges[i - 1],
+        ahead = cur.sEnd - path.s;
+      if (ahead < -n.spec.length || ahead > CORNER_LOOK_M + n.spec.length) continue;
+      const speed = Math.max(2.5, Math.min(n.v0, cornerSpeed(path, cur.sEnd)));
+      if (turnSweeps(n, cur, bodies, speed)) return true;
+    }
+  }
+  return false;
+}
+
 // Free-drive roadside stops, and the challenge's (`place`). `vehicles`: those with their lights on.
 export class RoadsideStops {
   constructor(world, { count = 0, seed = 1 } = {}) {
@@ -140,11 +162,10 @@ export class RoadsideStops {
       if (d < SPAWN_M[0] || d > SPAWN_M[1] || world.visibility.canSee(ego, mid[0], mid[1])) continue;
       const bays = pair.bays.map((i) => world.parked.slots[i]);
       if (bays.some((b) => b.reserved || b.occupant?.door)) continue;
-      if ((map.crosswalks || []).some((c) => Math.hypot(c.x - mid[0], c.y - mid[1]) < CROSSWALK_CLEAR_M + 7)) continue;
-      for (const b of bays) if (b.occupant) world.parked.remove(b.occupant);
+      if (world.parked.crossings.some((c) => Math.hypot(c.x - mid[0], c.y - mid[1]) < CROSSWALK_CLEAR_M + 7)) continue;
       const kind = this.random() < 0.6 ? "tow_truck" : "police";
-      const stop = this.place({ edge: pair.edge.id, from: pair.from, to: pair.to, kind });
-      stop.bays = bays;
+      const stop = this.place({ edge: pair.edge.id, from: pair.from, to: pair.to, kind, bays });
+      if (!stop) continue;
       for (const b of bays) reserveSlot(map, b, stop.vehicle);
       stop.left = STAY_S[0] + this.random() * (STAY_S[1] - STAY_S[0]);
       return stop;
@@ -155,11 +176,10 @@ export class RoadsideStops {
   // A stop on the right curb of edge `edge`, filling [from, to] metres along it: the vehicle with its
   // lights on, and the car with it (a tow truck's in front of the car it tows; a police car behind the
   // one it pulled over). `gap` sets the room between them.
-  place({ edge, from, to, kind = "tow_truck", gap = null, color = null }) {
+  place({ edge, from, to, kind = "tow_truck", gap = null, color = null, bays = [] }) {
     const world = this.world,
       e = world.map.edges.get(edge),
-      spec = ROADSIDE_SPECS[kind],
-      n = ++this.made;
+      spec = ROADSIDE_SPECS[kind];
     const put = (sRear, vspec) => {
       const lat = curbOffset(e, vspec);
       const at = sRear + vspec.rearOverhang,
@@ -174,6 +194,9 @@ export class RoadsideStops {
     const sCar = ahead ? sVehicle - between - CAR.length : sVehicle + spec.length + between;
     const vehicle = put(sVehicle, spec),
       car = put(sCar, CAR);
+    if (bays.length && blocksTurn(world, edge, [vehicle, car])) return null;
+    for (const b of bays) if (b.occupant) world.parked.remove(b.occupant);
+    const n = ++this.made;
     Object.assign(vehicle, {
       id: `roadside_${n}`,
       kind,
@@ -194,7 +217,7 @@ export class RoadsideStops {
     });
     world.parked.add(car);
     world.parked.add(vehicle);
-    const stop = { id: vehicle.id, kind, vehicle, car, left: Infinity, bays: [] };
+    const stop = { id: vehicle.id, kind, vehicle, car, left: Infinity, bays };
     this.stops.push(stop);
     this.vehicles.push(vehicle);
     return stop;
@@ -212,14 +235,14 @@ export class RoadsideStops {
       if (Math.abs(v.x - ego.x) > 60 || Math.abs(v.y - ego.y) > 60) continue;
       const r = roadsideRelation(ego, v);
       if (!r?.holds) continue;
-      const lane = world.map.nearestLane(ego.x, ego.y, ego.psi, 6)?.lane.edgeRef,
-        other = (lane?.lanes || 1) > 1,
-        w = lane?.lane_width || 3.3;
+      const lane = world.map.nearestLane(ego.x, ego.y, ego.psi, 6)?.lane,
+        other = (lane?.edgeRef.lanes || 1) > 1;
       const room =
         other &&
         r.adjacent &&
         r.ahead_m >= Math.max(ROOM_AHEAD_M, ROOM_S * Math.max(0, ego.v)) &&
-        roomLeft(ego, world.npcs || [], w);
+        leftRunsPast(world, lane, v) &&
+        roomLeft(ego, world.npcs || [], lane.edgeRef.lane_width || 3.3);
       return {
         vehicle: v,
         name: ROADSIDE_NAMES[v.kind],
@@ -239,6 +262,20 @@ export class RoadsideStops {
     this.stops.splice(this.stops.indexOf(stop), 1);
     this.vehicles.splice(this.vehicles.indexOf(stop.vehicle), 1);
   }
+}
+
+// The change needs a lane that continues beyond the stop. Off route, count only the lane we can trace.
+function leftRunsPast(world, lane, vehicle) {
+  if (lane.idx === 0) return false;
+  const { route, ego } = world,
+    { front } = endsOf(vehicle);
+  const p = route?.project(ego.x, ego.y, route.hint);
+  if (p && route.edges[route.laneEdgeAt(p.s)] === lane.edge) {
+    const span = route.laneSpan(p.s, lane.idx - 1 - route.laneAt(p.s).idx);
+    return !!span && span.until > route.project(front[0], front[1], p.index).s + MOVE_OVER_PAST_M;
+  }
+  const left = world.map.lane(lane.edge, lane.idx - 1);
+  return !!left && left.length > projectPoint(left.pts, left.cum, front).s + MOVE_OVER_PAST_M;
 }
 
 // Whether the lane to the left of driver `o` (`width` wide) has a gap it could change into (see GAP_M):
@@ -269,23 +306,16 @@ function roomLeft(o, vehicles, width) {
 // Every two bays in a row on the right curb of the same street: { edge, from, to, bays }, the bays by their
 // place in world.parked.slots. The list never changes, so replay checkpoints share it.
 function bayPairs(world) {
-  const map = world.map,
-    byEdge = new Map();
-  for (const [i, slot] of world.parked.slots.entries()) {
-    const e = map.edges.get(slot.edge);
-    if (slot.curb !== "right" || !e || e.ring) continue;
-    const s = projectPoint(e.pts, e.cum, [slot.x, slot.y], null).s - CAR.rearOverhang;
-    if (!byEdge.has(e.id)) byEdge.set(e.id, []);
-    byEdge.get(e.id).push({ slot: i, s });
-  }
+  const map = world.map;
   const pairs = [];
-  for (const [id, list] of byEdge) {
-    list.sort((a, b) => a.s - b.s);
+  for (const [id, list] of rightKerbBays(map, world.parked.slots)) {
+    const edge = map.edges.get(id);
+    if (edge.ring) continue;
     for (let i = 0; i + 1 < list.length; i++) {
       const a = list[i],
         b = list[i + 1];
       if (b.s - a.s > 7) continue;
-      pairs.push({ edge: map.edges.get(id), from: a.s - 0.95, to: b.s + CAR.length + 0.95, bays: [a.slot, b.slot] });
+      pairs.push({ edge, from: a.s - 0.95, to: b.s + CAR.length + 0.95, bays: [a.slot, b.slot] });
     }
   }
   return pairs;

@@ -1,6 +1,6 @@
 // Explore's planner: a trip from the car, or from any corner, to any other, seen on the map with its
 // length, its difficulty and its directions before anyone sets off (ui/explorer.js holds the map).
-import { copyText, h } from "../common.js";
+import { actionButton, copyText, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { ordinal } from "./guidance.js";
 import { turnInstruction } from "./narrator.js";
@@ -130,17 +130,11 @@ export class ExplorerRoutePlan {
       onPick: (place) => this.set("to", place),
       onClear: () => this.set("to", null),
     });
-    this.swap = h(
-      "button",
-      {
-        type: "button",
-        class: "icon-button plan-swap",
-        "aria-label": "Swap the start and the end",
-        "data-tip": "Swap the start and the end",
-        onclick: () => this.turnRound(),
-      },
-      driveIcon("swap"),
-    );
+    this.swap = actionButton(driveIcon("swap"), () => this.turnRound(), {
+      class: "icon-button plan-swap",
+      "aria-label": "Swap the start and the end",
+      "data-tip": "Swap the start and the end",
+    });
     this.status = h("p", { class: "plan-status muted", role: "status" });
     this.result = h("div", { class: "plan-results" });
     this.name = h("span", {});
@@ -161,17 +155,15 @@ export class ExplorerRoutePlan {
 
   // The neighbourhood it plans in. `start()` is where the car is, or would be put down.
   setCity(city) {
-    if (this.city === city) return;
     this.reset();
     this.city = city;
     this.name.textContent = city?.label ?? "";
     this.fromField.set(null, city?.carText ?? "");
   }
 
-  open(to = null) {
+  open() {
     this.view.hidden = false;
-    if (to) this.set("to", to);
-    else if (!this.request && !this.plans.length) this.say(); // (a trip left waiting says its own piece)
+    if (!this.request && !this.plans.length) this.say();
   }
 
   reset() {
@@ -284,7 +276,7 @@ export class ExplorerRoutePlan {
       this.view.removeAttribute("aria-busy");
       this.status.replaceChildren(
         `Could not plan this trip. ${err.message} `,
-        h("button", { type: "button", class: "chip-button", onclick: () => this.preview() }, "Retry route"),
+        actionButton("Retry route", () => this.preview()),
       );
     }
   }
@@ -392,7 +384,7 @@ export class ExplorerRoutePlan {
           {},
           plan.steps.map((step) => h("li", {}, step)),
         ),
-        h("button", { type: "button", class: "chip-button", onclick: copy }, "Copy directions"),
+        actionButton("Copy directions", copy),
         message,
       ),
     );

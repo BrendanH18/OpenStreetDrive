@@ -1,16 +1,17 @@
-// Focused, offline tooling checks; assertions only receive primitives and small option records.
-import assert from "node:assert/strict";
-import fs from "node:fs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { spawnSync } from "node:child_process";
+import { strictMap } from "./drive_lab_maps.mjs";
 globalThis.document = { querySelector: () => null };
 const { freeDriveOptions } = await import("../static/js/sim/free-drive.js");
 const { FEATURE_NAMES, coveringArray, validFeatureSet } = await import("../static/js/bench/features.js");
 const { benchmarkConfig, presetOptions, setupScenario, runScenario, suiteOptions, parkingVerdict } = await import(
   "../static/js/bench/runner.js"
 );
+const originalDocument = globalThis.document;
 const { soakPlan, classifyResults, soakFailed, checkHardRun } = await import("./soak.mjs");
+assert.equal(globalThis.document === originalDocument, true, "importing soak preserves the caller's document");
+const { hardCityReport } = await import("./hard_city_report.mjs");
 const { failures } = await import("../static/js/bench/metrics.js");
-const { MapData } = await import("../static/js/map/mapdata.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 
 const { parseOptions } = await import("./cli_tools.mjs");
@@ -59,7 +60,6 @@ for (const options of [
 ]) {
   assert.throws(() => benchmarkConfig(options));
 }
-console.log("✓ defaults, independent parking/hour, route hours, dependencies and validation");
 
 const rows = coveringArray();
 assert.ok(rows.length < 24, `${rows.length} rows should remain a small covering array`);
@@ -82,6 +82,7 @@ const fresh = spawnSync(
 assert.equal(fresh.status, 0, fresh.stderr);
 assert.equal(fresh.stdout, JSON.stringify(rows), "a fresh process generates the same rows");
 assert.notEqual(JSON.stringify(rows), JSON.stringify(coveringArray(2)));
+const defaults = freeDriveOptions();
 const bits = rows.map((row) => FEATURE_NAMES.filter((name) => !row.without.includes(name)));
 for (const [i, row] of rows.entries()) {
   assert.equal(validFeatureSet(bits[i]), true);
@@ -93,9 +94,12 @@ for (const [i, row] of rows.entries()) {
   );
   const options = presetOptions("city", config);
   for (const name of FEATURE_NAMES)
-    for (const group of ["world", "fleet"])
-      if (Object.hasOwn(options[group], name))
-        assert.equal(!!options[group][name], bits[i].includes(name), `${row.id}: ${group}.${name}`);
+    for (const group of ["world", "fleet"]) {
+      const expected = Object.hasOwn(defaults[group], name);
+      const label = `${row.id}: ${group}.${name}`;
+      assert.equal(Object.hasOwn(options[group], name), expected, `${label} ownership`);
+      if (expected) assert.equal(!!options[group][name], bits[i].includes(name), label);
+    }
 }
 for (let i = 0; i < FEATURE_NAMES.length; i++)
   for (let j = i + 1; j < FEATURE_NAMES.length; j++) {
@@ -157,18 +161,47 @@ assert.equal(
 );
 assert.throws(() => soakPlan({ mode: "hard", heldout: true }), /tuned routes/);
 const hardTask = hard[0];
-const hardRun = {
-  manifest: {
-    maps: { [hardTask.map]: { fingerprint: hardTask.map_sha } },
-    suite: { route_sha: hardTask.route_sha },
-  },
-  results: [{ id: hardTask.only[0], pass: true }],
+const hardReport = {
+  schema: 1,
+  slice: "hard-city-v2",
+  shard: 0,
+  shards: 1,
+  runs: hard.map((task) => ({
+    id: task.id,
+    config: {
+      brain: "rules",
+      mode: "lockstep",
+      map: task.map,
+      count: task.count,
+      seed: task.seed,
+      npcs: task.npcs,
+      weather: task.weather,
+      ...benchmarkConfig(task.options),
+    },
+    manifest: {
+      maps: { [task.map]: { fingerprint: task.map_sha } },
+      suite: { kind: "bench", route_sha: task.route_sha, ids: task.only },
+    },
+    results: task.only.map((id) => ({
+      id,
+      pass: true,
+      arrived: true,
+      failures: [],
+      ...(task.options.park ? { parked: true } : {}),
+    })),
+  })),
 };
+const [hardRun] = hardReport.runs;
 assert.equal(checkHardRun(hardTask, hardRun), true);
-assert.equal(checkHardRun(hardTask, { ...hardRun, results: [{ ...hardRun.results[0], pass: false }] }), false);
+assert.equal(hardCityReport([hardReport]).passed, true);
+const collision = { ...hardRun.results[0], pass: false, collisions: 1, failures: ["collision"] };
+assert.equal(checkHardRun(hardTask, { ...hardRun, results: [collision] }), false);
 assert.throws(() => checkHardRun(hardTask, { ...hardRun, results: [] }), /fixed route IDs/);
 assert.throws(() => checkHardRun({ ...hardTask, map_sha: "changed" }, hardRun), /map fingerprint changed/);
 assert.throws(() => checkHardRun({ ...hardTask, route_sha: "changed" }, hardRun), /route fingerprint changed/);
+delete hardRun.config;
+assert.throws(() => checkHardRun(hardTask, hardRun), /expected brain=rules/);
+assert.throws(() => hardCityReport([hardReport]), /expected brain=rules/);
 assert.equal(failures({ arrived: true, parked: false }).join(), "not parked");
 // (no space near the destination: the car stops in its lane, as a free drive does, and that is no failure)
 assert.equal(failures({ arrived: true, parked: null, no_space: true }).join(), "");
@@ -177,30 +210,8 @@ assert.equal(parkingVerdict({ parked: false }, { status: "none", planned: false 
 assert.equal(parkingVerdict({ parked: false }, { status: "none", planned: true }).parked, false);
 assert.equal(parkingVerdict({ parked: true, within_kerb: true }, { status: "none", planned: true }).parked, true);
 assert.equal(parkingVerdict({ parked: true, within_kerb: false }, { status: "parked", planned: true }).parked, false);
-console.log("✓ soak shards are exhaustive/disjoint; fatal failures and report-only audits stay separate");
 
-const key = "623b012bc8b5",
-  base = new URL("../data/maps/", import.meta.url);
-const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, base)));
-for (const layer of [
-  "transit",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-  "bridges",
-]) {
-  const path = new URL(`${key}.${layer}.v1.json`, base);
-  if (fs.existsSync(path)) pack[layer] = JSON.parse(fs.readFileSync(path));
-}
-const crossing = [2, 1].map((v) => new URL(`${key}.crossings.v${v}.json`, base)).find((p) => fs.existsSync(p));
-if (crossing) pack.crossings = JSON.parse(fs.readFileSync(crossing));
-const map = new MapData(pack),
+const map = strictMap("kitsilano"),
   scenario = {
     ...challengeScenario(
       map,
@@ -209,8 +220,7 @@ const map = new MapData(pack),
     traffic_seed: 7,
   };
 const night = setupScenario(map, scenario, { npcs: 0, features: "city", hour: 23.5, park: true });
-assert.equal(night.world.clock.hour, 23.5);
-assert.equal(night.world.clock.weekday, 0);
+assertFields(night.world.clock, { hour: 23.5, weekday: 0 });
 assert.equal(night.world.visibility.night, 1);
 assert.equal(night.world.parkAtGoal, true);
 const bare = setupScenario(map, scenario, { npcs: 0 });
@@ -218,10 +228,8 @@ assert.equal(bare.world.clock === null, true);
 assert.equal(bare.world.visibility.night, 0);
 assert.equal(bare.world.parkAtGoal, false);
 const stopped = await runScenario(map, scenario, { npcs: 0, park: true, shouldStop: () => true });
-assert.equal(stopped.parked, false);
-assert.equal(stopped.pass, false);
+assertFields(stopped, { parked: false, pass: false });
 const historical = await runScenario(map, scenario, { npcs: 0, shouldStop: () => true });
 assert.equal(Object.hasOwn(historical, "parked"), false);
 assert.equal(Object.hasOwn(historical, "diagnostics"), false);
-console.log("✓ scenario setup actually turns on darkness and parking; default bare remains clock-free");
 process.exit(0);

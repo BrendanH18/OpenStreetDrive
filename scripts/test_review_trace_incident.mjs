@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { linkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempTree, fails } from "./check_support.mjs";
 import { writeArtifact } from "./cli_tools.mjs";
 import { readArtifactJson } from "./recording_artifacts.mjs";
 import { reviewTraceIncident } from "./review_trace_incident.mjs";
-import assert from "./safe_assert.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 const actor = (id, x, y = 0) => ({ id, x, y, heading: 0, speed: 1 });
 const choice = (count, motion, id, headlights) => ({ count, motion, choice: id, headlights });
@@ -18,7 +18,11 @@ const capture = {
   runtime: { name: "Node (V8)", version: "v22.23.5" },
   result: { pass: false, arrived: false, time_s: 0.1 },
   steps: [
-    step(0, null, [actor("7", 6), actor(7, 2, -1)]),
+    {
+      ego: { x: 10, y: 20, heading: Math.PI / 2, speed: 0 },
+      traffic: [actor("7", 16, 20), actor(7, 8, 23)],
+      decision: null,
+    },
     step(4, choice(1, "drive", "lane", "low"), [actor(7, 1, -1)]),
     step(3.9, choice(2, "stop", "brake", "low"), [actor("7", 7)]),
     step(2, choice(5, "stop", "brake", "high"), [actor(7, 4)]),
@@ -75,8 +79,7 @@ assert.deepEqual(
   brakes.window.ticks.map(({ tick }) => tick),
   [2, 4, 5, 6],
 );
-assert.equal(brakes.window.captured_ticks, 5);
-assert.equal(brakes.window.omitted_by_stride, 1);
+assertFields(brakes.window, { captured_ticks: 5, omitted_by_stride: 1 });
 assert.equal(brakes.window.ticks.find(({ tick }) => tick === 2).signed_speed_change_mps, -0.1);
 assert.equal(brakes.window.ticks.find(({ tick }) => tick === 5).signed_speed_change_mps, -0.2);
 
@@ -104,21 +107,29 @@ assert.deepEqual(traffic.window.ticks[2].nearest_traffic, { id: "7", distance_m:
 assert.equal(traffic.window.ticks[2].captured_actors, 1);
 assert.equal(traffic.window.ticks[3].selected_actor.radial_closing_mps, null);
 assert.equal(traffic.window.ticks[4].selected_actor.radial_closing_mps, 180);
-assert.equal(traffic.window.ticks[1].selected_actor.right_m, 1);
-assert.equal(traffic.window.ticks[1].selected_actor.forward_m, 1);
+assertFields(traffic.window.ticks[0].selected_actor, { forward_m: 3, right_m: -2 });
+assertFields(traffic.window.ticks[1].selected_actor, { right_m: 1, forward_m: 1 });
 assert.equal(traffic.window.ticks[1].selected_actor.distance_m, Number(Math.SQRT2.toFixed(6)));
 
 const near = reviewTraceIncident(capture, { incident: "near-traffic:2", radius: 0 });
-assert.equal(near.anchor.tick, 4);
-assert.equal(near.anchor.focus_actor, 7);
+assertFields(near.anchor, { tick: 4, focus_actor: 7 });
 assert.equal(near.window.ticks[0].selected_actor.distance_m, 1);
 const stringTraffic = reviewTraceIncident(capture, { actor: "7", at: 2, radius: 0 });
-assert.equal(stringTraffic.traffic.selected.id, "7");
-assert.equal(stringTraffic.traffic.selected.present_ticks, 2);
+assertFields(stringTraffic.traffic.selected, { id: "7", present_ticks: 2 });
 assert.equal(stringTraffic.window.ticks[0].selected_actor.distance_m, 7);
 
-assert.equal(reviewTraceIncident(capture, { braking: 150, near: 0 }).incidents.counts.braking, 0);
+const strict = reviewTraceIncident(capture, { braking: 150, near: 0 }).incidents.counts;
+assert.equal(strict.braking, 0);
+assert.equal(strict["near-traffic"], 0);
+const metre = reviewTraceIncident(capture, { near: 1 }).incidents;
+assert.equal(metre.counts["near-traffic"], 1);
+const closest = metre.shown.find(({ kind }) => kind === "near-traffic");
+assertFields(closest, { from_tick: 4, to_tick: 4 });
 assert.equal(reviewTraceIncident(capture, { stopped: 0 }).incidents.counts.stopped, 2);
+const strideError = /--stride must be a decimal whole number at least 1\./;
+// An out-of-range tick stops a regression before a nonpositive stride can hang the sampler.
+for (const stride of [0, -1]) assert.throws(() => reviewTraceIncident(capture, { stride, at: 7 }), strideError);
+for (const stride of [1.5, NaN, Infinity]) assert.throws(() => reviewTraceIncident(capture, { stride }), strideError);
 assert.throws(() => reviewTraceIncident(capture, { at: 7 }), /last captured tick/);
 assert.throws(() => reviewTraceIncident(capture, { incident: "near-traffic:20" }), /Unknown incident/);
 assert.throws(() => reviewTraceIncident(capture, { actor: "missing" }), /is absent/);
@@ -138,27 +149,26 @@ const cli = (...args) =>
     encoding: "utf8",
     timeout: 5000,
   });
-const directory = mkdtempSync(join(tmpdir(), "jev-trace-incident-"));
-try {
-  const input = join(directory, "trace.json.gz");
-  const output = join(directory, "review.json.gz");
-  const alias = join(directory, "trace-alias.json.gz");
-  writeArtifact(input, JSON.stringify(capture), { gzip: true });
-  linkSync(input, alias);
-  const run = cli("--trace", input, "--actor-number", "7", "--at", "2", "--radius", "3", "--output", output);
-  assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(readArtifactJson(output), JSON.parse(JSON.stringify(traffic)));
-  const linked = cli("--trace", input, "--output", alias);
-  assert.equal(linked.status, 1);
-  assert.match(linked.stderr, /need different files/);
-  assert.match(cli("--trace", input, "--at", "2", "--incident", "stopped:1").stderr, /Choose one/);
-  assert.match(cli("--trace", input, "--actor", "7", "--actor-number", "7").stderr, /Choose one/);
-  assert.match(cli("--trace", input, "--stride", "0").stderr, /at least 1/);
-  assert.match(cli("--trace", input, "--braking", "0").stderr, /positive/);
-} finally {
-  rmSync(directory, { recursive: true, force: true });
+const directory = tempTree();
+const input = join(directory, "trace.json.gz");
+const output = join(directory, "review.json.gz");
+const alias = join(directory, "trace-alias.json.gz");
+writeArtifact(input, JSON.stringify(capture), { gzip: true });
+linkSync(input, alias);
+const run = cli("--trace", input, "--actor-number", "7", "--at", "2", "--radius", "3", "--output", output);
+assert.equal(run.status, 0, run.stderr);
+assert.deepEqual(readArtifactJson(output), JSON.parse(JSON.stringify(traffic)));
+// CLI option errors still precede reading the trace.
+fails(cli("--trace", join(directory, "missing.json"), "--stride", "-1"), strideError);
+for (const [args, message] of [
+  [["--output", alias], /need different files/],
+  [["--at", "2", "--incident", "stopped:1"], /Choose one of --at and --incident/],
+  [["--actor", "7", "--actor-number", "7"], /Choose one of --actor and --actor-number/],
+  [["--stride", "0"], strideError],
+  [["--stride", "1.5"], strideError],
+  [["--braking", "0"], /--braking .*positive/],
+]) {
+  const rejected = cli("--trace", input, ...args);
+  fails(rejected, message);
+  assertFields(rejected, { signal: null, stdout: "" });
 }
-
-console.log(
-  "Reviewed absolute tick windows, five incident types, decision and actor gaps, and compressed trace reports.",
-);

@@ -2,9 +2,36 @@
 
 import argparse
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import frame_spikes
+
+
+def browser_main(check):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://127.0.0.1:8322")
+    parser.add_argument("--chromium")
+    args = parser.parse_args()
+    return 0 if check(args.url.rstrip("/"), args.chromium) else 1
+
+
+@contextmanager
+def checked_page(page):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        yield
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def click_download(locator):
+    with locator.page.expect_download() as download:
+        locator.click()
+    return download.value
+
 
 BUS_URL = "/?challenge=school-bus&drive=rules&seed=1&quality=high&touch=1"
 
@@ -46,8 +73,7 @@ BUS_APPROACH = """() => {
   const draw = view.render;
   view.render = () => {};
   try {
-    // At 10 Hz each call steps exactly five physics ticks, the app's catch-up cap.
-    for (let i = 0; i < 72; i++) advance(0.1, 10);
+    advance(6, 12);
   } finally {
     view.render = draw;
   }
@@ -121,12 +147,17 @@ INSTRUMENT_LAYOUT = """() => {
       brake.hidden = !braking;
       person.hidden = !crossing;
       target.hidden = braking;
-      // (the driver's name is on the Auto button of an upright phone, and hidden here)
-      const rects = [speed,driver,brake,person].filter(field => getComputedStyle(field).display !== 'none' || field.hidden).map(field => {
+      const required = [speed];
+      // At standard text size an upright phone puts the driver's name on the Auto button.
+      if (innerWidth > 540 || document.body.classList.contains('ui-scaled')) required.push(driver);
+      if (braking) required.push(brake);
+      if (crossing) required.push(person);
+      return required.map(field => {
         const r = field.getBoundingClientRect();
+        if (!field.checkVisibility({visibilityProperty: true, opacityProperty: true}) || !r.width || !r.height)
+          throw Error('Missing active instrument: ' + field.id);
         return [r.x, r.y, r.width, r.height].map(Math.round);
       });
-      return rects;
     };
     return [sample("10",true,true), sample("9",true,true), sample("10",false,true),
       sample("10",true,false), sample("10",false,false)];
@@ -213,11 +244,10 @@ def check_menu_first(browser, url):
     """Drive Lab takes a choice while the street is still being built. The street drifts past behind its title
     and holds still behind its library."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
-    errors, held = [], []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    held = []
     page.add_init_script(ONE_PICTURE)
     page.route("**/api/map*", lambda route: held.append(route))
-    try:
+    with checked_page(page):
         with page.expect_request("**/api/map*"):
             page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
         lab = page.locator(".lab-dialog")
@@ -261,11 +291,19 @@ def check_menu_first(browser, url):
             assert page.evaluate("[window.__draws, window.__jev.world.tick]") == before, message
             return before[0]
 
-        page.evaluate("() => { window.__draws = 0; window.__jev.lab.home(); }")
-        page.wait_for_function("window.__draws > 0", polling=50)
-        page.evaluate(FRAMES, 4)  # (what a paused street still has to settle)
-        drifting = page.evaluate("window.__draws")
-        page.wait_for_function("n => window.__draws > n + 2", arg=drifting, polling=50)
+        # Observe the drift from the first frame. The title intentionally stops after six slow frames.
+        tick = page.evaluate("""() => {
+          const { view, lab, world } = window.__jev;
+          window.__draws = 0;
+          window.__drift = new Set();
+          view.render = () => {
+            if (++window.__draws <= 6) window.__drift.add(view.orbit.state().azimuth);
+          };
+          lab.home();
+          return world.tick;
+        }""")
+        page.wait_for_function("window.__drift.size >= 5", polling=50)
+        assert page.evaluate("window.__jev.world.tick") == tick, "the drive advanced behind the title"
         lab.get_by_role("button", name="Take a challenge").click()
         still = still_once_settled("the street was redrawn behind the library")
         page.set_viewport_size({"width": 1200, "height": 800})
@@ -276,10 +314,7 @@ def check_menu_first(browser, url):
         page.wait_for_function("n => window.__draws > n + 3", arg=moving, polling=50)
         # With reduced motion the title's street stands still too.
         page.evaluate("() => { window.__jev.view.cameraMotion = false; window.__jev.lab.home(); }")
-        page.evaluate(FRAMES, 4)
-        still = page.evaluate("window.__draws")
-        page.evaluate(FRAMES, 12)
-        assert page.evaluate("window.__draws") == still, "the title drifted with reduced motion"
+        still_once_settled("the title drifted with reduced motion")
         check_way_left_open(page)
         # The person's own drive starts by hand: the driving model never takes the wheel on the way there.
         page.evaluate("""() => { const { hud } = window.__jev, badge = hud.badge.bind(hud);
@@ -291,16 +326,11 @@ def check_menu_first(browser, url):
           driver: window.__jev.drive.driver, route: !!window.__jev.world.route })""")
         assert started["route"] and not started["on"] and started["driver"] == "manual", started
         assert not [text for text in started["badges"] if text.startswith("AUTOPILOT")], started
-        assert not errors, errors
-    finally:
-        page.close()
 
 
 def check_loading_page(browser, url):
     """Nothing behind the loading page answers a key or takes the focus until the street is on screen."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
     # The graphics card never says the first picture is done, and frames come slowly, until told otherwise.
     page.add_init_script("""{
       const wait = WebGL2RenderingContext.prototype.clientWaitSync, next = requestAnimationFrame.bind(window);
@@ -313,7 +343,7 @@ def check_loading_page(browser, url):
       return { up: !q('#loading').hidden, paused: world.paused, camera: view.mode, insights: layout.get().insights,
         settings: !q('#settings').hidden, waiting: !!q('.road-test-start'), menu: lab.dialog.open,
         within: !!document.activeElement.closest('#hud, #view, .road-test-start') }; }"""
-    try:
+    with checked_page(page):
         page.goto(url.rstrip("/") + "/?challenge=road-test-kitsilano&quality=low", wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=50, timeout=120_000)
         page.evaluate("window.__jev.view.render = () => {}")
@@ -332,9 +362,6 @@ def check_loading_page(browser, url):
         page.keyboard.up("w")
         page.keyboard.press("Enter")
         page.wait_for_function("!window.__jev.world.paused", polling=50)
-        assert not errors, errors
-    finally:
-        page.close()
 
 
 def check_stuck_page(browser, url):
@@ -411,17 +438,32 @@ def check_explore_fits(page, lab):
     for width, height in ((1280, 720), (1024, 768), (1440, 900)):
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_function(
-            "() => { const e = window.__jev.explorer; return !e.loading && !e.mapsLoading && e.drives.length === 3; }",
+            """() => {
+              const e = window.__jev.explorer;
+              return e.dialog.open && !e.loading && !e.mapsLoading && e.drives.length === 3;
+            }""",
             polling=100,
         )
-        lost = page.evaluate("""() => {
-          const foot = document.querySelector('.atlas-words').getBoundingClientRect().bottom + 1;
+        lost = page.evaluate("""async () => {
+          const dialog = document.querySelector('.explorer-dialog');
+          await Promise.allSettled(dialog.getAnimations({subtree: true})
+            .filter(a => a.animationName === 'lab-fade').map(a => a.finished));
+          const bounds = dialog.querySelector('.atlas-words').getBoundingClientRect();
           const cards = [...document.querySelectorAll('.mission-card')];
           const names = [...document.querySelectorAll('.city-card :is(strong, span)')];
-          return [cards.filter(card => card.getBoundingClientRect().bottom > foot).length,
-            ...names.filter(name => name.scrollWidth > name.clientWidth).map(name => name.textContent)];
+          const lost = [];
+          if (cards.length !== 3) lost.push(cards.length + ' drive cards');
+          if (!names.length || names.length !== 2 * __jev.explorer.maps.length) lost.push(names.length + ' city labels');
+          for (const el of [...cards, ...names]) {
+            const r = el.getBoundingClientRect();
+            if (!el.checkVisibility({visibilityProperty: true, opacityProperty: true}) || !r.width || !r.height ||
+                !el.textContent.trim() || (el.matches('.mission-card')
+                  ? r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1
+                  : el.scrollWidth > el.clientWidth)) lost.push(el.textContent || el.tagName);
+          }
+          return lost;
         }""")
-        assert lost == [0], (width, height, lost)
+        assert not lost, (width, height, lost)
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 390, "height": 844})
 
@@ -429,10 +471,10 @@ def check_explore_fits(page, lab):
 def check_drive_picker(browser, url):
     """A first drive and the library are usable from small phones through desktop."""
     page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, bypass_csp=True)
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    results = []
+    page.route("**/api/results", lambda route: results.append(route), times=1)
     page.add_init_script(MANUAL_FRAMES)
-    try:
+    with checked_page(page):
         page.goto(url.rstrip("/") + "/?touch=1", wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         assert page.evaluate("window.__jev.view.quality") == "low"  # a touch device's first visit
@@ -457,9 +499,25 @@ def check_drive_picker(browser, url):
             assert "showcase=crossing" in href and conditions in href, href
         cities = lab.get_by_role("navigation", name="Choose a city").get_by_role("link")
         assert cities.count() == 12 and "map=toronto" in cities.filter(has_text="Toronto").get_attribute("href")
-        lab.get_by_role("button", name="Take a challenge").tap()
+        with page.expect_request("**/api/results"):
+            lab.get_by_role("button", name="Take a challenge").tap()
         search = lab.get_by_role("searchbox")
         assert search.bounding_box()["y"] < 460
+        # Choose a driver while results are pending. Both the selection and focus survive a redraw.
+        lab.locator(".challenge-grid [data-challenge]").first.tap()
+        driver = lab.get_by_role("combobox", name="AI driver to watch")
+        driver.select_option("cautious")
+        driver.focus()
+        results.pop().continue_()
+        lab.locator(".detail-drivers").wait_for()
+        assert driver.evaluate("el => el === document.activeElement")
+        step = lab.locator('.detail-step[data-step="1"]:enabled')
+        step.focus()
+        page.evaluate("window.__jev.lab.redrawDrive()")
+        assert step.evaluate("el => el === document.activeElement")
+        assert driver.input_value() == "cautious"
+        assert "drive=cautious" in lab.get_by_role("link", name="Watch an AI").get_attribute("href")
+        lab.get_by_role("button", name="Back to the library").tap()
         search.fill("door zone")
         card = lab.locator('[data-challenge="door-zone"]')
         assert card.is_visible()
@@ -591,14 +649,10 @@ def check_drive_picker(browser, url):
         page.evaluate("window.__jev.extras.setFocusMode(true, false)")
         page.locator("#focus-mode").press("Enter")
         assert page.locator("#compact-menu:focus").is_visible()
-        assert not errors, errors
-    finally:
-        page.close()
     # The desktop's own layout is for a mouse: a finger keeps the sheets at any width.
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
-    page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script(MANUAL_FRAMES)
-    try:
+    with checked_page(page):
         page.goto(url.rstrip("/") + "/?drive=manual&quality=low", wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         page.evaluate("window.__jev.view.render = () => {}")
@@ -617,18 +671,16 @@ def check_drive_picker(browser, url):
         for pressed in ("true", "false"):
             page.locator("#focus-mode").press("Enter")
             assert page.locator("#focus-mode:focus").get_attribute("aria-pressed") == pressed
-        assert page.locator("#drive-lab").is_visible() and not errors, errors
-    finally:
-        page.close()
+        assert page.locator("#drive-lab").is_visible()
 
 
 def check_drive_timing(browser, url):
     """Draw the first frame, then exercise the drive controls with synthetic timestamps."""
+    from jev.bundle import Bundler
+
     page = browser.new_page(
         viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, accept_downloads=True, bypass_csp=True
     )
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script(MANUAL_FRAMES)
     path = "/?drive=manual&quality=low&seed=21&stats=1&touch=1&unused=private-sentinel"
     timing = page.get_by_role("region", name="Drive timing")
@@ -670,17 +722,33 @@ def check_drive_timing(browser, url):
         settings()
         assert "Timing complete" in timing.get_by_role("status").inner_text()
 
-    try:
+    with checked_page(page):
         page.goto(url.rstrip("/") + path, wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         page.evaluate("window.__jev.advance(0)")
-        page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
+        # A scripted second advances every physics tick, even when drawing fewer than twelve frames.
+        cadence = page.evaluate("""() => {
+          const {advance, view, world} = window.__jev;
+          let draws = 0;
+          view.render = () => { draws++; };
+          const sample = (seconds, fps) => {
+            draws = 0;
+            const tick = world.tick;
+            advance(seconds, fps);
+            return [world.tick - tick, draws];
+          };
+          const samples = [sample(1), sample(1, 5), sample(0)];
+          world.paused = true;
+          return samples;
+        }""")
+        assert cadence == [[60, 30], [60, 5], [0, 1]], cadence
         settings()
         summary = timing.locator("summary")
         assert "First frame submitted" in summary.inner_text()
         summary.tap()
         details = timing.inner_text()
         assert "Controls ready" in details and "stepped by hand" in details
+        assert "Keep the screen awake in Driving" in details
         assert timing.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         summary.tap()
         timing.get_by_role("textbox").fill("Phone · battery · West 8th")
@@ -715,6 +783,8 @@ def check_drive_timing(browser, url):
         assert link.is_visible() and link.get_attribute("href") == "?check=1"
         loaded = page.evaluate("performance.getEntriesByType('resource').map(entry => entry.name)")
         assert loaded and not [name for name in loaded if "device-check" in name]
+        bundle = Bundler(Path(__file__).resolve().parents[1] / "static").current()
+        assert "/js/main.js" in bundle.modules and "/js/ui/device-check.js" not in bundle.modules
         start.tap()
         assert "resume" in timing.get_by_role("status").inner_text()
         assert not page.evaluate("!!window.__jev.view.frameStats.measurement")
@@ -736,6 +806,10 @@ def check_drive_timing(browser, url):
         assert "interrupted" in timing.get_by_role("status").inner_text()
         assert timing.locator("li").count() == 2
         document = save_json()
+        page.locator("#settings-back").tap()
+        page.locator("#settings-tab-driving").tap()
+        driving = page.locator("#settings-panel-driving")
+        assert driving.get_by_role("checkbox", name="Keep the screen awake").is_visible()
         assert document["startup"] == startup
         runs = document["runs"]
         assert [run["requested_s"] for run in runs] == [60, 600]
@@ -745,21 +819,18 @@ def check_drive_timing(browser, url):
             result = run["timing"]
             assert result["elapsed_s"] == run["requested_s"] and result["quality"]["quality"] == "low"
             assert result["intervals"] == 2 and result["stalls_over_50_ms"] == 1
-        assert not errors, errors
-    finally:
-        page.close()
 
 
 def check_instruments(page):
     double, single, *states = page.evaluate(INSTRUMENT_LAYOUT)
-    assert single == double and all(w > 0 and h > 0 for _, _, w, h in single), (page.viewport_size, double, single)
+    assert single == double, (page.viewport_size, double, single)
     assert all(rects[0][0] == double[0][0] for rects in states), (page.viewport_size, double, states)
     quiet, notice, paused = page.evaluate(NOTICE_LAYOUT)
     assert quiet == notice == paused, (page.viewport_size, quiet, notice, paused)
 
 
 REPLAY_CROSSING = """() => {
-  const { advance, world, view, recorder, lab, egoMesh, overlays, photo } = window.__jev;
+  const { advance, world, view, recorder, lab, egoMesh, overlays, photo, assists } = window.__jev;
   const u = egoMesh.userData;
   const read = () => ({
     t: world.t, speed: world.ego.v, ax: world.ego.ax, lit: u.stop.material.emissiveIntensity > 0,
@@ -767,20 +838,32 @@ REPLAY_CROSSING = """() => {
     crossing: !document.querySelector('#pedestrian-status').hidden,
     mode: document.querySelector('#drive-mode').textContent
   });
-  const draw = view.render;
+  const draw = view.render, blink = assists.blink;
   view.render = () => {};
-  let live, coasting, held, before, after, step;
+  let live, coasting, held, before, after, step, indicators;
   try {
-    for (let frame = 1; frame <= 138; frame++) {
-      advance(1 / 12, 11.99999);
-      if (frame === 126) live = read();
-    }
+    advance(10.5, 12);
+    live = read();
+    advance(1, 12);
     if (!overlays.routeMesh || overlays.candidateMeshes.length || overlays.showCandidates)
       throw Error("Expected live guidance with no decision alternatives");
     const at = t => recorder.frames.findIndex(frame => Math.abs(frame.t - t) < 1e-5);
     const braking = at(10.5);
     if (braking < 0 || at(9) < 0) throw Error('Missing crossing checkpoints');
-    lab.openReplay(at(9));
+    // The paused checkpoint at 0.5 s is dark, but at 0.9 s all three displays must be lit.
+    lab.openReplay(at(0.5));
+    world.ego.signal = "left";
+    assists.blink = () => { throw Error("Indicator sounded in paused replay"); };
+    view.setCamera("driver");
+    indicators = [0, 0.8].map(alpha => {
+      lab.replayAlpha = alpha;
+      advance(0);
+      const cluster = egoMesh.getObjectByName("instruments").material.map.image.getContext("2d");
+      const green = cluster.getImageData(84, 142, 1, 1).data[1]; // centre of the left arrow
+      return [u.blinkers.left.visible, document.querySelector('#left-indicator').classList.contains('active'), green > 128];
+    });
+    view.setCamera("chase");
+    lab.jump(at(9));
     advance(0);
     coasting = read();
     lab.jump(braking);
@@ -813,9 +896,10 @@ REPLAY_CROSSING = """() => {
     lab.stepFrame(1);
   } finally {
     view.render = draw;
+    assists.blink = blink;
   }
   advance(0);
-  return {live, coasting, held, after, step, again: read()};
+  return {live, coasting, held, after, step, indicators, again: read()};
 }"""
 
 
@@ -961,7 +1045,7 @@ START_DRIVE = """async () => {
     await setDestination([p.x, p.y]);
     if (world.route) break;
   }
-  for (let i = 0; i < 15; i++) advance(0.1, 10);
+  advance(1.5, 10);
 }"""
 OPEN_REPLAY = """() => {
   const { lab, recorder } = window.__jev;
@@ -973,7 +1057,7 @@ OPEN_REPLAY = """() => {
 def check_hud_views(browser, url):
     """What the HUD shows and covers in one drive, without drawing the street."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
-    try:
+    with checked_page(page):
         page.add_init_script(MANUAL_FRAMES)
         page.goto(url.rstrip("/") + "/?drive=manual&seed=1&quality=low", wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
@@ -983,8 +1067,6 @@ def check_hud_views(browser, url):
         check_covered_controls(page)
         check_settings_key(page)
         check_escape_from_replay(page)
-    finally:
-        page.close()
 
 
 def check_driver_seat(page):
@@ -1064,9 +1146,10 @@ def check_driver_seat(page):
 # The controls Tab still reaches though an open panel lies over their middle.
 COVERED = """() => {
   const panels = ['#settings', '[data-map-view="overview"]', '#insights'].map(p => document.querySelector(p)).filter(Boolean);
-  return [...document.querySelectorAll('#hud :is(button, a[href], input, select, canvas), .touch-controls *')].filter(control => {
+  const targets = ':is(#hud, #touch-controls) :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]))';
+  return [...document.querySelectorAll(targets)].filter(control => {
     const r = control.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-    if (!r.width || !control.checkVisibility() || control.closest('[inert]')) return false;
+    if (!r.width || !r.height || !control.checkVisibility() || control.closest('[inert]')) return false;
     const over = document.elementFromPoint(x, y);
     return over && !control.contains(over) && panels.some(panel => panel.contains(over) && !panel.contains(control));
   }).map(control => control.id || control.className);
@@ -1108,21 +1191,31 @@ def check_limit_change(page):
 
 def check_covered_controls(page):
     """What Settings, the full map or Insights lies over can't take the focus; Rewind and Finish stay in reach."""
+    hud = page.locator("#hud")
+
+    def check_open(panel):
+        page.locator(panel).wait_for(state="visible")
+        page.evaluate(SHEET_AT_REST)
+        page.evaluate(FRAMES, 3)
+        covered = page.evaluate(COVERED)
+        assert not covered, (page.viewport_size, panel, covered)
+
     in_reach = """id => {
       const button = [...document.querySelectorAll(id)].find(b => b.checkVisibility());
       if (!button || button.closest('[inert]')) return false;
       const r = button.getBoundingClientRect();
       return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }"""
-    for width, height in ((1440, 900), (1280, 720), (1024, 768), (900, 1000), (844, 390)):
+    for width, height in ((1440, 900), (1280, 720), (1024, 768), (900, 1000), (390, 844), (844, 390)):
         page.set_viewport_size({"width": width, "height": height})
         page.evaluate(FRAMES, 2)
-        for panel, close in (("#settings-toggle", "#settings-close"), ("#map-view-toggle", "#map-view-toggle")):
-            page.evaluate("id => document.querySelector(id).click()", panel)
-            page.evaluate(SHEET_AT_REST)
-            page.evaluate(FRAMES, 3)
-            assert not page.evaluate(COVERED), (width, height, panel, page.evaluate(COVERED))
-            if panel == "#map-view-toggle" and height > 500:
+        for toggle, panel, close in (
+            ("#settings-toggle", "#settings", "#settings-close"),
+            ("#map-view-toggle", '[data-map-view="overview"]', "#map-view-toggle"),
+        ):
+            page.evaluate("id => document.querySelector(id).click()", toggle)
+            check_open(panel)
+            if toggle == "#map-view-toggle" and width > 760 and height > 500:
                 assert page.evaluate(in_reach, ".replay-heading button"), (width, height)
                 if width != 1024:
                     assert page.evaluate(in_reach, "#insights-finish"), (width, height)
@@ -1131,16 +1224,18 @@ def check_covered_controls(page):
                     page.evaluate(FRAMES, 3)
                     assert page.evaluate(in_reach, "#compact-finish"), (width, height)
                     page.locator("#compact-map").click()
-                    page.evaluate(FRAMES, 3)
-                    hud = page.locator("#hud")
+                    check_open(panel)
                     assert hud.get_attribute("data-tools") == "closed" and hud.get_attribute("data-map") == "overview"
-                    page.evaluate("window.__jev.insights.open('pilot')")
-                    page.evaluate(FRAMES, 3)
-                    assert hud.get_attribute("data-insights") == "open" and hud.get_attribute("data-map") == "follow"
-                    page.evaluate("window.__jev.insights.close()")
-                    continue
+                    continue  # Opening Insights below must close the compact map.
             page.evaluate("id => document.querySelector(id).click()", close)
             page.evaluate(FRAMES, 3)
+        page.evaluate("window.__jev.insights.open('pilot')")
+        check_open("#insights-body")
+        assert hud.get_attribute("data-insights") == "open" and hud.get_attribute("data-map") == "follow"
+        if width == 390:  # The portrait sheet covers the map credit at the bottom of the screen.
+            assert page.locator("#compact-credit").evaluate("el => el.inert")
+        page.evaluate("window.__jev.insights.close()")
+        page.evaluate(FRAMES, 3)
         assert not page.locator("#hud :is(button, a)[inert]").count(), (width, height)
     # Closing the map with the keyboard returns to the button it covered.
     toggle = page.locator("#compact-map")
@@ -1179,15 +1274,14 @@ def check_escape_from_replay(page):
 def check_drive_replay(browser, url, shots=None):
     page = browser.new_page(viewport={"width": 960, "height": 600}, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    try:
+    with checked_page(page):
         path = "/?showcase=crossing&weather=rain&time=night&quality=high"
         page.goto(url.rstrip("/") + path, wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         result = page.evaluate(REPLAY_CROSSING)
         print(f"West 8th replay {result}", flush=True)
         live, coast, held, after = (result[key] for key in ("live", "coasting", "held", "after"))
+        assert result["indicators"] == [[False] * 3, [True] * 3], result
         assert live["braking"] and live["crossing"] and live["lit"] and live["ax"] < -1, live
         assert not coast["braking"] and coast["crossing"] and not coast["lit"], coast
         assert live | {"mode": "REPLAY"} == held == result["again"], result
@@ -1276,17 +1370,12 @@ def check_drive_replay(browser, url, shots=None):
                 lost["index"],
             )
             print("WebGL loss stopped replay and blocked seek, Space and held Enter", flush=True)
-        assert not errors, errors
-    finally:
-        page.close()
 
 
 def check_bus_view(browser, url, shots=None):
     page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, bypass_csp=True)
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script(MANUAL_FRAMES)
-    try:
+    with checked_page(page):
         page.goto(url.rstrip("/") + BUS_URL, wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         page.evaluate(BUS_APPROACH)
@@ -1407,19 +1496,25 @@ def check_bus_view(browser, url, shots=None):
         page.get_by_role("button", name="Return to drive").click()
         assert not page.locator("#slider").is_visible()
         assert page.locator("#touch-controls").is_visible()
-        assert not errors, errors
-    finally:
-        page.close()
 
 
 # Short drives, a screen that stays on only at the second request, and a share sheet. A page that says it is
 # hidden stands in for a locked screen. (Only a script like this one can shorten the check, and it says so.)
 DEVICE_CHECK = """{
   globalThis.__deviceCheckSeconds = { warm: 1, short: 3, long: 4 };
-  const asked = (globalThis.__asked = { locks: 0, released: 0, shared: [], refuseShare: true });
+  const asked = (globalThis.__asked = { locks: 0, released: [], shared: [], refuseShare: true });
   const request = async () => {
-    if (asked.locks++ === 0) throw new DOMException('Low battery', 'NotAllowedError');
-    return Object.assign(new EventTarget(), { release: async () => { asked.released++; } });
+    const id = asked.locks++;
+    if (id === 0) {
+      if (!asked.delay) throw new DOMException('Low battery', 'NotAllowedError');
+      await new Promise(resolve => { asked.grant = resolve; });
+    }
+    const lock = new EventTarget();
+    lock.release = async () => {
+      asked.released.push(id);
+      lock.dispatchEvent(new Event('release'));
+    };
+    return lock;
   };
   Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
   navigator.canShare = ({ files }) => files[0].name.endsWith('.txt');
@@ -1449,8 +1544,6 @@ def check_device_check(browser, url):
     page = browser.new_page(
         viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, accept_downloads=True, bypass_csp=True
     )
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script(DEVICE_CHECK)
     check = page.get_by_role("dialog")
     button = lambda name: check.get_by_role("button", name=name, exact=True)  # noqa: E731
@@ -1467,7 +1560,12 @@ def check_device_check(browser, url):
             assert check.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (name, width)
         return check.inner_text()
 
-    try:
+    def save():
+        with page.expect_download() as download:
+            button("Save").tap()
+        return Path(download.value.path())
+
+    with checked_page(page):
         # Whatever else the address asks for, the drive is the same one.
         page.goto(
             url.rstrip("/") + "/?check=1&map=victoria&seed=9&traffic=0&weather=snow&quality=ultra&adaptive=1",
@@ -1484,16 +1582,21 @@ def check_device_check(browser, url):
         assert page.evaluate("document.activeElement.id") == "device-check-title"
         page.keyboard.press("Tab")
         assert button("Start").evaluate("el => el === document.activeElement")
+        page.evaluate("window.__asked.delay = true")
         page.keyboard.press("Enter")
         assert "would not keep the screen on" in state("refused")
         assert check.get_by_role("alert").count() == 1 and page.evaluate("window.__jev.world.t") == 0
         button("Ask again").tap()
         assert "1 of 3" in state("driving") and not page.evaluate("window.__jev.view.frameStats.visible")
+        # The first grant arrives after timeout, while the second lock is in use.
+        page.evaluate("window.__asked.grant()")
+        assert page.evaluate("window.__asked.released") == [0]
 
         page.evaluate(LOCK_SCREEN)
         text = state("interrupted")
         assert "screen locked" in text and "Kept: Low graphics" in text, text
-        assert page.evaluate("window.__jev.world.paused && window.__asked.released === 1")
+        assert page.evaluate("window.__jev.world.paused && window.__asked.locks === 2")
+        assert page.evaluate("window.__asked.released") == [0, 1]
         button("Try this drive again").tap()
         page.wait_for_function("window.__jev.world.t > 0.5 && !window.__jev.world.paused", timeout=120_000)
         page.reload(wait_until="domcontentloaded")
@@ -1507,9 +1610,7 @@ def check_device_check(browser, url):
         assert text.startswith("Not valid evidence") and text.count("not valid evidence") == 3, text
         assert "shortened for a test" in text and "Nothing is uploaded" in text, text
         check.get_by_role("textbox").fill("Test phone, plugged in")
-        with page.expect_download() as download:
-            button("Save").tap()
-        saved = Path(download.value.path())
+        saved = save()
         document = json.loads(saved.read_text())
         assert document["format"] == "openstreetdrive-timing/1" and document["summary"][0] == "Not valid evidence"
         about = document["check"]
@@ -1531,6 +1632,12 @@ def check_device_check(browser, url):
         check.get_by_text("Shared.", exact=True).wait_for()
         [[name, kind, body]] = page.evaluate("window.__asked.shared")
         assert (name, kind) == ("openstreetdrive-device-check.txt", "text/plain") and json.loads(body) == document
-        assert not errors, errors
-    finally:
-        page.close()
+
+        # A restored result describes the completed drive without requesting another lock.
+        assert about["screen_lock"] == "held" and page.evaluate("window.__asked.released") == [1]
+        page.reload(wait_until="domcontentloaded")
+        ready()
+        state("result")
+        restored = json.loads(save().read_text())["check"]
+        assert restored == about | {"page_loads": 3}, restored
+        assert page.evaluate("window.__asked.locks") == 0

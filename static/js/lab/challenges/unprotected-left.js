@@ -1,14 +1,6 @@
 // The unprotected left: a left turn on a plain green (shared/kit.js oncomingSites). The car starts
 // 70 m before its line; once it is 45 m from it, two oncoming cars set off (releaseOncoming).
-import {
-  ONCOMING_TRIGGER_M,
-  laneScenario,
-  oncomingSites,
-  pick,
-  reach,
-  releaseOncoming,
-  stepAuthored,
-} from "./shared/kit.js";
+import { laneScenario, oncomingSites, pick } from "./shared/kit.js";
 
 export const challenge = {
   id: "unprotected-left",
@@ -37,10 +29,4 @@ export const scenario = (map, challenge) =>
     };
   });
 
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, {
-    trigger: reach(ONCOMING_TRIGGER_M),
-    release: (world, fleet, state) => {
-      state.oncomingIds = releaseOncoming(world, fleet, state.oncoming);
-    },
-  });
+export { stepOncoming as step } from "./shared/kit.js";

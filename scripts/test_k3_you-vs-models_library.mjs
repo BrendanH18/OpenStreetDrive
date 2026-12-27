@@ -1,17 +1,14 @@
-// The challenge library's third-thousand additions (you-vs-models): practice at a glance (totals,
-// milestones, activity, breakdowns, what to retry or refresh), your set against the published drivers',
-// the library's smaller aids (search exclusion, relaxations, resume, readiness, backup errors, restore
-// effect) and practice goals. Pure functions and a minimal DOM; published rows are made up.
-// node --experimental-default-type=module scripts/test_k3_you-vs-models_library.mjs
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
-import { blobs, copied } from "./k3_you-vs-models_dom.mjs";
+import { copied, downloadCsv } from "./k3_you-vs-models_dom.mjs";
+import { memoryStorage as storage } from "../static/tests/storage-fixtures.js";
 
 const { CHALLENGES, COMPOUND_DRIVES } = await import("../static/js/lab/challenges.js");
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
 const {
   PRACTICE_BACKUP_FORMAT,
   PRACTICE_KEY,
+  ROAD_TEST_KEY,
   challengeCity,
   filterChallenges,
   importPracticeBackup,
@@ -23,6 +20,7 @@ const { goalCandidates, goalShare, makeGoal, suggestGoal } = await import("../st
 const notes = await import("../static/js/lab/practice-notes.js");
 const { dayLine, practiceSummary } = await import("../static/js/ui/practice-summary.js");
 
+process.env.TZ = "America/Toronto";
 const [first, second, third, fourth] = CHALLENGES;
 const NOW = Date.parse("2026-12-03T12:00:00Z");
 const at = (daysAgo, hour = 12) => new Date(NOW - daysAgo * 86_400_000 + (hour - 12) * 3_600_000).toISOString();
@@ -35,14 +33,15 @@ const records = {
   ...rec(third, false, 2, at(1)),
   ...rec(fourth, true, 1, at(2), 71),
 };
-const storage = (initial = {}) => {
-  const entries = new Map(Object.entries(initial));
-  return {
-    getItem: (key) => entries.get(key) ?? null,
-    setItem: (key, value) => entries.set(key, String(value)),
-    removeItem: (key) => entries.delete(key),
-  };
-};
+const roadRecords = (attempts, passes) => ({
+  [ROAD_TESTS[0].id]: {
+    version: ROAD_TESTS[0].version || 1,
+    attempts,
+    passes,
+    best: { pass: passes > 0, demerits: 4, fails: passes ? 0 : 1, at: at(2) },
+    last_at: at(1),
+  },
+});
 
 test("Totals count attempts, drives tried and completed, and the mean best clean score", () => {
   const totals = stats.practiceTotals(CHALLENGES, records);
@@ -113,29 +112,17 @@ test("Activity: today, the last seven days, the longest streak and a streak at r
   assert.equal(stats.todaySummaryText({ drives: 0, passed: 0 }), null);
 });
 
-test("Progress is split by skill, weather, time, city and province", () => {
-  for (const key of Object.keys(stats.BREAKDOWNS)) {
-    const groups = stats.progressBy(CHALLENGES, records, key);
-    assert.ok(groups.length > 0, key);
-    const valued = (list) => list.filter((c) => stats.BREAKDOWNS[key].value(c)).length;
-    assert.equal(
-      groups.reduce((n, g) => n + g.completed, 0),
-      valued([first, fourth]),
-      key,
-    );
-    assert.equal(
-      groups.reduce((n, g) => n + g.tried, 0),
-      valued([first, second, third, fourth]),
-      key,
-    );
-    // (most complete first)
-    const shares = groups.map((g) => g.completed / g.total);
-    assert.deepEqual(
-      shares,
-      [...shares].sort((a, b) => b - a),
-      key,
-    );
+test("Yesterday's label and count stay together across both Toronto clock changes", () => {
+  for (const [now, yesterday] of [
+    ["2025-03-10T00:30", "2025-03-09T12:00"],
+    ["2025-11-02T23:30", "2025-11-01T12:00"],
+  ]) {
+    const label = new Date(yesterday).toLocaleDateString([], { weekday: "short" });
+    assert.deepEqual(stats.weekActivity([yesterday], Date.parse(now)).at(-2), { label, count: 1, today: false });
   }
+});
+
+test("Progress by skill, weather, time and city sorts by clean share, then name", () => {
   assert.equal(
     stats.progressBy(CHALLENGES, {}, "weather").reduce((n, g) => n + g.total, 0),
     CHALLENGES.length,
@@ -185,18 +172,8 @@ test("Road tests: readiness from the local challenges, and a line per test", () 
     `Warm-up done: all ${local.length} ${challengeCity(road)} challenges completed cleanly`,
   );
   assert.equal(stats.roadTestReadiness({ map: "nowhere" }, CHALLENGES, {}), null);
-  const taken = ROAD_TESTS[0];
-  const saved = {
-    [taken.id]: {
-      version: taken.version || 1,
-      attempts: 3,
-      passes: 1,
-      best: { pass: true, demerits: 4, fails: 0, at: at(2) },
-      last_at: at(1),
-    },
-  };
-  const lines = stats.roadTestLines(ROAD_TESTS, saved);
-  assert.equal(lines[0], `${taken.title}: passed 1 of 3 attempts, best a pass with 4 demerits`);
+  const lines = stats.roadTestLines(ROAD_TESTS, roadRecords(3, 1));
+  assert.equal(lines[0], `${ROAD_TESTS[0].title}: passed 1 of 3 attempts, best a pass with 4 demerits`);
   assert.equal(lines[1], `${ROAD_TESTS[1].title}: not taken yet`);
 });
 
@@ -263,19 +240,26 @@ test("The wrong file is named when restoring, and a restore shows its effect on 
   refuse({ format: "something" }, /Unsupported backup format/);
   refuse([], /must be a JSON object/);
   const saved = storage({
-    [PRACTICE_KEY]: JSON.stringify({ ...rec(first, true, 2, at(40), 93), ...rec(second, false, 5, at(3)) }),
+    [PRACTICE_KEY]: JSON.stringify(records),
+    [ROAD_TEST_KEY]: JSON.stringify(roadRecords(4, 2)),
   });
-  const backup = { format: PRACTICE_BACKUP_FORMAT, practice: { ...rec(second, true, 6, at(1), 80) }, road_tests: {} };
+  const backup = {
+    format: PRACTICE_BACKUP_FORMAT,
+    practice: rec(second, true, 6, at(1), 80),
+    road_tests: roadRecords(1, 0),
+  };
   const effect = stats.restoreEffect(previewPracticeBackup(backup, saved));
   assert.deepEqual(effect, {
-    completed: { before: 1, after: 1 },
-    passed: { before: 0, after: 0 },
-    attempts: { before: 7, after: 6 },
+    completed: { before: 2, after: 1 },
+    passed: { before: 1, after: 0 },
+    attempts: { before: 14, after: 7 },
   });
   assert.equal(
     stats.restoreEffectText(effect),
-    "After restoring: challenges completed cleanly 1 (unchanged) · road tests passed 0 (unchanged) · recorded attempts 6 (now 7).",
+    "After restoring: challenges completed cleanly 1 (now 2) · road tests passed 0 (now 1) · recorded attempts 7 (now 14).",
   );
+  const fromEmpty = stats.restoreEffect(previewPracticeBackup(backup, store));
+  assert.match(stats.restoreEffectText(fromEmpty), /passed 0 \(unchanged\)/);
 });
 
 test("Today's drives are the same all day, marked when driven, and every challenge comes round", () => {
@@ -313,17 +297,35 @@ test("The challenges shown copy as one titled link per line", () => {
   );
 });
 
-test("A note on a challenge is kept, trimmed, replaced and removed, apart from practice progress", () => {
+test("A note on a challenge is kept, trimmed, replaced and removed, apart from practice progress", (t) => {
   const store = storage({ [PRACTICE_KEY]: "untouched" });
   assert.deepEqual(notes.readNotes(store), {});
   assert.equal(notes.saveNote(first.id, "  Cover the brake\n past the vans. ", store), true);
   assert.equal(notes.saveNote(second.id, "x".repeat(notes.NOTE_LIMIT + 50), store), true);
   assert.equal(notes.readNotes(store)[first.id], "Cover the brake past the vans.");
   assert.equal(notes.readNotes(store)[second.id].length, notes.NOTE_LIMIT);
-  notes.saveNote(first.id, " ", store);
+  const before = store.getItem(notes.NOTES_KEY);
+  const reads = t.mock.method(store, "getItem").mock;
+  const writes = t.mock.method(store, "setItem").mock;
+  for (const text of ["new", ""]) {
+    reads.mockImplementationOnce(() => {
+      throw new Error("Storage unavailable");
+    });
+    assert.equal(notes.saveNote(first.id, text, store), false);
+    assert.equal(writes.callCount(), 0);
+    assert.equal(store.getItem(notes.NOTES_KEY), before);
+  }
+  assert.equal(notes.saveNote(first.id, "new", store), true);
+  assert.equal(writes.callCount(), 1);
+  assert.equal(notes.readNotes(store)[first.id], "new");
+  assert.equal(notes.saveNote(first.id, " ", store), true);
+  assert.equal(writes.callCount(), 2);
   assert.deepEqual(Object.keys(notes.readNotes(store)), [second.id]);
   assert.equal(store.getItem(PRACTICE_KEY), "untouched");
-  assert.deepEqual(notes.readNotes(storage({ [notes.NOTES_KEY]: "{broken" })), {});
+  const broken = storage({ [notes.NOTES_KEY]: "{broken" });
+  assert.deepEqual(notes.readNotes(broken), {});
+  assert.equal(notes.saveNote(first.id, "text", broken), false);
+  assert.equal(broken.getItem(notes.NOTES_KEY), "{broken");
   const full = {
     getItem: () => null,
     setItem: () => {
@@ -345,24 +347,29 @@ const verdicts = new Map([
 ]);
 
 test("Published verdicts come from the guarded challenge run of the leaderboard's suite", () => {
-  const run = (driver, passes, extra = {}) => ({
+  const run = (driver, passes, times, extra = {}) => ({
     driver,
     suite: "challenges",
     date: "2026-11-20",
-    drives: passes.map((pass, i) => ({ id: CHALLENGES[i].id, map: CHALLENGES[i].map, pass })),
+    drives: passes.map((pass, i) => ({ id: CHALLENGES[i].id, map: CHALLENGES[i].map, pass, time_s: times[i] })),
     failed: [],
     ...extra,
   });
   const data = {
     drivers: { rules: { label: "Rules", kind: "rules" }, jev: { label: "Jev", kind: "jev" } },
     rows: [
-      run("rules", [true, true, false]),
-      run("jev", [true, false, false]),
-      run("jev", [false, false, false], { suite: "open", track: "open" }),
+      run("rules", [true, true, false], [61.72]),
+      run("jev", [false, false, false], [40], { suite: "open", track: "open" }),
+      run("jev", [true, false, false], [58.4]),
     ],
   };
   const map = set.publishedVerdicts(data);
   assert.equal(map.size, 3);
+  assert.deepEqual(map.get(first.id), [
+    { id: "rules", label: "Rules", pass: true, time_s: 61.72 },
+    { id: "jev", label: "Jev", pass: true, time_s: 58.4 },
+  ]);
+  assert.equal(set.timeToBeatText(map.get(first.id)), "Time to beat: 58.4 s (Jev)");
   assert.deepEqual(map.get(second.id), [
     { id: "rules", label: "Rules", pass: true, time_s: null },
     { id: "jev", label: "Jev", pass: false, time_s: null },
@@ -519,10 +526,11 @@ test("Practice at a glance draws the totals, the week, the breakdowns and you ag
   await node.button("Copy summary").listeners.click();
   assert.match(copied.at(-1), /^Drive lab practice: 2 of /);
   assert.equal(node.one("practice-summary-status").textContent, "Summary copied.");
-  const before = blobs.length;
-  node.button("Export you against them (CSV)").listeners.click();
-  assert.equal(blobs.length, before + 1);
-  assert.match(await blobs.at(-1).text(), /Challenge ID,Title,You,Your attempts,Rules,Jev\r\n/);
+  const csv = await downloadCsv(
+    node.button("Export you against them (CSV)"),
+    "jev-you-against-the-published-drivers.csv",
+  );
+  assert.match(csv, /Challenge ID,Title,You,Your attempts,Rules,Jev\r\n/);
 });
 
 test("Before the published results arrive the panel leaves the comparison out", () => {

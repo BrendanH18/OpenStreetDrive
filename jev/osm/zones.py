@@ -25,12 +25,11 @@ from __future__ import annotations
 
 import math
 import re
-from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import read_layer, write_json
+from .cache import Bbox as Bbox, layer_builder, layer_reader
+from .graph import parse_digits
 from .parse import OsmData
 from .project import Projection
 
@@ -42,41 +41,9 @@ MIN_SPAN_M = 15.0
 JOIN_M = 12.0
 STEP_M = 2.0  # each street is checked this often along its centreline
 
-Bbox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 
-
-def zones_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.zones.v%s.json" % (fetch.cache_key(bbox), ZONES_VERSION))
-
-
-def load_zones(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(zones_path(maps_dir, bbox), "zones", ZONES_VERSION, ("zones",), log)
-
-
-def build_zones(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached zones for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = zones_path(maps_dir, bbox)
-    if not force:
-        cached = load_zones(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
-    if osm is None:
-        return None
-    zones = zones_from_osm(osm, pack)
-    log("map: built %s (%d school and playground zones)" % (path.name, len(zones["zones"])))
-    write_json(path, zones)
-    return zones
+zones_path, load_zones = layer_reader(__name__, "zones", ZONES_VERSION, ("zones",))
 
 
 def kind_of(tags: dict, point: bool = False) -> Optional[str]:
@@ -87,7 +54,8 @@ def kind_of(tags: dict, point: bool = False) -> Optional[str]:
         return "playground"
     if tags.get("amenity") != "school":
         return None
-    levels = [int(v) for v in re.findall(r"\d+", tags.get("isced:level") or "")]
+    values = re.findall(r"\d+", tags.get("isced:level") or "")
+    levels = [level for v in values if (level := parse_digits(v)) is not None]
     if levels and min(levels) >= 4:
         return None
     if point and not levels and not tags.get("grades"):
@@ -163,8 +131,7 @@ def distance_to(place: dict, p: Point) -> float:
 
 
 def zones_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     edges = [e for e in pack["edges"] if not e.get("ring")]
     samples = {e["id"]: _samples(e) for e in edges}
     zones = []
@@ -183,6 +150,14 @@ def zones_from_osm(osm: OsmData, pack: dict) -> dict:
         if spans:
             zones.append({"id": place["id"], "kind": place["kind"], "name": place["name"], "spans": spans})
     return {"zones_version": ZONES_VERSION, "name": pack.get("name", ""), "zones": zones}
+
+
+build_zones = layer_builder(
+    zones_path,
+    load_zones,
+    zones_from_osm,
+    lambda layer: f"{len(layer['zones'])} school and playground zones",
+)
 
 
 def _samples(e: dict) -> List[Tuple[float, float, float]]:

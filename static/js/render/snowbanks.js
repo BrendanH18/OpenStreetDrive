@@ -2,6 +2,7 @@
 // higher at the corners, grey-brown with road grit and slush where they face the street. Cull the
 // cells separately for every camera and light. These banks are scenery only.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
 import { batchStaticMeshes, multiDrawAvailable } from "./batching.js";
@@ -55,7 +56,7 @@ function farBank(spans) {
         b = first + Math.min(length, i + FAR_STEP) * ACROSS;
       for (let j = 0; j < ACROSS - 1; j += FAR_STEP) {
         const k = j + FAR_STEP;
-        if (side > 0) corners.push(a + j, b + j, a + k, a + k, b + j, b + k);
+        if (side < 0) corners.push(a + j, b + j, a + k, a + k, b + j, b + k);
         else corners.push(a + j, a + k, b + j, a + k, b + k, b + j);
       }
     }
@@ -91,11 +92,11 @@ function cellGeometry(bank, spans) {
           b = a + ACROSS;
         // (wound so the faces look up whichever kerb it is)
         index[at] = a;
-        index[at + 1] = side > 0 ? b : a + 1;
-        index[at + 2] = side > 0 ? a + 1 : b;
+        index[at + 1] = side < 0 ? b : a + 1;
+        index[at + 2] = side < 0 ? a + 1 : b;
         index[at + 3] = a + 1;
-        index[at + 4] = side > 0 ? b : b + 1;
-        index[at + 5] = side > 0 ? b + 1 : b;
+        index[at + 4] = side < 0 ? b : b + 1;
+        index[at + 5] = side < 0 ? b + 1 : b;
         at += 6;
       }
     first += (length + 1) * ACROSS;
@@ -114,10 +115,7 @@ function bankMaterial() {
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: THREE.DoubleSide }),
     "bank",
   );
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, "snowbank", (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <normalmap_pars_fragment>",
@@ -155,9 +153,7 @@ function bankMaterial() {
           normal = normalize( normal - ( viewMatrix * vec4( fall.x, 0.0, fall.y, 0.0 ) ).xyz * ( bankNear * 26.0 ) );
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `snowbank-${prevKey}`;
-  return material;
+  });
 }
 
 // The normals of a run of `n` cross-sections from vertex `base` on, as BufferGeometry.computeVertexNormals gives
@@ -191,7 +187,7 @@ function addNormals({ position, normal }, base, n, side) {
     for (let j = 0; j < ACROSS - 1; j++) {
       const a = (base + i * ACROSS + j) * 3,
         b = a + row;
-      if (side > 0) {
+      if (side < 0) {
         face(a, b, a + 3);
         face(a + 3, b, b + 3);
       } else {

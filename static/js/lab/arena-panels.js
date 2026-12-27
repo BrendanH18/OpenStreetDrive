@@ -2,17 +2,15 @@
 // the drives-by-agents matrix, the column chooser, the run details' readings and the trend across
 // saved runs. Each returns DOM nodes from the data and callbacks it is given; lab/arena.js places
 // them. The readings themselves are in lab/arena-insights.js and lab/arena-history-tools.js.
-import { h } from "../common.js";
+import { tableHead, actionButton, h } from "../common.js";
 import { driveStrip, readStrips, stripLegend } from "../ui/drive-strip.js";
 import { downloadCsv } from "../ui/export.js";
 import {
   attemptDiff,
   choiceHistogram,
-  choiceText,
   decisionsCsv,
   eventsCsv,
   failuresHelp,
-  firstDivergence,
   outcomeCounts,
   outcomeDifferences,
   resultMatrix,
@@ -22,6 +20,7 @@ import {
   sourceCounts,
   tallyText,
   timelineMarks,
+  traceComparisonText,
 } from "./arena-insights.js";
 import { passRateTrend, trendText, verdictFlips } from "./arena-history-tools.js";
 
@@ -33,17 +32,11 @@ export function outcomeChips(results, current, onPick) {
   return Object.entries(counts)
     .filter(([, n]) => n > 0)
     .map(([outcome, n]) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: `toggle outcome-chip outcome-${outcome}`,
-          "aria-pressed": String(current === outcome),
-          title: current === outcome ? "Show every outcome" : `Show only ${OUTCOME_LABELS[outcome]} attempts`,
-          onclick: () => onPick(current === outcome ? "" : outcome),
-        },
-        `${n} ${OUTCOME_LABELS[outcome]}`,
-      ),
+      actionButton(`${n} ${OUTCOME_LABELS[outcome]}`, () => onPick(current === outcome ? "" : outcome), {
+        class: `toggle outcome-chip outcome-${outcome}`,
+        "aria-pressed": String(current === outcome),
+        title: current === outcome ? "Show every outcome" : `Show only ${OUTCOME_LABELS[outcome]} attempts`,
+      }),
     );
 }
 
@@ -56,16 +49,7 @@ export function matrixTable(results, { agentLabel, challengeLabel, onOpen }) {
   return h(
     "table",
     { class: "arena-matrix", "aria-label": "Attempts by drive and agent" },
-    h(
-      "thead",
-      {},
-      h(
-        "tr",
-        {},
-        h("th", { scope: "col" }, "Drive"),
-        agents.map((id) => h("th", { scope: "col" }, agentLabel(id))),
-      ),
-    ),
+    tableHead(["Drive", ...agents.map((id) => agentLabel(id))]),
     h(
       "tbody",
       {},
@@ -85,17 +69,11 @@ export function matrixTable(results, { agentLabel, challengeLabel, onOpen }) {
               ? h(
                   "td",
                   { class: r.pass && !r.stopped ? "pass" : "fail" },
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      class: "result-button",
-                      title: r.pass ? null : failuresHelp(r.failures),
-                      "aria-label": `Inspect ${agentLabel(r.brain)} on ${challengeLabel(r.challenge)}: ${cellText(r)}`,
-                      onclick: (event) => onOpen(r, event.currentTarget),
-                    },
-                    cellText(r),
-                  ),
+                  actionButton(cellText(r), (event) => onOpen(r, event.currentTarget), {
+                    class: "result-button",
+                    title: r.pass ? null : failuresHelp(r.failures),
+                    "aria-label": `Inspect ${agentLabel(r.brain)} on ${challengeLabel(r.challenge)}: ${cellText(r)}`,
+                  }),
                   h("small", {}, Number.isFinite(r.time_s) ? `${r.time_s} s` : ""),
                 )
               : h("td", { class: "empty" }, "—"),
@@ -160,15 +138,7 @@ function baselineDiffTable(r, before) {
     h(
       "table",
       { class: "details-diff" },
-      h(
-        "thead",
-        {},
-        h(
-          "tr",
-          {},
-          ["Measurement", "Baseline", "Now", "Change"].map((label) => h("th", { scope: "col" }, label)),
-        ),
-      ),
+      tableHead(["Measurement", "Baseline", "Now", "Change"]),
       h(
         "tbody",
         {},
@@ -195,7 +165,7 @@ export function detailsReadings(result, { others = [], before = null, agentLabel
   const rate = simRate(result);
   const slug = `${result.brain.replace(/[^\w-]+/g, "-")}-${result.challenge}`;
   const csvButton = (label, name, { headers, rows }) =>
-    h("button", { type: "button", class: "toggle", onclick: () => downloadCsv(name, headers, rows) }, label);
+    actionButton(label, () => downloadCsv(name, headers, rows), "toggle");
   return [
     rate
       ? h(
@@ -208,18 +178,9 @@ export function detailsReadings(result, { others = [], before = null, agentLabel
     trace.length && sourceCounts(trace).length > 1
       ? h("p", { class: "details-sources" }, `Answered by: ${tallyText(sourceCounts(trace))}.`)
       : null,
-    ...others.map((other) => {
-      const split = firstDivergence(trace, other.decisions_trace || []);
-      return h(
-        "p",
-        { class: "details-divergence" },
-        split
-          ? `First differs from ${agentLabel(other.brain)} at ${split.at_s} s: chose ${choiceText(split.mine)}, ${agentLabel(other.brain)} chose ${choiceText(split.theirs)}.`
-          : trace.length && other.decisions_trace?.length
-            ? `Chose as ${agentLabel(other.brain)} did for as long as both drove.`
-            : `No decision trace to compare with ${agentLabel(other.brain)}.`,
-      );
-    }),
+    ...others.map((other) =>
+      h("p", { class: "details-divergence" }, traceComparisonText(result, other, agentLabel(other.brain))),
+    ),
     before ? baselineDiffTable(result, before) : null,
     timelineStrip(events, result.time_s, onEvent),
     trace.length || events.length
@@ -374,10 +335,11 @@ const DIFFERENCES_SHOWN = 6;
 // The drives that tell the agents apart, before anything else: who passed, who failed and why. Each
 // outcome opens its run details.
 export function differencesPanel(results, { agentLabel, challengeLabel, placeOf, driveUrl, onOpen, onAll }) {
-  const { split, failed, drives } = outcomeDifferences(results);
-  const agents = new Set(results.filter((r) => !r.stopped).map((r) => r.brain)).size;
+  const { split, failed, partial, drives } = outcomeDifferences(results);
+  const agents = new Set(results.map((r) => r.brain)).size;
   if (!drives) return [];
-  const shown = split.length ? split : failed;
+  const partialFailures = partial.filter((entry) => entry.results.some((r) => !r.pass));
+  const shown = split.length ? split : [...failed, ...partialFailures];
   if (!shown.length)
     return [
       h(
@@ -391,12 +353,9 @@ export function differencesPanel(results, { agentLabel, challengeLabel, placeOf,
             : "To separate them, choose the open track under Options, where a driver may pick a move that breaks a road rule.",
       ),
     ];
+  const failuresTitle = agents > 1 && !partialFailures.length ? "Failed by every driver" : "Failed drives";
   return [
-    h(
-      "h3",
-      { class: "arena-block" },
-      split.length ? "Where they differ" : agents > 1 ? "Failed by every driver" : "Failed drives",
-    ),
+    h("h3", { class: "arena-block" }, split.length ? "Where they differ" : failuresTitle),
     h(
       "ul",
       { class: "difference-list" },
@@ -408,7 +367,13 @@ export function differencesPanel(results, { agentLabel, challengeLabel, placeOf,
             "div",
             { class: "difference-drive" },
             h("strong", {}, challengeLabel(entry.challenge)),
-            h("small", {}, placeOf(entry.challenge), entry.track === "open" ? " · open track" : ""),
+            h(
+              "small",
+              {},
+              placeOf(entry.challenge),
+              entry.track === "open" ? " · open track" : "",
+              entry.results.length < agents ? ` · ${entry.results.length} of ${agents} drivers finished` : "",
+            ),
           ),
           h(
             "div",
@@ -436,11 +401,7 @@ export function differencesPanel(results, { agentLabel, challengeLabel, placeOf,
       ),
     ),
     shown.length > DIFFERENCES_SHOWN
-      ? h(
-          "button",
-          { type: "button", class: "toggle", onclick: () => onAll(split.length ? "split" : "fail") },
-          `Show all ${shown.length} in the table`,
-        )
+      ? actionButton(`Show all ${shown.length} in the table`, () => onAll(split.length ? "split" : "fail"), "toggle")
       : null,
   ].filter(Boolean);
 }
@@ -483,32 +444,20 @@ export function savedList(saved, { shown, baseline, agentLabel, disabled, onShow
       h(
         "div",
         { class: "saved-actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "toggle",
-            "data-saved": `show-${index}`,
-            "aria-pressed": String(index === shown),
-            "aria-label": `Show the evaluation: ${summary.title}`,
-            disabled,
-            onclick: () => onShow(index),
-          },
-          index === shown ? "Showing" : "Show",
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "toggle",
-            "data-saved": `compare-${index}`,
-            "aria-pressed": String(index === baseline),
-            "aria-label": `Compare with the evaluation: ${summary.title}`,
-            disabled,
-            onclick: () => onCompare(index === baseline ? -1 : index),
-          },
-          index === baseline ? "Comparing" : "Compare",
-        ),
+        actionButton(index === shown ? "Showing" : "Show", () => onShow(index), {
+          class: "toggle",
+          "data-saved": `show-${index}`,
+          "aria-pressed": String(index === shown),
+          "aria-label": `Show the evaluation: ${summary.title}`,
+          disabled,
+        }),
+        actionButton(index === baseline ? "Comparing" : "Compare", () => onCompare(index === baseline ? -1 : index), {
+          class: "toggle",
+          "data-saved": `compare-${index}`,
+          "aria-pressed": String(index === baseline),
+          "aria-label": `Compare with the evaluation: ${summary.title}`,
+          disabled,
+        }),
       ),
     );
   });

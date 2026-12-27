@@ -19,6 +19,17 @@ const FAR_M = 100; // a place this far along from the last one is looked for by 
 export const SURELY_FURTHER = 1 + 1e-9;
 export const SQUARE_FLOOR = 1e-300;
 
+// Last segment starting at or before s, keeping the last of any equal starts.
+export function segIndex(cum, s, hi = cum.length - 2) {
+  let lo = 0;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (cum[mid] <= s) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
 // The sign of Math.hypot(dx, dy) - r, for r from 0 up: over 0 when (dx, dy) is longer than r.
 export function lengthOver(dx, dy, r) {
   const square = dx * dx + dy * dy,
@@ -331,16 +342,7 @@ export class PolylineIndex {
     const { cum } = this,
       last = this.segments - 1;
     let i = Math.min(from, last);
-    if (Math.abs(cum[i] - s) > FAR_M) {
-      let hi = last;
-      i = 0;
-      while (i < hi) {
-        const mid = (i + hi + 1) >> 1;
-        if (cum[mid] <= s) i = mid;
-        else hi = mid - 1;
-      }
-      return i;
-    }
+    if (Math.abs(cum[i] - s) > FAR_M) return segIndex(cum, s, last);
     while (i < last && cum[i + 1] <= s) i++;
     while (i > 0 && cum[i] > s) i--;
     return i;

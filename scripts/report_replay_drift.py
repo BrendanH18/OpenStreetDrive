@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -161,9 +162,10 @@ def run_replay(checkout: Path, tape: Path, runner: str, count: int, *, timeout=1
     with (
         tempfile.TemporaryFile(mode="w+") as server_log,
         subprocess.Popen(
-            ["uv", "run", "--locked", "server.py"],
+            ["sfw", "uv", "run", "--locked", "server.py"],
             cwd=checkout,
             env={**os.environ, "PORT": port, "PYTHONUNBUFFERED": "1"},
+            start_new_session=True,
             stdout=server_log,
             stderr=subprocess.STDOUT,
         ) as server,
@@ -208,13 +210,21 @@ def run_replay(checkout: Path, tape: Path, runner: str, count: int, *, timeout=1
             duration = "20 minutes" if timeout == 1200 else f"{timeout} seconds"
             return "Error", f"The replay exceeded {duration}"
         finally:
-            if server.poll() is None:
+            # sfw and uv can both remain between this process and the listening Python server.
+            if os.name == "posix":
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(server.pid, signal.SIGTERM)
+            elif server.poll() is None:
                 server.terminate()
-                try:
-                    server.wait(timeout=5)
-                except subprocess.TimeoutExpired:
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                if os.name == "posix":
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(server.pid, signal.SIGKILL)
+                else:
                     server.kill()
-                    server.wait()
+                server.wait()
             server_log.seek(0)
             print(server_log.read(), end="")
 

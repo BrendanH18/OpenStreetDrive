@@ -8,14 +8,12 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-import helpers  # noqa: F401
-from helpers import ROOT
+from helpers import ROOT, temp_dir
 
 import server
 from jev import preload
@@ -95,7 +93,9 @@ class SpecifierTests(unittest.TestCase):
 
 class GraphTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = temp_dir(self) / "static"
+        self.outside = self.root.parent / "secret.js"
+        self.outside.write_text("export const secret = 1;\n", encoding="utf-8")
         write(
             self.root,
             {
@@ -123,18 +123,28 @@ class GraphTests(unittest.TestCase):
         self.assertNotIn("/js/lazy.js", self.graph.closure(["/js/start.js"], self.imports))
         (self.root / "js/b.js").write_text('import { a } from "./a.js";\nimport "./lazy.js";\n', encoding="utf-8")
         self.assertIn("/js/lazy.js", self.graph.closure(["/js/start.js"], self.imports))
+        # An editor can also replace a file without changing its size or modification time.
+        entry = self.root / "js/start.js"
+        replacement = entry.with_suffix(".tmp")
+        replacement.write_bytes(entry.read_bytes().replace(b"main.js", b"lazy.js"))
+        shutil.copystat(entry, replacement)
+        replacement.replace(entry)
+        self.assertEqual(self.graph.closure(["/js/start.js"], self.imports), ["/js/start.js", "/js/lazy.js"])
 
-    def test_files_outside_the_root_are_not_modules(self):
-        outside = Path(self.enterContext(tempfile.TemporaryDirectory())) / "secret.js"
-        outside.write_text("export const secret = 1;\n", encoding="utf-8")
+    def test_only_module_files_inside_the_root_are_accepted(self):
+        (self.root / "js/folder.js").mkdir()
+        (self.root / "app.css").touch()
+        self.assertIsNone(self.graph.file("/../secret.js"))
+        self.assertIsNone(self.graph.file("/js/folder.js"))
+        self.assertIsNone(self.graph.file("/app.css"))
+        self.assertEqual(self.graph.file("/js/a.js"), (self.root / "js/a.js").resolve())
+
+    def test_a_symlink_cannot_escape_the_root(self):
         try:
-            (self.root / "js/link.js").symlink_to(outside)
-        except OSError:
+            (self.root / "js/link.js").symlink_to(self.outside)
+        except (OSError, NotImplementedError):
             self.skipTest("symbolic links are unavailable")
         self.assertIsNone(self.graph.file("/js/link.js"))
-        self.assertIsNone(self.graph.file("/../secret.js"))
-        self.assertIsNone(self.graph.file("/js"))
-        self.assertIsNotNone(self.graph.file("/js/a.js"))
 
     def test_hints_follow_the_import_map_at_the_end_of_the_head(self):
         page = (

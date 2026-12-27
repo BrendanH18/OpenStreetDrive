@@ -4,46 +4,38 @@
 // a map's birds are one mesh and cost nothing per frame on the CPU.
 
 import * as THREE from "three";
+import { bounds } from "../map/polygon.js";
+import { inside } from "../map/waters.js";
 import { lighting } from "./atmosphere.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { openBank } from "./parks.js";
-import { waterBodies } from "./water.js";
+import { shoreDistance, waterBodies } from "./water.js";
 
 export const DUCKS_MAX = 120;
 export const GULLS_PER_KM2 = 14;
 const GULLS_MAX = 60;
-
-const inRing = (ring, x, y) => {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i],
-      [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-};
 
 // The ducks of each water body: { x, y, r, speed, phase, drake }, (x, y) the centre of the circle of
 // radius r a duck paddles round, all of it on open water. `open(x, y)`: no bridge crosses there.
 export function duckCircles(bodies, open = () => true) {
   const out = [];
   for (const [n, body] of bodies.entries()) {
-    const xs = body.outer.map((p) => p[0]),
-      ys = body.outer.map((p) => p[1]);
-    const x0 = Math.min(...xs),
-      y0 = Math.min(...ys),
-      w = Math.max(...xs) - x0,
-      d = Math.max(...ys) - y0;
-    const wet = (x, y) => inRing(body.outer, x, y) && !body.holes.some((h) => inRing(h, x, y)) && open(x, y);
+    const [x0, y0, x1, y1] = bounds(body.outer);
+    const w = x1 - x0,
+      d = y1 - y0;
     const want = Math.min(16, 2 + Math.floor((w * d) / 900));
     for (let attempt = 0, made = 0; attempt < want * 12 && made < want && out.length < DUCKS_MAX; attempt++) {
       const key = `${n}:${attempt}`;
       const x = x0 + hash01(key, 1) * w,
         y = y0 + hash01(key, 2) * d,
         r = 1 + 2.5 * hash01(key, 3);
-      let afloat = wet(x, y);
+      // Keep the whole circle clear of the bank and every island, even between the bridge probes.
+      if (!inside(body.outer, x, y) || body.holes.some((h) => inside(h, x, y))) continue;
+      const reach = r + 0.6;
+      if (shoreDistance(body, x, y) < reach) continue;
+      let afloat = open(x, y);
       for (let k = 0; k < 8 && afloat; k++)
-        afloat = wet(x + Math.cos((k * Math.PI) / 4) * (r + 0.6), y + Math.sin((k * Math.PI) / 4) * (r + 0.6));
+        afloat = open(x + Math.cos((k * Math.PI) / 4) * reach, y + Math.sin((k * Math.PI) / 4) * reach);
       if (!afloat) continue;
       const way = hash01(key, 4) < 0.5 ? -1 : 1;
       out.push({ x, y, r, speed: (way * 0.35) / r, phase: hash01(key, 5) * Math.PI * 2, drake: hash01(key, 6) < 0.5 });

@@ -78,7 +78,11 @@
     }
   },
   "expect": {
-    "motion_absent": true
+    "motion_absent": true,
+    "vector_in": [
+      "keep_lane_limit",
+      "keep_lane_faster"
+    ]
   },
   "saved_at": "2026-09-18T14:10:38"
 }

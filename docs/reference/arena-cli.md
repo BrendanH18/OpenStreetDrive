@@ -36,7 +36,10 @@ known IDs.
   order. Neither works with `--start-at` or `--checkpoint`, which go by the set's order.
 - `--resume checkpoint.json` continues a run from the file `--checkpoint` wrote: the finished drives
   are kept in the report and the run starts at the drive the checkpoint names. The driver, set and
-  track must match the checkpoint.
+  track must match the checkpoint. The cost and failure limits include the saved drives.
+  Wall time starts again for each invocation. A combined report omits the manifest because
+  the checkpoint cannot establish the source and map versions used for the earlier drives.
+  Secondary exports cover only the newly driven attempts.
 - `--dry-run` checks the selection, the driver, the maps and any recording, prints the plan as JSON
   and stops before driving.
 
@@ -76,9 +79,11 @@ second Ctrl-C quits at once.
 ### Checks
 
 - `--min-pass N` exits with status 1 when fewer than N drives pass.
-- `--repeat N` drives each drive N times and compares the results field for field. A drive that
-  differs is listed as `unstable` in the summary and the exit status is 1. It does not combine with
-  `--record`, `--replay` or `--reserve`.
+- `--repeat N` runs each drive N times and compares the results field for field. An unstable
+  drive or an interrupted repeat check exits with status 1. The CLI checks spend and time
+  before each attempt. Each drive has one verdict row. The summary's `cost_usd` includes
+  all attempts, with extra spend shown in `additional_attempt_cost_usd` when positive.
+  Repeats are incompatible with `--record`, `--replay`, `--reserve`, `--checkpoint` and `--resume`.
 
 ### Reports
 

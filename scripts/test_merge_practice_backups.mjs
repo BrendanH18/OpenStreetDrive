@@ -1,7 +1,7 @@
+import { tempTree } from "./check_support.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -53,11 +53,13 @@ test("reports conflicting aggregates and only uses an explicitly selected backup
   assert.equal(difference.status, "conflict");
   assert.deepEqual(difference.sources, [[1, 2], [3]]);
   assert.equal(difference.alternatives[1].record.version, 2);
-  const selected = mergePracticeBackups(copies, new Map([["practice/door-zone", 3]]));
-  assert.equal(selected.report.sections.practice[0].status, "chosen");
-  assert.equal(selected.backup.practice["door-zone"].version, 2);
-  assert.equal(selected.backup.practice["door-zone"].attempts, 1);
-  assert.throws(() => mergePracticeBackups(copies, new Map([["practice/door-zone", 4]])), /Backup 4 does not contain/);
+  const choose = (source) => mergePracticeBackups(copies, new Map([["practice/door-zone", source]]));
+  for (const source of [1, 2, 3]) {
+    const selected = choose(source);
+    assert.equal(selected.report.sections.practice[0].status, "chosen");
+    assert.deepEqual(selected.backup.practice["door-zone"], source === 3 ? newer.practice["door-zone"] : practice);
+  }
+  assert.throws(() => choose(4), /Backup 4 does not contain/);
   assert.throws(() => mergePracticeBackups(copies, new Map([["practice/right-on-red", 2]])), /No conflict to resolve/);
   assert.throws(
     () => mergePracticeBackups(inputs(first, { ...second, road_tests: [] })),
@@ -66,33 +68,29 @@ test("reports conflicting aggregates and only uses an explicitly selected backup
 });
 
 test("CLI leaves unresolved output untouched and writes resolved native JSON", () => {
-  const directory = mkdtempSync(join(tmpdir(), "jev-merge-progress-"));
-  try {
-    const script = fileURLToPath(new URL("./merge_practice_backups.mjs", import.meta.url));
-    const left = join(directory, "first.json");
-    const right = join(directory, "second.json");
-    const output = join(directory, "output.json");
-    writeFileSync(left, JSON.stringify(first));
-    writeFileSync(right, JSON.stringify(newer));
-    const run = (...args) =>
-      spawnSync(
-        process.execPath,
-        ["--experimental-default-type=module", script, "--backups", `${left},${right}`, ...args],
-        { encoding: "utf8" },
-      );
-    const unresolved = run("--output", output);
-    assert.equal(unresolved.status, 1, unresolved.stderr);
-    assert.equal(JSON.parse(unresolved.stdout).unresolved, 1);
-    assert.equal(existsSync(output), false);
-    assert.match(run("--output", left).stderr, /different files/);
-    assert.match(run("--choose", "practice/door-zone=1,practice/door-zone=2").stderr, /only one backup/);
-    const selected = run("--output", output, "--choose", "practice/door-zone=2");
-    assert.equal(selected.status, 0, selected.stderr);
-    const restored = JSON.parse(readFileSync(output, "utf8"));
-    assert.equal(restored.format, PRACTICE_BACKUP_FORMAT);
-    assert.equal(typeof restored.exported_at, "string");
-    assert.equal(restored.practice["door-zone"].version, 2);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  const directory = tempTree();
+  const script = fileURLToPath(new URL("./merge_practice_backups.mjs", import.meta.url));
+  const left = join(directory, "first.json");
+  const right = join(directory, "second.json");
+  const output = join(directory, "output.json");
+  writeFileSync(left, JSON.stringify(first));
+  writeFileSync(right, JSON.stringify(newer));
+  const run = (...args) =>
+    spawnSync(
+      process.execPath,
+      ["--experimental-default-type=module", script, "--backups", `${left},${right}`, ...args],
+      { encoding: "utf8" },
+    );
+  const unresolved = run("--output", output);
+  assert.equal(unresolved.status, 1, unresolved.stderr);
+  assert.equal(JSON.parse(unresolved.stdout).unresolved, 1);
+  assert.equal(existsSync(output), false);
+  assert.match(run("--output", left).stderr, /different files/);
+  assert.match(run("--choose", "practice/door-zone=1,practice/door-zone=2").stderr, /only one backup/);
+  const selected = run("--output", output, "--choose", "practice/door-zone=2");
+  assert.equal(selected.status, 0, selected.stderr);
+  const restored = JSON.parse(readFileSync(output, "utf8"));
+  assert.equal(restored.format, PRACTICE_BACKUP_FORMAT);
+  assert.equal(typeof restored.exported_at, "string");
+  assert.equal(restored.practice["door-zone"].version, 2);
 });

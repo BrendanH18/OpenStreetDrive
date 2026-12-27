@@ -6,13 +6,10 @@
 //   const o = await import(new URL("js/brain/offer-report.js", document.baseURI));
 //   const d = window.__jev.autopilot.lastDecision; o.offerLatitude(d.candidates); o.stateBudget(d.state)
 
-import { MAX_STATE_BYTES } from "./model-contract.js";
+import { round } from "../map/report-units.js";
+import { MAX_STATE_BYTES, stateSizeFloor } from "./model-contract.js";
 
 const finite = Number.isFinite;
-const round = (value, places = 2) => {
-  const scale = 10 ** places;
-  return finite(value) ? Math.round(value * scale) / scale : null;
-};
 
 function requireCandidates(candidates, what) {
   if (!Array.isArray(candidates))
@@ -20,7 +17,6 @@ function requireCandidates(candidates, what) {
   for (const [i, c] of candidates.entries())
     if (!c || typeof c !== "object" || typeof c.id !== "string" || !c.law)
       throw new TypeError(`${what}: candidate ${i} has no id or law`);
-  return candidates;
 }
 const standing = (c) => (c.eligible === true ? (c.flagged ? "flagged" : "eligible") : "rejected");
 
@@ -78,8 +74,9 @@ export function offerLatitude(candidates, { sameM = 1, sameMps = 0.5 } = {}) {
   const clear = candidates.filter((c) => c.eligible === true && !c.flagged && c.sim);
   const range = (field) => {
     const values = clear.map((c) => c.sim[field]).filter(finite);
-    return values.length ? { min: round(Math.min(...values)), max: round(Math.max(...values)) } : null;
+    return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
   };
+  const display = (r) => (r ? { min: round(r.min), max: round(r.max) } : null);
   const progress = range("progress_m"),
     endSpeed = range("end_speed");
   const gaps = clear.flatMap((c) => [c.sim.min_gap_m, c.sim.min_clearance_m]).filter(finite);
@@ -90,8 +87,8 @@ export function offerLatitude(candidates, { sameM = 1, sameMps = 0.5 } = {}) {
     clear: clear.length,
     flagged: candidates.filter((c) => c.eligible === true && c.flagged).length,
     rejected: candidates.filter((c) => c.eligible !== true).length,
-    progress_m: progress,
-    end_speed_mps: endSpeed,
+    progress_m: display(progress),
+    end_speed_mps: display(endSpeed),
     tightest_m: gaps.length ? round(Math.min(...gaps)) : null,
     choice: clear.length > 1 && (spread > sameM || speedSpread > sameMps),
   };
@@ -99,9 +96,8 @@ export function offerLatitude(candidates, { sameM = 1, sameMps = 0.5 } = {}) {
 
 const bytes = (value) => new TextEncoder().encode(JSON.stringify(value) ?? "").length;
 
-// Where a decision state's bytes go: each top-level field's size as JSON, the largest first, the total
-// and how much of the server's limit (MAX_STATE_BYTES, brain/model-contract.js) it takes. For keeping a
-// decision's input small: the field that grew is the one to trim.
+// The total and field sizes are compact UTF-8 on the wire. Warn if that size or the browser's lower
+// bound for the server's ASCII JSON exceeds the limit.
 export function stateBudget(state) {
   if (!state || typeof state !== "object" || Array.isArray(state))
     throw new TypeError("stateBudget takes a decision state (autopilot.lastDecision.state)");
@@ -110,11 +106,14 @@ export function stateBudget(state) {
     .map(([name, value]) => ({ field: name, bytes: bytes(value), items: Array.isArray(value) ? value.length : null }))
     .sort((a, b) => b.bytes - a.bytes || a.field.localeCompare(b.field));
   const total = bytes(state);
+  const serverBytesFloor = stateSizeFloor(state);
+  const budgeted = Math.max(total, serverBytesFloor);
   return {
     bytes: total,
+    serverBytesFloor,
     limit: MAX_STATE_BYTES,
-    share: round(total / MAX_STATE_BYTES, 3),
-    over: total > MAX_STATE_BYTES,
+    share: round(budgeted / MAX_STATE_BYTES, 3),
+    over: budgeted > MAX_STATE_BYTES,
     fields: fields.map((f) => ({ ...f, share: total ? round(f.bytes / total, 3) : 0 })),
   };
 }

@@ -1,3 +1,4 @@
+import { fails } from "./check_support.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,10 +6,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { CHALLENGES, COMPOUND_DRIVES, challengeById } from "../static/js/lab/challenges.js";
+import { CHALLENGES, COMPOUND_DRIVES, challengeById, challengeScenario } from "../static/js/lab/challenges.js";
 import { PRACTICE_BACKUP_FORMAT } from "../static/js/lab/practice.js";
 import { ROAD_TESTS } from "../static/js/lab/road-tests.js";
-import assert from "./safe_assert.mjs";
+import { load } from "./drive_lab_maps.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
 const script = fileURLToPath(new URL("./practice_catalog.mjs", import.meta.url));
 const catalogSize = CHALLENGES.length + ROAD_TESTS.length + COMPOUND_DRIVES.length;
@@ -88,8 +90,7 @@ test("catalog discovery uses all registries and emits authored links and examine
     assert.ok(row.lesson.length > 0);
     assert.equal(row.config.seed, challengeById(row.id).seed);
     const url = new URL(row.url);
-    assert.equal(url.pathname, "/demo/");
-    assert.equal(url.hash, "");
+    assertFields(url, { pathname: "/demo/", hash: "" });
     assert.equal(url.searchParams.has("old"), false);
     assert.equal(url.searchParams.get("challenge"), row.id);
     assert.equal(url.searchParams.get("drive"), "manual");
@@ -131,9 +132,7 @@ test("valid backups retain current progress and identify records that cannot app
   const { file } = backupFor(ctx);
   const { rows, summary, backup_issues } = json("--backup", file, "--id", "door-zone,road-test-kitsilano,rush-hour");
   assert.deepEqual(summary, { total: 3, untried: 1, attempted: 0, completed: 1, passed: 1 });
-  assert.equal(rows[0].progress.best_score, 86);
-  assert.equal(rows[0].progress.last_at, at);
-  assert.equal(rows[0].progress.attempts, 3);
+  assertFields(rows[0].progress, { best_score: 86, last_at: at, attempts: 3 });
   assert.equal(rows[1].progress.passes, 2);
   assert.deepEqual(rows[1].progress.best, roadTestProgress.best);
   assert.equal(rows[2].progress.attempts, 0);
@@ -186,12 +185,23 @@ test("progress selection, summaries, ordering and recommendations share the sele
 test("published definitions all resolve an initial route against the bundled maps", () => {
   const { rows } = json("--routes");
   assert.equal(rows.length, catalogSize);
-  for (const { id, route } of rows) {
-    assert.ok(route.length_m > 0, id);
-    assert.equal(route.segments[0].edge, route.start.edge, id);
-    assert.equal(route.segments.at(-1).edge, route.finish.edge, id);
-    assert.ok(Array.isArray(route.turns));
-    assert.ok(Number.isInteger(route.signals) && Number.isInteger(route.stops), id);
+  for (const [city, drives] of Map.groupBy(rows, (row) => row.map)) {
+    const map = load(city);
+    for (const { id, route } of drives) {
+      const { route: authored } = challengeScenario(map, challengeById(id));
+      assert.ok(route.length_m > 0, id);
+      assert.equal(route.segments[0].edge, route.start.edge, id);
+      assert.equal(route.segments.length, authored.edges.length, id);
+      for (const [i, segment] of route.segments.entries()) {
+        assert.equal(segment.edge, authored.edges[i], id);
+        assert.equal(segment.lane_index, authored.lanes[i], id);
+      }
+      assert.equal(route.finish.edge, authored.edges.at(-1), id);
+      assert.equal(route.finish.lane_index, authored.lanes.at(-1), id);
+      assert.equal(route.finish.distance_m, authored.goal_s, id);
+      assert.ok(Array.isArray(route.turns));
+      assert.ok(Number.isInteger(route.signals) && Number.isInteger(route.stops), id);
+    }
   }
   const routeOf = (id) => rows.find((row) => row.id === id).route;
   assert.equal(routeOf("parallel-park").parking.length_m, 6.8);
@@ -230,17 +240,18 @@ test("CSV and detailed text work as standalone reports", (ctx) => {
   }
 });
 
-test("invalid selectors and backups fail before any output write", (ctx) => {
-  const { directory, backup } = backupFor(ctx);
+test("invalid selectors, backups and conflicting paths fail before any output write", (ctx) => {
+  const { directory, backup, file } = backupFor(ctx);
   const invalid = join(directory, "invalid.json");
   const output = join(directory, "existing.json");
   writeFileSync(invalid, JSON.stringify({ ...backup, road_tests: { "road-test-toronto": { attempts: -1 } } }));
   writeFileSync(output, "existing file");
   const result = run("--backup", invalid, "--output", output, "--format", "json");
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /invalid entry for "road-test-toronto"/);
+  fails(result, /invalid entry for "road-test-toronto"/);
   assert.equal(readFileSync(output, "utf8"), "existing file");
-  assert.equal(run("--backup", invalid, "--output", invalid).status, 1);
+  const original = readFileSync(file);
+  fails(run("--backup", file, "--output", file), /--output and --backup need different files\./);
+  assert.ok(readFileSync(file).equals(original), "backup bytes unchanged");
   assert.equal(run("--id", "not-an-authored-drive").status, 1);
   assert.equal(run("--weather", "blizzard").status, 1);
   assert.equal(run("--base", "file:///tmp").status, 1);

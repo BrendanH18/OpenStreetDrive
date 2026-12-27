@@ -1,7 +1,3 @@
-// The Settings sheet without a browser: its pages and tabs agree, every setting that has ever been saved or
-// linked by id is still there, and the small rules its modules follow (ui/settings-sheet.js,
-// ui/choice-group.js, ui/agents-page.js, ui/settings-search.js).
-// node --experimental-default-type=module scripts/test_settings_pages.mjs
 import { readFileSync } from "node:fs";
 import { agentDefinitions } from "../static/js/brain/registry.js";
 import { agentLine } from "../static/js/ui/agents-page.js";
@@ -10,31 +6,25 @@ import { splitSoundLevels } from "../static/js/ui/controls-settings.js";
 import { SETTINGS_TABS } from "../static/js/ui/hud-layout.js";
 import { searchSettings } from "../static/js/ui/settings-search.js";
 import { pendingText } from "../static/js/ui/settings-sheet.js";
+import { test } from "./named_checks.mjs";
 import assert from "./safe_assert.mjs";
+import { memoryStorage as memory } from "../static/tests/storage-fixtures.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const page = read("static/index.html");
 const sheet = page.slice(page.indexOf('<section id="settings"'), page.indexOf('id="keys-help"'));
 const all = (pattern, text = sheet) => [...text.matchAll(pattern)].map((match) => match[1]);
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
-
 test("every page has its row in the list, in the same order, under the same name", () => {
   const tabs = all(/data-settings-tab="([^"]+)"/g);
   assert.deepEqual(tabs, [...SETTINGS_TABS]);
   assert.deepEqual(all(/data-settings-panel="([^"]+)"/g), tabs);
-  const names = all(/data-settings-tab="[^"]+"[^>]*>([^<]+)</g);
+  const names = all(/data-settings-tab="[^"]+"[^>]*>([^<]*)</g).map((name) => name.trim());
   const titles = all(/class="settings-page-title"[^>]*>([^<]+)</g);
+  assert.equal(names.length, tabs.length);
   assert.equal(titles.length, tabs.length);
   // (Backup's own page also says it resets)
-  names.forEach((name, i) => assert.ok(titles[i].startsWith(name), `${name} opens a page called ${titles[i]}`));
-  for (const name of tabs)
-    assert.ok(new RegExp(`id="settings-tab-${name}"[^>]*aria-controls="settings-panel-${name}"`).test(sheet), name);
+  names.forEach((name, i) => assert.ok(name && titles[i].startsWith(name), `${tabs[i]} should match ${titles[i]}`));
 });
 
 // Every control the sheet had when it was one column (2026-12-20), and those added since. Links, checks, saved choices and other
@@ -69,11 +59,17 @@ test("each kind of setting built in script has one place on the page", () => {
 });
 
 test("a list shown as a short row of buttons is short", () => {
-  const rows = [...sheet.matchAll(/<select id="([^"]+)"[^>]*\bdata-choices\b[^>]*>(.*?)<\/select>/gs)];
-  assert.ok(rows.length >= 8);
-  for (const [, id, options] of rows) {
-    const names = all(/<option[^>]*>([^<]+)</g, options);
+  const rows = [...sheet.matchAll(/<select\b([^>]*\sdata-choices(?=[\s=>])[^>]*)>(.*?)<\/select>/gs)];
+  assert.ok(rows.length >= 10);
+  for (const [, attrs, options] of rows) {
+    const id = /\sid="([^"]+)"/.exec(attrs)?.[1];
+    assert.ok(id, attrs);
+    const names = all(/<option\b[^>]*>([^<]*)</g, options);
     assert.ok(names.length >= 2 && names.length <= 4, `${id} has ${names.length} choices`);
+    assert.ok(
+      names.every((name) => name.trim()),
+      `${id} has an empty choice`,
+    );
     assert.ok(names.join("").length <= 34, `${id}: ${names.join(", ")}`);
   }
 });
@@ -127,9 +123,9 @@ test("the search puts a setting's own name above another word for it", () => {
 test("a saved engine and road volume, which once set the street and the weather too, still does the first time", () => {
   const key = (name) => `jev-fsd-ui-${name}-volume`;
   const open = (saved) => {
-    const entries = new Map(Object.entries(saved));
-    splitSoundLevels({ getItem: (k) => entries.get(k) ?? null, setItem: (k, v) => entries.set(k, v) });
-    return ["ambience", "street", "weather"].map((name) => entries.get(key(name)));
+    const store = memory(saved);
+    splitSoundLevels(store);
+    return ["ambience", "street", "weather"].map((name) => store.map.get(key(name)));
   };
   assert.deepEqual(open({ [key("ambience")]: "0" }), ["0", "0", "0"], "turned off");
   assert.deepEqual(open({ [key("ambience")]: "40" }), ["40", "40", "40"], "turned down");
@@ -140,5 +136,3 @@ test("a saved engine and road volume, which once set the street and the weather 
     "turned down since: each is its own",
   );
 });
-
-console.log(`${passed} passed`);

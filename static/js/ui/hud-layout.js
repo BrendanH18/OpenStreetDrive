@@ -105,13 +105,17 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
   };
   place();
   compact.addEventListener("change", () => {
-    store.set({ tools: false });
+    // A skip link can open the compact menu before the resize notification arrives.
+    if (!compact.matches) store.set({ tools: false });
     place();
   });
+  const openMenu = () => {
+    if (store.get().mapOverview) toggleMap();
+    store.set({ tools: true, insights: false });
+  };
   menu.addEventListener("click", () => {
-    // (Insights is a sheet over the menu, and so is the full map: opening the menu puts them away)
-    if (!store.get().tools && store.get().mapOverview) toggleMap();
-    store.set(({ tools }) => (tools ? { tools: false } : { tools: true, insights: false }));
+    if (store.get().tools) store.set({ tools: false });
+    else openMenu();
     find("#hud-left").scrollTop = 0;
     menu.focus({ preventScroll: true });
   });
@@ -137,7 +141,7 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
     find("#minimap").focus({ preventScroll: true });
   });
   find("#skip-drive-settings").addEventListener("click", () => {
-    if (compact.matches) store.set({ tools: true });
+    if (compact.matches) openMenu();
   });
   store.subscribe((state, previous) => {
     menu.setAttribute("aria-expanded", String(state.tools));
@@ -161,15 +165,21 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
 export function holdUnderSheets(store, { compact, byHand, hold }) {
   let covered = false;
   let held = false;
-  return store.subscribe((state) => {
-    const { touch, tools, insights, mapOverview, settings, keys } = state;
+  const sync = () => {
+    const { touch, tools, insights, mapOverview, settings, keys } = store.get();
     const now = !!(touch && compact?.matches && (tools || insights || mapOverview || settings || keys));
     if (now === covered) return;
     covered = now;
     if (now && !byHand()) return;
     if (now || held) hold(now);
     held = now;
-  });
+  };
+  const unsubscribe = store.subscribe(sync);
+  compact?.addEventListener?.("change", sync);
+  return () => {
+    unsubscribe();
+    compact?.removeEventListener?.("change", sync);
+  };
 }
 
 // Short phones have a narrow strip of road between the instruments and

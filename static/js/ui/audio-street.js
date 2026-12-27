@@ -6,7 +6,7 @@
 
 import { dopplerRatio } from "./audio-cues.js";
 import { engineWave } from "./audio-engine.js";
-import { Dial, steady } from "./audio-mix.js";
+import { Dial, steady, voiceNodes } from "./audio-mix.js";
 import { EARSHOT_M, falloff } from "./audio-scene.js";
 
 // The waves traffic's engines share. `petrol` and `diesel` are four- and six-cylinder engines; `electric` is a
@@ -64,20 +64,7 @@ export class VehicleVoice {
     const c = (this.context = context);
     this.output = output;
     this.waves = waves;
-    const gain = (value, to) => {
-      const node = c.createGain();
-      node.gain.value = value;
-      node.connect(to);
-      return node;
-    };
-    const filter = (type, frequency, q, to) => {
-      const node = steady(c.createBiquadFilter());
-      node.type = type;
-      node.frequency.value = frequency;
-      node.Q.value = q;
-      node.connect(to);
-      return node;
-    };
+    const { gain, filter } = voiceNodes(c);
     this.pan = c.createStereoPanner?.() ?? null;
     this.end = this.pan ?? c.createGain();
     this.air = filter("lowpass", 6000, 0.3, this.end);

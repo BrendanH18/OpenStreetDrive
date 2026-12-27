@@ -1,12 +1,11 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import assert from "./safe_assert.mjs";
+import { node } from "./check_support.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 
-const script = fileURLToPath(new URL("./soak_history.mjs", import.meta.url));
+const cli = (...args) => node("soak_history.mjs", ...args);
 const city = "city/kitsilano/seed-1";
 const alternate = "city/toronto/seed-2";
 const covering = "pairwise-v1-1-4/kitsilano/seed-1";
@@ -48,15 +47,6 @@ const run = (results, details = {}) => ({
 });
 const shard = (runs, details = {}) => ({ schema: 1, shard: 0, shards: 8, runs, ...details });
 
-function cli(...args) {
-  const result = spawnSync(process.execPath, ["--experimental-default-type=module", script, ...args], {
-    encoding: "utf8",
-  });
-  if (result.error) throw result.error;
-  assert.equal(result.signal, null);
-  return result;
-}
-
 function report(input, args = [], code = 0) {
   const result = cli("--weeks", input, "--config", city, "--json", ...args);
   assert.equal(result.status, code, result.stderr);
@@ -93,7 +83,8 @@ try {
   mkdirSync(join(b, "soak-0"), { recursive: true });
   mkdirSync(join(b, "soak-4"), { recursive: true });
   save(a, shard([run([collision, route(2)])]));
-  save(join(b, "soak-0", "soak.json.gz"), shard([run([collision, timeout])]));
+  const file = join(b, "soak-0", "soak.json.gz");
+  save(file, shard([run([collision, timeout])]));
   writeFileSync(join(b, "soak-4", "soak.json"), "not JSON");
   save(
     c,
@@ -112,8 +103,7 @@ try {
   assert.deepEqual(history.weeks, ["2026-11-12", "2026-11-19", "2026-11-26"]);
   const [sample] = history.configurations;
   const { views } = sample;
-  assert.equal(sample.latest_complete, true);
-  assert.equal(sample.latest_with_issues, 1);
+  assertFields(sample, { latest_complete: true, latest_with_issues: 1 });
   assert.deepEqual(views["drive-verdicts"][0].passed, ["s1-2"]);
   assert.deepEqual(views.collisions[0].drives, [{ id: "s1-1", count: 2 }]);
   assert.deepEqual(views["simulation-errors"].at(-1).drives, ["s1-1"]);
@@ -199,4 +189,3 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
-console.log("Weekly soak history catalog, coverage, outcomes, and compatible changes passed.");

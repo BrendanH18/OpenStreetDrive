@@ -1,47 +1,24 @@
-// Keeping the junction clear (Québec's Highway Safety Code): where the box of a signal ends, who
-// leaves no room past it, traffic waiting at the line for room even on a green (but not a cyclist or
-// an ambulance with its siren on), sensing, candidates, what models are told, the audit and the score,
-// the HUD, the "Keep the box clear" challenge with Rules, and the same drive with a driver who follows
-// the queue into the junction.
-// node --experimental-default-type=module scripts/test_junction_box.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+// Check junction clearance against Québec's Highway Safety Code.
+import { names, strictMap, v1Map } from "./drive_lab_maps.mjs";
+import { test } from "./named_checks.mjs";
+import assert, { assertFields, near, same } from "./safe_assert.mjs";
 const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
+const { IDM, NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
 const { StopMemory } = await import("../static/js/sim/signals.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { obbOverlap } = await import("../static/js/sim/collision.js");
+const { stepWithInput: step } = await import("./drive_steps.mjs");
 const box = await import("../static/js/sim/junction-box.js");
 const { EMERGENCY_SPECS } = await import("../static/js/sim/emergency.js");
 const { DriveScore } = await import("../static/js/sim/drive-score.js");
-const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { contextCandidates: decide } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { DeadlockDetector } = await import("../static/js/brain/safety.js");
 const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { setupChallenge } = await import("../static/js/lab/evaluation.js");
 
-let checks = 0;
-function test(name, fn) {
-  fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of ["transit", "crossings", "zones", "rail"]) {
-    const url = new URL(`${key}.${name}.v1.json`, root);
-    if (fs.existsSync(url)) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const MONTREAL = load("bb9df59633e0");
+const MONTREAL = strictMap("montreal");
 const CHALLENGE = CHALLENGES.find((c) => c.id === "junction-box");
-const step = (ctx, input = null) => stepWorld({ ...ctx, input }, 1 / 60, ctx.world.t * 1000);
-const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
 const FRONT = CAR.length - CAR.rearOverhang;
 // (Avenue du Mont-Royal Est, eastbound, at Rue Saint-Denis)
 const E191 = MONTREAL.edges.get("e191"),
@@ -65,17 +42,6 @@ function atSaintDenis({ toLine = 20, v = 8, t = 8, queue = true } = {}) {
   world.t = t;
   return ctx;
 }
-const decide = (ctx) => {
-  const snap = buildSnapshot(ctx.world),
-    cands = sampleCandidates(snap, ctx.world);
-  simulateAll(cands, snap, ctx.world);
-  return {
-    snap,
-    cands,
-    by: (id) => cands.find((c) => c.id === id),
-    drives: cands.filter((c) => c.id === "keep_lane_limit" || c.id === "keep_lane_hold"),
-  };
-};
 const queueOf = (ctx) => ctx.world.challenge.boxQueueIds.map((id) => ctx.fleet.vehicles.find((n) => n.id === id));
 
 test("the box of a signal runs from its line to the far side of the widest street across it", () => {
@@ -89,14 +55,18 @@ test("the box of a signal runs from its line to the far side of the widest stree
   assert.ok(!box.waitsAt(-2, 1, 5) && !box.waitsAt(-3, -0.5, 0));
 });
 
+const straight = {
+  pts: [
+    [0, 0],
+    [60, 0],
+  ],
+  cum: [0, 60],
+};
+
 test("the room past the box counts the gap a driver stops behind a car, and a car level with a short path's end but far beyond it is not in the way", () => {
   // (a straight path along x, its line at 10 m and its box ending at 25 m: a car needs its length,
   // the 2.5 m it stops behind another and 1 m)
-  const pts = [
-      [0, 0],
-      [60, 0],
-    ],
-    cum = [0, 60],
+  const { pts, cum } = straight,
     need = 25 + CAR.length + box.ROOM_M;
   const at = (rear) => new Vehicle(rear + CAR.rearOverhang, 0, 0, 0, CAR);
   near(box.ROOM_M, 3.5, 1e-9, "room");
@@ -164,7 +134,7 @@ test("challenge: Mont-Royal Est at Saint-Denis on the green, a queue back from R
   const c = world.route.controls.find((x) => x.control.id === "sig14"),
     far = box.boxEnd(MONTREAL, c.edge, c.sJunction);
   const b = box.boxBlocker(world.route.pts, world.route.cum, c.sRoute, far, world.ego.spec, cars, world.ego);
-  assert.equal(b?.vehicle, cars.at(-1));
+  same(b?.vehicle, cars.at(-1));
   assert.ok(b.rear_m > 1.5 && b.rear_m < world.ego.spec.length + 1, `${b.rear_m.toFixed(2)} m past the junction`);
   // (the car's light is green as it comes up, and turns red while the queue is still there)
   for (const t of [4, 10, 20]) {
@@ -179,8 +149,8 @@ test("with the queue past the junction the car is told to wait at the line on th
   const { snap, by, drives } = decide(atSaintDenis());
   const jb = snap.junction_box;
   assert.ok(jb, "junction_box");
-  assert.equal(jb.id, "sig14");
-  assert.equal(jb.signal, "green");
+  assertFields(jb, { id: "sig14", signal: "green" });
+  assert.match(situationClauses(snap).join(" "), /Traffic past the signal .* is stopped,/);
   near(jb.bumper_to_stop_m, 19, 0.6, "19 m to where it aims to stop, a metre short of the line");
   assert.ok(jb.room_m < jb.need_m);
   assert.ok(by("wait_short_of_junction")?.eligible);
@@ -206,15 +176,12 @@ test("with room past the junction, or the queue moving off, the car is not held"
 });
 
 test("a car barely over the line still waits; one in the junction is committed and drives on", () => {
-  const over = decide(atSaintDenis({ toLine: -0.5, v: 0 })).snap.junction_box;
-  assert.ok(over && over.bumper_to_stop_m < 0);
-  const ctx = atSaintDenis({ toLine: -0.5, v: 0 }),
-    { snap, drives } = decide(ctx);
-  assert.ok(
-    drives.every((c) => !c.eligible),
-    "no driving on",
-  );
+  const { snap, cands, by } = decide(atSaintDenis({ toLine: -0.5, v: 0 }));
+  assert.ok(snap.junction_box?.bumper_to_stop_m < 0);
   assert.ok(snap.target.v < 0.1);
+  for (const id of ["keep_lane_limit", "keep_lane_faster"]) assert.ok(by(id)?.sim.progress_m > 0, id);
+  const eligible = cands.filter((c) => c.eligible);
+  assert.ok(eligible.length && eligible.every((c) => c.sim.progress_m < 1e-6), "no driving on");
   // (its front past the near side of Saint-Denis)
   assert.equal(decide(atSaintDenis({ toLine: -5, v: 0.5 })).snap.junction_box, null);
 });
@@ -237,12 +204,12 @@ test("decision models and LLMs are told there is no room past the junction, and 
 });
 
 test("the deadlock detector does not override a wait at the line for room", () => {
-  const ctx = atSaintDenis({ toLine: 0.5, v: 0 }),
-    snap = buildSnapshot(ctx.world);
-  const d = new DeadlockDetector();
-  let stuck = 0;
-  for (let i = 0; i < 600; i++) stuck = Math.max(stuck, d.update(ctx.world, snap, 0.1));
-  assert.equal(stuck, 0);
+  const world = { route: true, ego: { v: 0 } },
+    snap = { target: { v: 3 } },
+    d = new DeadlockDetector();
+  assert.equal(d.update(world, snap, 0.1), 0.1, "without the box the stop counts");
+  snap.junction_box = { bumper_to_stop_m: 4 };
+  for (let i = 0; i < 600; i++) assert.equal(d.update(world, snap, 0.1), 0);
 });
 
 // A traffic car on Mont-Royal coming up to Saint-Denis behind the car's place in the challenge, the car
@@ -324,23 +291,71 @@ test("the HUD tells the car to wait at the line on the green, and says nothing o
   assert.equal(box.boxNotice(atSaintDenis({ queue: false }).world), null);
 });
 
-// A free drive in Le Plateau with buses and streetcars: whether traffic ever hits anything or waits for
-// ever, and how often a driver other than a bus stands in a signal's junction on its red.
+test("traffic starts with its front short of the line and the crossing, keeping clear draws and planned turns", () => {
+  const map = v1Map(names.montreal),
+    world = new World(map),
+    edge = map.edges.get("e191"),
+    lane = map.lane(edge.id, edge.lanes - 1);
+  map.laneList = [lane];
+  edge.bike = true;
+  world.ego.x = lane.pts[0][0] + lane.length + 60;
+  function spawn(draw, bike = false) {
+    const fleet = new NpcFleet(world, { count: 0, bikes: 0 }),
+      random = fleet.random;
+    let calls = 0;
+    fleet.random = () => (++calls === 2 ? draw : random());
+    if (bike) fleet.spawnBikes(1);
+    else fleet.spawn(1);
+    assert.equal(fleet.vehicles.length, 1);
+    const n = fleet.vehicles[0];
+    return { axle: n.path.s, front: n.path.s + n.spec.length - n.spec.rearOverhang, calls };
+  }
+  const line = (edge.control.s_line * lane.length) / edge.length;
+  near(spawn(0.25).axle, 5 + 0.25 * (lane.length - 10), 1e-9, "clear draw");
+  const car = spawn(0.999);
+  near(car.front, line - IDM.s0, 1e-9, "car bumper");
+  near(spawn(0.999, true).front, line - IDM.s0, 1e-9, "bike front");
+  // A line mapped too close to the junction still leaves the crossing clear.
+  edge.control.s_line = edge.length;
+  const crossing = spawn(0.999);
+  near(crossing.front, box.boxStart(map, edge.id, lane.length) - IDM.s0, 1e-9, "crossing");
+  assert.equal(crossing.calls, car.calls);
+});
+
+function touchingPair(vehicles) {
+  const boxes = vehicles.map((n) => n.obb());
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = 0; j < i; j++)
+      if (obbOverlap(boxes[j], boxes[i])) return `${vehicles[j].id} touched ${vehicles[i].id}`;
+  return null;
+}
+
+test("the traffic soak detects a bumper overlap and allows a gap", () => {
+  const pair = [new Vehicle(), new Vehicle(CAR.length + 0.1)];
+  assert.equal(touchingPair(pair), null);
+  pair[1].x -= 0.2;
+  assert.ok(touchingPair(pair));
+});
+
+// Check collisions, prolonged waits and blocked junctions in Le Plateau traffic with buses.
 function soak(seconds, seed = 3) {
-  const world = new World(MONTREAL, { seed }),
+  const map = v1Map(names.montreal),
+    world = new World(map, { seed }),
     fleet = new NpcFleet(world, { count: 40, seed: seed + 6, buses: true });
-  const idle = { enabled: false, step() {} },
-    out = { collisions: 0, maxStill: 0, inBox: 0 },
+  const ctx = { world, fleet, autopilot: { enabled: false } },
+    out = { egoContacts: 0, maxStill: 0, inBox: 0 },
     still = new Map();
   for (let i = 0; i < seconds * 60; i++) {
-    stepWorld({ world, fleet, autopilot: idle, input: null }, 1 / 60, world.t * 1000);
-    out.collisions += world.events.filter((e) => e.type === "npc_collision").length;
+    step(ctx);
+    out.egoContacts += world.events.filter((e) => e.type === "collision").length;
+    const contact = touchingPair(fleet.vehicles);
+    if (contact) assert.fail(`${contact} at ${world.t.toFixed(2)} s`);
     if (i % 30) continue;
     for (const n of fleet.vehicles) {
       if (!n.path || n.kind === "bike" || n.transit || n.parked) continue;
       const front = n.path.s + n.spec.length - n.spec.rearOverhang;
       const s =
-        n.v < 0.2 && box.boxHold(MONTREAL, n, front, [world.ego, ...fleet.vehicles]) !== null
+        n.v < 0.2 && box.boxHold(map, n, front, [world.ego, ...fleet.vehicles]) !== null
           ? (still.get(n.id) || 0) + 0.5
           : 0;
       still.set(n.id, s);
@@ -349,8 +364,8 @@ function soak(seconds, seed = 3) {
         if (e.control?.type !== "signal" || e.sEnd < n.path.s - 25 || e.sEnd > n.path.s + 30) continue;
         if (
           n.v < 0.3 &&
-          front > box.boxStart(MONTREAL, e.id, e.sEnd) + 0.5 &&
-          n.path.s - n.spec.rearOverhang < box.boxEnd(MONTREAL, e.id, e.sEnd) &&
+          front > box.boxStart(map, e.id, e.sEnd) + 0.5 &&
+          n.path.s - n.spec.rearOverhang < box.boxEnd(map, e.id, e.sEnd) &&
           world.phase(e.control.id)[e.control.group] === "red"
         )
           out.inBox++;
@@ -367,7 +382,7 @@ if (process.env.SKIP_SOAK)
 else
   test("in a free drive traffic hits nothing, never waits for room for ever, and keeps signals' junctions clear on the red", () => {
     const r = soak(240);
-    assert.equal(r.collisions, 0);
+    assert.equal(r.egoContacts, 0, "ego contacts");
     assert.ok(r.maxStill < 120, `waited ${r.maxStill} s for room`);
     assert.equal(r.inBox, 0);
   });
@@ -452,5 +467,4 @@ test("the audit: a car that entered with room past the junction is not failed wh
   assert.equal(world.violations.failed_to_yield, 0);
 });
 
-console.log(`${checks} junction box checks passed`);
 process.exit(0);

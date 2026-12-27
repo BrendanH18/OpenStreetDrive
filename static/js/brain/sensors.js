@@ -19,7 +19,7 @@ import { approachTo, outranks, PEEK_AT_M } from "../sim/priority.js";
 import { TURN_ROUND_START_M, TURN_ROUND_OFFER_MPS, turnaroundStopS } from "../sim/turnaround.js";
 import { HOLD_M, canStopShort, crosswalksAlong, looked, stoppedAt } from "../sim/crosswalk.js";
 import { ZONE_LIMIT_MPS, ZONE_NAMES, inEffect } from "../sim/speed-zones.js";
-import { ROOM_M as BOX_ROOM_M, boxBlocker, routeBoxAhead } from "../sim/junction-box.js";
+import { ROOM_M as BOX_ROOM_M, boxBlockerAhead, routeBoxAhead } from "../sim/junction-box.js";
 import {
   alternateSignal,
   clearingLimits,
@@ -38,6 +38,7 @@ import {
   FEATURE_SNAPSHOT_FIELDS,
   featureObstacle,
   hooks,
+  hooksBySlot,
   junctionPlan,
 } from "../sim/features/index.js";
 
@@ -45,60 +46,60 @@ import {
 // what it adds to the snapshot, the speed ceiling, the target speed and the hazard flags.
 const SENSE_SIGNAL_CONTROL = hooks("senseSignalControl");
 const INTERSECTION_FIELDS_AFTER_RIGHT = hooks("intersectionFields", "afterRightTurn");
-const SENSE = {
-  beforeLaneState: hooks("sense", "beforeLaneState"),
-  afterRightHook: hooks("sense", "afterRightHook"),
-  buses: hooks("sense", "buses"),
-  afterPedestrians: hooks("sense", "afterPedestrians"),
-  afterCrosswalk: hooks("sense", "afterCrosswalk"),
-  beforeWorkZone: hooks("sense", "beforeWorkZone"),
-  beforeTarget: hooks("sense", "beforeTarget"),
-  end: hooks("sense"),
-  beforeParking: hooks("sense", "beforeParking"),
-  afterParking: hooks("sense", "afterParking"),
-  parking: hooks("sense", "parking"),
-  afterCalming: hooks("sense", "afterCalming"),
-  beforeRunner: hooks("sense", "beforeRunner"),
-  following: hooks("sense", "following"),
-  driveways: hooks("sense", "driveways"),
-  streetHazards: hooks("sense", "streetHazards"),
-  late: hooks("sense", "late"),
-  junctions: hooks("sense", "junctions"),
-  blindSpots: hooks("sense", "blindSpots"),
-  destination: hooks("sense", "destination"),
-};
-const LIMIT = {
-  beforeBlindSpots: hooks("limit", "beforeBlindSpots"),
-  beforeWorkZone: hooks("limit", "beforeWorkZone"),
-  beforeParking: hooks("limit", "beforeParking"),
-  passing: hooks("limit", "passing"),
-  beforeRunner: hooks("limit", "beforeRunner"),
-  driveways: hooks("limit", "driveways"),
-  streetHazards: hooks("limit", "streetHazards"),
-  parking: hooks("limit", "parking"),
-};
-const TARGET = {
-  afterBus: hooks("target", "afterBus"),
-  afterLeader: hooks("target", "afterLeader"),
-  beforeCrosswalk: hooks("target", "beforeCrosswalk"),
-  beforeParking: hooks("target", "beforeParking"),
-  beforeMerge: hooks("target", "beforeMerge"),
-  beforeParked: hooks("target", "beforeParked"),
-  buses: hooks("target", "buses"),
-  afterCrosswalk: hooks("target", "afterCrosswalk"),
-  afterSchoolBus: hooks("target", "afterSchoolBus"),
-  streetcars: hooks("target", "streetcars"),
-  parking: hooks("target", "parking"),
-  beforeCurve: hooks("target", "beforeCurve"),
-  beforeRoadside: hooks("target", "beforeRoadside"),
-  restrictions: hooks("target", "restrictions"),
-  driveways: hooks("target", "driveways"),
-  streetHazards: hooks("target", "streetHazards"),
-  beforeEmergency: hooks("target", "beforeEmergency"),
-  beforeRunner: hooks("target", "beforeRunner"),
-  blindSpots: hooks("target", "blindSpots"),
-  destination: hooks("target", "destination"),
-};
+const SENSE = hooksBySlot("sense", [
+  "beforeLaneState",
+  "afterRightHook",
+  "buses",
+  "afterPedestrians",
+  "afterCrosswalk",
+  "beforeWorkZone",
+  "beforeTarget",
+  "end",
+  "beforeParking",
+  "afterParking",
+  "parking",
+  "afterCalming",
+  "beforeRunner",
+  "following",
+  "driveways",
+  "streetHazards",
+  "late",
+  "junctions",
+  "blindSpots",
+  "destination",
+]);
+const LIMIT = hooksBySlot("limit", [
+  "beforeBlindSpots",
+  "beforeWorkZone",
+  "beforeParking",
+  "passing",
+  "beforeRunner",
+  "driveways",
+  "streetHazards",
+  "parking",
+]);
+const TARGET = hooksBySlot("target", [
+  "afterBus",
+  "afterLeader",
+  "beforeCrosswalk",
+  "beforeParking",
+  "beforeMerge",
+  "beforeParked",
+  "buses",
+  "afterCrosswalk",
+  "afterSchoolBus",
+  "streetcars",
+  "parking",
+  "beforeCurve",
+  "beforeRoadside",
+  "restrictions",
+  "driveways",
+  "streetHazards",
+  "beforeEmergency",
+  "beforeRunner",
+  "blindSpots",
+  "destination",
+]);
 const LANE_GAP_BLOCKED = hooks("laneGapBlocked");
 const LANE_TARGET_FIELDS = hooks("laneTargetFields");
 const LANE_PASS_BLOCKED = hooks("lanePassBlocked");
@@ -112,22 +113,22 @@ const FOLLOWING_POLICY = hooks("followingPolicy");
 const STANDING_VEHICLE_LABELS = hooks("standingVehicleLabel");
 const CROSSWALK_VEHICLE = hooks("crosswalkVehicle");
 const VEHICLE_LABELS = hooks("vehicleLabel");
-const HAZARD = {
-  afterRightHook: hooks("hazard", "afterRightHook"),
-  buses: hooks("hazard", "buses"),
-  afterCrosswalk: hooks("hazard", "afterCrosswalk"),
-  beforeWorkZone: hooks("hazard", "beforeWorkZone"),
-  parkingApproach: hooks("hazard", "parkingApproach"),
-  afterParking: hooks("hazard", "afterParking"),
-  parking: hooks("hazard", "parking"),
-  beforeRunner: hooks("hazard", "beforeRunner"),
-  driveways: hooks("hazard", "driveways"),
-  streetHazards: hooks("hazard", "streetHazards"),
-  rearTraffic: hooks("hazard", "rearTraffic"),
-  late: hooks("hazard", "late"),
-  blindSpots: hooks("hazard", "blindSpots"),
-  destination: hooks("hazard", "destination"),
-};
+const HAZARD = hooksBySlot("hazard", [
+  "afterRightHook",
+  "buses",
+  "afterCrosswalk",
+  "beforeWorkZone",
+  "parkingApproach",
+  "afterParking",
+  "parking",
+  "beforeRunner",
+  "driveways",
+  "streetHazards",
+  "rearTraffic",
+  "late",
+  "blindSpots",
+  "destination",
+]);
 // (and how slowly and gently it crosses a junction over what a registered feature makes slippery)
 const TURN_PACE = hooks("turnPace");
 // (and the move inside its lane a registered feature has it make, over toward the middle between
@@ -137,13 +138,15 @@ const FOLLOWING_EXCLUSION = hooks("followingExclusion");
 const DETOURS = hooks("detour"),
   PASSING_DETOURS = hooks("detour", "parking"),
   BLOCKS_VIEW = hooks("blocksView");
-export const featureDetour = (snap) => {
-  for (const d of DETOURS) {
-    const x = d(snap);
+// The first answer a list of hooks gives, or null.
+export const firstOf = (list, ...args) => {
+  for (const h of list) {
+    const x = h(...args);
     if (x) return x;
   }
   return null;
 };
+export const featureDetour = (snap) => firstOf(DETOURS, snap);
 export const featurePassingDetour = (snap) => firstHookResult(PASSING_DETOURS, snap);
 const CONTROL_SENSE = hooks("controlSense");
 const ROUTE_CONTROL_SENSE = hooks("routeControlSense");
@@ -167,7 +170,7 @@ export const CROSSWALK_STOP_M = 2.0; // stop this far short of a crosswalk cente
 // Lane changes: no new pass within 25 m of a stop line or inside a junction, and no change at all in
 // the last 8 m before a line. A gap needs 6 m plus 2 s of closing speed ahead and 2.5 s behind.
 const PASS_JUNCTION_M = 25;
-const CHANGE_JUNCTION_M = 8;
+export const CHANGE_JUNCTION_M = 8;
 const LANE_GAP_M = 6;
 const GAP_AHEAD_S = 2.0;
 const GAP_BEHIND_S = 2.5;
@@ -252,6 +255,8 @@ const HOOK_BEHIND_M = 30;
 const HOOK_CONE = Math.PI / 6;
 export const HOOK_STOP_M = 1.0;
 const HOOK_SIDE_M = 6; // (on its street: no further right than this)
+
+export const followingLabel = (f) => (f.kind === "pulling out" ? "car pulling out" : (f.kind ?? "car"));
 
 // Read the lead vehicle in the projected driving corridor. Manual measurement uses the
 // current lane without asking the planner to update any of its yield or manoeuvre state.
@@ -672,8 +677,7 @@ function senseRoute(world, snap, executing, visible, visibleNpcs, seen, FRONT) {
     laneControlDetour(snap) ||
     featurePassingDetour(snap) ||
     featureOptionalDetour(snap) ||
-    featureDetour(snap) ||
-    null;
+    featureDetour(snap);
   const frame = (s) => route.frameMove(p.s, s) - detourAt(detour, s);
   snap.following = followingInLane(ego, route, p, lane, vehicles, frame, snap);
   const behind = corridorQuery(route, p.s - 14, p.s - 1, 1.7, visibleNpcs, p.index, lane.center, frame);
@@ -1274,7 +1278,7 @@ function crosswalkHold(world, frontS, visibleNpcs) {
 }
 
 // The signal the car's route takes it through next, within 60 m, when traffic it can see past the
-// junction, going its way, stopped or slower than 3 m/s, leaves no room for all of the car beyond it
+// junction, going its way, queued or braking to a stop, leaves no room for all of the car beyond it
 // (sim/junction-box.js, Québec's Highway Safety Code): it waits at the line (`stop_s_route`, aimed
 // BOX_SHORT_M short of it, as a slow stop runs on a little), even on a green, until there is room. Its front barely over the line still waits there, and so does a car
 // a little further over, barely moving and short of the street across; further in, it has entered
@@ -1286,16 +1290,7 @@ function junctionBox(world, route, frontS, vehicles, inter) {
     box = routeBoxAhead(world.map, route, frontS, ego.v);
   if (!box?.waits) return null;
   const node = world.map.nodes.get(world.map.edges.get(box.c.edge).to);
-  const b = boxBlocker(
-    route.pts,
-    route.cum,
-    box.line,
-    box.far,
-    ego.spec,
-    vehicles,
-    ego,
-    node ? [node.x, node.y] : null,
-  );
+  const b = boxBlockerAhead(route, box, ego, vehicles, node ? [node.x, node.y] : null);
   if (!b) return null;
   const signal = inter && inter.id === box.c.control.id ? inter.signal : null;
   return {
@@ -1672,10 +1667,10 @@ function laneOptions(snap, world) {
     (f.speed < 0.5 || f.speed < free - 2.5 || f.kind !== "car") &&
     !(i && line < f.gap_m + 20) &&
     !(turnLane && f.kind === "car");
-  for (const dir of ["left", "right"]) {
-    const delta = lane.delta + (dir === "left" ? -1 : 1);
+  const v = Math.max(0, ego.v);
+  function laneGap(dir, delta) {
     const span = route.laneSpan(s, delta);
-    if (!span) continue;
+    if (!span) return null;
     const side = {
       delta,
       dir,
@@ -1706,19 +1701,27 @@ function laneOptions(snap, world) {
         if (!side.rear || behind < side.rear.gap_m) side.rear = { id: o.id, gap_m: behind, speed: Math.max(0, o.v) };
       } else side.alongside = true;
     }
-    const v = Math.max(0, ego.v);
     side.gap_ok =
       !side.alongside &&
       (!side.leader || side.leader.gap_m >= LANE_GAP_M + Math.max(0, v - side.leader.speed) * GAP_AHEAD_S) &&
       (!side.rear || side.rear.gap_m >= LANE_GAP_M + Math.max(0, side.rear.speed - v) * GAP_BEHIND_S) &&
       !LANE_GAP_BLOCKED.some((blocked) => blocked(snap, side));
+    return side;
+  }
+  // A gap accepted at the start of a change can close while the car waits at the edge
+  // of the original lane. The target is now the planned lane, no longer the lane beside it.
+  if (lane.shift?.holdRight != null) lane.resumeBlocked = !laneGap("right", lane.delta)?.gap_ok;
+  for (const dir of ["left", "right"]) {
+    const delta = lane.delta + (dir === "left" ? -1 : 1);
+    const side = laneGap(dir, delta);
+    if (!side) continue;
     const sideFollowing = side.leader ? { gap_m: side.leader.gap_m, speed: side.leader.speed } : null;
     if (sideFollowing) {
       const policy = firstHookResult(FOLLOWING_POLICY, world, world.ego, sideFollowing);
       if (policy) sideFollowing.policy = policy;
     }
     const sideSnap = { ...snap, following: sideFollowing };
-    for (const adjust of LANE_TARGET_FIELDS) adjust(sideSnap, span.offset);
+    for (const adjust of LANE_TARGET_FIELDS) adjust(sideSnap, side.center);
     side.target_v = desiredSpeed(sideSnap).v;
     const room = (side.until_s ?? route.length) - (s + FRONT);
     if (lane.shift) side.offer = delta === lane.from_delta && !inJunction(CHANGE_JUNCTION_M) ? "abort" : null;
@@ -1758,34 +1761,36 @@ export function desiredSpeed(snap) {
   const decel = comfort().decel;
   let v = snap.limit;
   const reasons = [];
-  if (weather.speed < 1) {
-    v = snap.limit * weather.speed;
-    reasons.push(weather.label);
-  }
+  let binding = null;
+  const setSpeed = (speed, reason) => {
+    if (speed < v) binding = reason;
+    v = speed;
+    reasons.push(reason);
+  };
+  const applyTargets = (targets, context) => {
+    for (const adjust of targets) {
+      const before = reasons.length;
+      const speed = context ? adjust(snap, v, reasons, context) : adjust(snap, v, reasons);
+      if (speed < v) binding = reasons.length > before ? reasons.at(-1) : null;
+      v = speed;
+    }
+  };
+  if (weather.speed < 1) setSpeed(snap.limit * weather.speed, weather.label);
   const targetCtx = { decel, FRONT, stopSpeedFor, holdSpeed };
-  for (const target of TARGET.restrictions) v = target(snap, v, reasons, targetCtx);
+  applyTargets(TARGET.restrictions, targetCtx);
   if (snap.visibility) {
     const visibleSpeed = snap.visibility.safe_speed_mps ?? visibilitySpeed(snap.visibility.range_m, FRONT);
-    if (visibleSpeed < v) {
-      v = visibleSpeed;
-      reasons.push("limited visibility");
-    }
+    if (visibleSpeed < v) setSpeed(visibleSpeed, "limited visibility");
   }
-  for (const target of TARGET.beforeCurve) v = target(snap, v, reasons, targetCtx);
+  applyTargets(TARGET.beforeCurve, targetCtx);
   if (snap.route && snap.routeProj) {
     const curve = curveProfileSpeed(snap.route, snap.routeProj.s);
-    if (curve.v < v) {
-      v = curve.v;
-      reasons.push(curve.at < 4 ? "curve" : "upcoming turn");
-    }
+    if (curve.v < v) setSpeed(curve.v, curve.at < 4 ? "curve" : "upcoming turn");
     // a lower limit on the next street: be down to it, gently, a little before the car gets there
     for (const { at, limit } of snap.route.limitsAhead ? snap.route.limitsAhead(snap.routeProj.s) : []) {
       const lim = limit * Math.min(weather.speed, 1);
       const vl = Math.sqrt(lim * lim + 2 * decel * 0.6 * Math.max(0, at - snap.routeProj.s - FRONT - 15));
-      if (vl < v) {
-        v = vl;
-        reasons.push("lower limit ahead");
-      }
+      if (vl < v) setSpeed(vl, "lower limit ahead");
     }
   }
   // a school or playground zone: down to its limit by the time the front reaches its sign, gently
@@ -1794,15 +1799,12 @@ export function desiredSpeed(snap) {
   else if (z) {
     const lim = z.limit_mps * Math.min(weather.speed, 1);
     const vz = Math.sqrt(lim * lim + 2 * decel * 0.6 * Math.max(0, z.starts_in_m - 2));
-    if (vz < v) {
-      v = vz;
-      reasons.push(`${ZONE_NAMES[z.kind]} ahead`);
-    }
+    if (vz < v) setSpeed(vz, `${ZONE_NAMES[z.kind]} ahead`);
   }
-  for (const cap of TARGET.beforeRoadside) v = cap(snap, v, reasons);
-  for (const cap of TARGET.beforeParked) v = cap(snap, v, reasons, targetCtx);
+  applyTargets(TARGET.beforeRoadside);
+  applyTargets(TARGET.beforeParked, targetCtx);
   // (cars parked at the kerb that hide the sidewalk, say: sim/features/hidden-hazards.js)
-  for (const cap of TARGET.blindSpots) v = cap(snap, v, reasons, targetCtx);
+  applyTargets(TARGET.blindSpots, targetCtx);
   if (snap.following) {
     // close in on the leader gently, and never faster than lets the car stop comfortably behind it
     // even if it brakes hard (it is assumed able to stop at 4 m/s^2)
@@ -1811,12 +1813,9 @@ export function desiredSpeed(snap) {
     const safe = Math.max(0, f.gap_m - 4);
     const room = Math.max(0, f.gap_m - 3 + (lead * lead) / (2 * 4));
     const vf = f.policy?.safe_speed_mps ?? Math.min(lead + Math.min(2, safe / 3), stopSpeedFor(room, decel));
-    if (vf < v) {
-      v = vf;
-      reasons.push(f.policy ? "leave braking room ahead" : "car ahead");
-    }
+    if (vf < v) setSpeed(vf, f.policy ? "leave braking room ahead" : `${followingLabel(f)} ahead`);
   }
-  for (const adjust of TARGET.afterLeader) v = adjust(snap, v, reasons, targetCtx);
+  applyTargets(TARGET.afterLeader, targetCtx);
   const i = snap.intersection;
   const directive = junctionPlan(i);
   const decision = signalDecision(i);
@@ -1842,23 +1841,12 @@ export function desiredSpeed(snap) {
       : i.bumper_to_line_m < STOP_ZONE_M
         ? 0
         : stopSpeedFor(Math.max(0, i.bumper_to_line_m - 0.5), decel);
-    if (vs < v) {
-      v = vs;
-      reasons.push(directive?.stopReason ?? (i.control === "signal" ? `${i.signal} light` : "stop sign"));
-    }
+    if (vs < v) setSpeed(vs, directive?.stopReason ?? (i.control === "signal" ? `${i.signal} light` : "stop sign"));
   }
-  for (const cap of clearingLimits(snap)) {
-    v = Math.min(v, cap.speed);
-    reasons.push(cap.reason);
-  }
-  if (i && i.control === "stop" && i.stop_completed && i.cross_traffic_moving && !i.entered) {
-    v = 0;
-    reasons.push("cross traffic");
-  }
-  if (waitsItsTurn(i)) {
-    v = 0;
-    reasons.push("waiting its turn");
-  }
+  for (const cap of clearingLimits(snap)) setSpeed(Math.min(v, cap.speed), cap.reason);
+  if (i && i.control === "stop" && i.stop_completed && i.cross_traffic_moving && !i.entered)
+    setSpeed(0, "cross traffic");
+  if (waitsItsTurn(i)) setSpeed(0, "waiting its turn");
   // giving way at a two-way stop or a junction without a sign: stop where it must; to look along a
   // street it cannot see, slow so it can stop, then, from the stop zone before the line, creep up to
   // the point it looks from
@@ -1866,18 +1854,13 @@ export function desiredSpeed(snap) {
   if (g && g.bumper_to_hold_m !== null) {
     const room = g.bumper_to_hold_m;
     const vg = g.wait_for
-      ? room < 1.0
-        ? 0
-        : stopSpeedFor(room - 0.5, decel)
+      ? holdSpeed(room, decel)
       : room < PEEK_AT_M
         ? 0
         : i.bumper_to_line_m < STOP_ZONE_M
           ? PEEK_MPS
           : Math.max(PEEK_MPS, stopSpeedFor(room - 0.3, decel));
-    if (vg < v) {
-      v = vg;
-      reasons.push(g.wait_for ? "giving way" : "looking for traffic");
-    }
+    if (vg < v) setSpeed(vg, g.wait_for ? "giving way" : "looking for traffic");
   }
   if (i && i.control === "yield" && !i.entered) {
     const entry = YIELD_ENTRY_MPS * Math.sqrt(decel / 2.5);
@@ -1887,89 +1870,69 @@ export function desiredSpeed(snap) {
         ? 0
         : stopSpeedFor(Math.max(0, i.bumper_to_line_m - 0.5), decel)
       : Math.sqrt(entry * entry + 2 * decel * Math.max(0, i.bumper_to_line_m));
-    if (vy < v) {
-      v = vy;
-      reasons.push(i.cross_traffic_moving ? "yield to roundabout traffic" : "roundabout");
-    }
+    if (vy < v) setSpeed(vy, i.cross_traffic_moving ? "yield to roundabout traffic" : "roundabout");
   }
   // (a line it cannot see past yet: a roundabout's yield line, the wait point of a left turn)
   const blind = i?.blind_approach;
-  if (blind && blind.speed_mps < v) {
-    v = blind.speed_mps;
-    reasons.push(blind.for === "roundabout" ? "limited roundabout visibility" : "limited view of oncoming traffic");
-  }
+  if (blind && blind.speed_mps < v)
+    setSpeed(
+      blind.speed_mps,
+      blind.for === "roundabout" ? "limited roundabout visibility" : "limited view of oncoming traffic",
+    );
   if (i?.oncoming) {
     const room = i.oncoming.bumper_to_yield_m;
     const vo = room < 1.5 ? 0 : stopSpeedFor(room - 1.0, decel);
-    if (vo < v) {
-      v = vo;
-      reasons.push("oncoming traffic");
-    }
+    if (vo < v) setSpeed(vo, "oncoming traffic");
   }
   if (snap.right_hook) {
     const room = snap.right_hook.bumper_to_yield_m;
     const vh = holdSpeed(room, decel);
-    if (vh < v) {
-      v = vh;
-      reasons.push("cyclist on the right");
-    }
+    if (vh < v) setSpeed(vh, "cyclist on the right");
   }
-  for (const cap of TARGET.beforeRunner) v = cap(snap, v, reasons, targetCtx);
-  for (const target of TARGET.driveways) v = target(snap, v, reasons, targetCtx);
-  for (const target of TARGET.streetHazards) v = target(snap, v, reasons, targetCtx);
-  for (const target of TARGET.beforeEmergency) v = target(snap, v, reasons, targetCtx);
-  for (const target of TARGET.buses) v = target(snap, v, reasons, targetCtx);
-  for (const target of TARGET.afterBus) v = target(snap, v, reasons, targetCtx);
-  for (const target of TARGET.beforeCrosswalk) v = target(snap, v, reasons);
+  applyTargets(TARGET.beforeRunner, targetCtx);
+  applyTargets(TARGET.driveways, targetCtx);
+  applyTargets(TARGET.streetHazards, targetCtx);
+  applyTargets(TARGET.beforeEmergency, targetCtx);
+  applyTargets(TARGET.buses, targetCtx);
+  applyTargets(TARGET.afterBus, targetCtx);
+  applyTargets(TARGET.beforeCrosswalk);
   if (snap.crosswalk_stop) {
     const room = snap.crosswalk_stop.bumper_to_stop_m;
     const vc = holdSpeed(room, decel);
-    if (vc < v) {
-      v = vc;
-      reasons.push("car stopped at a crosswalk");
-    }
+    if (vc < v) setSpeed(vc, "car stopped at a crosswalk");
   }
-  for (const cap of TARGET.afterCrosswalk) v = cap(snap, v, reasons, targetCtx);
-  for (const cap of TARGET.afterSchoolBus) v = cap(snap, v, reasons, targetCtx);
-  for (const cap of TARGET.streetcars) v = cap(snap, v, reasons, targetCtx);
-  for (const cap of TARGET.beforeMerge) v = cap(snap, v, reasons, targetCtx);
-  for (const cap of TARGET.beforeParking) v = cap(snap, v, reasons, targetCtx);
-  for (const cap of TARGET.parking) v = cap(snap, v, reasons, targetCtx);
+  applyTargets(TARGET.afterCrosswalk, targetCtx);
+  applyTargets(TARGET.afterSchoolBus, targetCtx);
+  applyTargets(TARGET.streetcars, targetCtx);
+  applyTargets(TARGET.beforeMerge, targetCtx);
+  applyTargets(TARGET.beforeParking, targetCtx);
+  applyTargets(TARGET.parking, targetCtx);
   // a signal it could not clear for traffic past the junction: wait at the line
   const jb = snap.junction_box;
   if (jb) {
     const room = jb.bumper_to_stop_m;
     const vj = holdSpeed(room, decel);
-    if (vj < v) {
-      v = vj;
-      reasons.push("no room past the junction");
-    }
+    if (vj < v) setSpeed(vj, "no room past the junction");
   }
   if (snap.pedestrian) {
     const room = snap.pedestrian.bumper_to_crosswalk_m - CROSSWALK_STOP_M;
     const vp = room < 1.0 ? 0 : stopSpeedFor(room, decel);
-    if (vp < v) {
-      v = vp;
-      reasons.push("pedestrian crossing");
-    }
+    if (vp < v) setSpeed(vp, "pedestrian crossing");
   }
   // (a space to park in at the destination, say: sim/features/destination-parking.js)
-  for (const cap of TARGET.destination) v = cap(snap, v, reasons, targetCtx);
+  applyTargets(TARGET.destination, targetCtx);
   if (snap.nav && snap.nav.turn_round_in_m !== undefined) {
     const vr = stopSpeedFor(Math.max(0, snap.nav.turn_round_in_m), decel);
-    if (vr < v) {
-      v = vr;
-      reasons.push("turning round ahead");
-    }
+    if (vr < v) setSpeed(vr, "turning round ahead");
   }
   if (snap.nav) {
     const vd = stopSpeedFor(Math.max(0, snap.nav.remaining_m - 1), decel * 0.8);
-    if (vd < v) {
-      v = vd;
-      reasons.push("destination");
-    }
+    if (vd < v) setSpeed(vd, "destination");
   }
-  return { v: Math.max(0, v), reasons };
+  const target = { v: Math.max(0, v), reasons };
+  // A descriptive label can follow the reason that actually reduced the speed.
+  if (target.v < snap.limit && binding !== reasons.at(-1)) target.binding = binding;
+  return target;
 }
 
 // Stopped at an all-way stop, waiting for a vehicle that goes first (a car that overshot the line

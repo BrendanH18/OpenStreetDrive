@@ -17,22 +17,19 @@ passing under the bridge, across it, is not on it). A span is kept with its `edg
 `bridge` tag's value: `yes`, `viaduct`, ...). Stretches closer together than JOIN_M are one; those
 shorter than MIN_SPAN_M are left out, as are roundabout rings.
 
-The file is separate from the pack (`<key>.bridges.v1.json`), so adding it leaves the streets as they
-were. Nothing reads it but black ice (static/js/sim/black-ice.js).
+Black ice (static/js/sim/black-ice.js), the renderer and map reports use `<key>.bridges.v1.json`.
 """
 
 from __future__ import annotations
 
 import math
-from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import List, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import read_layer, write_json
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .graph import DRIVABLE
 from .parse import OsmData
-from .project import Projection
+from .project import Projection, bounds, nearby_edge_samples
 from .zones import _to_segment
 
 BRIDGES_VERSION = "1"
@@ -42,41 +39,9 @@ STEP_M = 2.0  # each street is checked this often along its centreline
 JOIN_M = 6.0
 MIN_SPAN_M = 8.0
 
-Bbox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 
-
-def bridges_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.bridges.v%s.json" % (fetch.cache_key(bbox), BRIDGES_VERSION))
-
-
-def load_bridges(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(bridges_path(maps_dir, bbox), "bridges", BRIDGES_VERSION, ("spans",), log)
-
-
-def build_bridges(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached bridges for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = bridges_path(maps_dir, bbox)
-    if not force:
-        cached = load_bridges(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
-    if osm is None:
-        return None
-    layer = bridges_from_osm(osm, pack)
-    write_json(path, layer)
-    log("map: built %s (%d street spans on bridges)" % (path.name, len(layer["spans"])))
-    return layer
+bridges_path, load_bridges = layer_reader(__name__, "bridges", BRIDGES_VERSION, ("spans",))
 
 
 def is_bridge(tags: dict) -> bool:
@@ -125,48 +90,21 @@ def _along(way: dict, p: Point, h: float) -> float:
 
 
 def bridges_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     ways = bridge_ways(osm, proj)
-    boxes = []
-    for w in ways:
-        xs = [x for x, _ in w["line"]]
-        ys = [y for _, y in w["line"]]
-        boxes.append((min(xs) - MATCH_M, min(ys) - MATCH_M, max(xs) + MATCH_M, max(ys) + MATCH_M))
+    candidates = [(way, bounds(way["line"], MATCH_M)) for way in ways]
     spans = []
-    for e in pack["edges"]:
-        if e.get("ring"):
-            continue
-        pts = [tuple(q) for q in e["pts"]]
-        cum = g.cumulative_s(pts)
-        if cum[-1] <= 0:
-            continue
-        scale = e["length"] / cum[-1]
-        ex = [x for x, _ in pts]
-        ey = [y for _, y in pts]
-        near = [
-            w
-            for w, b in zip(ways, boxes)
-            if b[0] <= max(ex) and b[2] >= min(ex) and b[1] <= max(ey) and b[3] >= min(ey)
-        ]
-        if not near:
-            continue
-        n = max(1, int(math.ceil(cum[-1] / STEP_M)))
+    for e, near, samples in nearby_edge_samples(pack["edges"], candidates, STEP_M):
         runs: List[list] = []  # [from, to, way]
-        for i in range(n + 1):
-            s = cum[-1] * i / n
-            p = g.point_at(pts, s, cum)
-            h = g.heading_at(pts, s, cum)
+        for at, p, h in samples:
             # (the nearest bridge way going its way)
-            d, way = min(((_along(w, p, h), k) for k, w in enumerate(near)), default=(math.inf, None))
-            if way is None or d > MATCH_M:
+            d, index = min((_along(w, p, h), k) for k, w in enumerate(near))
+            if d > MATCH_M:
                 continue
-            way = near[way]
-            at = s * scale
             if runs and at - runs[-1][1] <= JOIN_M:
                 runs[-1][1] = at
             else:
-                runs.append([at, at, way])
+                runs.append([at, at, near[index]])
         for a, b, way in runs:
             if b - a < MIN_SPAN_M:
                 continue
@@ -180,3 +118,11 @@ def bridges_from_osm(osm: OsmData, pack: dict) -> dict:
                 }
             )
     return {"bridges_version": BRIDGES_VERSION, "name": pack.get("name", ""), "spans": spans}
+
+
+build_bridges = layer_builder(
+    bridges_path,
+    load_bridges,
+    bridges_from_osm,
+    lambda layer: f"{len(layer['spans'])} street spans on bridges",
+)

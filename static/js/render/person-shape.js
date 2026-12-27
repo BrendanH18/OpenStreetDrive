@@ -9,6 +9,7 @@
 // plain figure for the distance. A draw range picks any of the four that can be asked for.
 //
 // It is numbers alone, with no Three.js, so that a worker can make the people of a street (shape-makers.js).
+import { smoothstep as smooth } from "../paint/noise.js";
 import { lightOf, mixHex } from "./hex-light.js";
 
 export const HIP = 0.92;
@@ -49,10 +50,6 @@ export const KIND = {
 const TAU = Math.PI * 2;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const lerp = (a, b, t) => a + (b - a) * t;
-const smooth = (a, b, x) => {
-  const t = clamp((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
 const bump = (x, at, width) => Math.exp(-(((x - at) / width) ** 2));
 
 const linear = new Map();
@@ -81,7 +78,6 @@ class Skin {
     this.bones = new Uint8Array(4 * 6000);
     this.weights = new Uint8Array(4 * 6000);
     this.index = new Uint16Array(3 * 12000);
-    this.reset();
   }
 
   reset() {
@@ -117,10 +113,8 @@ class Skin {
     const share = Math.round(clamp(this.share) * 255);
     this.bones[v * 4] = this.a;
     this.bones[v * 4 + 1] = this.b;
-    this.bones[v * 4 + 2] = this.bones[v * 4 + 3] = 0;
     this.weights[v * 4] = 255 - share;
     this.weights[v * 4 + 1] = share;
-    this.weights[v * 4 + 2] = this.weights[v * 4 + 3] = 0;
     return v;
   }
 
@@ -133,6 +127,23 @@ class Skin {
   quad(a, b, c, d) {
     this.tri(a, b, c);
     this.tri(a, c, d);
+  }
+
+  joinRings(first, count, bands, spans, up) {
+    for (let i = 0; i < bands; i++)
+      for (let j = 0; j < spans; j++) {
+        const a = first + i * count + j,
+          b = first + i * count + ((j + 1) % count),
+          c = a + count,
+          d = b + count;
+        if (up) {
+          this.tri(a, c, b);
+          this.tri(b, c, d);
+        } else {
+          this.tri(a, b, c);
+          this.tri(b, d, c);
+        }
+      }
   }
 
   // Finish a part: one smooth surface over the vertices added since the last.
@@ -210,20 +221,7 @@ class Skin {
       }
     }
     const spans = open ? count - 1 : count;
-    for (let i = 0; i + 1 < rings.length; i++)
-      for (let j = 0; j < spans; j++) {
-        const a = first + i * count + j,
-          b = first + i * count + ((j + 1) % count),
-          c = a + count,
-          d = b + count;
-        if (up) {
-          this.tri(a, c, b);
-          this.tri(b, c, d);
-        } else {
-          this.tri(a, b, c);
-          this.tri(b, d, c);
-        }
-      }
+    this.joinRings(first, count, rings.length - 1, spans, up);
     for (const [close, i, facing] of [
       [bottom, 0, up],
       [top, rings.length - 1, !up],
@@ -449,14 +447,12 @@ function trunk(t, y, loose = 0) {
 const spine = (y) => (y < 1.0 ? [BONE.body] : y > 1.2 ? [BONE.chest] : [BONE.body, BONE.chest, (y - 1.0) / 0.2]);
 
 // The hem of a coat or a skirt follows the thigh on its side, more the lower it hangs.
-function swingWith() {
-  return (turn, ring) => {
-    if (ring.y > HIP) return ring.bones ?? [BONE.body];
-    const right = Math.sin(turn) > 0;
-    const middle = 1 - Math.abs(Math.sin(turn)) ** 0.4;
-    const low = smooth(-0.04, 0.12, HIP - ring.y);
-    return [BONE.body, limb(right ? 1 : -1).hip, low * 0.94 * (1 - middle)];
-  };
+function hemBones(turn, ring) {
+  if (ring.y > HIP) return ring.bones ?? [BONE.body];
+  const right = Math.sin(turn) > 0;
+  const middle = 1 - Math.abs(Math.sin(turn)) ** 0.4;
+  const low = smooth(-0.04, 0.12, HIP - ring.y);
+  return [BONE.body, limb(right ? 1 : -1).hip, low * 0.94 * (1 - middle)];
 }
 
 // The surface a run of rings makes, for what lies on it: fronts, straps and reflective tape. Its rows are the
@@ -535,7 +531,7 @@ function addTop(skin, t, outfit, fine) {
     ease,
     { flare },
   );
-  const bones = long ? swingWith() : null;
+  const bones = long ? hemBones : null;
   skin.paint(top.color, kind);
   // (the hem turns in, so the cloth has a thickness from below)
   const first = rings[0];
@@ -866,11 +862,7 @@ function addArm(skin, t, outfit, side, cloth, fine, holds) {
     const ds = ARM.map((row) => row[0]).filter((d) => d > from + 0.02 && d < to - 0.015);
     skin.paint(color, kind);
     const rings = [from, ...(fine ? ds : ds.filter((_, i) => i % 2 === 0)), to].map((d) => {
-      const [r] = sample(
-        ARM.map(([a, b]) => [-a, b]),
-        -d,
-        1,
-      );
+      const [r] = sample(ARM, d, 1);
       const loose = extra * (1 - 0.35 * smooth(0.35, 0.51, d)) * smooth(-0.07, 0.06, d);
       const e = r * thin + loose;
       // (the top of a sleeve leans in to meet the slope of the shoulder)
@@ -1030,13 +1022,7 @@ function addHead(skin, t, outfit, fine) {
     }
   }
   const n = turns.length;
-  for (let i = 0; i + 1 < rows.length; i++)
-    for (let j = 0; j < n; j++) {
-      const a = first + i * n + j,
-        b = first + i * n + ((j + 1) % n);
-      skin.tri(a, a + n, b);
-      skin.tri(b, a + n, b + n);
-    }
+  skin.joinRings(first, n, rows.length - 1, n, true);
   skin.ink = t.cut === "receding" ? bare : scalp;
   const crown = skin.vertex(HEAD_X, CROWN, 0);
   skin.ink = bare;
@@ -1229,13 +1215,7 @@ function shell(skin, headAt, turns, line, thick, rows, { lift = 0, tuck = true }
     }
   }
   for (let j = 0; j < n; j++) skin.tri(first + 1 + j, crown, first + 1 + ((j + 1) % n));
-  for (let i = 0; i < rows - (tuck ? 0 : 1); i++)
-    for (let j = 0; j < n; j++) {
-      const a = first + 1 + i * n + j,
-        b = first + 1 + i * n + ((j + 1) % n);
-      skin.tri(a, b, a + n);
-      skin.tri(b, b + n, a + n);
-    }
+  skin.joinRings(first + 1, n, rows - (tuck ? 0 : 1), n, false);
   return skin.done();
 }
 
@@ -1378,12 +1358,7 @@ function addBeard(skin, t, headAt) {
       skin.vertex(HEAD_X + c * k * ((c > 0 ? f : b) + e), y, q * k * (s + e), i === 0 ? 0.6 : 0.95);
     }
   const n = turns.length;
-  for (let i = 0; i + 1 < rows; i++)
-    for (let j = 0; j + 1 < n; j++) {
-      const a = first + i * n + j;
-      skin.tri(a, a + n, a + 1);
-      skin.tri(a + 1, a + n, a + n + 1);
-    }
+  skin.joinRings(first, n, rows - 1, n - 1, true);
   skin.done();
   // moustache
   skin
@@ -1516,13 +1491,7 @@ function addHat(skin, t, outfit, headAt, turns, fine) {
           const k = (Math.abs(c) ** HEAD_N + Math.abs(q) ** HEAD_N) ** (-1 / HEAD_N);
           skin.vertex(HEAD_X + c * k * ((c > 0 ? f : b) + e), y, q * k * (s + e), shade);
         }
-      for (let i = 0; i < 3; i++)
-        for (let j = 0; j < n; j++) {
-          const a = first + i * n + j,
-            b = first + i * n + ((j + 1) % n);
-          skin.tri(a, a + n, b);
-          skin.tri(b, a + n, b + n);
-        }
+      skin.joinRings(first, n, 3, n, true);
       skin.done();
     }
     if (t.child || t.build > 0.98) {
@@ -1599,13 +1568,7 @@ function addHat(skin, t, outfit, headAt, turns, fine) {
         const ahead = c > 0 ? 0.02 * c : 0;
         skin.vertex(HEAD_X + c * (0.1 + e + ahead), y - 0.006 * Math.max(0, c), q * (0.08 + e), shade);
       }
-    for (let i = 0; i < 3; i++)
-      for (let j = 0; j < n; j++) {
-        const a = first + i * n + j,
-          b = first + i * n + ((j + 1) % n);
-        skin.tri(a, b, a + n);
-        skin.tri(b, b + n, a + n);
-      }
+    skin.joinRings(first, n, 3, n, false);
     skin.done();
     if (fine) {
       skin.on(BONE.neck);
@@ -1638,7 +1601,7 @@ function addSkirt(skin, t, { color, hem }, top, fine) {
   const first = rings[0];
   const lip = { ...first, y: first.y + 0.012, f: first.f - 0.014, b: first.b - 0.014, s: first.s - 0.014, shade: 0.4 };
   const pleat = (turn, ring) => 1 - 0.12 * (0.5 + 0.5 * Math.sin(turn * 9)) * smooth(0.9, 0.5, ring.y);
-  skin.loft([lip, ...rings], fine ? round(18) : round(8), { bones: swingWith(), shade: pleat }).done();
+  skin.loft([lip, ...rings], fine ? round(18) : round(8), { bones: hemBones, shade: pleat }).done();
 }
 
 function addPack(skin, t, { color, big }, outfit, { loose, on }, fine) {

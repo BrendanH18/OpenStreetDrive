@@ -37,7 +37,6 @@
   --warn: #f2b84b;
   --warn-soft: rgba(242, 184, 75, 0.12);
   --warn-line: rgba(242, 184, 75, 0.5);
-  --warn-glow: rgba(242, 184, 75, 0.7);
   --bad: #ff6b6b;
   --bad-strong: rgba(255, 107, 107, 0.28);
   --bad-line: rgba(255, 107, 107, 0.6);
@@ -260,12 +259,9 @@ span.label { display: inline-block; }
 .llm-menu button[disabled] { color: var(--muted); cursor: default; }
 .llm-menu button[aria-checked="true"]::before { content: "✓"; position: absolute; left: 9px; color: var(--accent); }
 .llm-menu .llm-menu-setup { color: var(--accent); }
-select option { background: var(--panel-solid); color: var(--text); }
 
 /* The trip card's line of conditions, and a checkbox with its name. (Settings has its own sheet: settings.css) */
 .world-conditions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.world-conditions .chip-button { flex-shrink: 0; }
-.world-conditions .chip-button[aria-pressed="true"] { color: var(--warn); border-color: var(--warn); }
 .check { font-size: 12px; color: var(--text-soft); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 .check input { accent-color: var(--accent); margin: 0; }
 
@@ -350,11 +346,9 @@ select option { background: var(--panel-solid); color: var(--text); }
 .flash { position: fixed; inset: 0; background: radial-gradient(circle, transparent 40%, rgba(255, 60, 60, 0.45)); pointer-events: none; z-index: var(--z-flash); animation: fade 0.6s forwards; }
 @keyframes fade { to { opacity: 0; } }
 
-.drive-card { padding: 14px; flex: 0 0 auto; }
 .drive-heading, .drive-score-row, .drive-actions, .dialog-header, .dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .text-button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 2px; }
 .drive-score-row { justify-content: flex-start; margin: 12px 0; }
-.drive-card { background: var(--panel-solid); }
 .drive-number { font-size: 44px; line-height: 1; color: var(--good); font-variant-numeric: tabular-nums; }
 .drive-number:not([data-qualified="true"]) { color: var(--faint); }
 .drive-number[data-grade="E"], .drive-number[data-grade="D"] { color: var(--warn); }
@@ -411,7 +405,6 @@ body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) {
 @media (max-width: 900px) { :root { --hud-trip: 280px; } .drawer { inset: var(--gap); width: auto; } }
 
 @media (max-width: 760px) {
-  .dock-bottom { align-items: flex-end; }
   .dock-bottom .replay-deck { align-self: stretch; width: auto; }
   /* (the toast joins the bottom dock, above the cluster and any replay deck) */
   .badge { position: static; transform: none; max-width: 100%; align-self: center; animation-name: toast-fade; }
@@ -422,7 +415,9 @@ body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) {
   #panel-close { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  :where(body:not(.full-motion)) *, :where(body:not(.full-motion)) *::before, :where(body:not(.full-motion)) *::after {
+    animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  }
 }
 #hud[data-quality="low"] :is(.panel, .hud-card, .challenge-banner) { box-shadow: none; }
 .insights-summary.hit { color: var(--warn); }

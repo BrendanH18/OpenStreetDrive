@@ -1,5 +1,7 @@
-// Checks for scripts/route_difficulty.mjs, scripts/run_trend.mjs and scripts/condition_effect.mjs, on committed runs.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { asHeldout, printed, savedEntry, savedPath, savedRun } from "./bench_analysis_fixtures.mjs";
+import { node, tempTree } from "./check_support.mjs";
 import { conditionEffects, main as effectMain } from "./condition_effect.mjs";
 import { main as difficultyMain, routeDifficulty } from "./route_difficulty.mjs";
 import { describeReport } from "./run_groups.mjs";
@@ -18,8 +20,21 @@ assert.deepEqual([difficulty.telling, difficulty.all_passed, difficulty.all_fail
 const ranked = printed(difficultyMain, paths(DRIVERS)).text;
 assert.match(ranked, /\| s1-1 \| PASS 74\.7 \| FAIL 28\.2 \| FAIL 23\.8 \| 50\.9 \|/);
 assert.match(ranked, /Score against route tags \(rank correlation\): signals .*length .*stop signs/);
-const slice = printed(difficultyMain, ["--slice", "2", ...paths(DRIVERS)]);
+const output = tempTree({ "rank.json": "previous", "notes.md": "prior notes\n" });
+const json = join(output, "rank.json");
+const notes = join(output, "notes.md");
+const files = ["--json", json, "--summary", notes, ...paths(DRIVERS)];
+assert.throws(() => difficultyMain(["--slice", "0", ...files]), /--slice.*at least 1/);
+assert.equal(readFileSync(json, "utf8"), "previous");
+assert.equal(readFileSync(notes, "utf8"), "prior notes\n");
+const conflict = node("route_difficulty.mjs", "--slice", "2", "--json", "-", ...paths(DRIVERS));
+assert.equal(conflict.status, 2);
+assert.match(conflict.stderr, /--slice.*--json -/);
+assert.equal(conflict.stdout, "");
+const slice = printed(difficultyMain, ["--slice", "2", ...files]);
 assert.deepEqual(slice, { status: 0, text: "--only s1-1,s1-9\n" });
+assert.equal(JSON.parse(readFileSync(json, "utf8")).telling, 6);
+assert.equal(readFileSync(notes, "utf8"), `prior notes\n${ranked}`);
 assert.throws(() => routeDifficulty(entries(DRIVERS.slice(0, 1))), /at least two drivers/);
 assert.throws(() => routeDifficulty(entries([DRIVERS[0], "20261111-172002-cautious"])), /weather/);
 // (a model run saved by the page names its endpoint, which is no other condition)
@@ -58,12 +73,14 @@ assert.equal(worse.status, 1);
 assert.match(worse.text, /s1-12 has failed \(braked hard with a tailgater close behind\) since 20261112-190003/);
 assert.match(worse.text, /Failures seen for the first time: braked hard with a tailgater close behind/);
 assert.equal(printed(trendMain, ["--check", ...paths(RAIN)]).status, 0);
-// The commits a verdict changed between, when both runs record theirs.
+// The commits a verdict changed between, even when the names sort backwards within the same second.
 const [before, after] = [savedRun(DRIVERS[1]), savedRun(DRIVERS[1])];
-before.saved_at = "2026-12-01T10:00:00Z";
+before.saved_at = "2026-12-01T10:00:00.100Z";
+after.saved_at = "2026-12-01T10:00:00.200Z";
 before.manifest = { ...before.manifest, source_commit: "0123456789abcdef" };
 before.results = before.results.map((result) => ({ ...result, pass: true, failures: [] }));
 const [jev] = runTrends([describeReport(after, "after"), describeReport(before, "before")]);
+assert.equal(driveSince(jev, "s1-1").verdicts, "PF");
 assert.equal(driveSince(jev, "s1-1").commits, `01234567..${after.manifest.source_commit.slice(0, 8)}`);
 // Other routes are another trend: two different drives are no regression, and neither is another suite version.
 const only = (name, id) => {
@@ -96,5 +113,3 @@ const features = conditionEffects(entries(["20261127-090234-rules", "20261127-09
 assert.equal(`${features[0].effects[0].value} ${features[0].effects[0].drives}`, "city 10");
 assert.deepEqual(conditionEffects(WEATHER.map((name) => describeReport(asHeldout(savedRun(name)), name))), []);
 assert.throws(() => effectMain(paths(WEATHER.slice(0, 1))), /No driver has runs/);
-
-console.log("test_k3_bench-analysis_history: ok");

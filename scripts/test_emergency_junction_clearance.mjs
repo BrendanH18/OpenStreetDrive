@@ -1,17 +1,16 @@
 // A side-street car's tail beyond the asphalt no longer occupies the emergency vehicle's junction.
 import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { kitsilano } = await import("./progress_helpers.mjs");
-const { World } = await import("../static/js/sim/world.js");
-const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
-const { Vehicle, AMBULANCE } = await import("../static/js/sim/vehicle.js");
-const { StopMemory } = await import("../static/js/sim/signals.js");
-const { obbOverlap } = await import("../static/js/sim/collision.js");
+import { kitsilano } from "./progress_helpers.mjs";
+import { World } from "../static/js/sim/world.js";
+import { NpcFleet, NpcPath } from "../static/js/sim/npc.js";
+import { Vehicle, AMBULANCE, BUS } from "../static/js/sim/vehicle.js";
+import { StopMemory } from "../static/js/sim/signals.js";
+import { obbOverlap } from "../static/js/sim/collision.js";
+
 const map = kitsilano(),
   world = new World(map, { parked: 0, pedestrians: 0 });
 const fleet = new NpcFleet(world, { count: 0, bikes: 0 });
 fleet.nextPull = fleet.nextPark = Infinity;
-Object.assign(world.ego, { x: -192.78629851944717, y: -525.9975575137584, psi: 3.1268159702751666, v: 0 });
 const lane = map.lane("e574", 0);
 world.placeOnLane(lane, 70);
 const ambulance = Object.assign(new Vehicle(world.ego.x, world.ego.y, world.ego.psi, 3, AMBULANCE), {
@@ -30,8 +29,18 @@ const ambulance = Object.assign(new Vehicle(world.ego.x, world.ego.y, world.ego.
 });
 ambulance.path.start("e574", 0, 70, [["e386", 0]]);
 fleet.vehicles.push(ambulance);
-Object.assign(world.ego, { x: -192.78629851944717, y: -525.9975575137584, psi: 3.1268159702751666, v: 0 });
 const approach = ambulance.path.currentEdge();
+// The rear axle is outside the 9 m box, but the stopped bus's nose is on the crossing street.
+const node = map.nodes.get(approach.to);
+const heading = map.headingIn(approach.id) + Math.PI / 2;
+const bus = new Vehicle(node.x - 10 * Math.cos(heading), node.y - 10 * Math.sin(heading), heading, 0, BUS);
+assert.equal(fleet.boxBusy(ambulance, approach), false);
+fleet.vehicles.push(bus);
+assert.equal(fleet.boxBusy(ambulance, approach), true, "the bus blocks ordinary traffic");
+assert.equal(fleet.boxBusy(ambulance, approach, true), true, "the bus also holds the ambulance");
+fleet.vehicles.pop();
+
+Object.assign(world.ego, { x: -192.78629851944717, y: -525.9975575137584, psi: 3.1268159702751666, v: 0 });
 assert.equal(fleet.boxBusy(ambulance, approach, true), false, "the whole body has left the crossing street");
 world.ego.x += 1;
 assert.equal(fleet.boxBusy(ambulance, approach, true), true, "a tail still over the asphalt holds the ambulance");

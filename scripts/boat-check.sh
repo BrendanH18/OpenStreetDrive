@@ -110,7 +110,6 @@ stop_keepalive() {   # the keepalive loop and its sleep
     [ -n "$keepalive" ] || return 0
     pkill -P "$keepalive" 2>/dev/null || true
     kill "$keepalive" 2>/dev/null || true
-    keepalive=""
 }
 # The sandbox a create this run started was making, from the create's JSON Lines (fast_start
 # writes them to $start_log as they come), when the run ended before it recorded the id.
@@ -208,7 +207,6 @@ look() {
             && size=$(printf '%s\n' "$out" | jq -er '(.sandbox.type // "") | strings'); then
             return 0
         fi
-        state="" size=""
         echo "boat-check: couldn't read sandbox $1 from Boat's answer" >&2
         return 1
     fi
@@ -461,7 +459,6 @@ unframe() {
 # checks that this script ($$, also in the subshell) is still alive before each renewal, so a run
 # killed outright (no exit trap) leaves at most $budget seconds of auto-stop.
 keep_alive() {
-    stop_keepalive
     # Its own stdio, so its sleep never holds the caller's output pipe open after the script ends.
     ( while sleep "$renew"; do
           kill -0 $$ 2>/dev/null || exit 0
@@ -532,7 +529,6 @@ case "$action" in
         [ -n "$id" ] || { echo "boat-check: no sandbox for this worktree (slot $slot)" >&2; exit 0; }
         if boat delete "$id" --yes --json >/dev/null 2>&1 || [ "$(sandbox_state "$id")" = gone ]; then
             rm -f "$id_file" "$state_dir/pushed-$slot" "$state_dir/index-$slot"
-            id=""
             echo "boat-check: deleted this worktree's sandbox"
             exit 0
         fi

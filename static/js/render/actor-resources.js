@@ -40,12 +40,13 @@ function retire(roots, kept) {
     for (const material of replaceableMaterials.get(root) ?? []) if (!kept.has(material)) materials.add(material);
     root.traverse((object) => {
       // (every Sprite shares one geometry three.js owns: leave it for the sprites still drawn)
-      if (object.geometry && !object.isSprite && !kept.has(object.geometry)) geometry.add(object.geometry);
+      if (object.geometry && !object.isSprite && !object.isBatchedMesh && !kept.has(object.geometry))
+        geometry.add(object.geometry);
       if (object.material) {
         for (const material of Array.isArray(object.material) ? object.material : [object.material])
           if (!kept.has(material)) materials.add(material);
       }
-      // Instanced and batched meshes allocate instance attributes and textures separately from their geometry.
+      // BatchedMesh.dispose also releases its private geometry.
       if (object.isInstancedMesh || object.isBatchedMesh) object.dispose();
       if (object.isSkinnedMesh) object.skeleton.dispose();
     });

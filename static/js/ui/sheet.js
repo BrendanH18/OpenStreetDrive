@@ -101,7 +101,19 @@ export function dragToClose(sheet, { handle, close, enabled = () => true }) {
     settle();
     if (closing) close();
   };
-  const listeners = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up };
+  const release = (event) => {
+    if (event.pointerId !== drag?.id || sheet.hasPointerCapture?.(event.pointerId)) return;
+    drag = null;
+    settle();
+  };
+  const listeners = {
+    pointerdown: down,
+    pointermove: move,
+    pointerup: up,
+    pointercancel: up,
+    pointerleave: release,
+    lostpointercapture: release,
+  };
   for (const [type, listener] of Object.entries(listeners)) sheet.addEventListener(type, listener);
   return () => {
     for (const [type, listener] of Object.entries(listeners)) sheet.removeEventListener(type, listener);

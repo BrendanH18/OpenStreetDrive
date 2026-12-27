@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { CautiousAgent } from "../static/js/agents/cautious.js";
 import { RulesBrain } from "../static/js/brain/rules.js";
 import { buildSnapshot, desiredSpeed, hazardFlags, waitsItsTurn } from "../static/js/brain/sensors.js";
@@ -8,17 +8,10 @@ import { DeadlockDetector, safetyBrake } from "../static/js/brain/safety.js";
 import { OPEN_SYSTEM_PROMPT, buildLlmPrompt } from "../static/js/brain/llm-prompt.js";
 import { flagText, openTrack, unflagged } from "../static/js/brain/tracks.js";
 import { CAR, Vehicle } from "../static/js/sim/vehicle.js";
-import { World } from "../static/js/sim/world.js";
-import { MapData } from "../static/js/map/mapdata.js";
-import { Route } from "../static/js/map/route.js";
 import { goalBlocker } from "../static/js/brain/brain.js";
+import { planningDrive, straightWorld } from "./drive_setup.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 
-let checks = 0;
-async function test(name, run) {
-  await run();
-  checks++;
-  console.log(name);
-}
 const clear = {
   ego: { v: 0 },
   target: { v: 8, reasons: [] },
@@ -106,9 +99,15 @@ await test("The shared speed target uses the closest applicable stop when hazard
   assert.equal(desiredSpeed(snap).v, 0);
   assert.ok(desiredSpeed(snap).reasons.includes("pedestrian crossing"));
 });
-await test("A reversing lead vehicle never produces a negative target speed", () => {
-  const target = desiredSpeed({ ...clear, following: { gap_m: 0.5, speed: -3 } });
-  assert.deepEqual(target, { v: 0, reasons: ["car ahead"] });
+await test("A reversing lead vehicle stops the car and identifies the reason for slowing", () => {
+  const lead = { gap_m: 0.5, speed: -3 };
+  for (const [following, reason] of [
+    [lead, "car ahead"],
+    [{ ...lead, kind: "pulling out" }, "car pulling out ahead"],
+    [{ ...lead, kind: "car", policy: { safe_speed_mps: 0 } }, "leave braking room ahead"],
+  ]) {
+    assert.deepEqual(desiredSpeed({ ...clear, following }), { v: 0, reasons: [reason] });
+  }
 });
 await test("An all-way stop ceases holding the car once it has crossed the clearing distance", () => {
   const f = (distance) =>
@@ -138,8 +137,7 @@ await test("A single eligible manoeuvre resolves the vector question locally eve
   const { questions, local } = buildQuestions(snap, [candidate("keep")]);
   assert.ok(questions.motion);
   assert.equal(questions.vector, undefined);
-  assert.equal(local.vector.choice, "keep");
-  assert.equal(local.vector.local, true);
+  assertFields(local.vector, { choice: "keep", local: true });
 });
 await test("A route whose ID matches an object property is offered safely in the route criteria", () => {
   const routeOptions = [
@@ -220,47 +218,6 @@ await test("A clear blind-junction peek counts as progress only once the car is 
   assert.equal(detector.update(world, snap, 1), 0);
 });
 
-function straightWorld() {
-  const points = [
-    [0, 0],
-    [80, 0],
-    [160, 0],
-  ];
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [0, -6, 160, 6],
-    nodes: [
-      { id: "a", x: 0, y: 0 },
-      { id: "b", x: 160, y: 0 },
-    ],
-    edges: [
-      {
-        id: "in",
-        from: "a",
-        to: "b",
-        pts: points,
-        length: 160,
-        lanes: 1,
-        lane_width: 3.5,
-        width: 3.5,
-        lane_offsets: [0],
-        asphalt: [-1.75, 1.75],
-        cls: "residential",
-        limit: 13.9,
-        oneway: true,
-      },
-    ],
-    lanes: [{ edge: "in", idx: 0, pts: points }],
-    intersections: [],
-    stops: [],
-    buildings: [],
-  });
-  const world = new World(map, { parked: 0, pedestrians: 0 });
-  world.route = new Route({ polyline: points, edges: ["in"], lanes: [0], turns: [] }, map);
-  world.ego.x = 30;
-  world.ego.v = 6;
-  return world;
-}
 await test("A guarded resimulation removes flags left on reused candidates by the open track", () => {
   const world = straightWorld();
   const snap = buildSnapshot(world);
@@ -270,14 +227,13 @@ await test("A guarded resimulation removes flags left on reused candidates by th
   assert.equal(candidates[0].flagged, undefined);
 });
 await test("Rechecking an executing path reports the first visible obstacle without changing ego position or route hint", () => {
-  const world = straightWorld();
-  const blocker = new Vehicle(world.ego.x + 10, 0);
-  blocker.id = "visible-blocker";
-  const snap = { ...buildSnapshot(world), observed: [blocker] };
+  const world = planningDrive(33, 160, 6).at(30, 6);
+  const observed = [48, 40].map((x) => Object.assign(new Vehicle(x, 0), { id: `blocker-${x}` }));
+  const snap = { ...buildSnapshot(world), observed };
   const before = [world.ego.x, world.ego.y, world.ego.v, world.route.hint];
   const c = candidate("keep");
   const hazard = pathHazard({ candidate: c, law: c.law }, snap, world);
-  assert.equal(hazard?.id, "visible-blocker");
+  assert.equal(hazard?.id, "blocker-40");
   assert.ok(hazard.in_s > 0 && hazard.in_s <= 3);
   assert.deepEqual([world.ego.x, world.ego.y, world.ego.v, world.route.hint], before);
 });
@@ -300,5 +256,4 @@ await test("A moving or potentially moving obstacle cannot qualify as a blocked 
   assert.equal(goalBlocker([parked, moving], world), null);
 });
 
-console.log(`${checks} policy edge checks passed.`);
 process.exit(0);

@@ -12,9 +12,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./cli_tools.mjs";
 
 import { CHALLENGES } from "../static/js/lab/challenges.js";
-import { importPracticeBackup } from "../static/js/lab/practice.js";
+import { validatePracticeBackup } from "../static/js/lab/practice.js";
 import { checkResults } from "../static/js/lab/results.js";
 import {
   headToHead,
@@ -78,16 +79,9 @@ function readJson(path, what) {
   }
 }
 
-// The backup's records through the app's own validation, in a store that exists only here.
 function backupRecords(data) {
-  const values = new Map();
-  const storage = {
-    getItem: (key) => (values.has(key) ? values.get(key) : null),
-    setItem: (key, value) => values.set(key, String(value)),
-    removeItem: (key) => values.delete(key),
-  };
   try {
-    return importPracticeBackup(data, storage, () => true).practice;
+    return validatePracticeBackup(data).practice;
   } catch (error) {
     throw new UsageError(error.message);
   }
@@ -126,6 +120,7 @@ export function versusReport(backup, results, { drivers = [], only = null } = {}
     rows: all.filter((row) => !keep || keep(row)),
     head_to_head: headToHead(CHALLENGES, records, verdicts),
     unbeaten: unbeaten(CHALLENGES, records, verdicts).map((c) => ({ id: c.id, title: c.title })),
+    uncovered: all.filter((row) => row.you !== "completed" && !Object.keys(row.drivers).length).length,
     completed: all.filter((row) => row.you === "completed").length,
     challenges: CHALLENGES.length,
   };
@@ -146,13 +141,23 @@ const tableLines = (report) =>
     row.attempts ? `${YOU[row.you]} (${row.attempts})` : YOU[row.you],
     ...report.drivers.map((d) => cell(row.drivers[d.id]) || "-"),
   ]);
-const closingLines = (report) => [
-  `${report.rows.length} of ${report.challenges} challenges shown; you have completed ${report.completed} cleanly.`,
-  ...report.head_to_head.map(headToHeadText),
-  report.unbeaten.length
-    ? `No published driver passed, and you have not completed: ${report.unbeaten.map((c) => c.title).join(", ")}.`
-    : "Every challenge has been passed by you or a published driver.",
-];
+function closingLines(report) {
+  const lines = [
+    `${report.rows.length} of ${report.challenges} challenges shown; you have completed ${report.completed} cleanly.`,
+    ...report.head_to_head.map(headToHeadText),
+  ];
+  if (report.unbeaten.length)
+    lines.push(
+      `No published driver passed, and you have not completed: ${report.unbeaten.map((c) => c.title).join(", ")}.`,
+    );
+  if (report.uncovered) {
+    const count = report.uncovered === 1 ? "1 challenge has" : `${report.uncovered} challenges have`;
+    lines.push(`${count} no published verdict and no clean completion by you.`);
+  }
+  if (!report.unbeaten.length && !report.uncovered)
+    lines.push("Every challenge has been passed by you or a published driver.");
+  return lines;
+}
 
 // The same table and summary in Markdown, to paste into an issue, a pull request or notes.
 export function versusMarkdown(report) {
@@ -186,28 +191,23 @@ export function versusTable(report) {
 }
 
 function main(argv) {
-  if (argv.includes("--help") || argv.includes("-h")) {
-    console.log(USAGE);
-    return;
-  }
+  if (argv.includes("--help") || argv.includes("-h")) return `${USAGE}\n`;
   const options = parseArgs(argv);
   const report = versusReport(readJson(options.backup, "backup"), readJson(options.results, "results file"), {
     drivers: options.drivers,
     only: options.only,
   });
-  if (options.format === "json") process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  else if (options.format === "csv") process.stdout.write(versusCsv(report));
-  else if (options.format === "markdown") process.stdout.write(`${versusMarkdown(report)}\n`);
-  else process.stdout.write(`${versusTable(report)}\n`);
+  if (options.format === "json") return `${JSON.stringify(report, null, 2)}\n`;
+  if (options.format === "csv") return versusCsv(report);
+  if (options.format === "markdown") return `${versusMarkdown(report)}\n`;
+  return `${versusTable(report)}\n`;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try {
-    main(process.argv.slice(2));
-    process.exit(0);
+    process.stdout.write(main(process.argv.slice(2)), () => process.exit(0));
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
-    process.stderr.write(`practice_versus: ${error.message}\n${USAGE}\n`);
-    process.exit(2);
+    process.stderr.write(`practice_versus: ${error.message}\n${USAGE}\n`, () => process.exit(2));
   }
 }

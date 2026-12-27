@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
@@ -21,12 +21,18 @@ const { createBikeMesh, syncBike, createCarMesh, syncCar, addHeadlights, syncDoo
 const { syncReverseLamps } = await import("../static/js/render/driveway-reversers.js");
 const { syncTailgaterFlash } = await import("../static/js/render/tailgaters.js");
 const { createPersonMesh, syncPerson } = await import("../static/js/render/people.js");
-const { createOfficerMesh, syncOfficer, OfficerView } = await import("../static/js/render/traffic-officer.js");
+const {
+  createOfficerMesh,
+  syncOfficer,
+  OfficerView,
+  view: officerFeature,
+} = await import("../static/js/render/traffic-officer.js");
 const { GeeseView } = await import("../static/js/render/geese.js");
 const { createWorkZoneMesh, syncWorkZone } = await import("../static/js/render/work-zone.js");
 const { createLaneClosureMesh, syncLaneClosure } = await import("../static/js/render/lane-closure.js");
 const { potholeJolt } = await import("../static/js/render/potholes.js");
 const { rideOver } = await import("../static/js/render/traffic-calming.js");
+const { mountActorViews } = await import("../static/js/render/feature-views.js");
 const { retireActor, shareActorResources } = await import("../static/js/render/actor-resources.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
 
@@ -138,6 +144,7 @@ for (const [name, create, sync] of models) {
     const a = create();
     const b = create();
     sync(b, pose, 0, 0, 0.9);
+    const otherBrake = b.userData.brake.emissiveIntensity;
     sync(a, { ...pose, psi: 0.7 }, 0, 0, 0);
     assert.equal(a.position.x, pose.x);
     assert.equal(a.position.z, -pose.y);
@@ -149,7 +156,8 @@ for (const [name, create, sync] of models) {
     assert.equal(u.brakeLevel, 0);
     sync(a, { ...pose, v: 2 }, 0.1, 0.1, 0);
     assert.ok(u.brake.emissiveIntensity > before);
-    assert.ok(b.userData.brakeLevel === 0);
+    assert.equal(b.userData.brakeLevel, 0);
+    assert.equal(b.userData.brake.emissiveIntensity, otherBrake);
     if (u.wheels) {
       const front = u.wheels.find((wheel) => wheel.steer);
       const rear = u.wheels.find((wheel) => !wheel.steer);
@@ -179,28 +187,32 @@ test("roadside tow headlamps follow visibility separately from its warning strob
 });
 
 test("hazard and directional lamps have distinct states on commercial vehicles", () => {
-  for (const [create, sync, lensesKey] of [
-    [createVanMesh, syncVan, "lenses"],
-    [createTruckMesh, syncTruck, "hazards"],
+  for (const [create, sync, lensesKey, count] of [
+    [createVanMesh, syncVan, "lenses", 3],
+    [createTruckMesh, syncTruck, "hazards", 2],
   ]) {
     const mesh = create(pose);
     const t = lensesKey === "lenses" ? 0.81 - mesh.userData.phase : 0.01;
-    const lenses = mesh.userData[lensesKey];
-    sync(mesh, { ...pose, signal: "left" }, 0.05, t, 0);
-    assert.equal(
-      lenses.every(({ mesh: m, side }) => m.material.emissiveIntensity === (side === "left" ? 6 : 0)),
-      true,
-    );
-    sync(mesh, { ...pose, hazards: true, signal: "right" }, 0.05, t, 0);
-    assert.equal(
-      lenses.every(({ mesh: m }) => m.material.emissiveIntensity === 6),
-      true,
-    );
-    sync(mesh, { ...pose, hazards: true }, 0.05, t + 0.51, 0);
-    assert.equal(
-      lenses.every(({ mesh: m }) => m.material.emissiveIntensity === 0),
-      true,
-    );
+    const left = [],
+      right = [];
+    for (const { mesh: lens } of mesh.userData[lensesKey]) {
+      lens.geometry.computeBoundingBox();
+      const z = lens.geometry.boundingBox.getCenter(new THREE.Vector3()).z;
+      assert.ok(Math.abs(z) > 0.5, "turn lamps sit out at the sides");
+      (z < 0 ? left : right).push(lens);
+    }
+    assert.equal(left.length, count);
+    assert.equal(right.length, count);
+    for (const [state, offset, l, r] of [
+      [{ signal: "left" }, 0, 6, 0],
+      [{ signal: "right" }, 0, 0, 6],
+      [{ hazards: true, signal: "right" }, 0, 6, 6],
+      [{ hazards: true }, 0.51, 0, 0],
+    ]) {
+      sync(mesh, { ...pose, ...state }, 0.05, t + offset, 0);
+      for (const lens of left) assert.equal(lens.material.emissiveIntensity, l);
+      for (const lens of right) assert.equal(lens.material.emissiveIntensity, r);
+    }
   }
 });
 
@@ -218,6 +230,17 @@ test("bicycle wheel rolls, steers and leans while the rear pivot stays straight"
   assert.equal(u.crank, crank);
 });
 
+function checkDoors(mesh, open) {
+  const tram = mesh.name.startsWith("streetcar-");
+  const { doors } = mesh.userData;
+  assert.equal(mesh.userData.open, open);
+  assert.equal(doors.length, tram ? 8 : 4);
+  for (const [i, { leaf }] of doors.entries()) {
+    approx(leaf.position.x, (i % 2 ? 1 : -1) * (tram ? 0.55 : 0.59) * open);
+    approx(leaf.position.z, (tram ? 0.1 : 0.12) * open);
+  }
+}
+
 test("transit doors open in pairs, stop to rest, and never drift with a negative frame time", () => {
   const bus = createBusMesh("bus", "14 Downtown");
   const tram = createStreetcarMesh();
@@ -226,12 +249,11 @@ test("transit doors open in pairs, stop to rest, and never drift with a negative
     [tram, syncStreetcar],
   ]) {
     sync(m, { ...pose, doors: true }, 0.5);
-    assert.equal(m.userData.open, 1);
-    assert.equal(m.userData.doors[0].leaf.position.x < m.userData.doors[1].leaf.position.x, true);
+    checkDoors(m, 1);
     sync(m, { ...pose, doors: false }, -0.3);
-    assert.equal(m.userData.open, 1);
+    checkDoors(m, 1);
     sync(m, { ...pose, doors: false }, 0.5);
-    assert.equal(m.userData.open, 0);
+    checkDoors(m, 0);
   }
   const sign = bus.getObjectByName("rear-route").material;
   assert.equal(
@@ -259,27 +281,21 @@ test("school-bus lamps select the authoritative colour and stop arm stays linked
 });
 
 test("warning lights alternate and turn off without affecting another actor", () => {
-  const ambulance = createEmergencyMesh("ambulance");
-  const lights = ambulance.userData.lenses;
-  flashLights(lights, true, 0.01);
-  assert.equal(
-    lights.left.every((m) => m.material.emissiveIntensity === 9),
-    true,
-  );
-  assert.equal(
-    lights.right.every((m) => m.material.emissiveIntensity === 0),
-    true,
-  );
-  flashLights(lights, true, 0.26);
-  assert.equal(
-    lights.right.every((m) => m.material.emissiveIntensity === 9),
-    true,
-  );
-  flashLights(lights, false, 0.26);
-  assert.equal(
-    lights.right.every((m) => m.material.emissiveIntensity === 0),
-    true,
-  );
+  const lights = createEmergencyMesh("ambulance", "a").userData.lenses;
+  const other = createEmergencyMesh("ambulance", "b").userData.lenses;
+  for (const [t, lit] of [
+    [0.01, "left"],
+    [0.26, "right"],
+    [0.26, null],
+  ]) {
+    flashLights(lights, !!lit, t);
+    for (const side of ["left", "right"]) {
+      assert.ok(lights[side].length > 0);
+      assert.equal(other[side].length, lights[side].length);
+      for (const m of lights[side]) assert.equal(m.material.emissiveIntensity, lit === side ? 9 : 0);
+      for (const m of other[side]) assert.equal(m.material.emissiveIntensity, 0);
+    }
+  }
   const plow = createPlowMesh(pose);
   const u = plow.userData;
   syncPlow(plow, { ...pose, beacons: true }, 0, 0.71 - u.phase);
@@ -305,8 +321,16 @@ test("warning lights alternate and turn off without affecting another actor", ()
 test("ego headlights are idempotent and a tailgater restores its ordinary headlamp after flashing", () => {
   const ego = createCarMesh();
   addHeadlights(ego);
+  const lights = ego.userData.headlights.map((light) => [light, light.target]);
   addHeadlights(ego);
+  const attached = ego.getObjectsByProperty("isSpotLight", true);
+  assert.equal(attached.length, 2);
+  assert.equal(lights.length, 2);
   assert.equal(ego.userData.headlights.length, 2);
+  for (const [i, [light, target]] of lights.entries()) {
+    assert.ok(ego.userData.headlights[i] === light && attached.includes(light));
+    assert.ok(light.target === target && target.parent === light.parent);
+  }
   syncCar(ego, { ...pose, highBeam: true }, 0.05, 0, 1);
   assert.equal(ego.userData.headlights[0].distance, 125);
   assert.equal(ego.userData.pool.scale.x, 3);
@@ -350,12 +374,13 @@ test("reversing lamps are lazy and hide cleanly when a feature is disabled", () 
 
 test("pedestrian pose remains finite on a missing walk phase and fallen pedestrians drop umbrellas", () => {
   const mesh = Array.from({ length: 8 }, (_, i) => createPersonMesh(i)).find((m) => m.userData.carries);
-  syncPerson(mesh, { ...pose, v: 1.2, phase: 1 }, camera, true);
-  assert.ok(mesh.geometry.drawRange.count >= mesh.geometry.attributes.position.count);
-  syncPerson(mesh, { ...pose, v: 1.2 }, camera, true);
+  syncPerson(mesh, { ...pose, v: 1.2, phase: 1 }, camera, true, 1);
+  const { ranges } = mesh.userData;
+  assert.deepEqual(mesh.geometry.drawRange, { start: 0, count: ranges.far });
+  syncPerson(mesh, { ...pose, v: 1.2 }, camera, true, 1);
   assert.equal(Number.isFinite(mesh.userData.legs[0].hip.rotation.z), true);
-  syncPerson(mesh, { ...pose, v: 1.2, phase: 2, frozen: 1 }, camera, true);
-  assert.equal(mesh.geometry.drawRange.count, mesh.userData.umbrellaStart);
+  syncPerson(mesh, { ...pose, v: 1.2, phase: 2, frozen: 1 }, camera, true, 1);
+  assert.deepEqual(mesh.geometry.drawRange, { start: 0, count: ranges.umbrella });
   assert.equal(mesh.rotation.x, Math.PI / 2);
   assert.equal(Math.abs(mesh.userData.legs[0].hip.rotation.z), 0);
 });
@@ -409,6 +434,12 @@ test("officer all-stop holds the beckoning arm and rewind removes the future hea
   assert.ok(scene.children[0].rotation.y > 0);
   view.sync({ t: 0, officers: { list: [officer] } }, 0, camera);
   assert.equal(scene.children[0].rotation.y, 0);
+  const world = { t: 0.5, officers: { list: [{ ...officer, face: 1, phase: "B" }] } };
+  officerFeature.mount.frame(view, { world, camera, dt: 0.1, seek: false });
+  approx(scene.children[0].rotation.y, 0.25);
+  view.sync({ t: 0, officers: { list: [officer] } }, 0, camera);
+  officerFeature.mount.frame(view, { world, camera, dt: 0, seek: true });
+  assert.equal(scene.children[0].rotation.y, 1, "stepping forward half a second restores the new approach");
 });
 
 test("officer and cruiser cleanup track their independent membership", () => {
@@ -519,8 +550,7 @@ test("a restored mesh releases the previous frame's pitch, roll, and pothole imp
   assert.equal(mesh.userData.potholeJolt, undefined);
   assert.equal(mesh.position.y, 0);
   assert.equal(mesh.rotation.z, 0);
-  assert.equal(mesh.userData.pivot.rotation.z, 0);
-  assert.equal(mesh.userData.pivot.rotation.x, 0);
+  assertFields(mesh.userData.pivot.rotation, { z: 0, x: 0 });
   assert.equal(mesh.userData.prevV, null);
 });
 
@@ -579,32 +609,60 @@ test("a replay animates lights between checkpoint times instead of aliasing to t
   assert.equal(actorTime(5, 6, -1), 5);
 });
 
-test("a paused checkpoint immediately shows the restored school bus doors and stop arm", () => {
-  const mesh = createSchoolBusMesh();
-  syncSchoolBus(mesh, { ...pose, doors: true, school: { arm: true } }, 0.5);
-  resetActorMotion(mesh);
-  syncSchoolBus(mesh, { ...pose, doors: false, school: { arm: false } }, 0);
-  assert.equal(mesh.userData.open, 0);
-  assert.equal(mesh.userData.swing, 0);
+test("a paused seek restores doors, stop arm and gate even on newly created vehicles", () => {
+  const scene = new THREE.Scene();
+  const world = {
+    t: 0,
+    crowd: { list: [] },
+    parked: { list: [], activeDoors: [] },
+    potholes: { enabled: false },
+    roadside: { vehicles: [] },
+    workZones: { zones: [] },
+    laneClosures: { zones: [] },
+    doubleParked: { vans: [] },
+  };
+  const fleet = { vehicles: [] };
+  const actors = mountActorViews({ scene, camera, addScenery: (m) => scene.add(m) }, world, fleet);
+  for (const open of [true, false]) {
+    world.t += 0.5;
+    fleet.vehicles = [
+      { ...pose, kind: "school_bus", id: "s", doors: open, school: { arm: open, lights: open ? "red" : null } },
+      { ...pose, kind: "bus", id: "b", doors: open },
+      { ...pose, kind: "streetcar", id: "t", doors: open },
+    ];
+    actors.restore();
+    actors.sync();
+    actors.updateVehicles(0, 0, 1, null, 0, null, true);
+    const u = scene.getObjectByName("school-bus-s").userData;
+    assert.equal(u.open, Number(open));
+    assert.equal(u.swing, Number(open));
+    approx(u.door.position.x, open ? -0.8 : 0);
+    approx(u.door.position.z, open ? -0.06 : 0);
+    approx(u.arm.rotation.y, open ? -Math.PI / 2 : 0);
+    approx(u.gate.rotation.y, open ? 0 : Math.PI / 2);
+    checkDoors(scene.getObjectByName("bus-b"), Number(open));
+    checkDoors(scene.getObjectByName("streetcar-t"), Number(open));
+  }
 });
 
 test("pedestrian scale, stride and culling follow the person rather than the parent scene", () => {
   const adult = createPersonMesh("look");
   const child = createPersonMesh("look", { child: true });
   assert.ok(child.scale.y < adult.scale.y);
-  syncPerson(adult, { ...pose, v: 1.5, phase: 0.52 }, camera, false);
+  syncPerson(adult, { ...pose, v: 1.5, phase: 0.35 }, camera, false);
   adult.updateMatrixWorld(true);
-  const [left, right] = adult.userData.legs.map(({ ankle }) =>
-    ankle.getWorldPosition(new THREE.Vector3()).sub(adult.position),
+  const ahead = adult.userData.legs.map(
+    ({ ankle }) => ankle.getWorldPosition(new THREE.Vector3()).x - adult.position.x,
   );
-  assert.ok(left.dot(right.clone().setY(0)) < 0, "one foot ahead, one behind");
-  assert.ok(adult.userData.body.position.y < 0.92, "hips lower so a spread leg still reaches the pavement");
+  assert.ok(Math.min(...ahead) < -0.15 && Math.max(...ahead) > 0.15, "one foot ahead, one behind");
+  const walking = adult.userData.body.position.y;
   assert.equal(adult.geometry.drawRange.count, adult.userData.umbrellaStart);
   syncPerson(adult, { ...pose, x: 500 }, camera);
   assert.equal(adult.visible, false);
   syncPerson(adult, { ...pose, v: 0, phase: 0.5 }, camera);
   assert.equal(adult.visible, true);
   assert.ok(Math.abs(adult.userData.body.position.y - 0.92) < 0.01, "standing at full height");
+  assert.ok(walking < adult.userData.body.position.y - 0.02, "the hips dip during a wide stride");
 });
 
 test("an ordinary car clears its turn signal between flashes and marks only the requested side", () => {

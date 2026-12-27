@@ -1,4 +1,3 @@
-// node --experimental-default-type=module scripts/test_orbit_camera.mjs
 import assert from "node:assert/strict";
 import { OrbitCamera } from "../static/js/render/orbit-camera.js";
 import { OrbitControls } from "../static/js/ui/orbit-controls.js";
@@ -61,7 +60,9 @@ class Canvas extends EventTarget {
   }
   releasePointerCapture(id) {
     this.captures.delete(id);
-    emit(this, "lostpointercapture", { pointerId: id });
+    const lost = () => emit(this, "lostpointercapture", { pointerId: id });
+    if (this.deferLoss) queueMicrotask(lost);
+    else lost();
   }
 }
 function emit(target, type, fields = {}) {
@@ -76,30 +77,35 @@ const controls = new OrbitControls(canvas, {
   rotate: (x, y) => calls.push(["rotate", x, y]),
   zoom: (delta) => calls.push(["zoom", delta]),
   pinch: (scale) => calls.push(["pinch", scale]),
+  release: (flung) => calls.push(["release", flung]),
+  recenter: () => calls.push(["recenter"]),
 });
 const pointer = (type, id, x, y, extra = {}) =>
   emit(canvas, type, { pointerId: id, clientX: x, clientY: y, pointerType: "mouse", button: 0, ...extra });
+const touch = (type, id, x, y = 0) => pointer(type, id, x, y, { pointerType: "touch" });
 pointer("pointerdown", 1, 100, 100);
 pointer("pointermove", 1, 140, 110);
 assert.deepEqual(calls.pop(), ["rotate", 40, 10]);
 assert(canvas.focused && canvas.hasPointerCapture(1));
 pointer("pointerup", 1, 140, 110);
+assert.deepEqual(calls.pop(), ["release", true]);
 assert.equal(controls.points.size, 0);
 pointer("pointermove", 1, 190, 110);
 assert.equal(calls.length, 0);
 pointer("pointerdown", 2, 0, 0, { button: 2 });
 assert.equal(controls.points.size, 0);
-pointer("pointerdown", 3, 0, 0, { pointerType: "touch" });
-pointer("pointerdown", 4, 100, 0, { pointerType: "touch" });
-pointer("pointermove", 4, 200, 0, { pointerType: "touch" });
+touch("pointerdown", 3, 0);
+touch("pointerdown", 4, 100);
+touch("pointermove", 4, 200);
 assert.deepEqual(calls.splice(0), [
   ["pinch", 0.5],
   ["rotate", 50, 0],
 ]);
-pointer("pointercancel", 4, 200, 0, { pointerType: "touch" });
-pointer("pointermove", 3, 10, 0, { pointerType: "touch" });
+touch("pointercancel", 4, 200);
+touch("pointermove", 3, 10);
 assert.deepEqual(calls.pop(), ["rotate", 10, 0]);
 emit(window, "blur");
+assert.deepEqual(calls.pop(), ["release", false]);
 assert.equal(controls.points.size, 0);
 assert.equal(canvas.captures.size, 0);
 const wheel = emit(canvas, "wheel", { deltaY: 3, deltaMode: 1 });
@@ -116,20 +122,19 @@ assert(!driving.defaultPrevented);
 assert.equal(calls.length, 0);
 const browserShortcut = emit(canvas, "keydown", { key: "ArrowLeft", shiftKey: true, metaKey: true });
 assert(!browserShortcut.defaultPrevented, "modified arrow shortcuts stay with the browser");
-pointer("pointerdown", 11, 20, 20, { pointerType: "touch" });
-pointer("pointerdown", 12, 40, 40, { pointerType: "touch" });
-pointer("pointerdown", 13, 60, 60, { pointerType: "touch" });
+touch("pointerdown", 11, 20, 20);
+touch("pointerdown", 12, 40, 40);
+touch("pointerdown", 13, 60, 60);
 assert.equal(controls.points.size, 2, "a third finger cannot disturb a pinch");
-pointer("pointermove", 13, 80, 80);
+touch("pointermove", 13, 80, 80);
 assert.equal(calls.length, 0, "ignored pointers cannot move the camera");
-emit(canvas, "lostpointercapture", { pointerId: 11 });
+canvas.releasePointerCapture(11);
 assert.equal(controls.points.has(11), false, "losing capture removes the pointer from the gesture");
 document.hidden = true;
 emit(document, "visibilitychange");
+document.hidden = false;
 assert.equal(controls.points.size, 0, "backgrounding clears active gestures");
+assert.deepEqual(calls.splice(0), [["release", false]]);
 const pageWheel = emit(canvas, "wheel", { deltaY: -1, deltaMode: 2 });
 assert(pageWheel.defaultPrevented);
 assert.deepEqual(calls.pop(), ["zoom", -800], "page-wheel deltas use the view height");
-console.log(
-  "Orbit camera checks passed: 360° wrap, following, vehicle clearance, bounds, state isolation, reset, drag capture, pinch, cancellation, blur, wheel units, browser zoom and keyboard separation.",
-);

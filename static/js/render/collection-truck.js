@@ -1,22 +1,17 @@
 import { addBeaconSpill, litLensColor, REFLECT_RED, syncBeaconSpill } from "./actor-details.js";
-import {
-  rollWheels,
-  flashPhase,
-  syncHeadMaterial,
-  syncBrakeMaterial,
-  syncBodySway,
-  syncAmberLenses,
-} from "./actor-motion.js";
+import { flashPhase, syncBodySway, syncAmberLenses } from "./actor-motion.js";
+import { syncCommercialVehicle } from "./vehicle-common.js";
+import { addWiper } from "./vehicle-parts.js";
 import { finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
   addContact,
   addTruckWheels,
   beacon,
   bare,
   block,
   box,
-  brakeLamp,
   cabGlass,
   Coach,
   detail,
@@ -254,19 +249,7 @@ function truckShapes(color) {
   // the cab's face
   f.add(cab.patch("front", -1.1, 1.1, 1.5, 2.7, { lift: 0.0045, round: 0.12, cols: 8 }), BLACK, FINISH.gloss);
   glass.push(cab.patch("front", -1.05, 1.05, 1.56, 2.62, { lift: 0.01, round: 0.1, cols: 8 }));
-  for (const side of [-1, 1])
-    f.add(
-      cab.line(
-        "front",
-        [
-          [side * 0.6, 1.56],
-          [side * 0.36, 2.1],
-        ],
-        0.022,
-        { lift: 0.028 },
-      ),
-      BLACK,
-    );
+  for (const side of [-1, 1]) addWiper(f, cab, [side * 0.6, 1.56], [side * 0.36, 2.1], 0.022, 0.028, BLACK);
   for (let i = 0; i < 4; i++) f.add(block(0.05, 0.05, 1.16, 6.6, 1.06 + i * 0.1, 0, 0.012), BLACK, 0.3, "cab-grille");
   f.add(cab.wrap(wb + 0.68, 0.56, 0.84, { lift: 0.03 }), STEEL, 0.4);
   const head = [],
@@ -307,28 +290,18 @@ function truckShapes(color) {
 export function createTruckMesh(vehicle) {
   const spec = COLLECTION_TRUCK,
     color = vehicle.color ?? 0x2f6b3a;
-  const g = new THREE.Group(),
-    body = new THREE.Group();
-  g.name = "collection-truck";
-  g.add(body);
   const shapes = model(`collection:${color}`, () => truckShapes(color));
-  const add = addCoachwork(body, shapes);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "tail-lamps", false);
+  const { g, body, add } = createCoachwork("collection-truck", shapes);
+  const lights = addDrivingLights(add, shapes, shared.head, "tail-lamps");
   // (amber beacons on the cab roof and the tailgate's top corners; amber hazards front and back)
   const beacons = shapes.beacons.map((shape) => add(shape, lamp(AMBER), "beacon", false));
   const hazards = shapes.hazards.map(([side, shape]) => ({ mesh: add(shape, lamp(AMBER), "hazard", false), side }));
   addContact(g, spec, 0.8);
   const wheels = addTruckWheels(g, spec, TIRE);
   g.userData = {
-    head,
-    brake,
+    ...lights,
     body,
     wheelbase: spec.wheelbase,
-    prevV: null,
-    brakeLevel: 0,
     truck: true,
     wheels,
     spin: 0,
@@ -349,12 +322,7 @@ export function createTruckMesh(vehicle) {
 
 export function syncTruck(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   if (!mesh) return;
-  mesh.position.set(vehicle.x, 0, -vehicle.y);
-  mesh.rotation.y = vehicle.psi;
-  const u = mesh.userData;
-  syncHeadMaterial(u.head, lightsOn);
-  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
-  rollWheels(u, vehicle, dt, TIRE);
+  const u = syncCommercialVehicle(mesh, vehicle, dt, lightsOn, replay, TIRE);
   syncBodySway(u, u.body, vehicle, dt, { pitchPer: 0.0025, rollPer: 0.0055, pivot: [u.wheelbase / 2, 1.1] });
   // (the beacons turn in pairs, the hazards blink together)
   const phase = flashPhase(t, BEACON_S, u.phase);

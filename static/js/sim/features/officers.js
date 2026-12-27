@@ -1,4 +1,6 @@
 // The registry adapters for junctions controlled by police (sim/traffic-officer.js).
+import { drivingNotice } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { officerNotice } from "../traffic-officer.js";
 import { r1 } from "../../common.js";
 import { junctionRecord } from "../junction-record.js";
@@ -83,38 +85,24 @@ export default {
   cautiousDrive: (candidate) => candidate.id === "wait_for_officer",
   key: "officers",
   view: () => import("../../render/traffic-officer.js"),
-  coach: {
-    init: () => ({
-      officers: false,
-      officerViolations: 0,
-    }),
+  coach: incidentCoach({
     seen: "officers",
-    events: {
-      officer_violation(score, ev) {
-        score.officerViolations++;
-        score.incident("officer_violation", "Went on into the junction while the police officer signalled stop", {
-          officer: ev.officer,
-          junction: ev.junction,
-        });
-      },
+    counter: "officerViolations",
+    event: "officer_violation",
+    message: () => "Went on into the junction while the police officer signalled stop",
+    details: (ev) => ({
+      officer: ev.officer,
+      junction: ev.junction,
+    }),
+    report: "officer_violations",
+    reportOrder: 13,
+    deductions: [{ at: "post", order: 4, weight: 35, category: "legality" }],
+    tip: {
+      at: "afterMerge",
+      order: 6,
+      text: "Where a police officer is directing traffic, follow the officer, not the lights: stop at the line when they hold you, even on a green, and go when they wave you through, even on a red, still yielding to anyone in the junction.",
     },
-    reports: [
-      {
-        at: "end",
-        order: 13,
-        read: (score) => (score.officers ? { officer_violations: score.officerViolations } : {}),
-      },
-    ],
-    deductions: [{ at: "post", order: 4, counter: "officerViolations", weight: 35, category: "legality" }],
     cap: "officerViolations",
-    tips: [
-      {
-        at: "afterMerge",
-        order: 6,
-        when: (score) => score.officerViolations,
-        text: "Where a police officer is directing traffic, follow the officer, not the lights: stop at the line when they hold you, even on a green, and go when they wave you through, even on a red, still yielding to anyone in the junction.",
-      },
-    ],
     guidance: [
       {
         at: "beforeSample",
@@ -132,15 +120,14 @@ export default {
         read: (_score, { officer }) => (officer ? OFFICER_COACH[officer.wait ? "stop" : "go"] : ""),
       },
     ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 8,
-    duration: 2500,
-    read: (world, autopilot) =>
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    8,
+    (world, autopilot) =>
       world.officers?.enabled ? officerNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
-    style: (line) => (line.wait ? "alert" : "safety"),
-  },
+    (line) => (line.wait ? "alert" : "safety"),
+  ),
   eventBadges: {
     officer_violation: "WENT ON WHILE THE OFFICER SIGNALLED STOP",
   },
@@ -257,7 +244,7 @@ export default {
     at: "ids",
     run(c, snap) {
       if (c.id === "wait_for_officer" && snap.intersection)
-        return `clear, stops ${Math.max(0, r1(snap.intersection.bumper_to_line_m - c.sim.progress_m))} m ahead, at the line, as the officer holds the car`;
+        return `clear, ends ${r1(c.sim.progress_m)} m ahead under the officer's direction`;
       if (c.id === "go_on_officer_wave") return `clear, goes on through the junction as the officer waves the car on`;
       return null;
     },

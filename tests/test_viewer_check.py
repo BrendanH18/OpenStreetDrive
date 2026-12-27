@@ -4,10 +4,9 @@ and the static demo copies the same files. Offline; scripts/test_viewer_check.mj
 answers and scoring.
 """
 
-import http.client
 import unittest
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 from jev.config import PROJECT_ROOT, VIEWER_CHECK_DIR, VIEWER_CHECK_FILES, VIEWER_CHECK_URL
@@ -15,18 +14,11 @@ from scripts import build_demo
 from test_backend_hardening import _start_test_server
 
 
-class ViewerCheckServingTests(unittest.TestCase):
+class ViewerCheckServingTests(helpers.LoopbackClient, unittest.TestCase):
+    request_timeout = 5
+
     def setUp(self):
         self.httpd = _start_test_server(self)
-
-    def get(self, path):
-        connection = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=5)
-        try:
-            connection.request("GET", path)
-            response = connection.getresponse()
-            return response.status, dict(response.getheaders()), response.read()
-        finally:
-            connection.close()
 
     def test_the_page_is_served_with_a_policy_that_plays_blob_clips(self):
         self.assertEqual(server.PAGES["/viewer-check"], "viewer-check.html")
@@ -38,7 +30,11 @@ class ViewerCheckServingTests(unittest.TestCase):
 
     def test_the_clips_and_key_come_from_their_documentation_folder(self):
         self.assertEqual(VIEWER_CHECK_DIR, PROJECT_ROOT / "docs/validation/graphics-2026-12-12/recognition")
-        self.assertEqual(len(VIEWER_CHECK_FILES), 9)
+        self.assertEqual(VIEWER_CHECK_URL, "assets/viewer-check/")
+        self.assertEqual(
+            VIEWER_CHECK_FILES,
+            ("A.mp4", "B.mp4", "C.mp4", "D.mp4", "E.mp4", "F.mp4", "G.mp4", "H.mp4", "key.json"),
+        )
         for name in VIEWER_CHECK_FILES:
             with self.subTest(name=name):
                 status, headers, body = self.get(f"/{VIEWER_CHECK_URL}{name}")

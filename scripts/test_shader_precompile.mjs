@@ -1,10 +1,6 @@
-// What the startup precompile compiles for each pass (render/precompile.js): what the scene shows for its main
-// target, every shadow caster with the depth material its shadow pass draws with (and no fog), Ultra's
-// prepass with its override and cut-out materials, and the full-screen passes for the target each
-// draws into, leaving the scene, its materials and the renderer as they were. Then what is hidden or may come
-// later, an object at a time; and a piece of the street on its own, for lights the scene does not have yet. The browser check
-// (scripts/browser_shader_precompile.py) confirms the first frame then links no program of its own.
-import "./render_actor_test_support.mjs";
+// Compare the expected precompile set by pass. The browser check separately catches program links
+// during the opening frames.
+import { compileLights } from "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
 const THREE = await import("three");
@@ -15,31 +11,33 @@ const { passMaterials } = await import("../static/js/render/post.js");
 
 // A renderer that records each compile: the render target and fog it ran with, and every material
 // it would prepare with the object holding it, as Three's compile walks the scene.
-function recordingRenderer() {
-  let target = "canvas";
+const previous = new THREE.WebGLCubeRenderTarget(16);
+function recordingRenderer(failOn) {
+  let target = previous,
+    face = 3,
+    mip = 2;
   const calls = [];
   return {
     calls,
     shadowMap: { enabled: true },
     getRenderTarget: () => target,
-    getActiveCubeFace: () => 0,
-    getActiveMipmapLevel: () => 0,
-    setRenderTarget(next) {
+    getActiveCubeFace: () => face,
+    getActiveMipmapLevel: () => mip,
+    setRenderTarget(next, cubeFace = 0, mipLevel = 0) {
       target = next ?? null;
+      face = cubeFace;
+      mip = mipLevel;
     },
-    compile(root, _camera, targetScene = null) {
-      const call = { target, fog: (targetScene ?? root).fog ?? null, root, items: [], lights: [], searched: 0 };
-      // (as Three looks for the lights)
-      (targetScene ?? root).traverseVisible((object) => {
-        call.searched++;
-        if (object.isLight) call.lights.push(object.type);
-      });
+    compile(root, camera, targetScene = null) {
+      const { fog = null, environment = null } = targetScene ?? root;
+      const call = { target, fog, environment, root, items: [], ...compileLights(root, camera, targetScene ?? root) };
       root.traverse((object) => {
         if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite) || !object.material) return;
         for (const material of [object.material].flat())
           call.items.push({ object, material, side: material.side, alphaTest: material.alphaTest, map: material.map });
       });
       calls.push(call);
+      if (call.items.some(({ material }) => material === failOn)) throw new Error("compile failed");
       return new Set(call.items.map((item) => item.material));
     },
   };
@@ -47,6 +45,7 @@ function recordingRenderer() {
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xffffff, 0.002);
+scene.environment = new THREE.Texture();
 const camera = new THREE.PerspectiveCamera();
 const map = new THREE.Texture();
 const wall = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map }));
@@ -58,7 +57,7 @@ const posts = new THREE.InstancedMesh(
 );
 posts.castShadow = true;
 const leafMaterial = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, alphaToCoverage: true });
-const leafDepth = new THREE.MeshDepthMaterial({ map, alphaTest: 0.3, side: THREE.DoubleSide });
+const leafDepth = new THREE.MeshDepthMaterial({ alphaTest: 0.3, side: THREE.DoubleSide });
 const leaves = new THREE.Mesh(new THREE.PlaneGeometry(), leafMaterial);
 leaves.castShadow = true;
 leaves.customDepthMaterial = leafDepth;
@@ -67,6 +66,15 @@ const lamp = new THREE.Mesh(new THREE.SphereGeometry(), new THREE.MeshBasicMater
 lamp.castShadow = false;
 scene.add(wall, posts, leaves, glass, lamp);
 const materials = new Map(scene.children.map((object) => [object, object.material]));
+const { fog, environment, children } = scene;
+function restored(renderer) {
+  assert.ok(renderer.getRenderTarget() === previous);
+  assert.deepEqual([renderer.getActiveCubeFace(), renderer.getActiveMipmapLevel()], [3, 2]);
+  assert.ok(scene.fog === fog && scene.environment === environment && scene.children === children);
+  for (const [object, material] of materials) assert.ok(object.material === material);
+  assert.deepEqual([leafDepth.side, leafDepth.alphaTest], [THREE.DoubleSide, 0.3]);
+  assert.ok(leafDepth.map === null);
+}
 
 // 1. Low: the scene for the canvas, then the shadow casters, with no fog, into a target.
 {
@@ -86,9 +94,9 @@ const materials = new Map(scene.children.map((object) => [object, object.materia
     true,
     "with its own materials",
   );
-  assert.equal(main.fog === scene.fog, true);
+  assert.ok(main.fog === fog && main.environment === environment);
   assert.equal(shadows.length, 2, "the plain casters together, then the cut-out with its own look");
-  for (const call of shadows) assert.equal(call.target === offscreen && call.fog === null, true);
+  for (const call of shadows) assert.ok(call.target === offscreen && call.fog === null && call.environment === null);
   const byObject = new Map(
     shadows.flatMap((call) => call.items).map((item) => [Object.getPrototypeOf(item.object), item]),
   );
@@ -107,14 +115,16 @@ const materials = new Map(scene.children.map((object) => [object, object.materia
   const leaf = byObject.get(leaves);
   assert.equal(leaf.material === leafDepth, true, "a customDepthMaterial draws its own shadow");
   assert.equal(
-    leaf.side === THREE.BackSide && leaf.alphaTest === 0.5,
+    leaf.side === THREE.BackSide && leaf.alphaTest === 0.5 && leaf.map === map,
     true,
     "with the caster's look while it compiles",
   );
-  assert.deepEqual([leafDepth.side, leafDepth.alphaTest], [THREE.DoubleSide, 0.3], "and its own settings after");
-  assert.equal(renderer.getRenderTarget(), "canvas", "the render target is restored");
-  assert.equal(scene.fog?.isFogExp2, true, "the fog is restored");
-  for (const [object, material] of materials) assert.equal(object.material === material, true);
+  restored(renderer);
+  const broken = recordingRenderer(leafDepth);
+  assert.throws(() => compileFrame({ renderer: broken, scene, camera, post: null }, { offscreen }), /compile failed/);
+  const borrowed = broken.calls.at(-1).items[0];
+  assert.ok(borrowed.side === THREE.BackSide && borrowed.alphaTest === 0.5 && borrowed.map === map);
+  restored(broken);
   // (the stand-in depth materials stay, so a later precompile reuses them and their programs)
   const kept = [...cache.values()].map((material) => material.id);
   assert.equal(kept.length, 2);
@@ -149,23 +159,37 @@ const materials = new Map(scene.children.map((object) => [object, object.materia
     ao: null,
     prepassMaterial: new THREE.MeshBasicMaterial({ colorWrite: false }),
   };
-  assert.deepEqual(
-    passMaterials(post).map(({ material, screen }) => `${material.name}${screen ? " (canvas)" : ""}`),
-    ["display", "bright", "blur", "composite", "edges", "weights", "blend (canvas)"],
-  );
   const renderer = recordingRenderer();
   const offscreen = new THREE.WebGLRenderTarget(1, 1);
+  const high = [
+    post.display,
+    post.bloom.materialHighPassFilter,
+    ...post.bloom.separableBlurMaterials,
+    post.bloom.compositeMaterial,
+    post.smaa._materialEdges,
+    post.smaa._materialWeights,
+    post.smaa._materialBlend,
+  ];
+  const checkPasses = (renderer, expected) => {
+    const listed = passMaterials(post);
+    const quads = renderer.calls.filter((call) => call.items[0]?.material.isShaderMaterial);
+    assert.equal(listed.length, expected.length);
+    assert.equal(quads.length, expected.length);
+    for (const [i, material] of expected.entries()) {
+      const screen = material === post.smaa._materialBlend;
+      assert.ok(listed[i].material === material && listed[i].screen === screen, `listed ${material.name}`);
+      assert.ok(quads[i].items[0].material === material, `compiled ${material.name}`);
+      assert.ok(quads[i].target === (screen ? null : offscreen), `target for ${material.name}`);
+    }
+    restored(renderer);
+  };
   compileFrame({ renderer, scene, camera, post }, { offscreen });
   assert.equal(
     renderer.calls[0].items.length === 5 && renderer.calls[0].target === offscreen,
     true,
     "High's HDR target",
   );
-  const quads = renderer.calls.filter((call) => call.items[0]?.material.isShaderMaterial);
-  assert.deepEqual(
-    quads.map((call) => call.target === null),
-    [false, false, false, false, false, false, true],
-  );
+  checkPasses(renderer, high);
   assert.equal(
     renderer.calls.some((call) => call.items.some((item) => item.material === post.prepassMaterial)),
     false,
@@ -193,7 +217,11 @@ const materials = new Map(scene.children.map((object) => [object, object.materia
     [THREE.DoubleSide, THREE.BackSide],
     "as it stands on the first frame, then with the look the shadow pass leaves it",
   );
-  assert.equal(passMaterials(post).length, 11, "and the ambient occlusion's four passes");
+  const { gtaoMaterial, pdMaterial, copyMaterial, blendMaterial } = post.ao;
+  checkPasses(ultra, [...high, gtaoMaterial, pdMaterial, copyMaterial, blendMaterial]);
+  const broken = recordingRenderer(post.smaa._materialBlend);
+  assert.throws(() => compileFrame({ renderer: broken, scene, camera, post }, { offscreen }), /compile failed/);
+  restored(broken);
 }
 
 // 3. What the first frame does not show, and what may come later, afterwards and one at a time.
@@ -250,5 +278,3 @@ const materials = new Map(scene.children.map((object) => [object, object.materia
   assert.equal(street.children.length, 4);
   assert.equal(compileObjects(view, targets, []).size, 0);
 }
-
-console.log("Shader precompile checks passed.");

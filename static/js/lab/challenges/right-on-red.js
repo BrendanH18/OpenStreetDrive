@@ -10,15 +10,7 @@
 import { pointAt, wrapAngle } from "../../map/mapdata.js";
 import { approachPhase, movementSignal } from "../../sim/signals.js";
 import { Visibility } from "../../sim/visibility.js";
-import {
-  ONCOMING_TRIGGER_M,
-  laneScenario,
-  oncomingStarts,
-  pick,
-  reach,
-  releaseOncoming,
-  stepAuthored,
-} from "./shared/kit.js";
+import { byLaneEdge, laneScenario, oncomingStarts, pick } from "./shared/kit.js";
 
 export const challenge = {
   id: "right-on-red",
@@ -78,7 +70,7 @@ function crossSites(map) {
       ok = movementSignal(approachPhase(inter, fromLeft, t), "straight") === "green";
     if (ok) sites.push({ lane: map.lane(edge.id, edge.lanes - 1), right, fromLeft });
   }
-  sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
+  sites.sort(byLaneEdge);
   rightSites.set(map, sites);
   return sites;
 }
@@ -101,10 +93,4 @@ export const scenario = (map, challenge) =>
     };
   });
 
-export const step = (world, fleet) =>
-  stepAuthored(world, fleet, {
-    trigger: reach(ONCOMING_TRIGGER_M),
-    release: (world, fleet, state) => {
-      state.oncomingIds = releaseOncoming(world, fleet, state.oncoming);
-    },
-  });
+export { stepOncoming as step } from "./shared/kit.js";

@@ -1,5 +1,7 @@
+import { drivingNotice, waitStyle } from "../feature-notice.js";
 import { r1, rng } from "../../common.js";
 import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
+import { pickSpawnLane } from "../traffic-geometry.js";
 import { TrafficVehicle } from "../traffic-vehicle.js";
 import { SNOW_PLOW } from "../vehicle.js";
 import { StopMemory } from "../signals.js";
@@ -21,6 +23,7 @@ import {
   PLOW_SPAWN_M,
   egoPlow,
   isPlow,
+  plowLane,
   plowLanes,
   plowNotice,
   plowRelation,
@@ -39,7 +42,6 @@ const PLOW_CLOSING_M = 0.05;
 // the right, counted once a pass. Having passed one on the left, moving back into its lane with its
 // rear less than the stay-back distance, less AUDIT_CUT_SLACK_M, ahead of the plow's front is cutting
 // in front of it (an event for coaching, once a pass).
-const AUDIT_PLOW_M = 40;
 const AUDIT_CUT_SLACK_M = 3;
 // Closer than the stay-back distance less this, moving, behind a snow plow the car must stay back of,
 // is following it too closely (sim/snow-plow.js).
@@ -87,15 +89,7 @@ class Plows {
       random = this.plowStream;
     const total = lanes.reduce((a, l) => a + l.length, 0);
     for (let attempt = 0; lanes.length && attempt < 40; attempt++) {
-      let pick = random() * total,
-        lane = lanes[0];
-      for (const l of lanes) {
-        pick -= l.length;
-        if (pick <= 0) {
-          lane = l;
-          break;
-        }
-      }
+      const lane = pickSpawnLane(lanes, total, random);
       const s = 5 + random() * (lane.length - 20),
         p = pointAt(lane.pts, lane.cum, s),
         d = Math.hypot(p[0] - ego.x, p[1] - ego.y);
@@ -166,8 +160,7 @@ class Plows {
   }
 }
 
-// Passing a snow plow on the right, and cutting back in front of one passed on the left (see
-// AUDIT_PLOW_M).
+// Passing a snow plow on the right, and cutting back in front of one passed on the left.
 function auditPlows(world) {
   const npcs = world.npcs || [];
   if (!npcs.some(isPlow)) {
@@ -179,8 +172,9 @@ function auditPlows(world) {
     keep = stayBack(world._road?.limit ?? 11.2);
   for (const n of npcs) {
     if (!isPlow(n)) continue;
-    const rel =
-      Math.abs(n.x - ego.x) < AUDIT_PLOW_M && Math.abs(n.y - ego.y) < AUDIT_PLOW_M ? plowRelation(ego, n) : null;
+    // The axle-to-axle window must cover the stay-back gap between bumpers, even a lane over.
+    const reach = keep + ego.spec.rearOverhang + n.spec.length - n.spec.rearOverhang + NEXT_LANE_M;
+    const rel = Math.abs(n.x - ego.x) < reach && Math.abs(n.y - ego.y) < reach ? plowRelation(ego, n) : null;
     if (!rel) {
       world.plowPass.delete(n.id);
       continue;
@@ -223,7 +217,7 @@ function auditPlows(world) {
 // along and across the route (right of the route's line, in the frame at the car); `keep_back_m` the
 // distance to stay back from it. `holds`: the car must stay back of it, in its lane or in the lane to
 // the car's left (never passing it on the right), unless it is turning left, or, short of it, in the lane
-// to its right when the car cannot see as far as it ever does (no passing it at all); `may_pass`: the car may
+// to its right when the view ahead is too short to pass; `may_pass`: the car may
 // pass it on the left now: in the car's lane, with a lane to the car's left going its way, the car
 // seeing as far as it ever does, and nothing hiding its route ahead as far as it looks (PASS_CLEAR_M, or
 // to the end of the route); `passing`: the car is beside it
@@ -232,8 +226,7 @@ function snowPlow(world, p, frontS, lane, limit, clearPath) {
   const { route, ego } = world,
     keep = stayBack(limit),
     look = Math.max(PLOW_LOOK_M, keep),
-    sight = world.visibility.range >= PASS_SIGHT_M;
-  const inView = clearPath >= Math.min(PASS_CLEAR_M, route.length - p.s);
+    sight = world.visibility.range >= PASS_SIGHT_M && clearPath >= Math.min(PASS_CLEAR_M, route.length - p.s);
   let best = null;
   for (const n of world.npcs) {
     if (!isPlow(n) || Math.hypot(n.x - ego.x, n.y - ego.y) > look + 20 || !world.sees(ego, n)) continue;
@@ -241,14 +234,7 @@ function snowPlow(world, p, frontS, lane, limit, clearPath) {
     if (!q || q.distance > NEXT_LANE_M + 4 || Math.abs(wrap(n.psi - q.heading)) > Math.PI / 4) continue;
     const across = q.lateral + route.frameMove(p.s, q.s),
       side = across - lane.center;
-    const where =
-      Math.abs(side) < SAME_LANE_M
-        ? "same"
-        : side < 0 && side > -NEXT_LANE_M
-          ? "left"
-          : side > 0 && side < NEXT_LANE_M
-            ? "right"
-            : null;
+    const where = plowLane(side);
     const rear = q.s - n.spec.rearOverhang,
       gap = rear - frontS,
       clear = p.s - ego.spec.rearOverhang - (rear + n.spec.length);
@@ -268,18 +254,28 @@ function snowPlow(world, p, frontS, lane, limit, clearPath) {
       turning_left: turning,
       holds:
         (where === "same" || (where === "left" && !turning) || (where === "right" && !sight && gap >= 0)) && clear < 0,
-      may_pass: where === "same" && !!route.laneSpan(p.s, lane.delta - 1) && sight && inView,
+      may_pass: where === "same" && clear < 0 && sight && !!route.laneSpan(p.s, lane.delta - 1),
       passing: where === "right" && gap < 0,
     };
   }
   return best;
 }
 
-// A snow plow ahead of the car, or beside it (sim/snow-plow.js).
+// A snow plow near the car (sim/snow-plow.js).
 function plowClause(p) {
   const where = p.lane === "same" ? "in the car's lane" : `in a lane to the car's ${p.lane}`,
     kmh = Math.round(p.speed * 3.6);
-  const lead = `A snow plow (\`${p.id}\`), its blue and amber lamps flashing, is clearing the road ${p.gap_m > 0 ? `${Math.round(p.gap_m)} m ahead` : "beside the car"} ${where}, going the car's way at ${kmh} km/h, throwing snow to its right.`;
+  const position =
+    p.gap_m > 0
+      ? `${Math.round(p.gap_m)} m ahead`
+      : p.clear_m > 0
+        ? `${Math.round(p.clear_m)} m behind the car`
+        : "beside the car";
+  const lead = `A snow plow (\`${p.id}\`), its blue and amber lamps flashing, is clearing the road ${position} ${where}, going the car's way at ${kmh} km/h, throwing snow to its right.`;
+  if (p.clear_m > 0)
+    return p.passing
+      ? `${lead} The car has passed it on the left. Move back into its lane only once the car is ${p.keep_back_m} m ahead of it.`
+      : `${lead} The car is already past it.`;
   const keep = `Stay at least ${p.keep_back_m} m behind it: \`car.target_speed\` already keeps the car back.`;
   if (p.passing)
     return `${lead} The car is passing it on the left: carry on past, and move back into its lane only once the car is ${p.keep_back_m} m ahead of it (the candidates offer that only then).`;
@@ -402,7 +398,6 @@ export default {
         along(s, FRONT, _car, lateral, t) {
           // (its rear where it will be by then, going on at its speed)
           if (
-            plow &&
             s + FRONT > plow.s_rear_route + plow.speed * t + 0.5 &&
             (anySide || lateral + route.frameMove(startS, s) - plow.lateral_route > SAME_LANE_M)
           )
@@ -423,7 +418,7 @@ export default {
     },
   },
   flagText: {
-    passes_plow_on_right: "it passes a snow plow on the right",
+    passes_plow_on_right: "it passes a snow plow when it must stay behind",
     follows_plow_too_close: "it closes in behind a snow plow inside its stay-back distance",
   },
   state: {
@@ -445,10 +440,12 @@ export default {
           keep_back_m: p.keep_back_m,
           ...(p.turning_left ? { turning_left: true } : {}),
           pass: p.passing
-            ? `car is passing it on the left: back in only ${p.keep_back_m} m ahead of it`
-            : p.holds && !p.may_pass
-              ? "do not pass"
-              : "on the left only",
+            ? `car ${p.clear_m > 0 ? "has passed" : "is passing"} it on the left: back in only ${p.keep_back_m} m ahead of it`
+            : p.clear_m > 0
+              ? "already past"
+              : p.holds && !p.may_pass
+                ? "do not pass"
+                : "on the left only",
         };
       }
     },
@@ -459,13 +456,7 @@ export default {
     at: "nearbySpecial",
     text: `- Behind a snow plow (\`snow_plow\`), keep to \`car.target_speed\`, which keeps the car \`snow_plow.keep_back_m\` back. Never pass one on the right, nor draw level with one on its right: prefer a candidate whose \`end_speed\` is at or below \`car.target_speed\`. Pass one only with a \`change_left_*\` candidate when \`situation\` says the car may, and move back in front of it only when \`situation\` says to.`,
   },
-  notice: {
-    at: "beforePlow",
-    order: 100,
-    duration: 2500,
-    read: plowNotice,
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+  notice: drivingNotice("beforePlow", 100, plowNotice, waitStyle),
   coach: {
     init: () => ({ plows: false, plowClose: 0, plowCounted: null, plowRightPasses: 0, plowCutIns: 0 }),
     guidance: [

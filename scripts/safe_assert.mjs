@@ -26,6 +26,9 @@ export const SIM_CLASSES = new Set([
   "ParkedVehicle",
   "ContraflowRider",
   "ReversingCar",
+  "Crowd",
+  "Pedestrian",
+  "DriveRecorder",
   "Pedestrians",
   "Recorder",
 ]);
@@ -42,22 +45,23 @@ const COMPARISONS = new Set([
   "partialDeepStrictEqual",
 ]);
 
+const isObject = (value) => value !== null && (typeof value === "object" || typeof value === "function");
+
 // How many objects `value` reaches (itself included), counting no further than `limit + 1`.
 export function graphSize(value, limit = GRAPH_LIMIT) {
-  if (value === null || (typeof value !== "object" && typeof value !== "function")) return 0;
-  const seen = new Set();
-  const stack = [value];
-  while (stack.length && seen.size <= limit) {
-    const v = stack.pop();
-    if (v === null || (typeof v !== "object" && typeof v !== "function") || seen.has(v)) continue;
-    seen.add(v);
+  if (!isObject(value)) return 0;
+  const seen = new Set([value]);
+  if (seen.size > limit) return seen.size;
+  const overLimit = (v) => isObject(v) && seen.add(v).size > limit;
+  // Set iteration visits newly added objects too, once each.
+  for (const v of seen) {
     if (ArrayBuffer.isView(v)) continue; // typed arrays print bounded
     if (v instanceof Map) {
-      for (const [k, x] of v) stack.push(k, x);
+      for (const [k, x] of v) if (overLimit(k) || overLimit(x)) return seen.size;
       continue;
     }
     if (v instanceof Set) {
-      for (const x of v) stack.push(x);
+      for (const x of v) if (overLimit(x)) return seen.size;
       continue;
     }
     for (const key of Object.keys(v)) {
@@ -67,7 +71,7 @@ export function graphSize(value, limit = GRAPH_LIMIT) {
       } catch {
         continue;
       }
-      stack.push(x);
+      if (overLimit(x)) return seen.size;
     }
   }
   return seen.size;
@@ -88,23 +92,20 @@ export function unsafe(value, limit = GRAPH_LIMIT) {
 }
 
 function guard(name, fn) {
-  return function guarded(actual, expected, ...rest) {
-    for (const [side, value] of [
-      ["actual", actual],
-      ["expected", expected],
-    ]) {
-      const why = unsafe(value);
+  return function guarded(...args) {
+    for (let i = 0; i < 2 && i < args.length; i++) {
+      const why = unsafe(args[i]);
       if (why)
         throw new TypeError(
-          `assert.${name}: the ${side} value is ${why}; a failure would print all of it. Compare ids, counts or booleans, or use same() for identity.`,
+          `assert.${name}: the ${i === 0 ? "actual" : "expected"} value is ${why}; a failure would print all of it. Compare ids, counts or booleans, or use same() for identity.`,
         );
     }
-    return fn.call(strict, actual, expected, ...rest);
+    return fn.apply(strict, args);
   };
 }
 
 const describe = (value) => {
-  if (value === null || (typeof value !== "object" && typeof value !== "function")) return String(value);
+  if (!isObject(value)) return String(value);
   return `${value.constructor?.name ?? "Object"}${value.id !== undefined ? ` ${String(value.id)}` : ""}`;
 };
 
@@ -148,5 +149,10 @@ const assert = new Proxy(strict, {
       : value;
   },
 });
+
+// Compare just the requested fields. A failed assertion must never format the entire World or vehicle.
+export function assertFields(actual, expected) {
+  for (const [field, value] of Object.entries(expected)) assert.equal(actual[field], value, field);
+}
 
 export default assert;

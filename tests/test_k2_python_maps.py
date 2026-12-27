@@ -1,44 +1,40 @@
 """Second-thousand batch (08, python): map catalog fields, fetch_map.py's --stats, --route-check and
 --list --json, the new cross-record audit checks, the audit report and the OSM download's waits."""
 
-from __future__ import annotations
-
-import contextlib
 import copy
-import io
 import json
 import tempfile
 import unittest
 import urllib.error
 from email.message import Message
+from itertools import permutations
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import helpers  # noqa: F401
+import helpers
 
 import server
 from jev import maps
 from jev.config import DEFAULT_BBOX, MAPS_DIR, PRESET_BBOXES
 from jev.osm import audit as map_audit
 from jev.osm import fetch
-from jev.osm.audit import Artifact, MapAudit, References, check_layer, check_pack
+from jev.osm.audit import Artifact, MapAudit, References, check_layer
 from jev.osm.audit_report import MAX_TEXT_ISSUES, render
 from jev.osm.audit_schema import Issue
 from jev.osm.cache import decode_json
 from jev.osm.fetch import cache_key
-from jev.osm.pack import pack_path
+from jev.osm.pack import build_pack, pack_path
+from jev.osm.parse import parse_xml
+from jev.osm.stats import sample_trips
+from jev.routing import Router
 from scripts import fetch_map
+from test_500_python_tools import PackAuditFixture
 from test_map_tools import BBOX, OSM
+from test_parity import pack_of
 
 
 def run(*args):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            code = fetch_map.main(["fetch_map.py", *args])
-        except SystemExit as exit_error:
-            code = exit_error.code
-    return code, out.getvalue(), err.getvalue()
+    return helpers.run(fetch_map.main, "fetch_map.py", *args)
 
 
 def layer(name):
@@ -49,10 +45,18 @@ def layer(name):
 class CatalogTests(unittest.TestCase):
     def test_each_preset_lists_its_layers_on_disk_and_its_area(self):
         items = {item["id"]: item for item in maps.catalog(MAPS_DIR)}
+        self.assertEqual(set(items), set(PRESET_BBOXES))
+        for preset, bbox in PRESET_BBOXES.items():
+            key = cache_key(bbox)
+            expected = [
+                name
+                for name, _ in server.map_layers()
+                if any((MAPS_DIR / f"{key}.{name}.v{v}.json").is_file() for v in map_audit.LAYER_VERSIONS[name])
+            ]
+            self.assertEqual(items[preset]["layers"], expected, preset)
         kits = items["kitsilano"]
         self.assertIn("transit", kits["layers"])
         self.assertIn("restrictions", kits["layers"])
-        self.assertEqual(kits["layers"], [name for name, _ in server.map_layers() if name in kits["layers"]])
         self.assertAlmostEqual(kits["area_km2"], 1.62, delta=0.05)  # (0.02 x 0.01 degrees at 49 N)
         self.assertEqual(sorted(i["id"] for i in items.values() if "rail" in i["layers"]), ["edmonton", "kitsilano"])
 
@@ -61,11 +65,12 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(items["victoria"]["pack_bytes"], pack_path(MAPS_DIR, PRESET_BBOXES["victoria"]).stat().st_size)
 
     def test_an_unprepared_preset_has_no_layers(self):
-        with tempfile.TemporaryDirectory() as root:
-            for item in maps.catalog(Path(root)):
-                self.assertIsNone(item["pack_bytes"])
-                self.assertEqual(item["layers"], [])
-                self.assertGreater(item["area_km2"], 0)
+        items = maps.catalog(helpers.temp_dir(self))
+        self.assertCountEqual([item["id"] for item in items], PRESET_BBOXES)
+        for item in items:
+            self.assertIsNone(item["pack_bytes"])
+            self.assertEqual(item["layers"], [])
+            self.assertGreater(item["area_km2"], 0)
 
     def test_the_catalog_layer_list_follows_the_server_layer_order(self):
         self.assertEqual([name for name, _ in maps.LAYER_FILES], [name for name, _ in server.map_layers()])
@@ -113,7 +118,7 @@ class ToolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             code, _, err = run("kitsilano", "--stats", "--maps-dir", root)
         self.assertEqual(code, 1)
-        self.assertIn("no prepared pack 623b012bc8b5.v6.pack.json", err)
+        self.assertIn("no prepared pack 623b012bc8b5.v7.pack.json", err)
 
     def test_stats_name_a_file_that_decodes_but_is_not_map_data(self):
         key = cache_key(PRESET_BBOXES["victoria"])
@@ -154,36 +159,63 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(run("victoria", "--route-check", "--against", str(MAPS_DIR))[0], 2)
 
     def test_route_check_routes_sample_trips_and_reports_failures(self):
-        code, out, _ = run("kitsilano", "--route-check", "--trips", "15")
+        code, out, _ = run("kitsilano", "--route-check")
         self.assertEqual(code, 0, out)
-        self.assertRegex(out, r"^kitsilano PASS: 15 of 15 trips routed, median \d+ m")
+        self.assertRegex(out, r"^kitsilano PASS: 40 of 40 trips routed, median \d+ m")
         code, out, _ = run("victoria", "--route-check", "--trips", "5", "--json")
+        self.assertEqual(code, 0, out)
         report = json.loads(out)["victoria"]
         self.assertEqual((report["trips"], report["routed"], report["failures"], report["ok"]), (5, 5, [], True))
 
+    def test_small_maps_sample_distinct_ordered_lane_pairs(self):
+        for count in (1, 3):
+            lines = {f"e{i}": [(0, i), (30, i)] for i in range(count)}
+            router = Router(pack_of({**lines, "short": [(0, 5), (10, 5)]}))
+            pairs = [pair for _, _, pair in sample_trips(router, 40)]
+            self.assertCountEqual(pairs, permutations(lines, 2))
+
     def test_route_check_fails_a_map_whose_trips_cannot_route(self):
-        with patch.object(
-            fetch_map,
-            "route_check",
-            return_value={
-                "trips": 2,
-                "routed": 1,
-                "failures": [{"from_edge": "e1", "to_edge": "e2", "reason": "no drivable path"}],
-                "median_m": 10.0,
-                "longest_m": 10.0,
-                "slowest_ms": 1.0,
-                "ok": False,
-            },
+        root = helpers.temp_dir(self)
+        pack = build_pack(BBOX, root, load_osm=lambda: parse_xml(OSM))
+        trips = sample_trips(Router(pack), 40)
+        self.assertEqual([pair for _, _, pair in trips], [("e0", "e1"), ("e1", "e0")])
+        pack["lanes"].reverse()
+        self.assertEqual(sample_trips(Router(pack), 40), trips)
+        args = ("kitsilano", "--maps-dir", str(root), "--route-check", "--trips", "40")
+        short, long = [{"length_m": 100}], [{"length_m": 300}]
+        for results, routed, median, longest in (
+            ([[], short], 1, 100, 100),
+            ([long, short], 2, 200, 300),
+            ([[], []], 0, None, None),
         ):
-            code, out, _ = run("kitsilano", "--route-check")
-        self.assertEqual(code, 1)
-        self.assertIn("kitsilano FAIL: 1 of 2 trips routed", out)
-        self.assertIn("  e1 -> e2: no drivable path", out)
+            with (
+                self.subTest(routed=routed),
+                patch.object(Router, "routes", side_effect=results * 2),
+                patch.object(Router, "no_route_reason", return_value="no drivable path"),
+            ):
+                code, out, _ = run(*args)
+                json_code, raw, _ = run(*args, "--json")
+                self.assertEqual((code, json_code), (0, 0) if routed == 2 else (1, 1))
+                report = json.loads(raw)["kitsilano"]
+                self.assertEqual((report["trips"], report["routed"], report["ok"]), (2, routed, routed == 2))
+                self.assertEqual(len(report["failures"]), 2 - routed)
+                self.assertEqual((report["median_m"], report["longest_m"]), (median, longest))
+                self.assertIn(f"median {median or '-'} m, longest {longest or '-'} m", out)
+                if routed == 1:
+                    self.assertIn("kitsilano FAIL: 1 of 2 trips routed", out)
+                    self.assertIn("  e0 -> e1: no drivable path", out)
+                    self.assertEqual(
+                        report["failures"], [{"from_edge": "e0", "to_edge": "e1", "reason": "no drivable path"}]
+                    )
 
     def test_trips_are_bounded_and_need_route_check(self):
         self.assertEqual(run("kitsilano", "--route-check", "--trips", "0")[0], 2)
         self.assertEqual(run("kitsilano", "--route-check", "--trips", "501")[0], 2)
-        self.assertEqual(run("kitsilano", "--trips", "5")[0], 2)
+        with patch.object(fetch_map, "build_pack", side_effect=AssertionError("unexpected map build")):
+            for mode in ("kitsilano", "--list"):
+                for count in ("5", "40"):
+                    with self.subTest(mode=mode, count=count):
+                        self.assertEqual(run(mode, "--trips", count)[0], 2)
 
     def test_list_as_json_names_each_pack_and_its_size(self):
         code, out, _ = run("--list", "--json")
@@ -191,7 +223,7 @@ class ToolTests(unittest.TestCase):
         rows = {row["preset"]: row for row in json.loads(out)}
         self.assertEqual(set(rows), set(PRESET_BBOXES))
         kits = rows["kitsilano"]
-        self.assertEqual(kits["pack"], "623b012bc8b5.v6.pack.json")
+        self.assertEqual(kits["pack"], "623b012bc8b5.v7.pack.json")
         self.assertEqual(kits["pack_bytes"], pack_path(MAPS_DIR, DEFAULT_BBOX).stat().st_size)
         self.assertTrue(kits["prepared"])
         self.assertIn("parks", kits["layers"])
@@ -202,16 +234,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn("did you mean winnipeg?", err)
 
 
-class CrossRecordAuditTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.pack = decode_json(pack_path(MAPS_DIR, DEFAULT_BBOX).read_bytes())
-
-    def issues(self, pack):
-        artifact = Artifact("pack", "pack", "ok")
-        check_pack(artifact, pack, DEFAULT_BBOX, References(pack))
-        return [(issue.path, issue.message) for issue in artifact.issues]
-
+class CrossRecordAuditTests(PackAuditFixture, unittest.TestCase):
     def mutated(self, change):
         pack = copy.deepcopy(self.pack)
         change(pack)
@@ -219,9 +242,6 @@ class CrossRecordAuditTests(unittest.TestCase):
 
     def edge(self, pack, edge_id):
         return next(e for e in pack["edges"] if e["id"] == edge_id)
-
-    def test_the_bundled_pack_passes_every_cross_record_check(self):
-        self.assertEqual(self.issues(copy.deepcopy(self.pack)), [])
 
     def test_an_edge_must_start_and_end_at_its_nodes(self):
         def move(pack):
@@ -250,6 +270,18 @@ class CrossRecordAuditTests(unittest.TestCase):
 
         self.assertTrue(any(p == "$.lanes[4].pts" and "lane ends" in m for p, m in self.mutated(shift)))
 
+    def test_lane_offsets_distinguish_the_two_sides_of_a_one_way_street(self):
+        edge = next(e for e in self.pack["edges"] if e["oneway"] and e["lanes"] == 2)
+        a, b = [i for i, lane in enumerate(self.pack["lanes"]) if lane["edge"] == edge["id"]]
+        pack = copy.deepcopy(self.pack)
+        left, right = pack["lanes"][a], pack["lanes"][b]
+        left["pts"], right["pts"] = right["pts"], left["pts"]
+        self.assertCountEqual([p for p, _ in self.issues(pack)], [f"$.lanes[{a}].pts", f"$.lanes[{b}].pts"] * 2)
+
+        pack = copy.deepcopy(self.pack)
+        pack["lanes"][a]["pts"][0] = pack["lanes"][b]["pts"][0]
+        self.assertEqual([p for p, _ in self.issues(pack)], [f"$.lanes[{a}].pts"])
+
     def test_every_node_must_be_on_an_edge(self):
         def orphan(pack):
             pack["nodes"].append({"id": "n-orphan", "x": 0.0, "y": 0.0})
@@ -271,10 +303,11 @@ class CrossRecordAuditTests(unittest.TestCase):
         self.assertEqual(sum("disagree on its name or class" in m for _, m in self.mutated(rename)), 2)
 
     def test_a_stop_control_must_match_its_stop_record(self):
-        def move(pack):
-            pack["stops"][0]["s_line"] -= 3.0
-
-        self.assertTrue(any("stop control disagrees with stop record" in m for _, m in self.mutated(move)))
+        stop = self.pack["stops"][0]
+        for field, value in (("s_line", stop["s_line"] - 3.0), ("all_way", not stop["all_way"])):
+            with self.subTest(field=field):
+                found = self.mutated(lambda pack: pack["stops"][0].update({field: value}))
+                self.assertTrue(any("stop control disagrees with stop record" in m for _, m in found))
 
     def test_a_yield_control_must_match_its_yield_record(self):
         def ring(pack):
@@ -283,11 +316,19 @@ class CrossRecordAuditTests(unittest.TestCase):
         self.assertTrue(any("yield control disagrees with yield record" in m for _, m in self.mutated(ring)))
 
     def test_a_signal_control_must_be_one_of_its_signal_approaches(self):
-        def drop(pack):
-            signal = pack["intersections"][0]
-            signal["approaches"][0]["s_line"] -= 2.0
+        approach = self.pack["intersections"][0]["approaches"][0]
+        other_group = "B" if approach["group"] == "A" else "A"
+        for field, value in (("s_line", approach["s_line"] - 2.0), ("group", other_group)):
+            with self.subTest(field=field):
+                found = self.mutated(lambda pack: pack["intersections"][0]["approaches"][0].update({field: value}))
+                self.assertTrue(any("edge is not an approach of signal" in m for _, m in found))
 
-        self.assertTrue(any("edge is not an approach of signal" in m for _, m in self.mutated(drop)))
+    def test_a_signal_cannot_repeat_an_approach_edge(self):
+        pack = copy.deepcopy(self.pack)
+        approaches = pack["intersections"][0]["approaches"]
+        approaches.append({**approaches[0], "heading_deg": approaches[0]["heading_deg"] + 0.1})
+        path = f"$.intersections[0].approaches[{len(approaches) - 1}]"
+        self.assertIn((path, f"duplicate key {approaches[0]['edge']!r}"), self.issues(pack))
 
     def test_an_approach_heading_must_follow_its_edge(self):
         edges = {e["id"]: e for e in self.pack["edges"]}
@@ -404,8 +445,18 @@ class AuditReportTests(unittest.TestCase):
         self.assertNotIn("maps,", single)
 
     def test_json_reports_carry_a_summary(self):
-        data = json.loads(render([self.audit("a"), self.audit("b", issues=1)], machine=True)[0])
-        self.assertEqual(data["summary"], {"maps": 2, "failed": 1, "files": 2, "issues": 1})
+        audits = [self.audit("a"), self.audit("b", issues=1), self.audit("c")]
+        references = {"a": self.audit("a", issues=3), "b": self.audit("b"), "c": self.audit("c")}
+        audits[1].artifacts[0].sha256 = "new"
+        references["b"].artifacts[0].sha256 = "old"
+        output, ok = render(audits, references)
+        self.assertFalse(ok)
+        self.assertIn("a FAIL (1 file, 3 issues)", output)
+        self.assertIn("b FAIL (1 file, 2 issues)", output)
+        self.assertIn("c PASS (1 file, 0 issues)", output)
+        self.assertTrue(output.endswith("FAIL: 3 maps, 2 failed, 3 files, 5 issues"))
+        data = json.loads(render(audits, references, machine=True)[0])
+        self.assertEqual(data["summary"], {"maps": 3, "failed": 2, "files": 3, "issues": 5})
 
 
 class DownloadTests(unittest.TestCase):

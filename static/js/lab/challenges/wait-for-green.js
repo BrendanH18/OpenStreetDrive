@@ -1,5 +1,5 @@
+import { routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
 import { approachPhase, movementSignal } from "../../sim/signals.js";
 
 export const challenge = {
@@ -29,18 +29,16 @@ export function redTurnScenario(map, challenge) {
     start = map.lane(edge.id, edge.lanes - 1);
   const exit = map.edges.get("e179"),
     end = map.lane(exit.id, exit.lanes - 1);
-  const s = Math.max(5, edge.control.s_line - 65),
-    p = pointAt(start.pts, start.cum, s);
+  const s = Math.max(5, edge.control.s_line - 65);
   const route = routeFromLanes(map, [start, end], s, Math.min(65, end.length - 12));
-  return {
-    id: challenge.id,
-    start: { edge: edge.id, lane: start.idx, s, x: p[0], y: p[1], psi: headingAt(start.pts, start.cum, s) },
+  return routeScenario(
+    challenge,
+    start,
+    s,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    redTurnSign: { from: edge.id, to: exit.id },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 1, stops: 0, lefts: 0, rights: 1 },
-  };
+    { redTurnSign: { from: edge.id, to: exit.id } },
+    { signals: 1, rights: 1 },
+  );
 }
 export function installRedTurn(world, scenario) {
   const edge = world.map.edges.get(scenario.redTurnSign.from),
@@ -61,7 +59,7 @@ export function installRedTurn(world, scenario) {
   world.challenge.triggered = true;
 }
 
-export const scenario = redTurnScenario;
+export { redTurnScenario as scenario };
 
 export function install(world, _fleet, _challenge, scenario) {
   installRedTurn(world, scenario);

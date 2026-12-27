@@ -5,6 +5,7 @@ from math import floor, isfinite
 from operator import add
 
 from . import comparison, decisions, motion, outcomes, profiles, safety
+from .profiles import paired_metric
 
 
 SCORES_VERSION = 1
@@ -31,8 +32,7 @@ def _round(value, digits=1):
     scaled = float(value) * factor
     if not isfinite(scaled):
         return value
-    result = _math_round(scaled) / factor
-    return 0.0 if result == 0 else result
+    return _math_round(scaled) / factor
 
 
 def ramp(x, good, bad):
@@ -67,7 +67,7 @@ def margin_score(row):
 
 def raw_scores(row):
     raw_progress = _num(row.get("progress"))
-    progress = 1.0 if row.get("arrived") else max(0.0, min(1.0, 0.0 if raw_progress is None else raw_progress))
+    progress = 1.0 if row.get("arrived") is True else max(0.0, min(1.0, raw_progress or 0.0))
     tags = row.get("tags")
     tag_length = _num(tags.get("length_m")) if isinstance(tags, dict) else None
     dist_length = _num(row.get("distance_m"))
@@ -118,7 +118,7 @@ def driver_scores(rows):
     km = total("length_m") / 1000
     return {
         "drives": len(rows),
-        "passed": sum(1 for row in rows if row.get("pass")),
+        "passed": sum(1 for row in rows if row.get("pass") is True),
         "progress": mean("progress", 3),
         "pace": mean("pace"),
         "comfort": mean("comfort"),
@@ -128,10 +128,6 @@ def driver_scores(rows):
         "time_lost_s_per_km": _round(lost / km) if km > 0 else None,
         "km": _round(km, 2),
     }
-
-
-def _route_sort_key(route_id):
-    return (route_id is None, "" if route_id is None else str(route_id))
 
 
 def scores_summary(rows):
@@ -147,14 +143,18 @@ def scores_summary(rows):
     }
 
 
-def scores_ranked(rows):
+def scores_ranked(rows, *, lowest=False):
     routes = []
     values = []
     for row in rows:
         item = drive_scores(row)
-        routes.append({"id": row.get("id"), **item})
+        entry = {"id": row.get("id")}
+        if lowest:
+            entry.update({"pass": row.get("pass"), "arrived": row.get("arrived")})
+        routes.append({**entry, **item})
         values.append(item["score"])
-    routes.sort(key=lambda item: (-item["score"], *_route_sort_key(item["id"])))
+    direction = 1 if lowest else -1
+    routes.sort(key=lambda item: (direction * item["score"], *outcomes.route_sort_key(item["id"])))
     return {
         "unit": "score",
         "routes": routes,
@@ -164,20 +164,7 @@ def scores_ranked(rows):
 
 
 def scores_lowest(rows):
-    routes = []
-    values = []
-    for row in rows:
-        item = drive_scores(row)
-        entry = {"id": row.get("id"), "pass": row.get("pass"), "arrived": row.get("arrived"), **item}
-        routes.append(entry)
-        values.append(item["score"])
-    routes.sort(key=lambda item: (item["score"], *_route_sort_key(item["id"])))
-    return {
-        "unit": "score",
-        "routes": routes,
-        "unavailable": 0,
-        "summary": profiles.ranking_summary(values, 1),
-    }
+    return scores_ranked(rows, lowest=True)
 
 
 def scores_by_cohort(rows, *, cohort_key):
@@ -249,36 +236,6 @@ PAIRED_METRIC_SPECS = {
         for field in PAIRED_CONTINUOUS_FIELDS
     },
 }
-
-
-def paired_metric(left, right, *, field, unit, cohort, read):
-    """Compare score or continuous measurements on matched routes, grouped by baseline cohort."""
-    groups = {}
-    for before, after in zip(left, right, strict=True):
-        group = groups.setdefault(
-            cohort(before) or "unknown",
-            {"pairs": 0, "baseline_only": 0, "comparison_only": 0},
-        )
-        group["pairs"] += 1
-        before_val = read(before)
-        after_val = read(after)
-        if before_val is None or after_val is None:
-            group["baseline_only"] += before_val is not None
-            group["comparison_only"] += after_val is not None
-            continue
-        group.setdefault("baseline", []).append(before_val)
-        group.setdefault("comparison", []).append(after_val)
-        group.setdefault("difference", []).append(after_val - before_val)
-    for group in groups.values():
-        for key in ("baseline", "comparison", "difference"):
-            group[key] = profiles.distribution(group.get(key, []), group["pairs"])
-    return {
-        "field": field,
-        "unit": unit,
-        "difference_unit": "percentage points" if unit.startswith("%") else unit,
-        "cohort_side": "baseline",
-        "groups": dict(sorted(groups.items())),
-    }
 
 
 PAIRED_METRICS = {

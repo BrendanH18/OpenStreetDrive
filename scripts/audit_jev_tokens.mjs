@@ -1,10 +1,10 @@
 // Summarise provider-reported tokens from saved model tapes without replaying the drives.
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { isObject, own } from "../static/js/brain/model-contract.js";
 import { driverKind, ModelRecording } from "../static/js/brain/recording.js";
+import { isMain } from "./cli_tools.mjs";
 
 export const DEFAULT_INPUT_TOKEN_TARGET = 5500;
 const USAGE = [
@@ -36,7 +36,15 @@ function providerInput(usage) {
   const base = tokens(own(usage, "input_tokens"));
   if (base === null) return null;
   const read = own(usage, "cache_read_input_tokens");
-  const write = own(usage, "cache_creation_input_tokens");
+  let write = own(usage, "cache_creation_input_tokens");
+  const split = own(usage, "cache_creation");
+  if (write === undefined && isObject(split)) {
+    const parts = [own(split, "ephemeral_1h_input_tokens"), own(split, "ephemeral_5m_input_tokens")].filter(
+      (count) => count !== undefined,
+    );
+    if (parts.some((count) => tokens(count) === null)) return null;
+    if (parts.length) write = parts.reduce((sum, count) => sum + count, 0);
+  }
   if ([read, write].some((count) => count !== undefined && tokens(count) === null)) return null;
   const input = base + (read ?? 0) + (write ?? 0);
   return tokens(input) === null ? null : { input, read: read ?? null, write: write ?? null };
@@ -46,7 +54,9 @@ function usageOf(response) {
   const provider = response?.trace?.response?.usage;
   const meta = response?.meta;
   const usage = providerInput(provider);
-  const fromMeta = tokens(own(meta, "input_tokens"));
+  // The server fills absent usage with zero. A provider's explicit zero still wins below.
+  const server = typeof meta?.source === "string" && driverKind(meta.source);
+  const fromMeta = server && meta.input_tokens === 0 ? null : tokens(own(meta, "input_tokens"));
   const input = usage?.input ?? fromMeta;
   const validCache = (count) => (tokens(count) !== null && input !== null && count <= input ? count : null);
   const read = usage?.read ?? validCache(own(meta, "cache_read_tokens"));
@@ -287,7 +297,7 @@ function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try {
     main();
   } catch (error) {

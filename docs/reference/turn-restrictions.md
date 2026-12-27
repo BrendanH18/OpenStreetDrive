@@ -30,8 +30,9 @@ Sensing reports `turn_restriction` for the next restricted approach within 100 m
 `kinds`, `in_effect`, `banned`, and distance. If the route becomes illegal, target speed
 brakes short of the junction, Rules and cautious stop, and Autopilot requests a legal route.
 Jev state and the LLM prompt expose the same rule. Signs are render-only white squares with
-black arrows and a red slash for prohibitions (only-turn signs omit the slash). Conditional
-schedule text is not drawn on these simple signs.
+black arrows and a red slash for prohibitions (only-turn signs omit the slash). Plates show
+active hours and weekdays, with an EXCEPT plate for each distinct exemption window,
+including on no-turn-on-red signs.
 
 The audit follows actual lane transitions, independently of navigation, and records
 `illegal_turns`; `World.restrictionsSeen` gates metrics and legality coaching. A prohibited

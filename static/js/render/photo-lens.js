@@ -198,11 +198,21 @@ export class PhotoLens {
     const read = pass(DEPTH, { depth: { value: probe.depthTexture } });
     const { overrideMaterial, background } = scene;
     const { autoUpdate } = renderer.shadowMap;
+    const { aspect } = camera;
+    const swapped = [];
     const texel = new Uint8Array(4);
     const across = 4096,
-      down = Math.max(1, Math.round(across / camera.aspect));
+      down = Math.max(1, Math.round(across / aspect));
     try {
       camera.setViewOffset(across, down, Math.floor(u * (across - 1)), Math.floor(v * (down - 1)), 1, 1);
+      // Use the cut-outs' own depth pass even for winter twigs, which skip ambient occlusion.
+      scene.traverseVisible((object) => {
+        const depth = object.customDepthMaterial;
+        if (!depth) return;
+        swapped.push([object, object.material, depth.allowOverride]);
+        object.material = depth;
+        depth.allowOverride = false;
+      });
       scene.overrideMaterial = plain;
       scene.background = null;
       renderer.shadowMap.autoUpdate = false;
@@ -212,6 +222,12 @@ export class PhotoLens {
       this.quad(read, out);
       renderer.readRenderTargetPixels(out, 0, 0, 1, 1, texel);
     } finally {
+      // Several crowns share the same depth material.
+      for (const [object, material, allowOverride] of swapped.reverse()) {
+        object.customDepthMaterial.allowOverride = allowOverride;
+        object.material = material;
+      }
+      camera.aspect = aspect;
       camera.clearViewOffset();
       Object.assign(scene, { overrideMaterial, background });
       renderer.shadowMap.autoUpdate = autoUpdate;

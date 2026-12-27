@@ -1,16 +1,18 @@
-// node --experimental-default-type=module scripts/test_k3_render_inspect.mjs
-// Third-thousand render checks: the scene inspection (render/scene-inspection.js) on scenes with
-// one planted fault each, and on Kitsilano's real roads, buildings, parks and street furniture.
-// Also the scenery the area added: what it is, and that it stands clear of everything else.
-// Asserts on counts, codes and names only.
-import assert from "./safe_assert.mjs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { json } from "node:stream/consumers";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { MapData } from "../static/js/map/mapdata.js";
+import { boxCorners, obbOverlap } from "../static/js/sim/collision.js";
+import { signalPack } from "./junction_fixtures.mjs";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { THREE, loadMap, KITSILANO, SASKATOON, meshes } from "./k2_render_world_env.mjs";
 
 const { inspectScene, formatInspection, objectPath, ISSUE_CODES, INSPECT, GROUND_ORDERS } = await import(
   "../static/js/render/scene-inspection.js"
 );
-const { SceneView, LAYER, groundLayer } = await import("../static/js/render/scene.js");
+const { SceneView, LAYER, groundLayer, toThree } = await import("../static/js/render/scene.js");
 const { chunkLOD } = await import("../static/js/render/lod.js");
 
 const box = (name = "") => {
@@ -31,14 +33,12 @@ const codes = (report) => Object.keys(report.counts).sort();
 
 test("1: a sound scene inspects clean, and the report is plain data", () => {
   const report = inspectScene(sceneWith(box("a"), box("b")));
-  assert.equal(report.clean, true);
-  assert.equal(report.meshes, 2);
+  assertFields(report, { clean: true, meshes: 2 });
   assert.deepEqual([report.errors, report.warnings, report.notes], [0, 0, 0]);
   assert.deepEqual(report.issues, []);
   assert.equal(JSON.parse(JSON.stringify(report)).meshes, 2);
   assert.equal(Object.isFrozen(ISSUE_CODES) && ISSUE_CODES.length >= 12, true);
-  assert.equal(GROUND_ORDERS.grass, LAYER.grass);
-  assert.equal(GROUND_ORDERS.sky, LAYER.sky);
+  assertFields(GROUND_ORDERS, { grass: LAYER.grass, sky: LAYER.sky });
   assert.equal(GROUND_ORDERS.last, LAYER.marking, "the ground orders match the scene's own");
   assert.ok(LAYER.pool > GROUND_ORDERS.last, "the light pools are overlays, drawn after the ground");
 });
@@ -51,10 +51,8 @@ test("2: a transform that is not finite is an error, named by its path", () => {
   post.add(bad);
   const report = inspectScene(sceneWith(post, box("fine")));
   assert.deepEqual(codes(report), ["nan_transform"]);
-  assert.equal(report.errors, 1);
-  assert.equal(report.clean, false);
-  assert.equal(report.issues[0].object, "Root / Posts / Lamp");
-  assert.equal(report.issues[0].level, "error");
+  assertFields(report, { errors: 1, clean: false });
+  assertFields(report.issues[0], { object: "Root / Posts / Lamp", level: "error" });
   assert.equal(objectPath(bad), "Root / Posts / Lamp");
   const scale = box("Flat");
   scale.scale.set(Infinity, 1, 1);
@@ -63,33 +61,42 @@ test("2: a transform that is not finite is an error, named by its path", () => {
 
 test("3: a vertex that is not finite is an error", () => {
   const bad = box("Kerb");
+  bad.geometry.computeBoundingBox(); // A cached box must not hide a later vertex fault.
   bad.geometry.attributes.position.array[7] = NaN;
-  const twin = new THREE.Mesh(bad.geometry, bad.material);
+  const twin = bad.clone();
   twin.name = "Kerb twin";
-  twin.position.y = 2;
   const report = inspectScene(sceneWith(bad, twin));
-  assert.equal(report.counts.nan_geometry, 2, "each mesh that draws the geometry is reported");
+  assert.equal(report.counts.nan_geometry, 2);
+  const names = report.issues.map((issue) => issue.object);
+  assert.deepEqual(names, ["Root / Kerb", "Root / Kerb twin"]);
   assert.match(report.issues[0].detail, /position\[7\]/);
-  assert.equal(report.counts.below_ground, undefined, "and its bounds are not judged");
 });
 
-test("4: a shader uniform that is NaN is an error", () => {
+test("4: nonfinite uniforms are reported once per uniform on a shared material", () => {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       level: { value: NaN },
       tint: { value: new THREE.Color(1, NaN, 0) },
+      spray: { value: new Float32Array([1, NaN, NaN]) },
+      weights: { value: [1, Infinity] },
+      snow: { value: [new THREE.Vector4(), new THREE.Vector4(0, 1, 2, NaN)] },
       dir: { value: new THREE.Vector3(0, 1, 0) },
       map: { value: null },
       list: { value: [1, 2] },
+      points: { value: [new THREE.Vector4()] },
+      speeds: { value: new Float32Array([0, 1]) },
     },
   });
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(), material);
   mesh.position.y = 2;
-  const other = new THREE.Mesh(new THREE.BoxGeometry(), material);
-  other.position.y = 2;
-  const report = inspectScene(sceneWith(mesh, other));
-  assert.equal(report.counts.nan_uniform, 2, "level and tint, once for the material");
-  assert.deepEqual(report.issues.map((issue) => issue.detail).sort(), ["uniform level", "uniform tint"]);
+  const report = inspectScene(sceneWith(mesh, mesh.clone()));
+  assert.deepEqual(
+    report.issues
+      .filter((issue) => issue.code === "nan_uniform")
+      .map((issue) => issue.detail)
+      .sort(),
+    ["uniform level", "uniform snow", "uniform spray", "uniform tint", "uniform weights"],
+  );
 });
 
 test("5: a ground layer out of the coplanar order is an error", () => {
@@ -230,20 +237,28 @@ test("10: a full batch is a warning and a mostly empty one a note", () => {
   assert.equal(spare.notes, 1);
   assert.equal(spare.clean, true, "a note does not fail a scene");
   assert.equal(inspectScene(sceneWith(batch(200, 10))).counts.batch_spare, undefined, "small batches are let be");
-  assert.equal(inspectScene(sceneWith(batch(2000, 1000))).issues.length, 0);
+  const active = batch(2000, 1000);
+  active.geometry.setDrawRange(0, 0); // batches supply their own per-instance ranges
+  assert.equal(inspectScene(sceneWith(active)).issues.length, 0);
 });
 
 test("11: textures over the GPU's size limit are warnings when a limit is given", () => {
   const big = new THREE.DataTexture(new Uint8Array(4), 8192, 2048);
   const mesh = box("Billboard");
   mesh.material.map = big;
-  const twin = box("Twin");
-  twin.material = mesh.material;
-  assert.equal(inspectScene(sceneWith(mesh, twin)).clean, true, "not judged without a limit");
-  const report = inspectScene(sceneWith(mesh, twin), { maxTextureSize: 4096 });
-  assert.equal(report.counts.oversize_texture, 1, "once a texture");
+  const sampler = box("Sampler");
+  sampler.material = new THREE.ShaderMaterial({ uniforms: { image: { value: big } } });
+  const array = box("Array");
+  array.material = new THREE.ShaderMaterial({ uniforms: { images: { value: [big, big] } } });
+  const limit = { maxTextureSize: 4096 };
+  for (const user of [mesh, sampler, array])
+    assert.equal(inspectScene(sceneWith(user), limit).counts.oversize_texture, 1, user.name);
+  const scene = sceneWith(mesh, sampler, array);
+  assert.equal(inspectScene(scene).clean, true, "not judged without a limit");
+  const report = inspectScene(scene, limit);
+  assert.equal(report.counts.oversize_texture, 1, "once across materials");
   assert.match(report.issues[0].detail, /8192 px \(limit 4096\)/);
-  assert.equal(inspectScene(sceneWith(mesh), { maxTextureSize: 8192 }).clean, true);
+  assert.equal(inspectScene(scene, { maxTextureSize: 8192 }).clean, true);
 });
 
 test("12: meshes that are never culled and unnamed roots are notes", () => {
@@ -259,8 +274,7 @@ test("12: meshes that are never culled and unnamed roots are notes", () => {
   const report = inspectScene(scene);
   assert.equal(report.counts.never_culled, 1, "the sky is meant to be");
   assert.equal(report.counts.unnamed_root, 1, "an empty group and a light need no name");
-  assert.equal(report.notes, 2);
-  assert.equal(report.clean, true);
+  assertFields(report, { notes: 2, clean: true });
 });
 
 test("13: a flood of one fault is counted in full but listed in part", () => {
@@ -312,23 +326,19 @@ const { buildBuildings } = await import("../static/js/render/buildings.js");
 const kitsilano = loadMap(KITSILANO);
 const buildings = buildBuildings(kitsilano, buildingOptions(kitsilano));
 
-test("16: Kitsilano's real scenery has no errors", async () => {
-  const { buildRoads } = await import("../static/js/render/roads.js");
-  const { buildParks } = await import("../static/js/render/parks.js");
-  const { buildStreetFurniture } = await import("../static/js/render/furniture.js");
-  const scene = new THREE.Scene();
-  const named = (object, name) => {
-    object.name ||= name;
-    return object;
-  };
-  scene.add(
-    named(buildRoads(kitsilano).group, "Roads"),
-    named(buildings, "Buildings"),
-    named(buildParks(kitsilano), "Parks"),
-    named(buildStreetFurniture(kitsilano), "Street furniture"),
-  );
+test("16: Kitsilano's scenery inspects without errors and the CLI drains JSON to a slow reader", async () => {
   assert.ok(buildings.userData.counts.streetShops > 0, "inspect the West Broadway shops");
-  const report = inspectScene(scene);
+  // Fill the pipe with valid JSON whitespace. Start reading only after the CLI queues its report.
+  const script = fileURLToPath(new URL("./render_inspect.mjs", import.meta.url));
+  const run = 'process.stdout.write(" ".repeat(2 << 20)); await import(process.argv[1]); process.disconnect();';
+  const child = spawn(process.execPath, ["--experimental-default-type=module", "--eval", run, script, "--json"], {
+    stdio: ["ignore", "pipe", "inherit", "ipc"],
+    timeout: 60_000,
+  });
+  const closed = once(child, "close");
+  await once(child, "disconnect");
+  const { inspection: report, failed } = await json(child.stdout);
+  assert.equal((await closed)[0], 0, JSON.stringify(failed));
   assert.ok(report.meshes > 50, `${report.meshes} meshes`);
   const lines = formatInspection(report);
   assert.equal(report.errors, 0, lines.slice(0, 12).join("\n"));
@@ -364,26 +374,34 @@ test("18: an instanced mesh with far more room than instances is noted", () => {
   assert.match(spare.issues[0].detail, /12 of 4000 instances/);
   assert.equal(inspectScene(sceneWith(mesh(4000, 1000))).issues.length, 0);
   assert.equal(inspectScene(sceneWith(mesh(100, 4))).issues.length, 0, "small ones are let be");
-  assert.equal(
-    inspectScene(sceneWith(mesh(4000, 0))).counts.instances_spare,
-    undefined,
-    "an empty one is an empty draw",
-  );
+  assert.equal(inspectScene(sceneWith(mesh(4000, 0))).counts.instances_spare, undefined);
 });
 
-test("19: many lit point and spot lights are noted", () => {
-  const lit = (n, intensity = 1) => {
-    const scene = sceneWith(box());
-    for (let i = 0; i < n; i++)
-      scene.add(i % 2 ? new THREE.PointLight(0xffffff, intensity) : new THREE.SpotLight(0xffffff, intensity));
-    return scene;
-  };
-  assert.equal(inspectScene(lit(INSPECT.manyLights)).counts.many_lights, undefined);
-  const many = inspectScene(lit(INSPECT.manyLights + 1));
+test("19: only visible draws and lit lamps count, but hidden uniforms are still checked", () => {
+  const group = new THREE.Group();
+  const scene = sceneWith(group);
+  for (let i = 0; i < 8; i++) group.add(i % 2 ? new THREE.PointLight() : new THREE.SpotLight());
+  const ninth = new THREE.PointLight(0xffffff, 0);
+  group.add(ninth);
+  assert.equal(inspectScene(scene).counts.many_lights, undefined, "eight lit and one off");
+  ninth.intensity = 1;
+  ninth.layers.mask = 0;
+  assert.equal(inspectScene(scene).counts.many_lights, undefined, "one masked lamp");
+  ninth.layers.set(0);
+  const many = inspectScene(scene);
   assert.equal(many.counts.many_lights, 1);
   assert.match(many.issues.find((issue) => issue.code === "many_lights").detail, /9 point and spot lights are lit/);
   assert.equal(many.clean, true);
-  assert.equal(inspectScene(lit(20, 0)).counts.many_lights, undefined, "lights that are off cost nothing");
+  const mesh = box();
+  mesh.frustumCulled = false;
+  mesh.geometry.setDrawRange(0, 0);
+  mesh.material = new THREE.ShaderMaterial({ uniforms: { level: { value: NaN } } });
+  group.add(mesh);
+  group.visible = false;
+  assert.deepEqual(codes(inspectScene(scene)), ["nan_uniform"]);
+  group.visible = true;
+  group.layers.mask = 0; // layers, unlike visibility, are not inherited
+  assert.deepEqual(codes(inspectScene(scene)), ["empty_draw", "many_lights", "nan_uniform", "never_culled"]);
 });
 
 const saskatoon = loadMap(SASKATOON);
@@ -392,12 +410,20 @@ const parks = await import("../static/js/render/parks.js");
 const { waterBodies, inWater } = await import("../static/js/render/water.js");
 const items = furniture.streetFurniture(kitsilano);
 
-test("20: each signalled junction has one controller cabinet at a corner, off the road", () => {
-  const cabinets = items.filter((item) => item.kind === "cabinet");
-  const junctions = kitsilano.intersections.size;
-  assert.ok(cabinets.length > junctions * 0.6 && cabinets.length <= junctions, `${cabinets.length} of ${junctions}`);
-  assert.equal(new Set(cabinets.map((item) => item.key)).size, cabinets.length);
-  for (const { x, y } of cabinets) assert.ok(kitsilano.roadDistance(x, y).distance > 0.5);
+test("20: a signalled junction gets one controller cabinet where a corner is free", () => {
+  const cabinets = (pieces) => pieces.filter((item) => item.kind === "cabinet");
+  const corner = cabinets(furniture.streetFurniture(new MapData(signalPack(60, 54))));
+  assert.equal(corner.length, 1);
+  assert.ok(Math.hypot(corner[0].x, corner[0].y) < 12, "beside the crossing at the origin");
+  const placed = cabinets(items);
+  const unserved = new Map([...kitsilano.intersections].map(([id, j]) => [`${id}:cabinet`, j.approaches]));
+  assert.ok(placed.length > unserved.size * 0.6, `${placed.length} of ${unserved.size}`);
+  for (const { key, edge, x, y } of placed) {
+    const onApproach = unserved.get(key)?.some((a) => a.edge === edge);
+    assert.ok(onApproach, `${key} on ${edge}`);
+    unserved.delete(key);
+    assert.ok(kitsilano.roadDistance(x, y).distance > 0.5);
+  }
 });
 
 test("21: some residential blocks have a little free library", () => {
@@ -410,44 +436,44 @@ test("21: some residential blocks have a little free library", () => {
 });
 
 test("22: crows sit on the overhead wires", () => {
-  const spans = furniture.wireSpans(items);
-  const crows = furniture.wireBirds(spans);
+  const crows = furniture.wireBirds(furniture.wireSpans(items));
+  const group = furniture.buildStreetFurniture(kitsilano, items);
   assert.ok(crows.length >= 20, `${crows.length} crows`);
+  assert.equal(group.userData.counts.crow, crows.length);
+  const wires = group.children.find((o) => o.isLineSegments).geometry.attributes.position;
+  const segment = new THREE.Line3();
+  const nearest = new THREE.Vector3();
   for (const { x, y, z } of crows) {
     assert.ok(z < furniture.POLE_H && z > furniture.POLE_H - 1.6, `${z} m up`);
-    const near = spans.some(({ a, b, len }) => Math.hypot(a.x - x, a.y - y) + Math.hypot(b.x - x, b.y - y) < len + 1);
-    assert.ok(near, "between two poles");
+    const perch = toThree(x, y, z);
+    let gap = Infinity;
+    for (let i = 0; i < wires.count; i += 2) {
+      segment.start.fromBufferAttribute(wires, i);
+      segment.end.fromBufferAttribute(wires, i + 1);
+      gap = Math.min(gap, segment.closestPointToPoint(perch, true, nearest).distanceTo(perch));
+    }
+    // The straight segments pass just above the sagging curve.
+    assert.ok(gap < 0.012, `${gap} m from the segmented wire`);
   }
-  assert.equal(furniture.buildStreetFurniture(kitsilano).userData.counts.crow, crows.length);
 });
 
 test("23: parks have playgrounds and picnic tables where there is room", () => {
   for (const map of [kitsilano, saskatoon]) {
     const areas = parks.parkAreas(map),
       water = waterBodies(map);
-    const grounds = parks.parkGrounds(map, areas, water);
-    for (const g of grounds) {
-      for (const [i, j] of [
-        [-1, -1],
-        [-1, 1],
-        [1, 1],
-        [1, -1],
-        [0, 0],
-      ]) {
-        const x = g.x + g.ux * g.hl * i - g.uy * g.hw * j,
-          y = g.y + g.uy * g.hl * i + g.ux * g.hw * j;
-        assert.ok(
-          areas.some((area) => parks.inPark(area, x, y)),
-          `${g.key} is inside its park`,
-        );
+    const [x0, y0, x1, y1] = map.extent;
+    const placed = [];
+    for (const { x: cx, y: cy, ux, uy, hl, hw, key, kind } of parks.parkGrounds(map, areas, water)) {
+      const area = areas.find(({ id }) => key.startsWith(`${id}:${kind}:`));
+      const footprint = { center: [cx, cy], heading: Math.atan2(uy, ux), halfLength: hl, halfWidth: hw, key };
+      for (const [x, y] of [footprint.center, ...boxCorners(footprint)]) {
+        assert.ok(area && parks.inPark(area, x, y), `${key} is inside its park`);
         assert.ok(!inWater(water, x, y) && map.roadDistance(x, y).distance > 2);
-        const [x0, y0, x1, y1] = map.extent;
-        assert.ok(x >= x0 && x <= x1 && y >= y0 && y <= y1, `${g.key} is clear of the filler city`);
+        assert.ok(x >= x0 && x <= x1 && y >= y0 && y <= y1, `${key} is clear of the filler city`);
       }
+      for (const other of placed) assert.ok(!obbOverlap(footprint, other), `${key} and ${other.key}`);
+      placed.push(footprint);
     }
-    for (const [i, a] of grounds.entries())
-      for (const b of grounds.slice(i + 1))
-        assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > Math.min(a.hl + b.hl, a.hw + b.hw), `${a.key} and ${b.key}`);
   }
   const counts = parks.buildParks(saskatoon).userData.counts;
   assert.ok(counts.playgrounds >= 3 && counts.tables >= 8, JSON.stringify(counts));
@@ -497,17 +523,18 @@ test("26: Maple Leaf flags fly from some rooftops", async () => {
   assert.ok(poles.length >= 4, `${poles.length} flags`);
   for (const { z } of poles) assert.ok(z >= 8 && z <= 60);
   const [mesh] = meshes(buildFlags(kitsilano));
-  const cloth = mesh.geometry.getAttribute("aCloth"),
-    color = mesh.geometry.getAttribute("color");
-  let red = 0,
-    white = 0,
-    still = 0;
+  const { aCloth: cloth, color } = mesh.geometry.attributes;
+  const parts = new Set();
+  const tint = new THREE.Color();
   for (let i = 0; i < cloth.count; i++) {
-    if (cloth.getX(i) === 0) still++;
-    else if (color.getY(i) < 0.1) red++;
-    else white++;
+    const u = cloth.getX(i);
+    const middle = u > 0.75 && u < 2.25;
+    const { r, g, b } = tint.fromBufferAttribute(color, i);
+    if (r > 0.5 && Math.max(g, b) < 0.1) parts.add(middle ? "leaf" : "stripe");
+    if (middle && Math.min(r, g, b) > 0.8) parts.add("white");
+    if (u === 0 && cloth.getY(i) === 0 && Math.min(r, g, b) > 0.5 && Math.max(r, g, b) < 0.8) parts.add("pole");
   }
-  assert.ok(red > 0 && white > 0 && still > 0, "red and white cloth, and a pole that stands still");
+  assert.deepEqual(parts, new Set(["leaf", "stripe", "white", "pole"]));
 });
 
 test("27: chimneys smoke while it snows, and in no other weather", async () => {

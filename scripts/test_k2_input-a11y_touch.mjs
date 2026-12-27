@@ -1,7 +1,3 @@
-// Touch and tilt steering (static/js/ui/touch.js, tilt.js): analog pedal travel, the steering
-// detent, the tilt angle for each screen orientation, the tilt dead zone and lock, levelling, the
-// motion permission, and the tilt source's state.
-//   node --experimental-default-type=module scripts/test_k2_input-a11y_touch.mjs
 import assert from "node:assert/strict";
 
 globalThis.window = new EventTarget();
@@ -9,10 +5,7 @@ globalThis.document = new EventTarget();
 document.querySelector = () => null;
 
 const { HARD_BRAKE_SLIDE_PX, TOUCH_SIZES, brakesHard, detent, pedalTravel } = await import("../static/js/ui/touch.js");
-const { TILT_DEAD_DEG, TILT_LOCK_DEG, TiltSteering, requestTilt, tiltAngle, tiltSteer } = await import(
-  "../static/js/ui/tilt.js"
-);
-const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
+const { TiltSteering, requestTilt, tiltAngle, tiltSteer } = await import("../static/js/ui/tilt.js");
 
 // Analog pedals: a quarter at the bottom edge, full at the top, 1 when the size is unknown.
 assert.equal(pedalTravel(100, 0, 100), 0.25);
@@ -44,13 +37,13 @@ assert.equal(tiltAngle({ beta: 10, gamma: 20 }, 180), -20);
 assert.equal(tiltAngle({ beta: 10, gamma: 20 }, -90), -10, "−90 is 270");
 assert.equal(tiltAngle({}, 0), null);
 // Dead zone, lock and level.
-assert.equal(tiltSteer(TILT_DEAD_DEG), 0);
 assert.equal(tiltSteer(-1), 0);
-near(tiltSteer(TILT_LOCK_DEG), 1);
+assert.equal(tiltSteer(2), 0);
+assert.equal(tiltSteer(16), 0.5);
+assert.equal(tiltSteer(30), 1);
 assert.equal(tiltSteer(90), 1);
 assert.equal(tiltSteer(-90), -1);
-near(tiltSteer(16), (16 - TILT_DEAD_DEG) / (TILT_LOCK_DEG - TILT_DEAD_DEG));
-near(tiltSteer(25, 10), tiltSteer(15), 1e-12);
+assert.equal(tiltSteer(4, 20), -0.5);
 assert.equal(tiltSteer(NaN), 0);
 
 // The permission: none needed, granted, refused or unavailable.
@@ -91,5 +84,4 @@ tilt.enable(false);
 assert.equal(tilt.state.steer, 0);
 assert.equal(tilt.setLevel(), false, "nothing to level from once off");
 
-console.log("Analog pedals, detents, tilt angles, dead zone, lock, level, permission and the tilt source passed.");
 process.exit(0);

@@ -3,6 +3,7 @@
 // keep their own). Plain pixels, so a worker paints them while the page fetches the map (paint/pictures.js).
 
 import { LEAF_CUTOFF, cutoutLevels } from "./cutout.js";
+import { atlasSequence as sequence, smoothstep as smooth } from "./noise.js";
 
 const CELL = 256;
 // [column, row] of each picture, rows counted from the bottom. (The shader tells the top row's apart by place.)
@@ -16,20 +17,6 @@ export const TREE_PICTURES = {
   bough: [1, 1],
   tuft: [2, 1],
 };
-
-const hash = (x, y, seed) => {
-  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-const smooth = (a, b, x) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-function sequence(seed) {
-  let n = 0;
-  return () => hash(++n, seed, 977);
-}
 
 // One picture, drawn back to front.
 class Picture {

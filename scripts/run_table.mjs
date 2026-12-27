@@ -10,12 +10,12 @@
 import { COLUMN_VIEWS, COLUMNS, CSV_EXTRA, CSV_FIXED, csvTable, fmt, ROUTE_TAGS } from "../static/js/bench/columns.js";
 import { isHeldoutRun } from "../static/js/bench/heldout.js";
 import { paceParts, scoreLoss, weakestPartText } from "../static/js/bench/score-display.js";
-import { driveScores } from "../static/js/bench/scores.js";
 import { fiveNumber, summaryStats } from "../static/js/bench/stats.js";
 import { routeChanges, routeMatches } from "../static/js/bench/view-options.js";
 import { csvText } from "../static/js/ui/export.js";
-import { commaList, isMain, parseOptions, readJson, wholeNumber } from "./cli_tools.mjs";
-import { markdownCell } from "./run_summary.mjs";
+import { commaList, isMain, parseOptions, readJson, showHelp, splitCli, wholeNumber } from "./cli_tools.mjs";
+import { describeReport, driveScore, requireSameRun } from "./run_groups.mjs";
+import { hasScoreMeasurements, markdownCell } from "./run_summary.mjs";
 
 export const FORMATS = ["markdown", "csv", "tsv", "json"];
 export const SCORE_PART_COLUMNS = Object.freeze(["weakest_part", "score_loss", "stopped_share", "moving_kmh"]);
@@ -47,10 +47,11 @@ export function runTable(
 ) {
   if (!report || !Array.isArray(report.results)) throw new Error("Not a saved benchmark or arena report.");
   if (compare && !Array.isArray(compare.results)) throw new Error("The compared report has no results.");
+  const heldout = isHeldoutRun(report);
   const results = report.results.filter(
     (result) =>
       (!failures || result.pass === false) &&
-      routeMatches(query, { id: result.id ?? result.challenge, tags: result.tags || {} }, result),
+      routeMatches(query, { id: result.id ?? result.challenge, tags: result.tags || {} }, result, heldout),
   );
   const table = csvTable(results);
   const wantsScoreParts =
@@ -58,7 +59,7 @@ export function runTable(
     Boolean(columns?.some((name) => SCORE_PART_COLUMNS.includes(name))) ||
     Boolean(sort && SCORE_PART_COLUMNS.includes(sort.split(":")[0]));
   if (wantsScoreParts) {
-    if (isHeldoutRun(report))
+    if (heldout)
       throw new Error("Held-out routes are never diagnosed (docs/rules-baseline.md): leave out the score parts.");
     table.headers.push(...SCORE_PART_COLUMNS);
     table.rows.forEach((row, i) => {
@@ -69,39 +70,40 @@ export function runTable(
     });
   }
   if (compare) {
+    requireSameRun(describeReport(report, "Report"), describeReport(compare, "comparison"), { overlapOnly: true });
     const keyOf = (result) => result.id ?? result.challenge;
     const changes = routeChanges(
       results.map((result) => ({ ...result, id: keyOf(result) })),
-      compare.results.map((result) => ({ id: keyOf(result), pass: result.pass, score: driveScores(result).score })),
+      compare.results
+        .filter((result) => !result.stopped)
+        .map((result) => ({ id: keyOf(result), pass: result.pass, score: driveScore(result) })),
     );
     table.headers.push("compared_verdict", "score_delta");
     table.rows.forEach((row, i) => {
-      const change = changes.get(keyOf(results[i]));
-      row.push(change?.was ?? null, change?.score_delta ?? null);
+      const change = results[i].stopped ? null : changes.get(keyOf(results[i]));
+      row.push(change?.was ?? null, hasScoreMeasurements(results[i]) ? (change?.score_delta ?? null) : null);
     });
   }
   const wanted = columns ?? table.headers;
   const unknown = wanted.filter((name) => !table.headers.includes(name));
   if (unknown.length) throw new Error(`Unknown column ${unknown.join(", ")}: use ${table.headers.join(", ")}.`);
   const index = wanted.map((name) => table.headers.indexOf(name));
-  let rows = table.rows.map((row) => index.map((i) => row[i]));
   if (sort) {
     const [key, order = "asc"] = sort.split(":");
     const at = table.headers.indexOf(key);
     if (at < 0) throw new Error(`Unknown sort column "${key}".`);
     if (!["asc", "desc"].includes(order)) throw new Error(`Sort order "${order}" must be asc or desc.`);
     const direction = order === "desc" ? -1 : 1;
-    const order0 = table.rows.map((row, i) => ({ row, i }));
-    order0.sort((a, b) => {
-      const x = a.row[at];
-      const y = b.row[at];
-      if (x == null || y == null) return Number(x == null) - Number(y == null) || a.i - b.i;
+    table.rows.sort((a, b) => {
+      const x = a[at];
+      const y = b[at];
+      if (x == null || y == null) return Number(x == null) - Number(y == null);
       const d = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
-      return direction * d || a.i - b.i;
+      return direction * d;
     });
-    rows = order0.map(({ row }) => index.map((i) => row[i]));
   }
-  return { headers: wanted, rows: top ? rows.slice(0, top) : rows };
+  const rows = top ? table.rows.slice(0, top) : table.rows;
+  return { headers: wanted, rows: rows.map((row) => index.map((i) => row[i])) };
 }
 
 // A cell as the page shows it: formatted numbers, PASS or FAIL, a dash for nothing.
@@ -125,12 +127,16 @@ export function tableStats({ headers, rows }) {
 
 export function statsMarkdown(rows) {
   const keys = ["min", "median", "mean", "max", "iqr"];
+  const statistic = (name, value) => {
+    if (FORMAT_OF[name] === "pct") return `${Number((value * 100).toFixed(3))}%`;
+    return FORMAT_OF[name] === "usd" ? fmt(value, "usd") : value;
+  };
   return `${[
     "| Column | Drives | Lowest | Median | Mean | Highest | Middle half spans |",
     "|---|---:|---:|---:|---:|---:|---:|",
     ...rows.map(
       (row) =>
-        `| ${[row.column, row.n, ...keys.map((key) => shown(row.column, row[key]))].map(markdownCell).join(" | ")} |`,
+        `| ${[row.column, row.n, ...keys.map((key) => statistic(row.column, row[key]))].map(markdownCell).join(" | ")} |`,
     ),
   ].join("\n")}\n`;
 }
@@ -167,15 +173,7 @@ const USAGE = [
 
 function main(argv) {
   const valued = ["format", "columns", "view", "sort", "find", "compare", "top"];
-  const options = [];
-  const paths = [];
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (token === "-h" || token.startsWith("--")) {
-      options.push(token);
-      if (valued.includes(token.slice(2)) && i + 1 < argv.length) options.push(argv[++i]);
-    } else paths.push(token);
-  }
+  const { options, paths } = splitCli(argv, valued);
   let parsed;
   try {
     parsed = parseOptions(options, valued, ["failures", "with-score-parts", "stats"]);
@@ -183,10 +181,7 @@ function main(argv) {
     console.error(error.message);
     return 2;
   }
-  if (parsed.help) {
-    console.log(USAGE);
-    return 0;
-  }
+  if (parsed.help) return showHelp(USAGE);
   const { args } = parsed;
   if (paths.length !== 1) {
     console.error("Name one saved report. Use --help for usage.");

@@ -2,6 +2,7 @@
 // over and a way back to it. It also holds the bar that says which changes wait for a new world. Hud
 // (ui/hud.js) makes one and answers for it; the pages' own controls are wired where they are used.
 
+import { setText } from "../common.js";
 import { SETTINGS_TABS, tabAfter } from "./hud-layout.js";
 import { preference } from "./preferences.js";
 
@@ -9,10 +10,6 @@ import { preference } from "./preferences.js";
 export const NARROW_PX = 620;
 // The pages whose changes can wait for a new world: their bar always shows.
 const WORLD_PAGES = ["world", "features"];
-
-const setText = (node, text) => {
-  if (node && node.textContent !== text) node.textContent = text;
-};
 
 // What waits for a new world, in a sentence: ["traffic Busy · 80", "seed 7"] and 3 switches.
 export function pendingText(changes, switches = 0) {
@@ -38,7 +35,6 @@ export class SettingsSheet {
     this.bind();
     this.nameControls();
     this.select(this.saved.read(), { remember: false, page: false });
-    this.showPending();
   }
 
   get open() {
@@ -114,7 +110,16 @@ export class SettingsSheet {
     // focus and the result stay visible.
     const reveal = (event) => {
       const panel = event.target?.closest?.("[data-settings-panel]");
-      if (panel?.hidden) this.select(panel.dataset.settingsPanel);
+      if (!panel?.hidden) return;
+      // City life applies its offer through the World controls, then returns focus to the preset.
+      if (
+        this.tab === "features" &&
+        event.type === "change" &&
+        (event.target === el.weather || event.target === el.time) &&
+        el.settings.querySelector(".city-offer:not([hidden])")
+      )
+        return;
+      this.select(panel.dataset.settingsPanel);
     };
     el.settings.addEventListener("change", reveal, true);
     el.settings.addEventListener("input", reveal, true);
@@ -187,6 +192,7 @@ export class SettingsSheet {
 
   // Back from a page to the list, on the page's own row.
   back() {
+    this.keepScroll();
     this.view = "list";
     this.focusShown();
     this.onShow?.(null);

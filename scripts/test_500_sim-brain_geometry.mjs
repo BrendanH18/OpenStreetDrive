@@ -1,58 +1,52 @@
-// Node 22: node --experimental-default-type=module scripts/test_500_sim-brain_geometry.mjs
-// Roundabout yield explanations, route lookups and consistency checks, junction turns, following,
-// the world clock and moving a parked car: the guards and explainers added for them.
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
-const { Route, routeIssues } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle } = await import("../static/js/sim/vehicle.js");
-const { ringBlocker, ringBusy, ringJoiner, ringJoining, ringLookPoint } = await import(
-  "../static/js/sim/roundabout.js"
-);
-const { behindInLane, followingPolicy } = await import("../static/js/sim/following.js");
-const { rng } = await import("../static/js/common.js");
+import assert, { assertFields, near, same } from "./safe_assert.mjs";
+import { MapData } from "../static/js/map/mapdata.js";
+import { Route, routeIssues } from "../static/js/map/route.js";
+import { World } from "../static/js/sim/world.js";
+import { Vehicle } from "../static/js/sim/vehicle.js";
+import { ringBlocker, ringBusy, ringJoiner, ringJoining, ringLookPoint } from "../static/js/sim/roundabout.js";
+import { behindInLane, followingPolicy } from "../static/js/sim/following.js";
 
-// 1. ringBlocker and ringJoiner agree with ringBusy and ringJoining everywhere, and say why.
+// 1. A quarter turn on a 10 m ring is 5π m. Both vehicles need the extra second to count.
 {
   const rb = { x: 0, y: 0, outer_r: 14, island_r: 6, lane_r: 10, ccw: true };
   const node = { x: 14, y: 0 };
-  const random = rng(500);
-  let busy = 0,
-    joining = 0;
-  for (let k = 0; k < 4000; k++) {
-    const a = random() * 2 * Math.PI,
-      r = 4 + random() * 26;
-    const o = new Vehicle(Math.cos(a) * r, Math.sin(a) * r, random() * 2 * Math.PI, random() * 12);
-    o.id = `v${k}`;
-    o.ax = random() * 4 - 3;
-    const extra = random() * 4;
-    for (const ring of [rb, { ...rb, ccw: false }]) {
-      const blocker = ringBlocker(ring, node, [o], null, extra);
-      assert.equal(blocker !== null, ringBusy(ring, node, [o], null, extra));
-      const joiner = ringJoiner(ring, node, [o], extra);
-      assert.equal(joiner !== null, ringJoining(ring, node, [o], extra));
-      if (blocker) {
-        busy++;
-        assert.equal(blocker.id, o.id);
-        assert.equal(blocker.vehicle === o, true);
-        assert.ok(blocker.reason === "passing" || blocker.reason === "due");
-        assert.ok(blocker.arc_m >= 0 && Number.isFinite(blocker.eta_s));
-      }
-      if (joiner) {
-        joining++;
-        assert.ok(joiner.out_m > 1 && joiner.arc_m >= 0 && joiner.eta_s >= 0);
-      }
-    }
+  const arc = 5 * Math.PI;
+  const passing = new Vehicle(13.5, 0.5, Math.PI / 2, 0);
+  passing.id = "passing";
+  for (const ring of [rb, { ...rb, ccw: false }]) {
+    const dir = ring.ccw ? 1 : -1;
+    const due = new Vehicle(0, -10 * dir, 0, 4);
+    due.id = "circulating";
+    const incoming = new Vehicle(0, -18 * dir, (dir * Math.PI) / 2, 5);
+    incoming.id = "approaching";
+    const closer = new Vehicle(0, -16 * dir, incoming.psi, 7);
+    assert.equal(ringBusy(ring, node, [due]), false);
+    assert.equal(ringBusy(ring, node, [due], null, 1), true);
+    assert.equal(ringJoining(ring, node, [incoming]), false);
+    assert.equal(ringJoining(ring, node, [incoming], 1), true);
+
+    // The first qualifying vehicle wins even if the next one gets there sooner.
+    const blocker = ringBlocker(ring, node, [due, passing], null, 1);
+    same(blocker.vehicle, due);
+    assertFields(blocker, { id: due.id, reason: "due" });
+    near(blocker.arc_m, arc);
+    near(blocker.eta_s, arc / 4);
+    const atEntry = ringBlocker(ring, node, [passing, due], null, 1);
+    same(atEntry.vehicle, passing);
+    assertFields(atEntry, { id: passing.id, reason: "passing" });
+    assert.ok(atEntry.arc_m >= 0 && Number.isFinite(atEntry.eta_s));
+    const joiner = ringJoiner(ring, node, [incoming, closer], 1);
+    same(joiner.vehicle, incoming);
+    assertFields(joiner, { id: incoming.id, out_m: 4 });
+    near(joiner.arc_m, arc);
+    near(joiner.eta_s, (4 + arc) / 5);
+    same(ringJoiner(ring, node, [closer, incoming], 1).vehicle, closer);
   }
-  assert.ok(busy > 100 && joining > 10, `${busy} busy, ${joining} joining`);
   // the vehicle itself never blocks its own entry, and an empty ring holds nothing
   const self = new Vehicle(14, 1, Math.PI / 2, 5);
-  assert.equal(ringBlocker(rb, node, [self], self), null);
-  assert.equal(ringBlocker(rb, node, []), null);
-  assert.equal(ringBlocker(null, node, [self]), null);
-  const passing = ringBlocker(rb, node, [new Vehicle(13.5, 0.5, Math.PI / 2, 0)]);
-  assert.equal(passing.reason, "passing");
+  assert.equal(ringBusy(rb, node, [self], self), false);
+  assert.equal(ringBlocker(rb, node, []) === null, true);
+  assert.equal(ringBlocker(null, node, [self]) === null, true);
   assert.throws(() => ringBusy(rb, node, [self], null, Number.NaN), /yield window extension must be finite/);
   assert.throws(() => ringJoining(rb, node, [self], Infinity), /yield window extension must be finite/);
   assert.throws(() => ringLookPoint(rb, node, Number.NaN), /speed must be finite/);
@@ -60,7 +54,6 @@ const { rng } = await import("../static/js/common.js");
   assert.throws(() => ringLookPoint(null, node, 5), /requires a roundabout/);
   assert.throws(() => ringLookPoint({ ...rb, lane_r: 0 }, node, 5), /positive ring lane radius/);
   assert.equal(ringLookPoint(rb, node, 0).every(Number.isFinite), true);
-  console.log(`✓ ring blockers explain ${busy} held entries and ${joining} joins`);
 }
 
 // 2. A small map for routes, turns and the world.
@@ -124,7 +117,6 @@ function routeLookups() {
   assert.throws(() => route.curveSpeedAt(Number.NaN), /finite route distance and lookahead/);
   assert.throws(() => route.curveSpeedAt(10, Infinity), /finite route distance and lookahead/);
   assert.ok(route.curveSpeedAt(90) < Infinity, "the corner is a curve");
-  console.log("✓ route lookups refuse distances that are not numbers");
 }
 routeLookups();
 
@@ -147,7 +139,6 @@ routeLookups();
   assert.equal(route.project(100, 90, 10_000).index > 150, true);
   assert.equal(route.hint, tracked);
   assert.deepEqual(routeIssues(route), []);
-  console.log("✓ projection keeps the ego's hint and refuses a hint that is not an index");
 }
 
 // 5. routeIssues reports what the planner and audit rely on.
@@ -180,7 +171,6 @@ routeLookups();
     routeIssues(broken).every((i) => typeof i.message === "string" && i.message.length > 10),
     true,
   );
-  console.log("✓ route consistency issues are reported by code");
 }
 
 // 6. A turn through a junction names an unknown road instead of failing on a missing record.
@@ -191,7 +181,6 @@ function junctionTurns() {
   assert.throws(() => map.turnThrough(["gone", "north"], 0, new Set()), /unknown road gone/);
   assert.throws(() => map.turnThrough(["west"], 3, new Set()), /index of an edge in it/);
   assert.throws(() => map.turnThrough("west", 0, new Set()), /index of an edge in it/);
-  console.log("✓ junction turns name unknown roads");
 }
 junctionTurns();
 
@@ -210,15 +199,17 @@ junctionTurns();
   assert.ok(behindInLane(car, behind, 20) > 0);
   assert.throws(() => behindInLane(car, behind, Number.NaN), /lookback must be a nonnegative distance/);
   assert.throws(() => behindInLane(car, behind, -1), /lookback must be a nonnegative distance/);
-  console.log("✓ following inputs are checked");
 }
 
 // 8. The world clock refuses hours and days that would silently disable time-of-day rules.
 {
   const world = new World(map, { parked: 0, pedestrians: 0 });
   world.setClock({ hour: 15.5, weekday: 0 });
-  assert.equal(world.clock.hour, 15.5);
-  assert.equal(world.clock.sun_deg, undefined);
+  assertFields(world.clock, { hour: 15.5, sun_deg: undefined });
+  for (const invalid of [0, false, "", Number.NaN, undefined, "noon"]) {
+    assert.throws(() => world.setClock(invalid), /object or null/);
+    assert.equal(world.clock.hour, 15.5);
+  }
   world.setClock({ hour: 24, sun_deg: -10 });
   world.setClock(null);
   assert.equal(world.clock, null);
@@ -229,16 +220,14 @@ junctionTurns();
   assert.throws(() => world.setClock({ hour: 12, weekday: 7 }), /weekday must be a whole day/);
   assert.throws(() => world.setClock({ hour: 12, weekday: 1.5 }), /weekday must be a whole day/);
   assert.throws(() => world.setClock({ hour: 12, sun_deg: Number.NaN }), /sun elevation must be finite/);
-  assert.throws(() => world.setClock("noon"), /object or null/);
   assert.equal(world.clock, null, "a refused clock leaves the old one");
-  console.log("✓ the world clock is checked");
 }
 
 // 9. Moving a parked car says whether it moved.
 {
   const world = new World(map, { parked: 1, pedestrians: 0 });
   const car = world.parked.list[0];
-  assert.ok(car, "the fixture parks a car");
+  assert.ok(!!car, "the fixture parks a car");
   assert.equal(world.parked.move(car, car.x + 0.2, car.y), true);
   assert.equal(world.parked.move(car, car.x + 60, car.y), true, "into another grid cell");
   assert.equal(world.parked.near(car.center[0], car.center[1], 1).includes(car), true);
@@ -246,5 +235,4 @@ junctionTurns();
   assert.equal(world.parked.move(stray, 6, 6), false);
   assert.equal(stray.x, 5, "a car the grid does not hold stays put");
   assert.deepEqual(world.inspectParking().issues, []);
-  console.log("✓ ParkedCars.move reports whether it moved");
 }

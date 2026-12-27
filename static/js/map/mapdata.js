@@ -8,13 +8,37 @@ import { calmingSpans } from "../sim/traffic-calming.js";
 import { withClearBuildings } from "./building-clearance.js";
 import { cellKey, laneKey } from "./keys.js";
 import { requireMapGraph } from "./pack-issues.js";
-import { lengthOver, polylineIndex, shorter, SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
+import { lengthOver, polylineIndex, segIndex, shorter, SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
 
 export { inspectMapPack } from "./pack-issues.js";
 
+// The streets meeting at `node`, and the half width of the widest of them.
+export function nodeInfo(map, node) {
+  const ids = [...(map.inn.get(node) || []), ...(map.out.get(node) || [])];
+  const next = new Set();
+  let half = 0;
+  for (const id of ids) {
+    const o = map.edges.get(id);
+    if (!o) continue;
+    next.add(o.from === node ? o.to : o.from);
+    half = Math.max(half, Math.abs(o.asphalt[0]), Math.abs(o.asphalt[1]));
+  }
+  return { junction: next.size >= 3, half };
+}
+
+// The first reverse edge in pack order within a metre of this edge's length.
+export function twinOf(map, e) {
+  for (const id of map.out.get(e.to) || []) {
+    const other = map.edges.get(id);
+    if (other.to === e.from && Math.abs(other.length - e.length) < 1) return other;
+  }
+  return undefined;
+}
+
 const CELL = 50;
 const NO_LANES = Object.freeze([]);
-const JUNCTION_LINK_M = 20; // an edge this short after a junction is a link inside it (a junction mapped as several nodes)
+// An edge this short after a junction is a link inside it (a junction mapped as several nodes).
+export const JUNCTION_LINK_M = 20;
 // As where jev/osm/controls.py puts a stop sign's line: just short of the widest crossing road's
 // curb, leaving room for a crosswalk, and at least 4 m before the junction.
 const STOP_LINE_SETBACK_M = 4.0;
@@ -84,17 +108,6 @@ export function cumulative(pts) {
   return out;
 }
 
-function segIndex(cum, s) {
-  let lo = 0,
-    hi = cum.length - 2;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (cum[mid] <= s) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-
 function appendLanes(cell, out, seen) {
   if (!cell) return;
   for (const lane of cell) {
@@ -122,6 +135,13 @@ export function headingAt(pts, cum, s) {
   if (pts.length === 1) return 0;
   const i = Math.min(segIndex(cum, Math.max(0, Math.min(s, cum[cum.length - 1]))), pts.length - 2);
   return headingOf(pts[i], pts[i + 1]);
+}
+
+// At arc length `s` along the edge's centre line, positive `lat` is right of travel.
+export function offsetPoint(e, s, lat) {
+  const p = pointAt(e.pts, e.cum, s),
+    h = headingAt(e.pts, e.cum, s);
+  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
 }
 
 // Closest point on a polyline. lateral > 0 means right of travel. (For many projections onto one line, a
@@ -695,13 +715,24 @@ export class MapData {
 function cellsOf(pts) {
   const cells = new Set();
   for (let i = 0; i < pts.length - 1; i++) {
-    const [x0, y0] = pts[i],
+    let [x0, y0] = pts[i],
       [x1, y1] = pts[i + 1];
-    const n = Math.max(1, Math.ceil(dist(pts[i], pts[i + 1]) / (CELL / 2)));
-    if (!Number.isSafeInteger(n)) throw new RangeError("Lane segment is too long to index");
-    for (let k = 0; k <= n; k++) {
-      const t = k / n;
-      cells.add(`${Math.floor((x0 + (x1 - x0) * t) / CELL)},${Math.floor((y0 + (y1 - y0) * t) / CELL)}`);
+    if (dist(pts[i], pts[i + 1]) > Number.MAX_SAFE_INTEGER * (CELL / 2))
+      throw new RangeError("Lane segment is too long to index");
+    // Cover the rows crossed in each column, even when the lane only clips a cell's corner.
+    if (x0 > x1) [x0, y0, x1, y1] = [x1, y1, x0, y0];
+    const first = Math.floor(x0 / CELL),
+      columns = Math.floor(x1 / CELL) - first;
+    let row = Math.floor(y0 / CELL);
+    for (let k = 0; k <= columns; k++) {
+      const col = first + k,
+        y = k === columns ? y1 : y0 + (y1 - y0) * (((col + 1) * CELL - x0) / (x1 - x0)),
+        end = Math.floor(y / CELL);
+      // A rising line reaching a grid corner enters the higher row in the next column.
+      const low = Math.min(row, end),
+        high = k < columns && end > row && y === end * CELL ? end - 1 : Math.max(row, end);
+      for (let j = 0; j <= high - low; j++) cells.add(cellKey(col, low + j));
+      row = end;
     }
   }
   return cells;

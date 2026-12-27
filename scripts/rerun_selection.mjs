@@ -6,9 +6,13 @@ import { readJson } from "./cli_tools.mjs";
 // The IDs `report` failed, in its order: `id` for a benchmark run, `challenge` for an arena run.
 export function failedIds(report, kind) {
   const key = kind === "arena" ? "challenge" : "id";
-  if (!report || !Array.isArray(report.results) || report.results.some((r) => typeof r?.[key] !== "string"))
+  if (!Array.isArray(report?.results) || report.results.some((r) => typeof r?.[key] !== "string" || !r[key].trim()))
     throw new Error(`not a saved ${kind === "arena" ? "arena" : "benchmark"} report`);
-  return report.results.filter((result) => result.pass === false).map((result) => result[key]);
+  const completed = report.results.filter((result) => !result.stopped);
+  if (!completed.length) throw new Error("a report with no completed drives");
+  if (completed.some((result) => typeof result.pass !== "boolean"))
+    throw new Error("missing a boolean pass verdict for a completed drive");
+  return completed.filter((result) => !result.pass).map((result) => result[key]);
 }
 
 // Read a report for --only-failed and return its failed IDs, refusing one made under other conditions:

@@ -1,7 +1,7 @@
 // The benchmark page's panels around the route table: the verdict strip, the score spread, the results
 // by kind of route and the driver's earlier runs. Each takes its element and the run to show. Display
 // only, computed from the results (bench/score-display.js).
-import { h, usd } from "../common.js";
+import { actionButton, h, usd } from "../common.js";
 import { partMeans, routeKinds, scoreDistribution } from "./score-display.js";
 import { sparkBar } from "./stats.js";
 
@@ -28,10 +28,9 @@ export function renderStrip(box, { suite, results, current = null }, goTo) {
 
 // The scores' spread over the run and the three driving measures that cost it most.
 export function renderScoreDist(box, results) {
-  const finished = results.filter((result) => !result.stopped);
-  const { bar, quartiles, text } = scoreDistribution(finished);
+  const { bar, quartiles, text } = scoreDistribution(results);
   box.hidden = !quartiles;
-  const habits = partMeans(finished).slice(0, 3);
+  const habits = partMeans(results).slice(0, 3);
   box.replaceChildren(
     ...(quartiles
       ? [
@@ -53,20 +52,22 @@ export function renderKinds(box, results, find) {
   const kinds = routeKinds(results);
   box.hidden = !kinds.length;
   if (!kinds.length) return;
-  box
-    .querySelector("tbody")
-    ?.replaceChildren(
-      ...kinds.map((row) =>
+  box.querySelector("tbody")?.replaceChildren(
+    ...kinds.map((row) =>
+      h(
+        "tr",
+        {},
         h(
-          "tr",
+          "td",
           {},
-          h("td", {}, h("button", { type: "button", class: "table-sort", onclick: () => find(row.find) }, row.group)),
-          h("td", {}, `${row.passed} of ${row.n}`),
-          h("td", {}, `${pct(row.rate)} (${pct(row.low)} to ${pct(row.high)})`),
-          h("td", {}, row.score ?? "–"),
+          actionButton(row.group, () => find(row.find), "table-sort"),
         ),
+        h("td", {}, `${row.passed} of ${row.n}`),
+        h("td", {}, `${pct(row.rate)} (${pct(row.low)} to ${pct(row.high)})`),
+        h("td", {}, row.score ?? "–"),
       ),
-    );
+    ),
+  );
 }
 
 // "4 saved runs of rules under these conditions, oldest first: ▆█▆█ pass rate 75% to 100%". `runs` are

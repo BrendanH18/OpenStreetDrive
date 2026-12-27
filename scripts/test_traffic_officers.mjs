@@ -1,34 +1,29 @@
-// Police officers directing traffic (sim/traffic-officer.js): the one test, `officerDirection`; the officer's
-// phases (holding everyone between waves until the box is empty, and waving on whoever is too close to stop);
-// people on foot walking with the waved axis; traffic obeying the officer rather than the light; sensing, the
-// candidates and their rejection, Rules and the cautious agent; what models are told; the audit, which counts
-// going on while held and no longer faults a wave through a red; a free drive's officer from the feature's own
-// random stream; the "Follow the officer" challenge, with a driver who ignores the officer; checkpoints; and
-// nothing computed, drawn or reported with the option off.
-//   node --experimental-default-type=module scripts/test_traffic_officers.mjs [--write-snapshot]
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData, pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+// The officer briefly holds all approaches between waves. Check that drivers agree on whose turn it is.
+// node --experimental-default-type=module scripts/test_traffic_officers.mjs [--write-snapshot]
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
+import { testAsync, checks } from "./named_checks.mjs";
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR, BIKE } = await import("../static/js/sim/vehicle.js");
 const { StopMemory, approachPhase } = await import("../static/js/sim/signals.js");
 const { controlAt } = await import("../static/js/sim/features/index.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
+const { advance } = await import("./drive_steps.mjs");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { applyLaw } = await import("../static/js/sim/controller.js");
 const O = await import("../static/js/sim/traffic-officer.js");
 const { DriveMetrics, failures } = await import("../static/js/bench/metrics.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
-const { RulesBrain } = await import("../static/js/brain/rules.js");
+const { decideWithDriver: decide } = await import("./drive_checks.mjs");
 const { CautiousAgent } = await import("../static/js/agents/cautious.js");
 const { toJevState, situationClauses, buildQuestions } = await import("../static/js/brain/state.js");
+const { assertWaitTravel, findSnapshot, writeSnapshot } = await import("./snapshot_helpers.mjs");
 const { SYSTEM_PROMPT } = await import("../static/js/brain/llm-prompt.js");
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
+const { assertCheckpointReplay } = await import("./challenge_drives.mjs");
 const { practiceOutcome } = await import("../static/js/lab/practice.js");
 const { failureCategory } = await import("../static/js/lab/examiner.js");
 const { Route } = await import("../static/js/map/route.js");
@@ -38,36 +33,12 @@ const { mapClock } = await import("../static/js/sim/speed-zones.js");
 const { DeadlockDetector } = await import("../static/js/brain/safety.js");
 const { Autopilot } = await import("../static/js/brain/brain.js");
 
-let checks = 0;
-async function test(name, fn) {
-  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
+const only = process.env.ONLY;
+function test(name, fn) {
+  if (only && !name.includes(only)) return;
+  return testAsync(name, fn);
 }
-const root = new URL("../data/maps/", import.meta.url);
-const load = (key) => {
-  const pack = JSON.parse(fs.readFileSync(new URL(`${key}.v6.pack.json`, root)));
-  for (const name of [
-    "transit",
-    "crossings",
-    "zones",
-    "rail",
-    "calming",
-    "scrambles",
-    "buslanes",
-    "restrictions",
-    "contraflow",
-    "driveways",
-    "parks",
-    "bridges",
-  ]) {
-    const url = [2, 1].map((v) => new URL(`${key}.${name}.v${v}.json`, root)).find((u) => fs.existsSync(u));
-    if (url) pack[name] = JSON.parse(fs.readFileSync(url));
-  }
-  return new MapData(pack);
-};
-const TOR = load("4a96d42cb3f2");
+const TOR = fixtureMap(names.toronto);
 const lesson = CHALLENGES.find((c) => c.id === "follow-the-officer");
 // Bloor Street West at Spadina (sig7): Spadina Avenue northbound (group B) and Bloor eastbound (group A).
 const SIG = "sig7",
@@ -101,19 +72,20 @@ function world({ officers = true, toLine = 40, v = 8, t = 0, seed = 3, traffic =
   w.destination = w.route.endPoint();
   return { world: w, fleet, autopilot: idle };
 }
-// A traffic car on `ids` (its first street, `s` along it, at `v`).
-function car(ctx, ids, s, v, id) {
+// A car or cyclist in the curb lane of the first street, `s` along it, at `v`.
+function traffic(ctx, ids, s, v, id, spec = CAR) {
   const { fleet } = ctx,
     lane = TOR.lane(ids[0], TOR.edges.get(ids[0]).lanes - 1),
     p = pointAt(lane.pts, lane.cum, s);
-  const n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, CAR);
+  const n = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, spec);
   Object.assign(n, {
     id,
+    kind: spec.kind,
     color: 0,
-    v0: TOR.edges.get(ids[0]).limit,
+    v0: spec === BIKE ? 5 : TOR.edges.get(ids[0]).limit,
     driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
     stopMem: new StopMemory(),
-    path: new NpcPath(TOR, fleet.random),
+    path: new NpcPath(TOR, fleet.random, { bike: spec === BIKE }),
     frozen: 0,
     waiting: 0,
     lcCooldown: 1e6,
@@ -135,12 +107,6 @@ function step(ctx, law = { kind: "lane", vTarget: 0 }) {
   applyLaw(w.ego, law, w.route, p.s, DT, w);
   return stepWorld(ctx, DT, w.t * 1000);
 }
-const decide = (w, brain = new RulesBrain()) => {
-  const snap = buildSnapshot(w),
-    candidates = sampleCandidates(snap, w),
-    r = simulateAll(candidates, snap, w);
-  return { snap, candidates, ...r, choice: brain.decideSync(snap, r.eligible) };
-};
 // Times at which Spadina (B) is green and Bloor (A) red, and the other way round.
 const B_GREEN = firstAt("e344", "green") + 5,
   A_GREEN = firstAt("e184", "green", B_GREEN) + 3;
@@ -185,6 +151,22 @@ await test("the one test: the officer's direction for each approach, and people 
   assert.equal(O.officerSite(TOR, TOR.intersections.get("sig2")), false, "Bathurst's streetcar line");
 });
 
+// Follow a committed vehicle through the box. Its rear must be clear on the far side before the next wave.
+function throughBox(w, o, vehicle, tick) {
+  const start = o.phaseSince;
+  let entered = false,
+    minSpeed = vehicle.v;
+  for (let k = 0; k < 20 * 60 && o.phase === "clear"; k++) {
+    tick();
+    if (Math.hypot(vehicle.x - o.x, vehicle.y - o.y) < o.boxR) entered = true;
+    minSpeed = Math.min(minSpeed, vehicle.v);
+  }
+  const { ahead, right } = vehicle.toLocal(o.x, o.y);
+  assert.ok(entered && ahead < 0 && Math.hypot(ahead + vehicle.spec.rearOverhang, right) >= o.boxR, "rear clear");
+  assert.ok(w.t - start >= O.CLEAR_S);
+  return minSpeed;
+}
+
 await test("phases: everyone held between waves until the box is empty, a car too close to stop waved on", () => {
   const ctx = world({ t: B_GREEN, toLine: 1, v: 0 }),
     w = ctx.world;
@@ -192,7 +174,9 @@ await test("phases: everyone held between waves until the box is empty, a car to
   o.phaseSince = w.t - O.GO_MIN_S - 1;
   // a car on Bloor, 9 m short of its line at 10 m/s, too close to stop for the officer turning: the officer
   // keeps waving while it can (before GO_MAX_S), then turns anyway and waves it on
-  const near = car(ctx, BLOOR.slice(3), lineOf("e184") - 9 - (CAR.length - CAR.rearOverhang), 10, "near");
+  const s = TOR.lane("e388", 1).length + lineOf("e184") - 9 - (CAR.length - CAR.rearOverhang);
+  const near = traffic(ctx, BLOOR.slice(2), s, 10, "near");
+  assert.ok(Math.abs(O.approachOf(w, inter, near)?.toLine - 9) < 0.2);
   step(ctx);
   assert.equal(o.phase, "A", "not while a car is too close to stop, early in the wave");
   o.phaseSince = w.t - O.GO_MAX_S - 1;
@@ -201,18 +185,8 @@ await test("phases: everyone held between waves until the box is empty, a car to
   assert.equal(o.committed.near, o.turn, "waved on");
   assert.equal(O.officerDirection(w, near, "e184"), "go");
   assert.equal(O.officerDirection(w, w.ego, "e344"), "stop");
-  const clearAt = w.t;
-  let wavedAt = null,
-    nearOutAt = null;
-  for (let k = 0; k < 20 * 60 && wavedAt === null; k++) {
-    step(ctx);
-    if (nearOutAt === null && Math.hypot(near.x - o.x, near.y - o.y) > o.boxR + CAR.length) nearOutAt = w.t;
-    if (o.phase === "B") wavedAt = w.t;
-  }
-  assert.notEqual(wavedAt, null);
-  assert.equal(wavedAt - clearAt >= O.CLEAR_S - 1e-9, true, "a short all-stop first");
-  assert.equal(nearOutAt !== null && nearOutAt <= wavedAt, true, "only once the waved-on car is through");
-  assert.equal(near.v > 5, true, "it never stopped");
+  assert.ok(throughBox(w, o, near, () => step(ctx)) > 5, "the waved-on car never stopped");
+  assert.equal(o.phase, "B");
   assert.equal(O.officerDirection(w, w.ego, "e344"), "go");
   assert.equal(w.violations.collisions, 0);
 });
@@ -241,49 +215,64 @@ await test("a vehicle in the box holds the switch however long the all-stop has 
   assert.notEqual(o.phase, "clear", "the next axis is waved once the box is empty");
 });
 
-await test("traffic and cyclists take the officer's direction, not the light's, and a held driver never gives up waiting", () => {
-  const ctx = world({ t: B_GREEN, toLine: 60, v: 0 }),
-    w = ctx.world;
-  const o = O.placeOfficer(w, SIG, { phase: "A", holdUntil: B_GREEN + 40 });
-  const sp = car(ctx, ["e344", "e221", "e218"], 5, 9, "spadina");
-  const bl = car(ctx, BLOOR, 5, 10, "bloor");
-  let blCrossedOnRed = false,
-    spMinToLine = Infinity;
-  for (let k = 0; k < 35 * 60; k++) {
-    step(ctx);
-    const a = O.approachOf(w, inter, bl);
-    if (a && a.toLine < 0 && approachPhase(inter, "e184", w.t) === "red") blCrossedOnRed = true;
-    const b = O.approachOf(w, inter, sp);
-    if (b) spMinToLine = Math.min(spMinToLine, b.toLine);
-  }
+await test("a lone contraflow cyclist requests a wave on Caron and is waved through at the timeout", () => {
+  const map = fixtureMap(names.quebec_city);
+  const w = new World(map, { seed: 3, parked: 0, pedestrians: 0, contraflow: true, officers: true });
+  w.placeOnLane(map.lane("e560", 0), 80); // waiting on Charest, group A
+  const o = O.placeOfficer(w, "sig15", { phase: "A" });
+  w.t += O.GO_MIN_S + 1;
+  O.stepOfficers(w, DT);
   assert.equal(o.phase, "A");
-  assert.equal(
-    approachPhase(inter, "e344", w.t) === "green" ||
-      approachPhase(inter, "e344", w.t) === "yellow" ||
-      approachPhase(inter, "e344", w.t) === "red",
-    true,
-  );
-  assert.equal(blCrossedOnRed, true, "Bloor goes through on its red, waved");
-  assert.equal(
-    spMinToLine > -0.5 && sp.v < 0.2,
-    true,
-    `Spadina held at its line, on its green (${spMinToLine.toFixed(1)} m)`,
-  );
-  assert.equal(sp.officerHeld, true);
-  // (well over the 15 s after which traffic gives up on an empty junction's virtual leader: still waiting)
-  for (let k = 0; k < 6 * 60 && o.phase === "A"; k++) step(ctx);
-  const until = o.holdUntil;
-  for (let k = 0; k < 15 * 60 && o.phase !== "B"; k++) step(ctx);
+  const rider = w.contraflow.place({ edge: "e549", at: 36, v: 3 });
+  const a = O.approachOf(w, map.intersections.get("sig15"), rider);
+  assert.equal(a?.edge, "e746");
+  assert.ok(a.toLine > 0 && a.toLine < 2, "approaching the rider's own line");
+  O.stepOfficers(w, DT);
+  assert.equal(o.phase, "clear");
+  w.t += O.CLEAR_S;
+  O.stepOfficers(w, DT);
   assert.equal(o.phase, "B");
-  assert.equal(w.t >= until, true);
-  for (let k = 0; k < 8 * 60; k++) step(ctx);
-  assert.equal(
-    O.approachOf(w, inter, sp) === null || O.approachOf(w, inter, sp).toLine < 0,
-    true,
-    "Spadina goes once waved",
-  );
-  assert.equal(w.violations.collisions, 0);
+  o.phaseSince = w.t - O.GO_MAX_S - 1;
+  O.stepOfficers(w, DT);
+  assert.equal(o.phase, "clear");
+  assert.equal(o.committed[rider.id], o.turn);
+  assert.equal(O.officerDirection(w, rider, "e746"), "go");
+  throughBox(w, o, rider, () => {
+    w.contraflow.ride(rider, DT);
+    w.t += DT;
+    O.stepOfficers(w, DT);
+  });
+  assert.equal(o.phase, "A");
 });
+
+for (const spec of [CAR, BIKE]) {
+  await test(`a Spadina ${spec.kind} waits on green until waved, while Bloor crosses on red`, () => {
+    const ctx = world({ t: B_GREEN, v: 0 }),
+      w = ctx.world;
+    const o = O.placeOfficer(w, SIG, { phase: "A", holdUntil: B_GREEN + 40 });
+    const sp = traffic(ctx, ["e344", "e221", "e218"], 5, spec === BIKE ? 5 : 9, "spadina", spec);
+    const bl = traffic(ctx, BLOOR, 5, 10, "bloor");
+    let crossedOnRed = false,
+      stoppedAt = null,
+      toLine = O.approachOf(w, inter, sp)?.toLine;
+    for (let k = 0; k < 55 * 60 && toLine >= 0; k++) {
+      step(ctx);
+      if (O.approachOf(w, inter, bl)?.toLine < 0 && approachPhase(inter, "e184", w.t) === "red") crossedOnRed = true;
+      toLine = O.approachOf(w, inter, sp)?.toLine;
+      if (w.t < o.holdUntil) assert.equal(o.phase, "A");
+      if (o.phase === "B") continue;
+      assert.ok(toLine >= 0, "still short of the line");
+      const stopped = sp.officerHeld && sp.v < 0.2 && toLine < 3;
+      if (stopped && approachPhase(inter, "e344", w.t) === "green") stoppedAt ??= w.t;
+      if (stoppedAt !== null) assert.ok(stopped, "still waiting at the line");
+    }
+    assert.ok(crossedOnRed, "Bloor goes through on its red, waved");
+    assert.ok(stoppedAt !== null && o.holdUntil - stoppedAt > 15, "held on green past the usual give-up time");
+    assert.equal(o.phase, "B");
+    assert.ok(toLine < 0, "Spadina crossed its line on the wave");
+    assert.equal(w.violations.collisions, 0);
+  });
+}
 
 await test("sensing, candidates, Rules and the cautious agent: stop when held on a green, go when waved on a red", () => {
   const held = world({ t: B_GREEN, toLine: 30, v: 8 }),
@@ -291,8 +280,7 @@ await test("sensing, candidates, Rules and the cautious agent: stop when held on
   O.placeOfficer(w, SIG, { phase: "A" });
   const d = decide(w);
   assert.equal(d.snap.traffic_officer?.direction, "stop");
-  assert.equal(d.snap.traffic_officer.signal, "green");
-  assert.equal(d.snap.traffic_officer.against_light, true);
+  assertFields(d.snap.traffic_officer, { signal: "green", against_light: true });
   assert.equal(d.snap.intersection.officer.direction, "stop");
   assert.equal(d.mustStop, true);
   assert.equal(
@@ -318,8 +306,7 @@ await test("sensing, candidates, Rules and the cautious agent: stop when held on
   assert.equal(approachPhase(inter, "e344", x.t), "red");
   O.placeOfficer(x, SIG, { phase: "B" });
   const e = decide(x);
-  assert.equal(e.snap.traffic_officer.direction, "go");
-  assert.equal(e.snap.traffic_officer.signal, "red");
+  assertFields(e.snap.traffic_officer, { direction: "go", signal: "red" });
   assert.equal(e.mustStop, false);
   assert.equal(e.snap.intersection.right_on_red, null);
   assert.equal("amber" in e.snap.intersection, false);
@@ -389,11 +376,7 @@ await test("the deadlock creep stops at the line where the officer holds the car
     if (wavedAt === null && o.phase === "B") wavedAt = w.t;
   }
   assert.notEqual(wavedAt, null, "the officer waved the waiting car on");
-  assert.equal(
-    O.approachOf(w, inter, w.ego) === null || O.approachOf(w, inter, w.ego).toLine < -5,
-    true,
-    "through the junction",
-  );
+  assert.equal(O.approachOf(w, inter, w.ego) === null || O.approachOf(w, inter, w.ego).toLine < -5, true);
   assert.equal(w.violations.officer_violations || 0, 0);
   assert.equal(w.violations.collisions, 0);
 });
@@ -407,6 +390,11 @@ await test("what models are told", () => {
   assert.equal(state.traffic_officer.direction, "stop");
   assert.equal(state.traffic_officer.officer_waves, "the crossing street");
   assert.equal(state.traffic_officer.against_the_light, true);
+  assertWaitTravel(
+    { ...d.snap, intersection: { ...d.snap.intersection, bumper_to_line_m: 12 } },
+    d.eligible,
+    "wait_for_officer",
+  );
   const said = situationClauses(d.snap).join(" ");
   assert.equal(
     said.includes("police officer") && said.includes("wait_for_officer") && said.includes("though its light is green"),
@@ -579,11 +567,7 @@ await test("a free drive's officer: from the feature's own stream, well ahead an
   assert.equal(o.cruiser?.vehicle.kind, "police");
   assert.equal(o.cruiser.vehicle.flashing, true);
   assert.equal(o.cruiser.parked, false, "no parking bays on Spadina: up on the kerb");
-  assert.equal(
-    TOR.roadDistance(...o.cruiser.vehicle.center).distance > o.cruiser.vehicle.spec.width / 2,
-    true,
-    "out of the lanes",
-  );
+  assert.equal(TOR.roadDistance(...o.cruiser.vehicle.center).distance > o.cruiser.vehicle.spec.width / 2, true);
   assert.equal(w.officersSeen, false);
   // (one at a time: no second)
   for (let j = 0; j < 30 * 60; j++) stepWorld(ctx, DT, w.t * 1000);
@@ -616,9 +600,7 @@ await test('"Follow the officer": a stable scenario at Bloor and Spadina, the of
   const a = challengeScenario(TOR, lesson),
     b = challengeScenario(TOR, lesson);
   assert.deepEqual(a, b);
-  assert.equal(lesson.seed, 57042);
-  assert.equal(lesson.map, "toronto");
-  assert.equal(lesson.difficulty, "Judgement");
+  assertFields(lesson, { seed: 57042, map: "toronto", difficulty: "Judgement" });
   assert.equal(TOR.edges.get(a.start.edge).name, "Spadina Avenue");
   assert.deepEqual(
     CHALLENGES.filter((c) => c.officers).map((c) => c.id),
@@ -665,8 +647,7 @@ for (const brain of ["rules", "cautious"])
     assert.equal(w.violations.deadlock_overrides, 0);
     const result = await evaluateChallenge(TOR, lesson, { brain });
     assert.equal(result.pass, true, JSON.stringify(result.failures));
-    assert.equal(result.officer_violations, 0);
-    assert.equal(result.red_lights, 0);
+    assertFields(result, { officer_violations: 0, red_lights: 0 });
     assert.equal(result.report.officer_violations, 0);
     assert.equal(
       result.events.some((e) => e.type === "hazard"),
@@ -689,16 +670,11 @@ await test('"Follow the officer": a driver who goes on the green while held fail
 });
 
 await test("checkpoints: a replay from a checkpoint repeats the officer exactly", async () => {
-  const ctx = setupChallenge(TOR, lesson),
-    recorder = new DriveRecorder(),
-    clock = {};
-  for (let k = 0; k < 600; k++) {
-    stepWorld(ctx, DT, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const sig = () =>
-    JSON.stringify({
+  const ctx = setupChallenge(TOR, lesson);
+  await advance(ctx, 600);
+  await assertCheckpointReplay(ctx, {
+    run: () => advance(ctx, 30 * 60),
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.v],
       cars: ctx.world.npcs.map((n) => [n.id, n.x, n.y, n.v, !!n.officerHeld]),
       officers: ctx.world.officers.list.map((o) => [
@@ -713,19 +689,8 @@ await test("checkpoints: a replay from a checkpoint repeats the officer exactly"
       seen: ctx.world.officersSeen,
       v: ctx.world.violations,
       t: ctx.world.t,
-    });
-  for (let k = 0; k < 30 * 60; k++) {
-    stepWorld(ctx, DT, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-  const first = sig();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  for (let k = 0; k < 30 * 60; k++) {
-    stepWorld(ctx, DT, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-  assert.equal(sig(), first);
+    }),
+  });
 });
 
 await test("with the option off nothing is built, drawn or reported, and traffic runs exactly as before", () => {
@@ -740,9 +705,7 @@ await test("with the option off nothing is built, drawn or reported, and traffic
     };
   };
   const off = run(false);
-  assert.equal(off.w.officers.enabled, false);
-  assert.equal(off.w.officers.random, null);
-  assert.equal(off.w.officers.next, Infinity);
+  assertFields(off.w.officers, { enabled: false, random: null, next: Infinity });
   assert.equal(off.w.officers.list.length, 0);
   assert.equal(off.w.officersSeen, false);
   assert.equal("officer_violations" in off.w.violations, false);
@@ -759,54 +722,23 @@ await test("with the option off nothing is built, drawn or reported, and traffic
   assert.equal(run(true, true).sig, off.sig);
 });
 
+if (only && checks === 0) throw new Error(`No traffic officer checks matched ONLY=${JSON.stringify(only)}`);
+
 // Optional: the live-model case (`uv run scripts/verify_jev.py data/snapshots/follow_the_officer.json`), from
 // the challenge as the car comes up to the officer holding it on its green, generated by the production
 // pipeline.
 if (process.argv.includes("--write-snapshot")) {
-  const ctx = setupChallenge(TOR, lesson, { brain: "rules" }),
-    w = ctx.world;
-  let snap = null,
-    candidates = null,
-    eligible = null,
-    rejected = null;
-  for (let k = 0; k < 30 * 60 && !snap; k++) {
-    stepWorld(ctx, DT, w.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    const s = buildSnapshot(w);
-    if (
-      s.traffic_officer?.direction !== "stop" ||
-      s.traffic_officer.signal !== "green" ||
-      s.traffic_officer.bumper_to_line_m > 25 ||
-      s.traffic_officer.bumper_to_line_m < 12
-    )
-      continue;
-    const cs = sampleCandidates(s, w),
-      sim = simulateAll(cs, s, w);
-    if (sim.eligible.some((c) => c.id === "wait_for_officer")) {
-      snap = s;
-      candidates = cs;
-      ({ eligible, rejected } = sim);
-    }
-  }
-  const { questions, local } = buildQuestions(snap, eligible);
-  const state = toJevState(snap, candidates, { rejected });
-  fs.writeFileSync(
-    new URL("../data/snapshots/follow_the_officer.json", import.meta.url),
-    `${JSON.stringify(
-      {
-        name: "follow_the_officer",
-        state,
-        questions,
-        local,
-        expect: { ...(questions.motion ? { motion: "drive" } : {}), vector_in: ["wait_for_officer", "stop_at_line"] },
-      },
-      null,
-      2,
-    )}\n`,
+  const decision = await findSnapshot(
+    setupChallenge(TOR, lesson, { brain: "rules" }),
+    30,
+    ({ traffic_officer: o }) =>
+      o?.direction === "stop" && o.signal === "green" && o.bumper_to_line_m <= 25 && o.bumper_to_line_m >= 12,
+    (choices) => choices.some((c) => c.id === "wait_for_officer"),
   );
+  const { snap, eligible } = decision;
+  writeSnapshot("follow_the_officer", decision, ["wait_for_officer", "stop_at_line"]);
   console.log(
     `wrote data/snapshots/follow_the_officer.json (officer holding the car ${snap.traffic_officer.bumper_to_line_m} m short of the line on green, ${eligible.length} eligible)`,
   );
 }
-console.log(`${checks} traffic officer checks passed`);
 process.exit(0);

@@ -25,31 +25,18 @@
 // unless something else is on the street ahead of the car or coming the other way, in which case they
 // stay put and go home unseen. Across the street they walk on along the far sidewalk with the crowd.
 // The driven car only sees them once they come out from behind the cars: at the blind-spot speed it
-// stops short of them, at 50 km/h it cannot. `?hazards=0` turns all of this off; the seeded benchmark
-// and the challenges other than "Between the cars" never have it.
+// stops short of them, at 50 km/h it cannot. `?hazards=0` turns all of this off.
 
 import { CAR } from "./vehicle.js";
-import { projectPoint, pointAt, headingAt } from "../map/mapdata.js";
+import { projectPoint, offsetPoint as offset, twinOf } from "../map/mapdata.js";
 import { sidewalkOffset } from "../map/streets.js";
 import { rng } from "../common.js";
 import { Pedestrian } from "./pedestrians.js";
+import { hooks } from "./features/index.js";
 
-export {
-  STEP_OUT_M,
-  BLIND_REACT_S,
-  BLIND_BRAKE,
-  BLIND_MARGIN_M,
-  BLIND_GAP_M,
-  BLIND_LOOK_M,
-  BLIND_APPROACH,
-  BLIND_LEAD_M,
-  QUIET,
-  blindSpeed,
-  blindApproach,
-  standingNear,
-  blindSpot,
-} from "./blind-spot.js";
+export * from "./blind-spot.js";
 import { STEP_OUT_M, BLIND_GAP_M, QUIET, blindSpot } from "./blind-spot.js";
+const TRAFFIC_ACTORS = hooks("trafficActors");
 const PARALLEL = Math.PI / 6;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -112,10 +99,11 @@ export class StepOuts {
   clear(_ped, toLine) {
     const ego = this.world.ego,
       FRONT = ego.spec.length - ego.spec.rearOverhang;
-    return !this.world.npcs.some((n) => {
+    const blocks = (n) => {
       const l = ego.toLocal(n.x, n.y);
       return Math.abs(l.right) < STREET_M && l.ahead > 0 && l.ahead < FRONT + toLine + CLEAR_PAST_M;
-    });
+    };
+    return !this.world.npcs.some(blocks) && !TRAFFIC_ACTORS.some((actors) => actors(this.world)?.some(blocks));
   }
 
   release(p) {
@@ -207,18 +195,6 @@ export class StepOuts {
     this.people.push({ ped, psi: ego.psi, since: world.t, state: "waiting" });
     return true;
   }
-}
-
-function twinOf(map, e) {
-  return (map.out.get(e.to) || [])
-    .map((id) => map.edges.get(id))
-    .find((x) => x.to === e.from && Math.abs(x.length - e.length) < 1);
-}
-
-function offset(e, s, lat) {
-  const p = pointAt(e.pts, e.cum, s),
-    h = headingAt(e.pts, e.cum, s);
-  return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
 }
 
 // What the HUD says (once each): someone stepping out from between parked cars (`stepOut`) in sight, or a

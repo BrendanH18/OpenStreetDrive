@@ -1,6 +1,6 @@
 // Compare a trusted local driver with the built-in drivers and published model results.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -40,6 +40,12 @@ const usage = [
   "  --expect-drives <N>        require exactly N matches per track or baseline",
   "  --help, -h                 show this help",
 ].join("\n");
+
+function agentPath(file) {
+  if (!statSync(file, { throwIfNoEntry: false })?.isFile())
+    throw new Error(`--agent must name a readable module file: ${file}`);
+  return realpathSync.native(file);
+}
 
 let values, explicit;
 try {
@@ -116,13 +122,14 @@ if (values.scaffold !== undefined || values.validate) {
     } else {
       if (!values.agent || [...explicit].some((name) => !["agent", "validate"].includes(name)))
         throw new Error("--validate requires only --agent.");
-      const { default: definition } = await import(pathToFileURL(values.agent).href);
+      const agent = agentPath(values.agent);
+      const { default: definition } = await import(pathToFileURL(agent).href);
       const checked = checkedLocalDefinition(definition);
       const first = checked.create();
       const second = checked.create();
       if (first === second) throw new Error("create() must return a fresh driver instance.");
       // (the offline contract checks and what the source says about where the module can load)
-      const source = sourceFindings(readFileSync(values.agent, "utf8"), { path: values.agent });
+      const source = sourceFindings(readFileSync(agent, "utf8"), { path: agent });
       const conformance = await runConformance(definition, { source });
       console.log(
         JSON.stringify({
@@ -168,7 +175,10 @@ if (values["check-regressions"] && values["no-baselines"]) {
 }
 
 const tracks = values.track === "all" ? ["guarded", "open"] : [values.track];
-let port, timeout;
+const publishedPath = values["no-published"]
+  ? null
+  : (values.published ?? fileURLToPath(new URL("../data/results.json", import.meta.url)));
+let port, timeout, agent;
 try {
   port = loopbackPort(values.port ?? process.env.PORT ?? "8331");
   const only = commaList("only", values.only);
@@ -181,11 +191,11 @@ try {
     timeout = wholeNumber("timeout", values.timeout, undefined, { min: 1, max: 2 ** 31 - 1 });
   if (values.out !== undefined && !/\.json(?:\.gz)?$/.test(values.out))
     throw new Error("--out must end in .json or .json.gz.");
-  if (values.summary !== undefined) checkFiles({ agent: values.agent }, { summary: values.summary, out: values.out });
   if (values.published !== undefined && values["no-published"])
     throw new Error("--published cannot be used with --no-published.");
-  if (!statSync(values.agent, { throwIfNoEntry: false })?.isFile())
-    throw new Error(`--agent must name a readable module file: ${values.agent}`);
+  agent = agentPath(values.agent);
+  if (values.summary !== undefined || values.out !== undefined)
+    checkFiles({ agent, published: publishedPath }, { summary: values.summary, out: values.out });
   await benchPage(port);
 } catch (error) {
   console.error(error.message);
@@ -234,11 +244,7 @@ function verdict(drive) {
 }
 
 try {
-  const leaderboard = values["no-published"]
-    ? { rows: [] }
-    : values.published
-      ? readArtifactJson(values.published)
-      : JSON.parse(readFileSync(new URL("../data/results.json", import.meta.url), "utf8"));
+  const leaderboard = publishedPath === null ? { rows: [] } : readArtifactJson(publishedPath);
   const authored = values["no-published"]
     ? []
     : JSON.parse(
@@ -256,12 +262,11 @@ try {
   let anyRegression = false;
   const jsonTracks = {};
   for (const track of tracks) {
-    const custom = evaluate(track, "your driver", "--agent", values.agent);
+    const custom = evaluate(track, "your driver", "--agent", agent);
     const rules = values["no-baselines"] ? null : evaluate(track, "Rules", "--brain", "rules");
     const cautious = values["no-baselines"] ? null : evaluate(track, "Cautious", "--brain", "cautious");
     const published = publishedDrives(leaderboard, track, custom.drives, authored);
     const customList = [...custom.drives.values()];
-    const customScores = driverScores(customList);
     if (customList.some((drive) => !drive.pass)) anyFailed = true;
     // (drives Rules passes and your driver fails, on this track)
     const regressions = rules
@@ -287,7 +292,7 @@ try {
     if (machine) {
       jsonTracks[track] = {
         summary: custom.summary,
-        scores: customScores,
+        scores: driverScores(customList),
         ...(rules ? { regressions } : {}),
         baselines: values["no-baselines"]
           ? null

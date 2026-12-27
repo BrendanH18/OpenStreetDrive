@@ -1,5 +1,4 @@
-// node --experimental-default-type=module scripts/test_vendor_uuid.mjs
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import {
   BoxGeometry,
   MathUtils,
@@ -26,20 +25,21 @@ try {
   };
   let calls = 0;
   const buffers = new Set();
+  const fills = [Array(4).fill(0), Array(4).fill(0xffffffff), [0x03020100, 0x07060504, 0x0b0a0908, 0x0f0e0d0c]];
   setCrypto({
     getRandomValues(words) {
       assert(words instanceof Uint32Array);
       assert.equal(words.length, 4);
-      assert(!buffers.has(words), "each UUID must request fresh entropy");
+      assert(!buffers.has(words), "each UUID request uses a new array");
       buffers.add(words);
-      words.fill(calls++ === 0 ? 0 : 0xffffffff);
+      words.set(fills[calls++]);
       return words;
     },
   });
   assert.equal(MathUtils.generateUUID(), "00000000-0000-4000-8000-000000000000");
   assert.equal(MathUtils.generateUUID(), "ffffffff-ffff-4fff-bfff-ffffffffffff");
-  assert.equal(calls, 2);
-  console.log("✓ UUIDs request 128 secure bits and retain version, variant and formatting");
+  assert.equal(MathUtils.generateUUID(), "00010203-0405-4607-8809-0a0b0c0d0e0f");
+  assert.equal(calls, 3);
 
   const entropyError = new Error("secure entropy unavailable");
   setCrypto({
@@ -51,7 +51,6 @@ try {
     () => MathUtils.generateUUID(),
     (error) => error === entropyError,
   );
-  console.log("✓ entropy failures propagate without a weak randomness fallback");
 
   setCrypto(secureCrypto);
   const ids = new Set();
@@ -61,7 +60,6 @@ try {
     assert(!ids.has(id), "independent secure calls must produce distinct UUIDs");
     ids.add(id);
   }
-  console.log("✓ real Web Crypto produces unique, lowercase version 4 UUIDs");
 
   const texture = new Texture();
   const material = new MeshStandardMaterial({ map: texture });
@@ -73,11 +71,8 @@ try {
   for (const object of objects) assert.match(object.uuid, uuidV4);
   assert.equal(new Set(objects.map((object) => object.uuid)).size, objects.length);
   const serialized = scene.toJSON();
-  assert.equal(serialized.object.children[0].uuid, mesh.uuid);
-  assert.equal(serialized.object.children[0].geometry, geometry.uuid);
-  assert.equal(serialized.object.children[0].material, material.uuid);
+  assertFields(serialized.object.children[0], { uuid: mesh.uuid, geometry: geometry.uuid, material: material.uuid });
   assert.equal(serialized.materials[0].map, texture.uuid);
-  console.log("✓ graphics objects, cloning and scene serialization preserve UUID references");
 } finally {
   Math.random = originalRandom;
   if (originalCrypto) Object.defineProperty(globalThis, "crypto", originalCrypto);

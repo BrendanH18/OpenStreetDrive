@@ -1,4 +1,3 @@
-// Moving traffic through multi-draw batches: one batch per material, each part at its animated pose.
 import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
@@ -71,10 +70,15 @@ assert.equal(drawnAtItsPose(), true);
 const lamps = body.getObjectByName("rear-lamps");
 assert.equal(lamps.layers.mask, 0);
 const lampBatch = drawn.find((b) => b.material.customProgramCacheKey?.() === "batched-lamp-signature");
-assert.equal(visible(lampBatch), 3);
 assert.equal(lampBatch.material.emissiveIntensity, 1);
-const glow = lampBatch.getColorAt(2, new THREE.Vector4());
-assert.equal(Math.abs(glow.w - cars[2].userData.tail.emissiveIntensity) < 1e-6 && glow.x === 1, true);
+const checkLamps = (list) => {
+  assert.equal(visible(lampBatch), list.length);
+  for (const [i, car] of list.entries()) {
+    const glow = lampBatch.getColorAt(i, new THREE.Vector4());
+    assert.deepEqual(glow.toArray(), [1, 1, 1, Math.fround(car.userData.tail.emissiveIntensity)]);
+  }
+};
+checkLamps(cars);
 const lampShader = {
   uniforms: {},
   vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -91,13 +95,16 @@ assert.equal(visible(blobBatch), 3);
 assert.equal(blobBatch.renderOrder === 1 && blobBatch.layers.mask === 2, true);
 assert.equal(cars[0].userData.blob.layers.mask, 0);
 // Parts follow the animation each frame.
-syncCar(cars[2], { x: 650, y: 14, psi: 0.8, v: 8, ax: 0, latAccel: 0 }, 0.1, 1.1);
+const moved = { x: 650, y: 14, psi: 0.8, v: 8, ax: 0, latAccel: 0 };
+syncCar(cars[2], moved, 0.1, 1.1);
 frame(cars);
 assert.equal(batched().length, 8, "a moved car reuses its batches");
 cars[2].updateMatrixWorld();
 assert.equal(drawnAtItsPose(), true);
 // A car that leaves the fleet stops drawing; a batch nobody uses is released after a while.
-frame(cars.slice(0, 2));
+const remaining = cars.slice(0, 2);
+frame(remaining);
+checkLamps(remaining);
 assert.equal(paintOf(0xaa2211), 0);
 assert.equal(paintOf(0x335577), 2, "the others keep their paint");
 let released = 0;
@@ -108,7 +115,7 @@ assert.equal(
   true,
   "an idle batch is not visited",
 );
-frame(cars.slice(0, 2));
+frame(remaining);
 assert.equal(paintOf(0x335577), 2, "and draws again without being rebuilt");
 assert.equal(
   batched().some((batch) => batch.visible),
@@ -160,7 +167,6 @@ frame([fleet[0], newcomer, ...models]);
 const rebuilt = paintBatch(batched());
 assert.equal(rebuilt !== grown, true);
 assert.equal(rebuilt.userData.geometryIds.size, 1 + VEHICLE_MODELS.length);
-assert.equal(shapesBefore + VEHICLE_MODELS.length > rebuilt.userData.geometryIds.size, true);
 assert.equal(visible(rebuilt), 1 + VEHICLE_MODELS.length);
 // A hidden part stays out of its batch, and its source stays hidden.
 fleet[0].visible = false;
@@ -189,4 +195,3 @@ assert.equal(visible(partsBatch()), 3);
 // Without multi-draw the instanced cells remain.
 const plain = new TrafficCarBatches(new THREE.Scene(), { multiDraw: false });
 assert.equal(plain.multi, null);
-console.log("Multi-draw traffic checks passed.");

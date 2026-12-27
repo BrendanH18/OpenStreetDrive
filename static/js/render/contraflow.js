@@ -11,7 +11,7 @@ import { GeoBuilder } from "./geo.js";
 import { MARK_ATTRIBUTES, WHITE, markLine, paintMaterial } from "./road-marks.js";
 import { groundLayer, LAYER } from "./scene.js";
 import { once } from "./textures.js";
-import { LANE_M, contraLine, contraflowOf, rideLateral } from "../sim/contraflow.js";
+import { LANE_M, RIDE_IN_M, contraLine, contraflowOf, rideLateral } from "../sim/contraflow.js";
 
 const LANE_EVERY_M = 30;
 const SHARROW_EVERY_M = 35;
@@ -78,26 +78,22 @@ function signTexture(french, left) {
     ctx.fillStyle = "#111";
     ctx.fillRect(0, 0, 256, 96);
     ctx.fillStyle = "#fff";
-    ctx.beginPath();
+    ctx.save();
     if (left) {
-      ctx.moveTo(14, 48);
-      ctx.lineTo(60, 14);
-      ctx.lineTo(60, 30);
-      ctx.lineTo(242, 30);
-      ctx.lineTo(242, 66);
-      ctx.lineTo(60, 66);
-      ctx.lineTo(60, 82);
-    } else {
-      ctx.moveTo(242, 48);
-      ctx.lineTo(196, 14);
-      ctx.lineTo(196, 30);
-      ctx.lineTo(14, 30);
-      ctx.lineTo(14, 66);
-      ctx.lineTo(196, 66);
-      ctx.lineTo(196, 82);
+      ctx.translate(256, 0);
+      ctx.scale(-1, 1);
     }
+    ctx.beginPath();
+    ctx.moveTo(242, 48);
+    ctx.lineTo(196, 14);
+    ctx.lineTo(196, 30);
+    ctx.lineTo(14, 30);
+    ctx.lineTo(14, 66);
+    ctx.lineTo(196, 66);
+    ctx.lineTo(196, 82);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
     ctx.fillStyle = "#111";
     ctx.font = "bold 26px sans-serif";
     ctx.textAlign = "center";
@@ -126,8 +122,7 @@ export function buildContraflow(map) {
   group.name = "contraflow";
   if (!map.contraflow?.size) return group;
   // (paint like the rest of the road's: lit, worn and wet with it, and blended in ground order)
-  const lane = paintMaterial(WHITE, { alphaMap: once("contraflow lane", () => bikeAndArrow(false)) });
-  const shar = paintMaterial(WHITE, { alphaMap: once("contraflow sharrow", () => bikeAndArrow(true)) });
+  let lane, sharrow;
   const lines = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
   const french = inQuebec(map);
   const signs = [false, true].map((left) => {
@@ -145,10 +140,7 @@ export function buildContraflow(map) {
       cum = cumulative(pts),
       len = cum[cum.length - 1];
     if (c.kind !== "shared") {
-      const at =
-        c.side === "right"
-          ? rideLateral(e, "right") - (LANE_M - 0.6) - 0.3
-          : rideLateral(e, "left") + (LANE_M - 0.6) + 0.3;
+      const at = rideLateral(e, c.side) + (c.side === "right" ? -1 : 1) * (LANE_M - RIDE_IN_M);
       markLine(lines, e.pts, at, 0.06, { from: 3, to: cumulative(e.pts).at(-1) - 3, fresh: 0.92 });
     }
     // (symbols facing the cyclist: pointing the way it rides)
@@ -156,7 +148,11 @@ export function buildContraflow(map) {
     for (let s = Math.min(8, len / 2); s < len - 4; s += every) {
       const p = pointAt(pts, cum, s),
         h = headingAt(pts, cum, s);
-      const m = new THREE.Mesh(symbolGeo, c.kind === "shared" ? shar : lane);
+      const material =
+        c.kind === "shared"
+          ? (sharrow ??= paintMaterial(WHITE, { alphaMap: once("contraflow sharrow", () => bikeAndArrow(true)) }))
+          : (lane ??= paintMaterial(WHITE, { alphaMap: once("contraflow lane", () => bikeAndArrow(false)) }));
+      const m = new THREE.Mesh(symbolGeo, material);
       m.rotation.y = h - Math.PI / 2;
       m.position.set(p[0], 0, -p[1]);
       groundLayer(m, LAYER.marking);
@@ -185,7 +181,8 @@ export function buildContraflow(map) {
     ]) {
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.675), signs[k]);
       plate.rotation.y = h + turn;
-      plate.position.set(x + Math.sin(h) * (k ? -0.01 : 0.01), 2.3, -(y - Math.cos(h) * (k ? -0.01 : 0.01)));
+      plate.position.set(x, 2.3, -y);
+      plate.translateZ(0.045);
       group.add(plate);
     }
   }

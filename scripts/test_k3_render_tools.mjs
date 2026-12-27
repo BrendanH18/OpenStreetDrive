@@ -1,13 +1,11 @@
-// node --experimental-default-type=module scripts/test_k3_render_tools.mjs
-// Third-thousand render checks: scripts/render_inspect.mjs (the scenery inspection command) on
-// Kitsilano, its arguments, tables and exit statuses, and the profiling page module's new exports.
-// Asserts on counts, names and text only.
 import assert from "./safe_assert.mjs";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { KITSILANO } from "./k2_render_world_env.mjs";
+import { PACK_VERSION } from "./drive_lab_maps.mjs";
+import { tempTree } from "./check_support.mjs";
+import { profileCameras, profileInspection } from "../static/tests/render-profile.js";
 
 const tool = await import("./render_inspect.mjs");
 const script = fileURLToPath(new URL("./render_inspect.mjs", import.meta.url));
@@ -38,10 +36,7 @@ test("2: the exit status tells errors, thrown builders and (strict) warnings apa
 test("3: --memory says where the scenery's memory is", async () => {
   const { total, roots } = full.memory;
   assert.ok(roots.length >= 5);
-  assert.ok(
-    roots.every((row, i) => i === 0 || row.total_bytes <= roots[i - 1].total_bytes),
-    "largest first",
-  );
+  assert.ok(roots.every((row, i) => i === 0 || row.total_bytes <= roots[i - 1].total_bytes));
   const sum = (field) => roots.reduce((n, row) => n + row[field], 0);
   assert.equal(sum("geometry_bytes"), total.geometry_bytes, "the parts add up to the whole");
   assert.equal(sum("texture_bytes"), total.texture_bytes);
@@ -111,6 +106,12 @@ test("6: arguments are checked before anything is built", () => {
 });
 
 test("7: an unknown map is refused with the keys there are", () => {
+  const maps = tempTree({
+    "old.v0.pack.json": "{}",
+    "custom.v0.pack.json": "{}",
+    [`custom.v${PACK_VERSION}.pack.json`]: "{}",
+  });
+  assert.deepEqual(tool.mapKeys(maps), ["custom"]);
   const keys = tool.mapKeys();
   assert.ok(keys.includes(KITSILANO) && keys.length >= 2);
   assert.deepEqual(keys, [...keys].sort());
@@ -139,47 +140,48 @@ test("8: the command prints text, or one JSON object with --json", () => {
 });
 
 test("9: the profiling page module can inspect the scene and measure each camera", async () => {
-  const source = readFileSync(new URL("../static/tests/render-profile.js", import.meta.url), "utf8");
-  assert.match(source, /export async function profileInspection\(/);
-  assert.match(source, /export function profileCameras\(/);
-  const { profileCameras, profileInspection } = await import("../static/tests/render-profile.js");
   await assert.rejects(() => profileInspection(null), /Open the simulator/);
-  assert.equal(
-    await profileInspection({ view: {} }),
-    null,
-    "returns null when the page cannot import scene-inspection",
-  );
-  // profileCameras on a stand-in app: one row a view the tree has, the first view put back
-  const calls = { render: 0, advance: 0 };
-  const info = { autoReset: true, render: { calls: 0, triangles: 0 }, reset() {} };
-  const known = ["chase", "top", "rear"];
+  assert.equal(await profileInspection({ view: {} }), null);
+  const world = { paused: false };
+  const draws = { chase: 200, top: 90, rear: 150 };
+  let frames = 0,
+    fail = false;
+  const info = {
+    autoReset: true,
+    render: { calls: 0, triangles: 0 },
+    reset() {
+      assert.equal(frames, 2, "advance and warm up each camera before measuring");
+      this.render = { calls: 0, triangles: 0 };
+    },
+  };
   const view = {
     mode: "top",
     renderer: { info },
     setCamera(mode) {
-      this.mode = known.includes(mode) ? mode : "chase";
+      frames = 0;
+      this.mode = Object.hasOwn(draws, mode) ? mode : "chase";
       return this.mode;
     },
     render() {
-      calls.render++;
-      info.render.calls = { chase: 200, top: 90, rear: 150 }[this.mode];
-      info.render.triangles = info.render.calls * 1000;
+      assert.deepEqual([world.paused, info.autoReset], [true, false]);
+      if (++frames === 3 && fail) throw new Error("measured draw failed");
+      info.render.calls += draws[this.mode];
+      info.render.triangles += draws[this.mode] * 1000;
     },
   };
-  const app = { world: { paused: false }, view, advance: () => calls.advance++ };
+  const app = { world, view, advance: () => view.render() };
+  const restored = () => assert.deepEqual([view.mode, frames, world.paused, info.autoReset], ["top", 1, false, true]);
   const rows = profileCameras(app);
   assert.deepEqual(rows, [
     { mode: "chase", draw_calls: 200, triangles: 200000 },
     { mode: "top", draw_calls: 90, triangles: 90000 },
     { mode: "rear", draw_calls: 150, triangles: 150000 },
   ]);
-  assert.equal(view.mode, "top", "the view the page was on is put back");
-  assert.equal(app.world.paused, false);
-  assert.equal(info.autoReset, true);
-  assert.deepEqual(
-    profileCameras(app, { modes: ["rear"] }).map((row) => row.mode),
-    ["rear"],
-  );
+  restored();
+  assert.deepEqual(profileCameras(app, { modes: ["rear"] }), rows.slice(-1));
+  fail = true;
+  assert.throws(() => profileCameras(app, { modes: ["rear"] }), /measured draw failed/);
+  restored();
 });
 
 test("10: render_compare.sh prints its usage and refuses a missing base", () => {

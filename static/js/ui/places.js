@@ -61,37 +61,54 @@ export class Places {
   constructor(mapKey, { storage } = {}) {
     this.mapKey = String(mapKey || "map");
     this.saved = preference("places", {}, storage, { valid: (v) => v !== null && !Array.isArray(v) });
-    const all = this.saved.read();
-    const mine = all[this.mapKey] ?? {};
-    this.recents = validPlaces(mine.recents, RECENT_MAX);
-    this.pinned = validPlaces(mine.pinned, PINNED_MAX);
+    this.unsaved = false;
+    this.read();
   }
 
-  write() {
-    const all = { ...this.saved.read() };
+  // Another tab can change this map too. Read before each edit, keeping unsaved edits if storage failed.
+  read() {
+    const all = this.saved.read();
+    if (!this.unsaved) {
+      const mine = all[this.mapKey] ?? {};
+      this.recents = validPlaces(mine.recents, RECENT_MAX);
+      this.pinned = validPlaces(mine.pinned, PINNED_MAX);
+    }
+    return { ...all };
+  }
+
+  write(all) {
     delete all[this.mapKey];
     const keys = Object.keys(all);
     for (const key of keys.slice(0, Math.max(0, keys.length - (MAPS_MAX - 1)))) delete all[key];
     if (this.recents.length || this.pinned.length) all[this.mapKey] = { recents: this.recents, pinned: this.pinned };
-    return this.saved.write(all);
+    this.unsaved = !this.saved.write(all);
+    return !this.unsaved;
   }
 
   visit(place) {
+    const all = this.read();
     this.recents = addRecent(this.recents, place);
-    return this.write();
+    return this.write(all);
+  }
+
+  toggleResult(place) {
+    const all = this.read();
+    const [pinned, on] = togglePin(this.pinned, place);
+    const changed = pinned.length !== this.pinned.length;
+    const full = !changed && finite(place) && pinned.length === PINNED_MAX;
+    this.pinned = pinned;
+    return { changed, on, persisted: changed && this.write(all), full };
   }
 
   toggle(place) {
-    const [pinned, on] = togglePin(this.pinned, place);
-    this.pinned = pinned;
-    this.write();
-    return on;
+    return this.toggleResult(place).on;
   }
 
   clearRecents() {
+    const all = this.read();
     if (!this.recents.length) return false;
     this.recents = [];
-    this.write();
+    this.write(all);
     return true;
   }
 

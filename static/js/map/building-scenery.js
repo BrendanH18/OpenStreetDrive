@@ -1,4 +1,5 @@
 // Pure building wall and exterior geometry shared by visual meshes and collisions.
+import { hull as convexHull } from "./polygon.js";
 import { sceneryHash as hash01 } from "./scenery-hash.js";
 import { sidewalkOffset, streetOf } from "./streets.js";
 const cache = new WeakMap();
@@ -20,25 +21,6 @@ export function area(pts) {
     a += p[0] * q[1] - q[0] * p[1];
   }
   return a / 2;
-}
-
-function convexHull(points) {
-  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [],
-    up = [];
-  for (const p of pts) {
-    while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
-    lo.push(p);
-  }
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i];
-    while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop();
-    up.push(p);
-  }
-  up.pop();
-  lo.pop();
-  return lo.concat(up);
 }
 
 // Minimum-area bounding rectangle: center, long axis (ux, uy), half length hl >= half width hw.

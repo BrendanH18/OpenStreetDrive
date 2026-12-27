@@ -10,7 +10,7 @@
 // and coasting, and the load moves between them.
 
 import { VEHICLE_MODELS } from "../sim/vehicle-models.js";
-import { Dial, Plug, steady } from "./audio-mix.js";
+import { Dial, Plug, steady, voiceNodes } from "./audio-mix.js";
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const lerp = (a, b, u) => a + (b - a) * u;
@@ -217,20 +217,7 @@ export class EngineVoice {
   constructor(context, output, noise, wander) {
     const c = (this.context = context);
     this.waves = new Map();
-    const gain = (value, to) => {
-      const node = c.createGain();
-      node.gain.value = value;
-      if (to) node.connect(to);
-      return node;
-    };
-    const filter = (type, frequency, q, to) => {
-      const node = steady(c.createBiquadFilter());
-      node.type = type;
-      node.frequency.value = frequency;
-      node.Q.value = q;
-      node.connect(to);
-      return node;
-    };
+    const { gain, filter } = voiceNodes(c);
     this.level = gain(0, output);
     this.top = filter("lowpass", 700, 0.4, this.level);
     this.intake = filter("peaking", 470, 1.1, this.top);

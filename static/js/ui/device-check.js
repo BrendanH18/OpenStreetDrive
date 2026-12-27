@@ -7,7 +7,7 @@
 // start the same too, but Safari grants a page the screen wake lock only after a tap on that page, so an
 // iPhone left alone would lock its screen during the second drive. Finished drives are kept in the browser's
 // storage as well, for the reload that a crash or lost graphics force.
-import { appUrl, copyText, h } from "../common.js";
+import { actionButton, appUrl, copyText, h, setText } from "../common.js";
 import { DriveRecorder } from "../lab/recorder.js";
 import { CheckLoop } from "./device-check-route.js";
 import {
@@ -41,7 +41,6 @@ const REASONS = {
   drive: "The drive stopped early.",
 };
 
-const button = (label, onclick, kind = "chip-button") => h("button", { type: "button", class: kind, onclick }, label);
 const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content || null;
 
 function thisDevice() {
@@ -72,6 +71,7 @@ class DeviceCheck {
     this.startedAt = null;
     this.loads = 1;
     this.lock = null;
+    this.lockRequest = null;
     this.lockState = "not asked";
     this.notes = "";
     this.dialog = h("dialog", { class: "device-check", "aria-labelledby": "device-check-title" });
@@ -229,28 +229,39 @@ class DeviceCheck {
       this.lockState = "unsupported";
       return false;
     }
+    this.lockRequest = asking;
+    let timer;
     try {
-      const lock = await Promise.race([asking, new Promise((_, reject) => setTimeout(reject, 3000))]);
-      if (!this.starting && !this.run) {
-        lock.release().catch(() => {}); // (asked for again during a drive that has ended since)
-        return false;
-      }
-      this.lock = lock;
-      this.lockState = "held";
-      this.lock.addEventListener("release", () => {
-        if (!this.run || document.hidden) return;
-        this.lockState = "lost"; // (low battery, say: ask once more, and go on either way)
-        this.keepAwake();
+      const granted = asking.then((lock) => {
+        if (this.lockRequest !== asking) {
+          lock.release().catch(() => {}); // (the request timed out or the drive ended)
+          return false;
+        }
+        this.lock = lock;
+        this.lockState = "held";
+        lock.addEventListener("release", () => {
+          if (this.lock !== lock || !this.run || document.hidden) return;
+          this.lockState = "lost"; // (low battery, say: ask once more, and go on either way)
+          this.keepAwake();
+        });
+        return true;
       });
-      return true;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(reject, 3000);
+      });
+      return await Promise.race([granted, timeout]);
     } catch {
-      this.lockState = "refused";
+      if (this.lockRequest === asking) this.lockState = "refused";
       return false;
+    } finally {
+      clearTimeout(timer);
+      if (this.lockRequest === asking) this.lockRequest = null;
     }
   }
 
   releaseLock() {
     const lock = this.lock;
+    this.lockRequest = null;
     this.lock = null;
     lock?.release().catch(() => {});
   }
@@ -267,7 +278,7 @@ class DeviceCheck {
   // ---- what is kept for a reload ----
 
   save(running = null) {
-    const { records, reasons, startedAt, loads, notes } = this;
+    const { records, reasons, startedAt, loads, notes, lockState } = this;
     const skipped = [...this.skipped];
     const state = { at: Date.now(), build: meta("jev-commit"), kind: this.kind, shortened: this.shortened };
     Object.assign(state, {
@@ -277,6 +288,7 @@ class DeviceCheck {
       startedAt,
       loads,
       notes,
+      lockState,
       running,
       startup: this.startupRecord(),
     });
@@ -293,7 +305,7 @@ class DeviceCheck {
     } catch {
       // (blocked storage kept nothing)
     }
-    Object.assign(this, { records: {}, reasons: {}, startedAt: null, loads: 1, startup: null });
+    Object.assign(this, { records: {}, reasons: {}, startedAt: null, loads: 1, startup: null, lockState: "not asked" });
     this.skipped.clear();
   }
 
@@ -308,15 +320,75 @@ class DeviceCheck {
     } catch {
       // (unreadable or blocked: start afresh)
     }
+    const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
     const same =
-      saved?.records &&
+      object(saved?.records) &&
       saved.build === meta("jev-commit") &&
       saved.kind === this.kind &&
       JSON.stringify(saved.shortened) === JSON.stringify(this.shortened) &&
+      Number.isFinite(saved.at) &&
       Date.now() - saved.at < SAVED_FOR_MS;
     if (!same) return this.showStart();
-    const { records, reasons, startedAt, notes, startup } = saved;
-    Object.assign(this, { records, reasons, startedAt, notes, startup, loads: saved.loads + 1 });
+    const { records, reasons, startedAt, notes, startup, lockState = "not asked" } = saved;
+    // Check the whole snapshot before keeping any of it. A missing distance or elapsed time can
+    // bypass the movement check, and an incomplete timing would prevent the dialog from opening.
+    const legFor = (id) => this.legs.find((leg) => leg.id === id);
+    const pending = (id) => legFor(id) && !records[id];
+    const measured = (value) => Number.isFinite(value) && value >= 0;
+    const measurements = (values) => object(values) && Object.values(values).every(measured);
+    const first = startup?.timing;
+    if (
+      startup != null &&
+      (!measurements(first?.phases_ms) ||
+        ![first.first_frame_ms, first.controls_ready_ms, first.programs_before_draw, first.programs_after_draw].every(
+          measured,
+        ) ||
+        (first.buffers != null && !measurements(first.buffers)))
+    )
+      return this.showStart();
+    const finished = ([id, record]) => {
+      const leg = legFor(id);
+      const timing = record?.timing;
+      return (
+        leg &&
+        record?.leg === id &&
+        record.requested_s === leg.seconds &&
+        (!this.shortened || record.shortened === true) &&
+        (record.graphics == null || typeof record.graphics === "string") &&
+        timing?.quality?.quality === leg.quality &&
+        (timing.spikes == null ||
+          (measurements(timing.spikes.causes) && measured(timing.spikes.over_threshold ?? 0))) &&
+        [
+          record.drive?.distance_m,
+          timing.elapsed_s,
+          timing.fps,
+          timing.median_ms,
+          timing.p95_ms,
+          timing.p99_ms,
+          timing.stalls_over_50_ms,
+          timing.sim_per_wall,
+          timing.width,
+          timing.height,
+          timing.quality.pixel_ratio,
+        ].every(measured) &&
+        Math.round(timing.elapsed_s * 1000) >= leg.seconds * 1000
+      );
+    };
+    if (
+      !object(reasons) ||
+      !Object.entries(reasons).every(
+        ([id, why]) => pending(id) && typeof why === "string" && Object.hasOwn(REASONS, why),
+      ) ||
+      !Array.isArray(saved.skipped) ||
+      !saved.skipped.every(pending) ||
+      (saved.running != null && !pending(saved.running)) ||
+      !Number.isSafeInteger(saved.loads) ||
+      saved.loads < 1 ||
+      typeof notes !== "string" ||
+      !Object.entries(records).every(finished)
+    )
+      return this.showStart();
+    Object.assign(this, { records, reasons, startedAt, notes, startup, lockState, loads: saved.loads + 1 });
     this.skipped = new Set(saved.skipped);
     if (saved.running) this.reasons[saved.running] = "closed";
     const next = this.nextLeg();
@@ -366,7 +438,7 @@ class DeviceCheck {
       h(
         "div",
         { class: "check-actions" },
-        button("Start", () => this.go(), "check-primary"),
+        actionButton("Start", () => this.go(), "check-primary"),
         this.leaveLink("Not now"),
       ),
       h("p", { class: "muted" }, "Nothing is uploaded."),
@@ -400,8 +472,8 @@ class DeviceCheck {
       h(
         "div",
         { class: "check-actions" },
-        button("Ask again", () => this.go(), "check-primary"),
-        button("Start anyway", () => this.go({ anyway: true })),
+        actionButton("Ask again", () => this.go(), "check-primary"),
+        actionButton("Start anyway", () => this.go({ anyway: true })),
       ),
     );
   }
@@ -421,9 +493,8 @@ class DeviceCheck {
       // (a slow device takes longer over the warm-up: its last minute does not start until the timing does)
       const gone = (from) => (performance.now() - from) / 1000;
       const left = run.timedFrom ? leg.seconds - gone(run.timedFrom) : Math.max(leg.seconds, whole - gone(since));
-      const set = (node, text) => node.textContent !== text && (node.textContent = text);
-      set(time, `${timeLeft(left)} left`);
-      set(total, rest ? `${timeLeft(Math.max(0, left) + rest)} to go in all` : "Last drive");
+      setText(time, `${timeLeft(left)} left`);
+      setText(total, rest ? `${timeLeft(Math.max(0, left) + rest)} to go in all` : "Last drive");
       bar.style.width = `${Math.round(Math.min(1, 1 - left / whole) * 100)}%`;
     };
     this.show(
@@ -434,7 +505,7 @@ class DeviceCheck {
         { class: "check-progress" },
         time,
         total,
-        button("Stop", () => this.interrupt("stopped")),
+        actionButton("Stop", () => this.interrupt("stopped")),
       ),
       h("div", { class: "check-bar", "aria-hidden": "true" }, bar),
       h("p", {}, "Leave this page open."),
@@ -449,8 +520,8 @@ class DeviceCheck {
     const kept = done.length ? `Kept: ${done.map(legName).join("; ")}.` : "Nothing was finished before it.";
     const lost = this.broken;
     const again = lost
-      ? button("Reload and carry on", () => location.reload(), "check-primary")
-      : button("Try this drive again", () => this.go(), "check-primary");
+      ? actionButton("Reload and carry on", () => location.reload(), "check-primary")
+      : actionButton("Try this drive again", () => this.go(), "check-primary");
     const later = this.legs.some((next) => next !== leg && !this.records[next.id] && !this.skipped.has(next.id));
     const skip = () => {
       this.skipped.add(leg.id);
@@ -468,8 +539,8 @@ class DeviceCheck {
         "div",
         { class: "check-actions" },
         again,
-        later && button("Skip this drive", skip),
-        done.length > 0 && button("See the result so far", () => this.showResult()),
+        later && actionButton("Skip this drive", skip),
+        done.length > 0 && actionButton("See the result so far", () => this.showResult()),
         !done.length && this.leaveLink("Leave"),
       ),
     );
@@ -539,8 +610,8 @@ class DeviceCheck {
         "div",
         { class: "check-actions" },
         this.shareButton(text, status),
-        button("Save", save, navigator.canShare ? "chip-button" : "check-primary"),
-        button("Copy", copy),
+        actionButton("Save", save, navigator.canShare ? "chip-button" : "check-primary"),
+        actionButton("Copy", copy),
       ),
       status,
       h(
@@ -552,13 +623,13 @@ class DeviceCheck {
         "div",
         { class: "check-actions" },
         open &&
-          button("Finish the missing drives", () => {
+          actionButton("Finish the missing drives", () => {
             this.skipped.clear();
             this.save();
             if (this.broken) location.reload();
             else this.go();
           }),
-        button("Start over", () => {
+        actionButton("Start over", () => {
           this.forget();
           if (this.broken) location.reload();
           else this.showStart();
@@ -579,7 +650,7 @@ class DeviceCheck {
     if (navigator.userAgentData) types.shift();
     const file = () => new File([text()], types[0][0], { type: types[0][1] });
     if (!navigator.canShare?.({ files: [file()] })) return null;
-    return button(
+    return actionButton(
       "Share",
       async () => {
         try {

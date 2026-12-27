@@ -1,5 +1,6 @@
 import { appUrl, copyText } from "../common.js";
 import { downloadBlob } from "../ui/export.js";
+import { cleanArrival } from "./drive-history.js";
 
 export function exportFilename(report, ext = "json", prefix = "jev") {
   const raw = report?.config?.challenge || report?.title || "drive";
@@ -55,7 +56,9 @@ export async function copyDriveLink(config) {
 // is lab/drive-history.js historyVerdict), which the coaching score beside it does not show.
 export function cardCaption(report, verdict) {
   if (!report?.config?.challenge || !verdict) return null;
-  if (verdict.pass) return report.driver === "manual" ? "CLEAN ARRIVAL · CHALLENGE PASSED" : "CHALLENGE PASSED";
+  if (cleanArrival(report, verdict.pass))
+    return report.driver === "manual" ? "CLEAN ARRIVAL · CHALLENGE PASSED" : "CHALLENGE PASSED";
+  if (verdict.pass) return "CAR RESET · PRACTICE ONLY";
   return `CHALLENGE NOT PASSED · ${verdict.failures.join(", ").toUpperCase()}`.slice(0, 80);
 }
 
@@ -121,7 +124,7 @@ export async function exportDriveCard(report, config = {}, verdict = null) {
   );
   const caption = cardCaption(report, verdict);
   if (caption) {
-    ctx.fillStyle = verdict.pass ? "#83d9c4" : "#e8a0a0";
+    ctx.fillStyle = cleanArrival(report, verdict.pass) ? "#83d9c4" : "#e8a0a0";
     ctx.font = "bold 20px system-ui";
     ctx.fillText(caption, 74, 551);
   }

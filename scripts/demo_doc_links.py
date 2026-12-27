@@ -17,8 +17,13 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
-FENCE = re.compile(r"^ {0,3}(```+|~~~+)(.*)$")
-QUOTE = re.compile(r"^ {0,3}>[ \t]?")
+QUOTE = re.compile(r"^(?: {0,3}>[ \t]?)+", re.M)
+LITERAL = re.compile(
+    r"^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,}).*$"  # opening fence
+    r"|^(?:    |\t).*$"  # indented code
+    r"|<!--|`+",  # comment or inline code
+    re.M,
+)
 HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)")
 SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
 DEFINITION = re.compile(r"^ {0,3}\[([^\[\]\n]+)\]:[ \t]*(.*)$")
@@ -26,7 +31,7 @@ LINE_ANCHOR = re.compile(r"L([1-9][0-9]*)(?:-L([1-9][0-9]*))?")
 PERCENT_ERROR = re.compile(r"%(?![0-9a-f]{2})", re.I)
 ESCAPE = re.compile(r"\\([" + re.escape(string.punctuation) + r"])")
 TITLE = re.compile(r"""\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))\s*\)""")
-TICKS = re.compile(r"`+")
+TICK_END = re.compile(r"`+|\n\n")
 HTML_TAG = re.compile(
     r"""<!--.*?(?:-->|\Z)|</?(?:a|abbr|b|blockquote|br|code|dd|details|div|dl|dt|em|h[1-6]|i|iframe|img|kbd|li|ol|p|picture|pre|s|source|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul|video)(?=[\s/>])(?:[^'"<>]|"[^"]*"|'[^']*')*>""",
     re.S | re.I,
@@ -71,43 +76,30 @@ def _mask(source: str, spans) -> str:
 
 def prose(source: str) -> tuple[str, str]:
     """Return scanner text and heading text, preserving line numbers in both."""
-    source = _mask(source, (match.span() for match in re.finditer(r"<!--.*?(?:-->|\Z)", source, re.S)))
-    lines = []
-    fence = None
-    for raw in source.splitlines(keepends=True):
-        line = raw.rstrip("\r\n")
-        while quote := QUOTE.match(line):
-            raw = raw[quote.end() :]
-            line = line[quote.end() :]
-        match = FENCE.match(line)
-        if fence:
-            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
-                fence = None
-            lines.append(_spaces(raw))
-        elif match and (match[1][0] == "~" or "`" not in match[2]):
-            fence = match[1]
-            lines.append(_spaces(raw))
-        elif line.startswith(("    ", "\t")):
-            lines.append(_spaces(raw))
-        else:
-            lines.append(raw)
-    heading_source = "".join(lines)
-    return _mask(heading_source, _inline_code_spans(heading_source)), heading_source
-
-
-def _inline_code_spans(source: str):
-    runs = list(TICKS.finditer(source))
-    i = 0
-    while i < len(runs):
-        opening = runs[i]
-        j = i + 1
-        while j < len(runs) and "\n\n" not in source[opening.end() : runs[j].start()]:
-            if len(opening[0]) == len(runs[j][0]):
-                yield opening.start(), runs[j].end()
-                i = j
-                break
-            j += 1
-        i += 1
+    source = QUOTE.sub("", source)
+    hidden, inline = [], []
+    at = 0
+    # Whichever opens first wins: a comment may contain a fence and code may contain a comment.
+    while match := LITERAL.search(source, at):
+        at = match.end()
+        if fence := match[1]:
+            closing = re.compile(rf"^ {{0,3}}{fence}{fence[0]}*[ \t]*\r?$", re.M).search(source, at)
+            at = closing.end() if closing else len(source)
+        elif match[0] == "<!--":
+            end = source.find("-->", at)
+            at = end + 3 if end >= 0 else len(source)
+        elif match[0].startswith("`"):
+            for closing in TICK_END.finditer(source, at):
+                if closing[0] == "\n\n":
+                    break
+                if closing[0] == match[0]:
+                    at = closing.end()
+                    inline.append((match.start(), at))
+                    break
+            continue
+        hidden.append((match.start(), at))
+    headings = _mask(source, hidden)
+    return _mask(headings, inline), headings
 
 
 def clean(text: str) -> str:
@@ -269,20 +261,22 @@ def links(source: str):
         offset += len(line)
         line_starts.append(offset)
     scan = _mask(scan, spans)
+    openings = []
     i = 0
     while i < len(scan):
         if scan[i] == "\\":
             i += 2
             continue
-        if scan[i] != "[":
+        if scan[i] == "[":
+            openings.append(i)
+        elif scan.startswith("\n\n", i):
+            openings.clear()
+        if scan[i] != "]" or not openings:
             i += 1
             continue
-        end = _close_bracket(scan, i)
-        if end < 0:
-            i += 1
-            continue
-        line = bisect.bisect_right(line_starts, i)
-        if scan.startswith("(", end + 1) and (entry := _destination(scan, end + 2)):
+        start = openings.pop()
+        line = bisect.bisect_right(line_starts, start)
+        if scan.startswith("(", i + 1) and (entry := _destination(scan, i + 2)):
             target, last = entry
             last_non_space = last + len(scan[last:]) - len(scan[last:].lstrip())
             title = TITLE.match(scan, last)
@@ -291,10 +285,10 @@ def links(source: str):
                     yield Link(line, target)
                 i = title.end() if title else last_non_space + 1
                 continue
-        if scan.startswith("[", end + 1):
-            ref_end = _close_bracket(scan, end + 1)
+        if scan.startswith("[", i + 1):
+            ref_end = _close_bracket(scan, i + 1)
             if ref_end > 0:
-                key = _reference_key(scan[end + 2 : ref_end] or scan[i + 1 : end])
+                key = _reference_key(scan[i + 2 : ref_end] or scan[start + 1 : i])
                 if key not in definitions:
                     yield Link(line, f"[{key}]")
                 i = ref_end + 1
@@ -382,12 +376,18 @@ def check(root: Path = ROOT, files=None) -> list[Finding]:
                     continue
                 relative, anchor = parts
                 candidate = doc.parent / relative if relative else doc
+                directory_anchor = anchor and candidate.is_dir()
+                if directory_anchor:
+                    candidate /= "README.md"
                 dest = candidate.resolve()
                 if not dest.is_relative_to(root):
                     findings.append(Finding(name, link.line, link.target, "link leaves the repository"))
                     continue
                 if alternative := case_mismatch(root, candidate.relative_to(root)):
                     findings.append(Finding(name, link.line, link.target, "path uses incorrect case", alternative))
+                    continue
+                if directory_anchor and not dest.is_file():
+                    findings.append(Finding(name, link.line, link.target, "directory anchor requires a README.md"))
                     continue
                 if not dest.exists():
                     findings.append(Finding(name, link.line, link.target, "no such file"))
@@ -396,11 +396,6 @@ def check(root: Path = ROOT, files=None) -> list[Finding]:
                     existing.append(((name, link.line, link.target), dest.relative_to(root).as_posix()))
                 if not anchor:
                     continue
-                if dest.is_dir():
-                    dest = dest / "README.md"
-                    if not dest.is_file():
-                        findings.append(Finding(name, link.line, link.target, "directory anchor requires a README.md"))
-                        continue
                 extension = dest.suffix.lower()
                 if extension in (".md", ".html", ".htm"):
                     if dest not in anchor_cache:

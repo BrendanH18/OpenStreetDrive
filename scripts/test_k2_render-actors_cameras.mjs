@@ -1,11 +1,9 @@
-// node --experimental-default-type=module scripts/test_k2_render-actors_cameras.mjs
-// The chase, 360°, cinematic, hood, overhead and far camera rigs (pure geometry; render-only).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
 const { ChaseCamera, CHASE } = await import("../static/js/render/chase-camera.js");
-const { OrbitCamera, framingScale, IDLE_S, COAST_S } = await import("../static/js/render/orbit-camera.js");
+const { OrbitCamera, framingScale, COAST_S } = await import("../static/js/render/orbit-camera.js");
 const { CinematicCamera, tracksideFov } = await import("../static/js/render/cinematic-camera.js");
 const { ViewRigs, TOP, HOOD } = await import("../static/js/render/view-rigs.js");
 
@@ -81,32 +79,53 @@ test("orbit: a flung drag coasts on and slows; a held one stops; reduced motion 
   assert.equal(calm.azimuth, still);
 });
 
-test("orbit: left alone beside a car standing still, the view turns slowly round it", () => {
+test("orbit: a flick released between frames coasts only after its speed is measured", () => {
+  const flick = (dx, flung = true, motion = true) => {
+    const rig = new OrbitCamera();
+    rig.rotate(dx, 0);
+    rig.release(flung);
+    const at = rig.azimuth;
+    rig.pose(car, 1.45, 1 / 60, { motion });
+    assert.equal(rig.azimuth, at);
+    rig.pose(car, 1.45, 1 / 60);
+    return rig.azimuth - at;
+  };
+  assert.ok(flick(-12) > 0.02);
+  assert.equal(flick(-12, false), 0, "cancelled");
+  assert.equal(flick(-0.25), 0, "below the fling threshold");
+  assert.equal(flick(-12, true, false), 0, "no delayed coast after reduced motion");
+});
+
+test("orbit: the eight quiet seconds before a slow turn start at rest and restart on input", () => {
   const rig = new OrbitCamera();
   const stopped = { ...car, v: 0 };
-  for (let i = 0; i < IDLE_S * 60 - 10; i++) rig.pose(stopped, 1.45, 1 / 60);
-  const start = rig.azimuth;
-  for (let i = 0; i < 120; i++) rig.pose(stopped, 1.45, 1 / 60);
-  const turned = Math.atan2(Math.sin(rig.azimuth - start), Math.cos(rig.azimuth - start));
-  assert.ok(turned > 0.15, "turning after the idle time");
-  const moving = new OrbitCamera();
-  for (let i = 0; i < (IDLE_S + 2) * 60; i++) moving.pose(car, 1.45, 1 / 60);
-  assert.equal(moving.azimuth, Math.PI, "never while driving");
-  rig.rotate(1, 0);
+  for (let i = 0; i < 9 * 60; i++) rig.pose(car, 1.45, 1 / 60);
+  assert.equal(rig.azimuth, Math.PI, "never while driving");
+  for (const touch of [() => rig.zoom(100, car.spec), () => rig.setDistance(9, car.spec), () => rig.rotate(1, 0)]) {
+    const start = rig.azimuth;
+    for (let i = 0; i < 8 * 60 - 1; i++) rig.pose(stopped, 1.45, 1 / 60);
+    assert.equal(rig.azimuth, start, "still waiting for eight seconds at rest");
+    for (let i = 0; i < 120; i++) rig.pose(stopped, 1.45, 1 / 60);
+    const turned = Math.atan2(Math.sin(rig.azimuth - start), Math.cos(rig.azimuth - start));
+    assert.ok(turned > 0.15, "turning after the idle time");
+    touch();
+  }
   const touched = rig.azimuth;
   rig.pose(stopped, 1.45, 1 / 60);
   assert.equal(rig.azimuth, touched, "input stops the turntable");
 });
 
-test("orbit: a longer photo lens dollies the camera back so the car keeps its size", () => {
+test("orbit: wide and long photo lenses keep the same image size at the car", () => {
   assert.equal(framingScale(58), 1);
   assert.equal(framingScale(null), 1);
-  assert.ok(framingScale(29) > 2);
   const rig = new OrbitCamera();
-  const base = rig.pose(car, 1.45, 0);
-  const tele = rig.pose(car, 1.45, 0, { fov: 29 });
-  const d = (p) => Math.hypot(p.x - p.look[0], p.y - p.look[1], p.z - p.look[2]);
-  assert.ok(Math.abs(d(tele) / d(base) - framingScale(29)) < 1e-9);
+  const frameHeight = (fov) => {
+    const p = rig.pose(car, 1.45, 0, { fov });
+    const distance = Math.hypot(p.x - p.look[0], p.y - p.look[1], p.z - p.look[2]);
+    return 2 * distance * Math.tan(((fov ?? 58) * Math.PI) / 360);
+  };
+  const base = frameHeight(null);
+  for (const fov of [29, 80]) assert.ok(Math.abs(frameHeight(fov) - base) < 1e-9, `${fov}°`);
   assert.equal(rig.distance, 10, "the requested distance is unchanged");
 });
 
@@ -168,9 +187,13 @@ test("hood: looks into the curve; overhead: rises and leads with speed; far: tra
   assert.ok(fast.position[2] > TOP.height + 15 && fast.position[0] > 20);
   assert.equal(fast.look[0], fast.position[0], "still straight down, north up");
   const far = new ViewRigs();
-  far.far(car, 0);
-  const turned = far.far({ ...car, psi: 1 }, 1 / 60);
-  assert.ok(Math.abs(turned.position[1]) < 28 * Math.sin(1) * 0.5, "the heading trails the car's");
+  const back = -far.far(car, 0).position[0];
+  const north = { ...car, psi: Math.PI / 2 };
+  const firstY = far.far(north, 1 / 60).position[1];
+  assert.ok(firstY < 0 && firstY > -back / 2, "starts turning south, trailing the heading");
+  for (let i = 0; i < 240; i++) far.far(north, 1 / 60);
+  const [x, y] = far.far(north, 1 / 60).position;
+  assert.ok(Math.hypot(x, y + back) < 0.01, "settles behind the northbound car");
   // a seek or teleport starts each rig from rest
   far.jumped(car);
   assert.equal(far.jumped({ ...car, x: 500 }), true);

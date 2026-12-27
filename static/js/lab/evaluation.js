@@ -1,4 +1,3 @@
-// Overnight signals are enabled only by the authored challenge flag.
 import { World } from "../sim/world.js";
 import { NpcFleet } from "../sim/npc.js";
 import { Route } from "../map/route.js";
@@ -38,43 +37,14 @@ export function setupChallenge(
   { brain = "rules", onDecision = () => {}, onEvent = () => {}, tape = null, track = "guarded" } = {},
 ) {
   const world = new World(map, {
-    // (a registered feature's challenge turns its World option on under the feature's own key, so a new
-    // feature adds no line here; the options below keep the names their challenges have always used)
     ...challengeFeatureOptions(challenge),
+    // Older challenges call the hazards option "hidden".
+    ...(Object.hasOwn(challenge, "hidden") ? { hazards: !!challenge.hidden } : {}),
     seed: challenge.seed,
     weather: challenge.weather,
     parked: 0,
     pedestrians: 0,
     vehicleSpec: getVehicleModel("compact").spec,
-    park: !!challenge.park,
-    hazards: !!challenge.hidden,
-    passCyclists: !!challenge.passCyclists,
-    calming: !!challenge.calming,
-    scrambles: !!challenge.scrambles,
-    guards: !!challenge.guards,
-    busLanes: !!challenge.busLanes,
-    pxo: !!challenge.pxo,
-    nightFlash: !!challenge.nightFlash,
-    restrictions: !!challenge.restrictions,
-    contraflow: !!challenge.contraflow,
-    highBeams: !!challenge.highBeams,
-    leftOnRed: !!challenge.leftOnRed,
-    redTurnSigns: !!challenge.redTurnSigns,
-    amberLights: !!challenge.amberLights,
-    followingDistance: !!challenge.followingDistance,
-    redRunners: !!challenge.redRunners,
-    sunGlare: !!challenge.sunGlare,
-    driveways: !!challenge.driveways,
-    potholes: !!challenge.potholes,
-    balls: !!challenge.balls,
-    geese: !!challenge.geese,
-    tailgaters: !!challenge.tailgaters,
-    ice: !!challenge.ice,
-    snowbanks: !!challenge.snowbanks,
-    puddles: !!challenge.puddles,
-    parkers: !!challenge.parkers,
-    roadClosures: !!challenge.roadClosures,
-    officers: !!challenge.officers,
   });
   world.visibility.setNight(challenge.time === "night" || challenge.nightFlash ? 1 : 0);
   // (school and playground zones go by the challenge's time of day)
@@ -131,14 +101,16 @@ export async function evaluateChallenge(
   if (!["lockstep", "realtime"].includes(mode) || !Number.isFinite(limit) || limit <= 0)
     throw new Error("Choose a valid evaluation clock and time limit.");
   if (tape && mode !== "lockstep") throw new Error("Model recordings record and replay only on the lockstep clock.");
-  if (signal) {
-    const stopRequested = shouldStop;
-    shouldStop = () => signal.aborted || stopRequested();
-  }
+  const isStopped = () => signal?.aborted || shouldStop();
   let arrived = false,
     arrival = null;
-  const latencies = [],
-    trace = new EvaluationTrace();
+  // Arena tapes hash the trace. Older tapes folded choices without their checks.
+  const header = tape?.recording?.header;
+  if (track === "open" && header && tape.mode === "record") header.versions = { ...header.versions, chosen_check: 1 };
+  const keepChecks = track === "open" && (tape?.mode !== "replay" || header?.versions?.chosen_check === 1);
+  // A saved result without the per-drive marker was hashed with world timestamps.
+  const recorded = tape?.mode === "replay" && tape.recording?.results?.[tape.driveId];
+  const latencies = [];
   const ctx = setupChallenge(map, challenge, {
     brain,
     tape,
@@ -169,6 +141,7 @@ export async function evaluateChallenge(
     },
   });
   const { world, fleet, autopilot } = ctx,
+    trace = new EvaluationTrace({ keepChecks, origin: recorded && recorded.elapsed_trace !== 1 ? 0 : world.t }),
     score = new DriveScore(world, { title: challenge.title, map: challenge.map, driver: brain, route: world.route });
   if (challenge.roadTest) score.observer = new RoadTestObserver();
   const metrics = new DriveMetrics(world.route.length),
@@ -178,9 +151,11 @@ export async function evaluateChallenge(
   let hazardRecorded = false,
     simulationError = null;
   onStep?.(ctx);
+  const halt = () => autopilot.setEnabled(false);
+  signal?.addEventListener("abort", halt, { once: true });
   try {
     // Authored signal cues can advance world.t before the drive starts.
-    while (metrics.t < limit && autopilot.enabled && !shouldStop()) {
+    while (metrics.t < limit && autopilot.enabled && !isStopped()) {
       const road = stepWorld({ world, fleet, autopilot }, 1 / 60, world.t * 1000);
       if (comparison) {
         try {
@@ -214,12 +189,14 @@ export async function evaluateChallenge(
     simulationError = String(error?.message || error || "Unknown simulation error").slice(0, 240);
     trace.event("simulation_error", simulationError, world.t);
     score.incident("simulation_error", simulationError);
+  } finally {
+    signal?.removeEventListener("abort", halt);
   }
-  const stopped = !simulationError && !arrived && shouldStop();
+  const stopped = !simulationError && !arrived && isStopped();
   const status = simulationError ? "error" : arrived ? "arrived" : stopped ? "stopped" : "timeout";
   if (!arrived && !simulationError)
     trace.event(status, stopped ? "Evaluation stopped before arrival" : "Time limit reached before arrival", world.t);
-  autopilot.setEnabled(false); // Abort outstanding decisions before saving this completed attempt.
+  halt(); // Abort outstanding decisions before saving this completed attempt.
   const summary = metrics.summary(world, autopilot, arrived);
   if (simulationError) {
     summary.simulation_error = simulationError;
@@ -256,6 +233,7 @@ export async function evaluateChallenge(
     pass: !stopped && summary.pass,
     report,
     ...trace.export(),
+    ...(tape && trace.origin ? { elapsed_trace: 1 } : {}),
     stopped,
     ...(tape
       ? {

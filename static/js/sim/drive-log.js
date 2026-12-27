@@ -8,16 +8,14 @@
 //   log.counterTimeline()       // which audit counted what, and when
 //   log.hardBrakes(), log.stops(), log.kinematics()
 
+import { round } from "../map/report-units.js";
+
 export const DRIVE_LOG_FORMAT = "jev-drive-log";
 export const DRIVE_LOG_VERSION = 1;
 export const DRIVE_LOG_COLUMNS = Object.freeze(["tick", "t", "x", "y", "psi", "v", "limit", "off_road_m"]);
 
 const TRIM = 600; // samples dropped at a time once the log is over its capacity
 const finite = Number.isFinite;
-const round = (value, places = 2) => {
-  const scale = 10 ** places;
-  return finite(value) ? Math.round(value * scale) / scale : null;
-};
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // (an event's own scalar fields: never a vehicle, a lane or anything else that belongs to the World)
 function plainFields(event) {
@@ -79,6 +77,11 @@ export class DriveLog {
       off_road_m: road ? (road.on_road ? 0 : finite(road.distance_to_road) ? road.distance_to_road : null) : null,
     });
     const now = world.violations ?? {};
+    // Older exports kept only changes. Counters absent from that timeline have no known prior value.
+    if (!this.#last && this.#rows.length > 1) {
+      this.#last = { ...now };
+      for (const { counter, to } of this.#counters) this.#last[counter] = to;
+    }
     if (this.#last)
       for (const name of Object.keys(now)) {
         const from = this.#last[name] ?? 0,
@@ -180,13 +183,16 @@ export class DriveLog {
   }
 
   // The runs of consecutive samples for which `test(row, index)` holds, each with what `measure` makes of it.
-  #spans(test, measure) {
+  #spans(test, measure, { minS = 0, intervals = false } = {}) {
     const out = [];
     let from = -1;
     const close = (to) => {
-      const a = this.#rows[from],
+      const start = intervals ? from - 1 : from;
+      const a = this.#rows[start],
         b = this.#rows[to];
-      out.push({ from_s: round(a.t), to_s: round(b.t), seconds: round(b.t - a.t), ...measure(from, to) });
+      const seconds = b.t - a.t;
+      if (seconds >= minS)
+        out.push({ from_s: round(a.t), to_s: round(b.t), seconds: round(seconds), ...measure(start, to) });
       from = -1;
     };
     for (let i = 0; i < this.#rows.length; i++) {
@@ -204,7 +210,8 @@ export class DriveLog {
     return this.#spans(
       (row) => Math.abs(row.v) <= speedMps,
       (from) => ({ x: round(this.#rows[from].x), y: round(this.#rows[from].y) }),
-    ).filter((span) => span.seconds >= minS);
+      { minS },
+    );
   }
 
   // Braking harder than `decel` m/s^2: when, the hardest it got and the speed it took off.
@@ -215,13 +222,14 @@ export class DriveLog {
       (_row, i) => accel.get(i) <= -decel,
       (from, to) => {
         let peak = 0;
-        for (let i = from; i <= to; i++) peak = Math.max(peak, -accel.get(i));
+        for (let i = from + 1; i <= to; i++) peak = Math.max(peak, -accel.get(i));
         return {
           peak_mps2: round(peak),
-          from_mps: round(this.#rows[Math.max(0, from - 1)].v),
+          from_mps: round(this.#rows[from].v),
           to_mps: round(this.#rows[to].v),
         };
       },
+      { intervals: true },
     );
   }
 
@@ -332,6 +340,14 @@ export class DriveLog {
     out.#rows = this.#rows.filter(inside).map((row) => ({ ...row }));
     out.#counters = this.#counters.filter(inside).map((c) => ({ ...c }));
     out.#events = this.#events.filter(inside).map((e) => ({ ...e }));
+    if (out.size && this.#last) {
+      out.#last = { ...this.#last };
+      for (let i = this.#counters.length - 1; i >= 0; i--) {
+        const change = this.#counters[i];
+        if (change.t <= toS) break;
+        out.#last[change.counter] = change.from;
+      }
+    }
     return out;
   }
 
@@ -352,6 +368,7 @@ export class DriveLog {
       columns: [...DRIVE_LOG_COLUMNS],
       rows: this.#rows.map((row) => DRIVE_LOG_COLUMNS.map((c) => row[c])),
       counters: this.#counters.map((c) => ({ ...c })),
+      ...(this.#last ? { lastCounters: { ...this.#last } } : {}),
       events: this.#events.map((e) => ({ ...e })),
     };
   }
@@ -380,13 +397,18 @@ export class DriveLog {
     }
     log.#counters = data.counters.map((c) => ({ ...c }));
     log.#events = data.events.map((e) => ({ ...e }));
+    if (log.size && data.lastCounters !== undefined) {
+      const last = data.lastCounters;
+      if (!last || typeof last !== "object" || Array.isArray(last) || !Object.values(last).every(finite))
+        throw new TypeError("A drive log's lastCounters must be a record of finite counter values");
+      log.#last = { ...last };
+    }
     return log;
   }
 }
 
-// The first sample at which two logs of what should be the same drive part: its index, tick and time, the
-// field and both values. `tolerance` allows a difference up to that size (0: to the last bit). Null when
-// they agree throughout; a log that simply ends first parts at its end, on "length".
+// Return the first differing field, "length" when one log ends earlier, or null if the logs agree.
+// Zero tolerance means numeric equality. JSON round trips turn -0 into 0.
 export function compareDriveLogs(a, b, { tolerance = 0 } = {}) {
   if (!(a instanceof DriveLog) || !(b instanceof DriveLog))
     throw new TypeError("compareDriveLogs takes two DriveLog objects (DriveLog.fromExport reads a saved one)");

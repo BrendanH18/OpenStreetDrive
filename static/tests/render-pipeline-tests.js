@@ -6,32 +6,38 @@ import { LAYER } from "../js/render/scene.js";
 import { SHADOW_ONLY_LAYER } from "../js/render/lod.js";
 import { MIRROR_SKIP_LAYER } from "../js/render/reflection.js";
 import { lighting } from "../js/render/atmosphere.js";
+import { checkWebGL } from "./render-light-tests.js";
 import { profileDrawCalls } from "./render-profile.js";
 import { AO_FADE_M } from "../js/render/post.js";
 import { SceneBatch } from "../js/render/scene-batch.js";
 import { FrameScene, posed, unseen } from "../js/render/frame-scene.js";
 
-const drainErrors = (gl) => {
-  for (let i = 0; i < 10 && gl.getError() !== gl.NO_ERROR; i++) {
-    /* drain earlier errors */
-  }
-};
-
-// Draw calls that reach the given pass, as [object, material] pairs, for one frame.
-function drawsIn(view, pass) {
-  const renderer = view.renderer,
-    original = renderer.renderBufferDirect,
-    draws = [];
+// A culled batch can reach renderBufferDirect without submitting a draw.
+function frameDraws(view, draw) {
+  const { renderer } = view;
+  const original = renderer.renderBufferDirect;
+  const main = [],
+    mirror = new Set(),
+    prepass = [],
+    all = new Set();
   renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
-    if (pass(camera, renderer.getRenderTarget())) draws.push([object, material]);
-    return original.call(this, camera, scene, geometry, material, object, group);
+    const target = renderer.getRenderTarget(),
+      calls = renderer.info.render.calls;
+    const result = original.call(this, camera, scene, geometry, material, object, group);
+    if (renderer.info.render.calls > calls) {
+      all.add(object);
+      if (camera === view.camera && target === view.post.sceneRT) main.push(object);
+      if (camera === view.reflection.mirror && target === view.reflection.rt) mirror.add(object);
+      if (target && target === view.post.depthRT) prepass.push([object, material]);
+    }
+    return result;
   };
   try {
-    view.render(0);
+    draw();
   } finally {
     renderer.renderBufferDirect = original;
   }
-  return draws;
+  return { main, mirror, prepass, all };
 }
 
 // Exercise the road, a lamp, the reflection measured on the West 8th hood
@@ -81,13 +87,15 @@ export function checkBloomHighlights(check, view) {
   }
 }
 
-// A batch's instanced entries must put every instance in its own place with its own colour, which only
-// the GPU can show: draw two shapes' instances as one batch, then as a mesh each, and compare.
+// Compare the pixels and triangle count with a mesh per instance. The two halves of the grid use
+// different shape orders, so reading the first batch's list for the second changes the picture.
 export function checkBatchedInstances(check, view) {
   const { renderer } = view;
   const SIZE = 96,
     COUNT = 24;
-  const shapes = [new THREE.PlaneGeometry(1.4, 1.4), new THREE.CircleGeometry(0.8, 5)];
+  const indexed = [new THREE.PlaneGeometry(1.4, 1.4), new THREE.CircleGeometry(0.8, 5)];
+  const unindexed = indexed.map((shape) => shape.toNonIndexed());
+  const frame = new FrameScene();
   const camera = new THREE.OrthographicCamera(-6, 6, 6, -6, 0.1, 50);
   camera.position.z = 20;
   const target = new THREE.WebGLRenderTarget(SIZE, SIZE);
@@ -96,40 +104,55 @@ export function checkBatchedInstances(check, view) {
   const read = (scene) => {
     renderer.setRenderTarget(target);
     renderer.clear();
+    const before = renderer.info.autoReset ? 0 : renderer.info.render.triangles;
     renderer.render(scene, camera);
     const pixels = new Uint8Array(SIZE * SIZE * 4);
     renderer.readRenderTargetPixels(target, 0, 0, SIZE, SIZE, pixels);
-    return pixels;
+    return { pixels, triangles: renderer.info.render.triangles - before };
   };
-  const owned = [];
+  const owned = [...indexed, ...unindexed, target, frame.lists];
   try {
     renderer.toneMapping = THREE.NoToneMapping;
-    for (const transparent of [false, true]) {
+    for (const { kind, shapes = indexed, perBatch = COUNT, transparent = false } of [
+      { kind: "opaque" },
+      { kind: "blended", transparent: true },
+      { kind: "shared non-indexed", shapes: unindexed, perBatch: COUNT / 2 },
+    ]) {
+      const shared = perBatch < COUNT;
       const look = { transparent, opacity: transparent ? 0.5 : 1, depthWrite: !transparent };
-      const batch = new SceneBatch(COUNT, 64, 256, new THREE.MeshBasicMaterial(look));
-      const ids = shapes.map((shape) => batch.addGeometry(shape));
       const together = new THREE.Scene(),
         apart = new THREE.Scene();
-      together.add(batch);
-      for (let i = 0; i < COUNT; i++) {
-        // (a grid whose neighbours overlap, so the blended ones show their order)
-        const matrix = new THREE.Matrix4()
-          .makeRotationZ(i)
-          .setPosition(((i % 6) - 2.5) * 1.2, (Math.floor(i / 6) - 1.5) * 1.2, i * 0.1);
-        const color = new THREE.Color().setHSL(i / COUNT, 0.8, 0.5);
-        const shape = (i * 5) % 7 > 3 ? 1 : 0;
-        batch.addInstance(ids[shape]);
-        batch.setMatrixAt(i, matrix);
-        batch.setColorAt(i, color);
-        const mesh = new THREE.Mesh(shapes[shape], new THREE.MeshBasicMaterial({ ...look, color }));
-        mesh.applyMatrix4(matrix);
-        mesh.renderOrder = i;
-        apart.add(mesh);
-        owned.push(mesh.material);
+      const offsets = [];
+      for (let start = 0; start < COUNT; start += perBatch) {
+        const batch = new SceneBatch(perBatch, 64, 256, new THREE.MeshBasicMaterial(look));
+        const ids = shapes.map((shape) => batch.addGeometry(shape));
+        batch.material.onBeforeRender = () => {
+          offsets[start / perBatch] = batch.batchingIdStart;
+        };
+        together.add(batch);
+        owned.push(batch, batch.material);
+        for (let i = start; i < start + perBatch; i++) {
+          // (a grid whose neighbours overlap, so the blended ones show their order)
+          const matrix = new THREE.Matrix4()
+            .makeRotationZ(i)
+            .setPosition(((i % 6) - 2.5) * 1.2, (Math.floor(i / 6) - 1.5) * 1.2, i * 0.1);
+          const color = new THREE.Color().setHSL(i / COUNT, 0.8, 0.5);
+          const shape = (i * 5) % 7 > 3 ? 1 : 0;
+          const id = batch.addInstance(ids[shape]);
+          batch.setMatrixAt(id, matrix);
+          batch.setColorAt(id, color);
+          const mesh = new THREE.Mesh(shapes[shape], new THREE.MeshBasicMaterial({ ...look, color }));
+          mesh.applyMatrix4(matrix);
+          mesh.renderOrder = i;
+          apart.add(mesh);
+          owned.push(mesh.material);
+        }
       }
-      owned.push(batch, batch.material);
-      const got = read(together),
-        want = read(apart);
+      const batches = together.children;
+      if (shared) frame.enter(together);
+      const { pixels: got, triangles } = read(together);
+      frame.exit();
+      const { pixels: want, triangles: separate } = read(apart);
       let off = 0,
         covered = 0;
       for (let i = 0; i < got.length; i++) {
@@ -137,16 +160,23 @@ export function checkBatchedInstances(check, view) {
         if (i % 4 === 0 && want[i] + want[i + 1] + want[i + 2] > 30) covered++;
       }
       check(
-        `${transparent ? "blended" : "opaque"} batch instances draw like separate meshes`,
-        off === 0 && covered > SIZE * SIZE * 0.2 && batch.drawnInstances === COUNT,
-        { off, covered, entries: batch._multiDrawCount },
+        `${kind} batch instances draw like separate meshes`,
+        off === 0 && covered > SIZE * SIZE * 0.2 && batches.every((b) => b.drawnInstances === perBatch),
+        { off, covered, offsets },
       );
-      if (!transparent) check("a batch sends one entry for each shape", batch._multiDrawCount === shapes.length);
+      check(`${kind} triangle totals match`, triangles === separate && separate > 0, { triangles, separate });
+      if (!transparent)
+        check(
+          `${kind} batches send one entry per shape`,
+          batches.every((b) => b._multiDrawCount === shapes.length),
+        );
+      if (shared) check("the second batch reads its own list", offsets[0] === 0 && offsets[1] > 0, { offsets });
     }
   } finally {
+    frame.exit();
     renderer.toneMapping = tone;
     renderer.setRenderTarget(previous);
-    for (const item of [...owned, ...shapes, target]) item.dispose();
+    for (const item of owned) item.dispose();
   }
 }
 
@@ -178,24 +208,93 @@ export function checkPosedActors(check, app) {
   });
 }
 
+// A paused frame keeps the driven car's brake level. Place both lamps through the live fleet update.
+function checkWetStreet(check, { view, egoMesh, advance }) {
+  const { brake, brakeLevel } = egoMesh.userData;
+  const wet = lighting.wet.value;
+  try {
+    lighting.wet.value = 1;
+    egoMesh.userData.brakeLevel = 1;
+    const { main, mirror } = frameDraws(view, () => advance(0));
+    const ground = [],
+      lit = [],
+      glares = [];
+    view.scene.traverse((o) => {
+      const order = o.renderOrder;
+      if (o.isMesh && ((order >= LAYER.grass && order <= LAYER.marking) || order === LAYER.pool)) ground.push(o);
+      // The fleet gets headlamp glare at creation. A parked car can also have brake sprites.
+      if (o !== egoMesh && !o.userData.glare) return;
+      if (o.userData.glare) glares.push(...o.userData.glare);
+      if (!Array.isArray(o.userData.brake) || unseen.has(o)) return;
+      for (const sprite of o.userData.brake) {
+        let shown = sprite.visible;
+        for (let p = sprite.parent; shown && p; p = p.parent) shown = p.visible;
+        if (shown) lit.push(sprite);
+      }
+    });
+    const batches = main.filter((o) => o.name === "moving traffic brake glows");
+    const [batch] = batches;
+    const positions = [];
+    if (batch?.isInstancedMesh) {
+      const matrix = new THREE.Matrix4();
+      const strength = batch.geometry.getAttribute("signalStrength");
+      for (let i = 0; i < batch.count; i++) {
+        if (!(strength?.getX(i) > 0)) continue;
+        batch.getMatrixAt(i, matrix);
+        positions.push(new THREE.Vector3().setFromMatrixPosition(matrix));
+      }
+    }
+    const missing = lit.filter((sprite) => {
+      const at = sprite.getWorldPosition(new THREE.Vector3());
+      return sprite.layers.mask !== 0 || !positions.some((p) => p.distanceTo(at) < 0.001);
+    });
+    check(
+      "lit brake glows draw as one instanced batch, not a sprite each",
+      brake.length === 2 && brake.every((s) => lit.includes(s)) && batches.length === 1 && !missing.length,
+      { lit: lit.length, draws: batches.length, instances: positions.length, missing: missing.length },
+    );
+    check(
+      "headlamps' glare never draws a sprite of its own",
+      glares.every((sprite) => !sprite.visible),
+      { marks: glares.length },
+    );
+    const skipped = 1 << MIRROR_SKIP_LAYER;
+    const leaks = ground.filter((o) => o.layers.mask !== skipped || mirror.has(o));
+    check(
+      "the wet-road mirror draws the car's brake lights and skips the ground under them",
+      [LAYER.grass, LAYER.asphalt].every((order) => ground.some((o) => o.renderOrder === order && main.includes(o))) &&
+        leaks.length === 0 &&
+        mirror.has(batch) &&
+        [...mirror].every((o) => o.layers.mask !== skipped) &&
+        view.camera.layers.isEnabled(MIRROR_SKIP_LAYER) &&
+        view.reflection.mirror.layers.mask === 1,
+      { ground: ground.length, leaks: leaks.slice(0, 5).map((o) => o.renderOrder), reflected: mirror.has(batch) },
+    );
+  } finally {
+    lighting.wet.value = wet;
+    egoMesh.userData.brakeLevel = brakeLevel;
+    if (brakeLevel !== 1) advance(0);
+  }
+}
+
 export function runRenderPipelineTests(check, app = window.__jev) {
   const view = app?.view;
   if (!view) return;
   const gl = view.renderer.getContext();
   const quality = view.quality,
-    wet = lighting.wet.value,
     paused = app.world.paused;
   app.world.paused = true;
   try {
-    drainErrors(gl);
     // The breakdown accounts for every draw the renderer counts.
     const info = view.renderer.info;
+    const nextFrame = view.frameId + 1;
     // Every row: finer labels can push the trees out of a short top list.
     const breakdown = profileDrawCalls(app, { top: 100000 });
     const frame = view.lastFrame;
     check(
       "the frame's calls and triangles agree by camera, render target and pass boundary",
-      frame.frame_id === breakdown.frame_id &&
+      frame.frame_id === nextFrame &&
+        frame.frame_id === breakdown.frame_id &&
         frame.cascade_mask === breakdown.cascade_mask &&
         breakdown.draw_calls === info.render.calls &&
         breakdown.triangles === info.render.triangles &&
@@ -260,35 +359,15 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       lamps.length > 0 && lamps.every((l) => l.visible === l.intensity > 0),
     );
 
-    // Wet roads: the mirror never draws a ground layer, which faces away from it.
-    const groundMeshes = [];
-    view.scene.traverse((o) => {
-      if (
-        o.isMesh &&
-        o.renderOrder >= LAYER.grass &&
-        o.renderOrder <= LAYER.pool &&
-        o.layers.mask === 1 << MIRROR_SKIP_LAYER
-      )
-        groundMeshes.push(o);
-    });
+    checkWebGL(check, gl, "after profiling the live frame");
     view.setQuality("high");
-    lighting.wet.value = 1;
-    const mirrorDraws = drawsIn(view, (_camera, target) => target === view.reflection.rt);
-    lighting.wet.value = wet;
-    check(
-      "the wet-road mirror skips every ground layer and still draws the street",
-      groundMeshes.length > 0 &&
-        mirrorDraws.length > 0 &&
-        !mirrorDraws.some(([o]) => o.layers.mask === 1 << MIRROR_SKIP_LAYER) &&
-        view.camera.layers.isEnabled(MIRROR_SKIP_LAYER) &&
-        view.reflection.mirror.layers.mask === 1,
-    );
-    check("wet High frame with the skipped layers draws without GL errors", gl.getError() === gl.NO_ERROR);
+    checkWetStreet(check, app);
+    checkWebGL(check, gl, "after the wet High frame");
 
     // Ultra: multisampled colour beside a half-size depth prepass, with no shadow pass of its own.
     view.setQuality("ultra");
     checkBloomHighlights(check, view);
-    const prepass = drawsIn(view, (_camera, target) => target === view.post.depthRT);
+    const { prepass, all } = frameDraws(view, () => view.render(0));
     check(
       "Ultra keeps MSAA beside the occlusion's depth prepass",
       view.post.sceneRT.samples > 0 &&
@@ -300,11 +379,11 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       "the depth prepass draws opaque geometry only",
       prepass.length > 0 && prepass.every(([, m]) => !m.transparent && m.depthWrite !== false),
     );
-    check("Ultra frame with the depth prepass draws without GL errors", gl.getError() === gl.NO_ERROR);
+    checkWebGL(check, gl, "after the Ultra depth prepass and colour frame");
     // (what lies wholly deeper than the occlusion's fade, or is narrower than half a prepass texel,
     // stays out of the depth pass alone)
-    const eye = view.camera.getWorldPosition(new view.camera.position.constructor()),
-      forward = view.camera.getWorldDirection(new view.camera.position.constructor());
+    const eye = view.camera.getWorldPosition(new THREE.Vector3()),
+      forward = view.camera.getWorldDirection(new THREE.Vector3());
     const tooDeep = prepass.filter(([o]) => {
       if (!o.frustumCulled || !o.geometry?.boundingSphere || o.isInstancedMesh || o.isBatchedMesh) return false;
       const sphere = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
@@ -336,40 +415,13 @@ export function runRenderPipelineTests(check, app = window.__jev) {
         wipers.length === 2 && wipers.every((arm) => arm.layers.mask === 0),
       );
     }
-    // (a glow counts when the batches took its car and it shows: every object above it visible)
-    const shownSprites = [],
-      glares = [];
-    view.scene.traverse((o) => {
-      if (o.userData.glare) glares.push(...o.userData.glare);
-      if (!o.isSprite) return;
-      let car = o.parent;
-      // (a truck's brake lamps are a material, not a list of glows)
-      while (car && !(Array.isArray(car.userData?.brake) && car.userData.brake.includes(o))) car = car.parent;
-      if (!car?.userData.brakesBatched || unseen.has(car)) return;
-      let shown = o.visible;
-      for (let p = o.parent; shown && p; p = p.parent) shown = p.visible;
-      if (shown) shownSprites.push(o);
-    });
-    check(
-      "lit brake glows draw as one instanced batch, not a sprite each",
-      shownSprites.every((sprite) => sprite.layers.mask === 0),
-      { lit: shownSprites.length },
-    );
-    check(
-      "headlamps' glare never draws a sprite of its own",
-      glares.every((sprite) => !sprite.visible),
-      { marks: glares.length },
-    );
     let passedOver = 0;
-    const drawn = drawsIn(view, () => true);
-    for (const root of unseen) root.traverse((o) => (passedOver += drawn.some(([object]) => object === o)));
+    for (const root of unseen) root.traverse((o) => (passedOver += all.has(o)));
     check("a road user no camera could show draws nothing", passedOver === 0, { unseen: unseen.size, passedOver });
     if (hasMultiDraw) {
       const paints = [];
       view.scene.traverse((o) => o.isBatchedMesh && o.material.userData?.batchTinted === "car-paint" && paints.push(o));
       check("every colour of moving traffic's paint draws through one batch", paints.length <= 1);
-    }
-    if (hasMultiDraw) {
       checkBatchedInstances(check, view);
       checkPosedActors(check, app);
     }
@@ -378,8 +430,8 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       view.scene.getObjectsByProperty("name", "Sign faces").length <= 1,
     );
   } finally {
-    view.setQuality(quality);
-    lighting.wet.value = wet;
     app.world.paused = paused;
+    view.setQuality(quality);
   }
+  checkWebGL(check, gl, "after restoring the render pipeline");
 }

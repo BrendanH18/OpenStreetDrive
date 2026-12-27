@@ -12,9 +12,9 @@ class ToolingHelpersTests(unittest.TestCase):
             "many": {"type": "choice", "criteria": {"a": "First", "b": "Second"}},
         }
         answers = fake_answers(questions, {"many": "a"})
-        self.assertEqual(answers["one"]["probabilities"]["only"], 1)
+        self.assertEqual(answers["one"]["probabilities"], {"only": 1})
         self.assertEqual(answers["many"]["choice"], "a")
-        self.assertAlmostEqual(sum(answers["many"]["probabilities"].values()), 1)
+        self.assertEqual(answers["many"]["probabilities"], {"a": 0.95, "b": 0.05})
 
     def test_zero_picks(self):
         questions = {"s": {"type": "score", "criteria": ["Low", "High"]}, "n": {"type": "noul"}}

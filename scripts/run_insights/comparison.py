@@ -260,6 +260,14 @@ def describe(name, config):
 
 
 ARENA_CONDITIONS = ("map", "pack", "seed", "version", "weather", "time", "car")
+ARENA_SETTINGS = ("brain", "mode", "track")
+
+
+def arena_setting(config, row, field):
+    # Evaluation rows carry brain and mode, and omit track only on guarded drives.
+    if field == "track" and "brain" in row and "mode" in row:
+        return row.get(field, DEFAULTS[field])
+    return row.get(field, config.get(field, DEFAULTS.get(field)))
 
 
 def arena_condition_fields(before, after):
@@ -281,6 +289,9 @@ def drive_condition_conflicts(left_config, left_rows, right_config, right_rows):
         if paired is None:
             continue
         fields = arena_condition_fields(row, paired)
+        for field in ("mode", "track"):
+            if arena_setting(left_config, row, field) != arena_setting(right_config, paired, field):
+                fields.append(field)
         if fields:
             conflicts.append(f"{route_id} ({', '.join(fields)})")
     return conflicts
@@ -295,6 +306,9 @@ def match_routes(left_name, left_config, left_rows, right_name, right_config, ri
         if route_id not in right:
             continue
         paired = right[route_id]
+        # A stopped attempt saves pass=False, but has no completed verdict or counters.
+        if row.get("stopped") is True or paired.get("stopped") is True:
+            continue
         if arena:
             if arena_condition_fields(row, paired):
                 changed_tags.append(route_id)

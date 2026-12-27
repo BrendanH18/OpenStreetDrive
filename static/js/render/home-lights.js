@@ -18,16 +18,9 @@
 // mirror; the fog swallows them with distance. The simulation never sees them.
 
 import * as THREE from "three";
-import { FACADE_STYLES, FACADE_TILE } from "./textures.js";
-import {
-  BAY,
-  facadeCode,
-  facadeStyle,
-  facadeWalls,
-  facadeWindows,
-  FACADE_ROOMS,
-  groundWindowTable,
-} from "./buildings.js";
+import { boxPolygon } from "../map/building-scenery.js";
+import { FACADE_STYLES, FACADE_TILE, facadeLayout } from "./textures.js";
+import { BAY, facadeCode, facadeStyle, facadeWalls, FACADE_ROOMS, groundWindowTable } from "./buildings.js";
 import { lookOf } from "./house-looks.js";
 import { LAYER, FOG_PATCHED } from "./scene.js";
 import { skipInMirror } from "./reflection.js";
@@ -105,16 +98,7 @@ export function porchQuads({ x, y, z, door, wall, span, drawn, top: wallTop, box
     ny = wall ? wall.ny : door.uy; // out of the house
   const tx = -ny,
     ty = nx; // along the wall
-  const top = (b, z) => {
-    const vx = -b.uy,
-      vy = b.ux;
-    return [
-      [-b.hl, -b.hw],
-      [b.hl, -b.hw],
-      [b.hl, b.hw],
-      [-b.hl, b.hw],
-    ].map(([a, c]) => [b.cx + b.ux * a + vx * c, b.cy + b.uy * a + vy * c, z]);
-  };
+  const top = (b, z) => boxPolygon(b).map(([x, y]) => [x, y, z]);
   // (the deck's front and the risers face away from the lamp above and behind them: no quads)
   const deck = boxes.find((b) => b.part === "porch");
   const roof = boxes.find((b) => b.part === "porch_roof");
@@ -264,12 +248,9 @@ const groundLitStyles = new Map();
 function groundLit(kind, style) {
   const key = `${kind}:${style}`;
   if (!groundLitStyles.has(key)) {
-    const at = FACADE_STYLES[kind].indexOf(style) * 16;
     groundLitStyles.set(
       key,
-      facadeWindows(kind)
-        .slice(at, at + 4)
-        .some(([x0, , x1]) => x1 > x0),
+      facadeLayout(kind, style).some((w) => w.floor === 0 && w.w > 0),
     );
   }
   return groundLitStyles.get(key);
@@ -466,8 +447,6 @@ export function* homeLightSteps(buildings, map = null) {
   for (const mesh of [porch, spill]) {
     if (!mesh) continue;
     mesh.renderOrder = LAYER.pool;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }

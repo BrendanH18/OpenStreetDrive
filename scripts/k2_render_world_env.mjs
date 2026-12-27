@@ -1,18 +1,9 @@
 // Shared setup for the render-world checks (scripts/test_k2_render-world_*.mjs): Three resolved from
 // the vendored copy, a canvas stub for the procedural textures, the bundled packs with every layer,
 // and a helper that runs a material's shader hook on Three's standard shader.
-import { readFileSync, readdirSync } from "node:fs";
-import { registerHooks } from "node:module";
+import "./three_test_hooks.mjs";
+import { fixtureMap, names } from "./drive_lab_maps.mjs";
 
-const vendor = new URL("../static/vendor/three/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "three") return next(new URL("build/three.module.js", vendor).href, context);
-    if (specifier.startsWith("three/addons/"))
-      return next(new URL(specifier.replace("three/addons/", "examples/jsm/"), vendor).href, context);
-    return next(specifier, context);
-  },
-});
 export const drawn = [];
 globalThis.document = {
   querySelector: () => null,
@@ -39,9 +30,7 @@ globalThis.document = {
 };
 
 export const THREE = await import("three");
-const { MapData } = await import("../static/js/map/mapdata.js");
 
-const dir = new URL("../data/maps/", import.meta.url);
 const LAYERS = [
   "transit",
   "crossings",
@@ -59,17 +48,10 @@ const LAYERS = [
 ];
 // A bundled map by its key, with every layer beside it (crossings v2 where present).
 export function loadMap(key) {
-  const files = readdirSync(dir);
-  const packName = files.find((name) => new RegExp(`^${key}\\.v\\d+\\.pack\\.json$`).test(name));
-  const pack = JSON.parse(readFileSync(new URL(packName, dir), "utf8"));
-  for (const layer of LAYERS) {
-    const name = [`${key}.${layer}.v2.json`, `${key}.${layer}.v1.json`].find((n) => files.includes(n));
-    if (name) pack[layer] = JSON.parse(readFileSync(new URL(name, dir), "utf8"));
-  }
-  return new MapData(pack);
+  return fixtureMap(key, { layers: LAYERS });
 }
-export const KITSILANO = "623b012bc8b5";
-export const SASKATOON = "ca5573a8d934";
+export const KITSILANO = names.kitsilano;
+export const SASKATOON = names.saskatoon;
 
 // Run a material's shader hook on Three's standard shader and return the patched source.
 export function patched(material, base = "standard") {

@@ -1,10 +1,8 @@
-// The look of each city's houses and shops (render/house-looks.js, house-fronts.js, near-trim.js, storefronts.js):
-// every look is complete, a street gets the fronts its city is known for and gets the same ones every time, the
-// map's own buildings are left as they were, and nothing built on to a house or a shop stands on the sidewalk.
-// Run: node --experimental-default-type=module scripts/test_house_looks.mjs
+// Check how cities vary their house fronts and storefronts.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { names } from "./drive_lab_maps.mjs";
-import { drawn, loadMap } from "./k2_render_world_env.mjs";
+import { loadMap } from "./k2_render_world_env.mjs";
 import { streetBands } from "./yard_plan_check.mjs";
 
 const { buildBuildings, FootprintIndex } = await import("../static/js/render/buildings.js");
@@ -14,7 +12,7 @@ const { FACADE_STYLES } = await import("../static/js/render/textures.js");
 const { HOUSE_LOOKS, lookOf, pick } = await import("../static/js/render/house-looks.js");
 const { NEAR_TRIM_M, trimBuilder } = await import("../static/js/render/near-trim.js");
 const { farDetail } = await import("../static/js/render/far-detail.js");
-const { NAMES } = await import("../static/js/render/storefronts.js");
+const { NAMES, shopTexture } = await import("../static/js/render/storefronts.js");
 const { PORCH_ROOFS } = await import("../static/js/render/house-fronts.js");
 
 // --- the looks ---
@@ -41,6 +39,12 @@ for (const name of [...Object.keys(HOUSE_LOOKS), "none"]) {
 const tally = { a: 0, b: 0 };
 for (let key = 0; key < 4000; key++) tally[pick({ a: 0.75, b: 0.25 }, key, 5)]++;
 assert.ok(Math.abs(tally.a / 4000 - 0.75) < 0.03, "a look's shares are the shares of its houses");
+
+function trimGeometry(nearTrim) {
+  const builder = trimBuilder();
+  for (const cell of nearTrim.cells) for (const f of cell.fronts) for (const draw of f.draw) draw(builder);
+  return builder.toGeometry();
+}
 
 // --- a street in each: what stands there, and where ---
 const HEADROOM = 2.1, // an awning, a sign or a canopy may hang over the sidewalk above this
@@ -69,9 +73,9 @@ for (const id of cities) {
   for (const [what, least] of Object.entries(EXPECT[id] ?? {}))
     assert.ok(counts[what] >= least, `${id}: ${counts[what]} ${what}, at least ${least}`);
   if (counts.signs) {
-    const [name] = NAMES[lookOf(style.look).signs][0];
+    const atlas = shopTexture(id === "montreal" || id === "quebec_city" ? "fr" : "en");
     assert.ok(
-      drawn.some((text) => text.toLowerCase() === name.toLowerCase()),
+      group.children.some((m) => m.material.map === atlas && m.geometry.attributes.uv.array.some((v) => v > 0)),
       `${id}: its shops are named in its language`,
     );
   }
@@ -130,9 +134,8 @@ for (const id of cities) {
     const p = mesh.geometry.getAttribute("position");
     for (let k = 0; k < p.count; k++) check(p.getX(k), -p.getZ(k), p.getY(k), "walls and trim");
   }
-  const builder = trimBuilder();
-  for (const cell of nearTrim.cells) for (const f of cell.fronts) for (const draw of f.draw) draw(builder);
-  const p = builder.toGeometry().getAttribute("position");
+  const trim = trimGeometry(nearTrim);
+  const p = trim.getAttribute("position");
   let finite = true;
   for (let k = 0; k < p.count; k++) {
     finite &&= Number.isFinite(p.getX(k) + p.getY(k) + p.getZ(k));
@@ -150,7 +153,12 @@ for (const id of cities) {
   // the same streets again, to the last corner
   if (id === cities[0]) {
     const again = buildBuildings(loadMap(names[id]), options);
-    assert.ok(JSON.stringify(again.userData.counts) === JSON.stringify(counts), `${id}: the same houses every time`);
+    assert.deepEqual(again.userData.counts, counts);
+    const buffers = ({ attributes, index }) => [index?.array, ...Object.values(attributes).map((a) => a.array)];
+    const compare = (a, b, label) => assert.ok(isDeepStrictEqual(buffers(a), buffers(b)), `${id}: same ${label}`);
+    assert.equal(again.children.length, group.children.length);
+    for (const [i, mesh] of group.children.entries()) compare(mesh.geometry, again.children[i].geometry, `mesh ${i}`);
+    compare(trim, trimGeometry(again.userData.nearTrim), "near trim");
   }
 }
 process.exit(0);

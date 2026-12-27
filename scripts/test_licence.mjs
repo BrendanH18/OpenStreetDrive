@@ -1,7 +1,3 @@
-// Your licence (static/js/lab/licence.js): every drive in the library shows a skill, every skill can be shown with
-// drives to spare, the stages follow the skills and the road tests, stars restate the saved score, and a run of
-// clean drives never runs out with time. Old and broken saved records still count for what they hold.
-// node --experimental-default-type=module scripts/test_licence.mjs
 import { test } from "node:test";
 import assert from "./safe_assert.mjs";
 
@@ -79,6 +75,8 @@ test("A learner becomes a novice with one road test, and full with every skill a
   assert.equal(novice.stage, "novice");
   assert.equal(novice.next, "For your full licence, show 6 more skills and pass the other road test.");
   assert.equal(model([], ROAD_TESTS).stage, "novice");
+  const onePass = model(drives, ROAD_TESTS.slice(0, 1));
+  assert.deepEqual([onePass.stage, onePass.shown], ["novice", SKILLS.length]);
   const full = model(drives, ROAD_TESTS);
   assert.deepEqual([full.stage, full.shown], ["full", SKILLS.length]);
   assert.ok(full.skills.every((skill) => skill.done === skill.need));

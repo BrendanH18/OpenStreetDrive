@@ -5,7 +5,9 @@
 // grazing angles that the standard BRDF gives. Rain roughens and chops it, and the water near the
 // shore is lighter where the bed shows through (`aShore`, 0 at the edge to 1 a few meters out).
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
+import { bounds } from "../map/polygon.js";
 import { lighting } from "./atmosphere.js";
 import { WATER_TILE, waterSurface } from "./textures.js";
 import { snowable } from "./weather.js";
@@ -30,10 +32,7 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
   snowable(material, "water");
   material.userData.water = true;
   const shallowColor = new THREE.Color(shallow);
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, `water-${chop}-${haze}-${whitecaps}`, (shader) => {
     shader.uniforms.waterRipples = { value: ripples };
     shader.uniforms.waterTime = lighting.time;
     shader.uniforms.waterWet = lighting.wet;
@@ -102,15 +101,14 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
         #include <aomap_fragment>`,
       );
     if (whitecaps) shader.fragmentShader = `#define WATER_WHITECAPS\n${shader.fragmentShader}`;
-  };
-  material.customProgramCacheKey = () => `water-${chop}-${haze}-${whitecaps}-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
 
 // Distance from (x, y) to the nearest shore of a body: its outline and islands', or its `shores`
 // when it has them. `near` lists the segments close by when a body has many (shoreGrid).
-function shoreDistance(body, x, y, near = null) {
+export function shoreDistance(body, x, y, near = null) {
   let best = Infinity;
   const segment = (ax, ay, bx, by) => {
     const dx = bx - ax,
@@ -159,19 +157,19 @@ function shoreGrid(lines, reach) {
 
 // The surface of every mapped water body as one geometry (sim coordinates in, Three out), with
 // `aShore` from each vertex's distance to the shore. Long edges are split first and each triangle
-// of the outline is split twice into four, so a lake has interior vertices that carry the
+// of the outline is split up to twice into four, so a lake has interior vertices that carry the
 // shallows' gradient instead of only its outline.
 export function waterGeometry(bodies, { step: minStep = 12, shore: shoreM = SHORE_M } = {}) {
   const pos = [],
     nrm = [],
-    uv = [],
     shore = [];
+  const edgeLength = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   for (const body of bodies) {
     let perimeter = 0;
     for (let i = 0; i < body.outer.length; i++) {
       const p = body.outer[i],
         q = body.outer[(i + 1) % body.outer.length];
-      perimeter += Math.hypot(q[0] - p[0], q[1] - p[1]);
+      perimeter += edgeLength(p, q);
     }
     // (a big river's outline is sampled more coarsely, so its shore distances stay cheap)
     const step = Math.max(minStep, perimeter / 150);
@@ -180,7 +178,7 @@ export function waterGeometry(bodies, { step: minStep = 12, shore: shoreM = SHOR
       for (let i = 0; i < ring.length; i++) {
         const p = ring[i],
           q = ring[(i + 1) % ring.length];
-        const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+        const n = Math.max(1, Math.ceil(edgeLength(p, q) / step));
         for (let k = 0; k < n; k++) out.push([p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n]);
       }
       return out;
@@ -188,16 +186,7 @@ export function waterGeometry(bodies, { step: minStep = 12, shore: shoreM = SHOR
     const outer = densify(body.outer),
       holes = body.holes.map(densify);
     // triangles smaller than this are not split further
-    let x0 = Infinity,
-      y0 = Infinity,
-      x1 = -Infinity,
-      y1 = -Infinity;
-    for (const [x, y] of outer) {
-      x0 = Math.min(x0, x);
-      y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x);
-      y1 = Math.max(y1, y);
-    }
+    const [x0, y0, x1, y1] = bounds(outer);
     const grid = Math.max(step * 2, Math.sqrt(((x1 - x0) * (y1 - y0)) / 4000));
     const contour = outer.map(([x, y]) => new THREE.Vector2(x, y));
     const holeContours = holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -208,14 +197,20 @@ export function waterGeometry(bodies, { step: minStep = 12, shore: shoreM = SHOR
     const push = (p) => {
       pos.push(p[0], 0, -p[1]);
       nrm.push(0, 1, 0);
-      uv.push(p[0] / 20, p[1] / 20);
       shore.push(value(p[0], p[1]));
     };
-    // Split each outline triangle into four (twice) so its interior carries the shallows' gradient.
+    // Each split halves all three edges, so the longest edge sets the depth for all four children.
     const split = (a, b, c, depth) => {
-      const big = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(b[0] - c[0], b[1] - c[1]));
-      if (depth <= 0 || big < grid) {
-        for (const p of [a, b, c]) push(p); // (counter-clockwise in sim xy faces up in Three)
+      if (depth === 0) {
+        // Subdivision can put distinct vertices at the same Float32 position in the mesh.
+        const x = Math.fround(a[0]),
+          y = Math.fround(a[1]);
+        const bx = Math.fround(b[0]) - x,
+          by = Math.fround(b[1]) - y;
+        const cx = Math.fround(c[0]) - x,
+          cy = Math.fround(c[1]) - y;
+        if (bx * cy - by * cx <= 1e-4 * Math.hypot(bx, by) * Math.hypot(cx, cy)) return;
+        for (const p of [a, b, c]) push(p);
         return;
       }
       const m = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
@@ -227,6 +222,7 @@ export function waterGeometry(bodies, { step: minStep = 12, shore: shoreM = SHOR
       split(ca, bc, c, depth - 1);
       split(ab, bc, ca, depth - 1);
     };
+    const faces = [];
     for (const [i, j, k] of tris) {
       let a = points[i],
         b = points[j],
@@ -235,16 +231,21 @@ export function waterGeometry(bodies, { step: minStep = 12, shore: shoreM = SHOR
       // triangulation makes of nearly straight runs of shore (they cover nothing, and rounding
       // to 32-bit positions can turn one face down)
       const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-      if (Math.abs(cross) < 1e-3 * Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - a[0], c[1] - a[1]))
-        continue;
+      const ab = edgeLength(a, b),
+        ac = edgeLength(a, c);
+      if (Math.abs(cross) <= 1e-3 * ab * ac) continue;
       if (cross < 0) [b, c] = [c, b];
-      split(a, b, c, 2);
+      const big = Math.max(ab, ac, edgeLength(b, c));
+      faces.push({ a, b, c, depth: big >= 2 * grid ? 2 : big >= grid ? 1 : 0 });
     }
+    // In a small pond all original vertices may be on shore. Two splits put samples inside
+    // even a triangular pond, where a single split only adds points along the bank.
+    const small = faces.length === 1 || faces.every((f) => f.depth === 0);
+    for (const { a, b, c, depth } of faces) split(a, b, c, small ? 2 : depth);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setAttribute("aShore", new THREE.Float32BufferAttribute(shore, 1));
   geo.computeBoundingSphere();
   return geo;

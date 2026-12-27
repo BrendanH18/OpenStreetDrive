@@ -79,21 +79,17 @@ class LegacyReportContracts(unittest.TestCase):
         spend = original(decisions, "spend-by-outcome", [{"pass": True, "cost_usd": 0}])
         self.assertEqual(spend["passed"]["cost_usd"], 0)
         self.assertIsNone(spend["failed"]["cost_usd"])
-        shares = original(
-            decisions, "decision-sources", [{"model_decisions": 0, "local_decisions": 0, "fallback_decisions": 0}]
-        )
-        self.assertTrue(all(value is None for value in shares["shares"].values()))
+        sources = ("model_decisions", "local_decisions", "fallback_decisions")
+        zero = dict.fromkeys(sources, 0)
+        shares = original(decisions, "decision-sources", [zero])
+        self.assertEqual(shares["shares"], dict.fromkeys(sources))
         checks = original(decisions, "flagged-check-frequency", [{"flagged_by_check": {"valid": 1, "bad": -2}}])
         self.assertEqual(checks, {"routes_measured": 0, "by_check": {}})
         latency = original(decisions, "latency-coverage", [{"calls": 0, "latency_p50_ms": 2, "latency_p95_ms": 4}])
         self.assertIsNone(latency["coverage"])
         tail = original(decisions, "latency-tail-inflation", [{"latency_p95_ms": 2, "latency_p50_ms": 0}])
         self.assertEqual(tail, [])
-        only = original(
-            decisions,
-            "local-only-routes",
-            [{"id": "none", "model_decisions": 0, "local_decisions": 0, "fallback_decisions": 0}],
-        )
+        only = original(decisions, "local-only-routes", [{"id": "none", **zero}])
         self.assertEqual(only, [])
 
     def test_safety_exposure_and_missing_samples(self):

@@ -2,9 +2,11 @@
 // Each is shown once, on its own, beside the thing it is about, and goes when it has been done, which may
 // be before it was ever shown. Skip passes over one and Skip all the rest; what is done or skipped is
 // remembered in this browser. Display only: it reads the drive and writes nothing to it.
-import { h } from "../common.js";
+import { actionButton, $, h } from "../common.js";
+import { readPadButtons } from "./controls-settings.js";
 import { driveIcon } from "./drive-icons.js";
-import { BUTTON, buttonName } from "./gamepad.js";
+import { BUTTON, REMAPPABLE_BUTTONS, buttonName, getPedalLayout } from "./gamepad.js";
+import { usableBindings } from "./guidance.js";
 import { keyLabel } from "./key-bindings.js";
 import { preference } from "./preferences.js";
 
@@ -102,8 +104,19 @@ export class FirstDrive {
   // `read()` gives the drive as FirstDriveSteps wants it, with `quiet` while something else has the
   // screen and `device`, what the player last drove with. `targets` lists where the thing each step is about
   // may be: the first of them on screen is pointed at. `keep` lists what a hint must leave in view.
-  constructor({ root, read, targets, bindings, keep = [], padFamily = () => "xbox", active = true, storage }) {
-    Object.assign(this, { read, targets, bindings, keep, padFamily, active });
+  constructor({
+    root,
+    read,
+    targets,
+    bindings,
+    keep = [],
+    padFamily = () => "xbox",
+    padButtons = readPadButtons,
+    shortcutsEnabled = () => $("#letter-shortcuts")?.checked !== false,
+    active = true,
+    storage,
+  }) {
+    Object.assign(this, { read, targets, bindings, keep, padFamily, padButtons, shortcutsEnabled, active });
     this.saved = firstDrivePreference(storage);
     this.steps = new FirstDriveSteps(this.saved.read());
     this.shown = null;
@@ -114,8 +127,8 @@ export class FirstDrive {
       "div",
       { class: "first-hint-actions" },
       this.count,
-      h("button", { type: "button", class: "first-hint-skip", onclick: () => this.skip() }, "Skip"),
-      h("button", { type: "button", class: "first-hint-skip", onclick: () => this.skip(true) }, "Skip all"),
+      actionButton("Skip", () => this.skip(), "first-hint-skip"),
+      actionButton("Skip all", () => this.skip(true), "first-hint-skip"),
     );
     this.el = h(
       "div",
@@ -137,25 +150,37 @@ export class FirstDrive {
   // What a step says, for the keys, pad or touch controls in use. `folded` is a control inside the menu, or
   // behind the touch controls' More.
   words(step, device, folded = false) {
-    const keys = this.bindings();
+    const shortcuts = this.shortcutsEnabled();
+    const keys = usableBindings(this.bindings(), shortcuts);
     const pad = (button) => key(buttonName(button, this.padFamily()));
     const first = (action) => key(keyLabel(keys[action][0]));
+    const swapped = getPedalLayout() === "swapped";
     if (step === "go") {
       if (device === "touch") return ["Hold ", h("b", {}, "Go"), " to set off. Slide the wheel to steer."];
       if (device === "wheel") return ["Press the accelerator to set off, and steer."];
-      if (device === "gamepad") return [pad(BUTTON.RT), " to set off, left stick to steer"];
+      if (device === "gamepad") return [pad(swapped ? BUTTON.LT : BUTTON.RT), " to set off, left stick to steer"];
+      if (!keys.throttle.length || !keys.left.length || !keys.right.length)
+        return ["Choose Arrows only in Settings › Controls to set off and steer with the arrow keys."];
       return [first("throttle"), " to set off, ", first("left"), first("right"), " to steer"];
     }
     if (step === "brake") {
       if (device === "touch") return ["Hold ", h("b", {}, "Brake"), " to slow down and stop."];
       if (device === "wheel") return ["Press the brake to slow down and stop."];
-      return [device === "gamepad" ? pad(BUTTON.LT) : first("brake"), " to slow down and stop"];
+      if (device === "gamepad") return [pad(swapped ? BUTTON.RT : BUTTON.LT), " to slow down and stop"];
+      if (!keys.brake.length) return ["Choose Arrows only in Settings › Controls to brake with the down arrow."];
+      return [first("brake"), " to slow down and stop"];
     }
     if (step === "autopilot") {
-      const tap = folded
-        ? ["Open ", h("b", {}, "Menu"), ", then ", h("b", {}, "Autopilot"), ","]
-        : ["Tap ", h("b", {}, "Auto")];
-      const how = device === "touch" ? tap : [device === "gamepad" ? pad(BUTTON.Y) : key("J")];
+      let how;
+      if (device === "gamepad") {
+        const actions = this.padButtons();
+        const button = REMAPPABLE_BUTTONS.find((id) => actions[id] === "autopilot");
+        if (button != null) how = [pad(button)];
+      } else if (device !== "touch" && shortcuts) how = [key("J")];
+      if (!how) {
+        if (folded) how = ["Open ", h("b", {}, "Menu"), ", then ", h("b", {}, "Autopilot"), ","];
+        else how = device === "touch" ? ["Tap ", h("b", {}, "Auto")] : ["Select ", h("b", {}, "Autopilot")];
+      }
       return [...how, " and it drives for you. Steer or brake to take back the wheel."];
     }
     const where = folded ? ["Tap ", h("b", {}, "More"), ", then "] : [];

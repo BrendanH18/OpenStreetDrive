@@ -8,6 +8,10 @@ Every 250 ms of simulated time near hazards, or 650 ms on open road, the shared 
 4. **Chooses** among the survivors using Rules, a decision model (Jev or another) or an LLM.
 5. **Executes** the chosen manoeuvre while the next decision is pending.
 
+The sampler reserves the last place for hard braking. Stops and lane changes take priority over
+small lateral shifts. When the list overflows, it drops a second speed for a shift before dropping
+an entire shift, so it can still try both sides of an obstruction.
+
 Jev answers typed multiple-choice questions with probabilities; other decision models
 ([agent guide](../agents.md#decision-models-jev-and-others)) receive the same questions and answer
 the same way. Rules scores the same candidate set locally. Both share sensing, safety filtering, physics and the controller. Jev reads

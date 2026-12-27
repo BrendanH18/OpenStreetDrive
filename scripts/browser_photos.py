@@ -1,6 +1,6 @@
 """Decode photos saved by the live WebGL view, including the 2× drawing-buffer resize."""
 
-from browser_driving_view import MANUAL_FRAMES
+from browser_driving_view import MANUAL_FRAMES, checked_page
 
 # Only replace the two operating-system handoffs. Let the browser create real
 # PNGs, ClipboardItems, Files, gallery thumbnails and download links.
@@ -95,13 +95,11 @@ PHOTO_ENCODERS = """async types => {
 
 
 def check_photos(browser, url, quality="high"):
-    page = browser.new_page(viewport={"width": 480, "height": 300}, bypass_csp=True)
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    page = browser.new_page(viewport={"width": 480, "height": 300}, has_touch=True, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)
     page.add_init_script(PHOTO_HANDOFFS)
-    try:
-        page.goto(url.rstrip("/") + f"/?quality={quality}&drive=manual&seed=1", wait_until="domcontentloaded")
+    with checked_page(page):
+        page.goto(url.rstrip("/") + f"/?quality={quality}&drive=manual&seed=1&touch=1", wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         page.evaluate(PHOTO_START)
         for scale in (1, 2):
@@ -215,6 +213,3 @@ def check_photos(browser, url, quality="high"):
                 quality,
             )
             print("Photo timer cancelled on WebGL context loss, reload produced a running drive", flush=True)
-        assert not errors, errors
-    finally:
-        page.close()

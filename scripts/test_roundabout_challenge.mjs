@@ -1,49 +1,16 @@
-// Node 22: node --experimental-default-type=module scripts/test_roundabout_challenge.mjs
-import assert from "node:assert/strict";
-import fs from "node:fs";
-globalThis.document = { querySelector: () => null };
-const { MapData } = await import("../static/js/map/mapdata.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { testAsync as test } from "./named_checks.mjs";
 const { CHALLENGES, challengeScenario } = await import("../static/js/lab/challenges.js");
 const { setupChallenge, evaluateChallenge } = await import("../static/js/lab/evaluation.js");
-const { DriveRecorder } = await import("../static/js/lab/recorder.js");
-const { stepWorld } = await import("../static/js/sim/step.js");
+const { assertCheckpointReplay } = await import("./challenge_drives.mjs");
+const { advance } = await import("./drive_steps.mjs");
 const { ringBusy } = await import("../static/js/sim/roundabout.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/49db0d437c8c.v6.pack.json", import.meta.url)));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-]) {
-  const url = [2, 1]
-    .map((v) => new URL(`../data/maps/49db0d437c8c.${layer}.v${v}.json`, import.meta.url))
-    .find((url) => fs.existsSync(url));
-  if (url) pack[layer] = JSON.parse(fs.readFileSync(url));
-}
-const map = new MapData(pack),
+const map = fixtureMap("49db0d437c8c.v7.pack.json"),
   challenge = CHALLENGES.find((c) => c.id === "roundabout-gap");
-let checks = 0;
-async function test(name, fn) {
-  await fn();
-  checks++;
-  console.log(`✓ ${name}`);
-}
-async function advance(ctx, steps) {
-  for (let k = 0; k < steps; k++) {
-    stepWorld(ctx, 1 / 60, ctx.world.t * 1000);
-    if (ctx.autopilot.firing) await ctx.autopilot.firing;
-  }
-}
 
 await test("the authored route takes the third exit on the real Halifax ring", () => {
   const scenario = challengeScenario(map, challenge),
@@ -51,8 +18,7 @@ await test("the authored route takes the third exit on the real Halifax ring", (
   assert.equal(scenario.start.edge, "e300");
   assert.equal(scenario.route.edges.at(-1), "e358");
   assert.equal(scenario.route.turns.length, 1);
-  assert.equal(scenario.route.turns[0].dir, "roundabout");
-  assert.equal(scenario.route.turns[0].exit, 3);
+  assertFields(scenario.route.turns[0], { dir: "roundabout", exit: 3 });
   const ringEdges = scenario.route.edges.filter((id) => !!map.edges.get(id).ring);
   assert.equal(ringEdges.filter((id) => map.successors(id).some((next) => !map.edges.get(next).ring)).length, 3);
   assert.equal(scenario.tags.length_m > 100, true);
@@ -61,8 +27,7 @@ await test("the authored route takes the third exit on the real Halifax ring", (
     snap = buildSnapshot(world);
   assert.equal(fleet.vehicles.length, 3);
   assert.equal(world.challenge.triggered, true);
-  assert.equal(snap.intersection.control, "yield");
-  assert.equal(snap.intersection.cross_traffic_moving, true);
+  assertFields(snap.intersection, { control: "yield", cross_traffic_moving: true });
   assert.equal(snap.nav.exit, 3);
 });
 
@@ -146,8 +111,7 @@ for (const brain of ["rules", "cautious"])
     assert.equal(autopilot.enabled, false, "the driver completes the route");
     assert.equal(world.roadInfo().edge?.id, "e358");
     assert.equal(Math.hypot(world.ego.x - ctx.scenario.goal[0], world.ego.y - ctx.scenario.goal[1]) < 5, true);
-    assert.equal(world.violations.collisions, 0);
-    assert.equal(world.violations.failed_to_yield, 0);
+    assertFields(world.violations, { collisions: 0, failed_to_yield: 0 });
     assert.equal(world.violations.off_road_s < 1, true);
     const result = await evaluateChallenge(map, challenge, { brain });
     assert.equal(result.pass, true, JSON.stringify(result.failures));
@@ -163,24 +127,16 @@ for (const brain of ["rules", "cautious"])
   });
 
 await test("rewinding the occupied approach reproduces the same traffic and gap", async () => {
-  const ctx = setupChallenge(map, challenge),
-    recorder = new DriveRecorder(),
-    clock = {};
+  const ctx = setupChallenge(map, challenge);
   await advance(ctx, 180);
-  recorder.record({ ...ctx, drive: null, clock }, true);
-  const signature = () =>
-    JSON.stringify({
+  await assertCheckpointReplay(ctx, {
+    run: () => advance(ctx, 480),
+    signature: () => ({
       ego: [ctx.world.ego.x, ctx.world.ego.y, ctx.world.ego.psi, ctx.world.ego.v],
       cars: ctx.fleet.vehicles.map((n) => [n.id, n.x, n.y, n.psi, n.v, n.path.s]),
       failures: ctx.world.violations.failed_to_yield,
       choice: ctx.autopilot.executing?.id,
-    });
-  await advance(ctx, 480);
-  const first = signature();
-  recorder.restore(0, { ...ctx, clock, setDrive: () => {} });
-  ctx.world.paused = false;
-  await advance(ctx, 480);
-  assert.equal(signature(), first);
+    }),
+  });
 });
-console.log(`${checks} roundabout challenge checks passed`);
 process.exit(0);

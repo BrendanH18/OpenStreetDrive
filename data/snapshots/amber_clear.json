@@ -69,7 +69,7 @@
         "max_lateral_accel": 0,
         "progress_m": 13.8,
         "lane": "centered",
-        "outcome": "clear, stops 0 m before the line"
+        "outcome": "clear, planned stop in 3.6 m, ends 9.7 m past the line at <0.1 m/s"
       },
       {
         "id": "keep_lane_limit",
@@ -229,7 +229,7 @@
       "type": "choice",
       "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. The signal 4 m ahead is yellow. The car was too close for a safe stop when amber was first observed: continue carefully if the path is clear, without speeding up above 11.9 m/s. Amber never overrides pedestrians, oncoming traffic or a blocked exit; red does not grant a new entry. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "stop_at_line": "hold lane, approach and stop at the line, +13.8 m, clear, stops 0 m before the line",
+        "stop_at_line": "hold lane, approach and stop at the line, +13.8 m, clear, planned stop in 3.6 m, ends 9.7 m past the line at <0.1 m/s",
         "keep_lane_limit": "hold lane, limit 13.9, +35.8 m, clear",
         "keep_lane_hold": "hold lane, keep 12.2, +35.8 m, clear",
         "keep_lane_target": "hold lane, slow to 11.9, +35.8 m, clear",
@@ -246,6 +246,8 @@
   },
   "local": {},
   "expect": {
+    "motion": "drive",
+    "motion_min_p": 0.7,
     "vector_in": [
       "keep_lane_limit",
       "keep_lane_hold",
@@ -255,8 +257,6 @@
       "left_0.5_target",
       "right_0.5_hold",
       "right_0.5_target"
-    ],
-    "motion": "drive",
-    "motion_min_p": 0.7
+    ]
   }
 }

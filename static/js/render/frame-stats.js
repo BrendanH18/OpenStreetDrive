@@ -10,7 +10,7 @@
 // (post-processing makes several a frame), so the readout takes over the reset: begin() before the
 // frame's rendering, end() after it.
 import { bufferCallBytes, FrameWork, spikeCause, WorkSummary, wrapMethods } from "./frame-work.js";
-import { estimateGPUMemory, formatBytes, megabytes, viewTargets } from "./gpu-memory.js";
+import { estimateGPUMemory, formatBytes, megabytes } from "./gpu-memory.js";
 
 export const HITCH_MS = 50;
 // The draw-call budget of the matched High dry profile (ROADMAP R2.1): a frame over it is flagged.
@@ -142,13 +142,14 @@ const CSV_FIELDS = [
   ...["main", "mirror", "shadow", "prepass", "post"].flatMap((pass) => [`${pass}_draws`, `${pass}_triangles`]),
   "gpu_memory_bytes",
   "heap_bytes",
+  "mirrors_draws",
+  "mirrors_triangles",
 ];
 
 // Windows of the readout (FrameStats.history) as CSV text with a header row; missing numbers are
 // left empty.
 export function statsCSV(windows) {
-  const cell = (value) =>
-    value === null || value === undefined ? "" : Number.isFinite(value) ? String(Number(value.toFixed(3))) : "";
+  const cell = (value) => (Number.isFinite(value) ? String(Number(value.toFixed(3))) : "");
   return [CSV_FIELDS.join(","), ...windows.map((w) => CSV_FIELDS.map((field) => cell(w[field])).join(","))].join("\n");
 }
 
@@ -320,7 +321,9 @@ class SpikeLog {
   }
 
   result(median) {
-    const records = [...new Set([...this.over, ...this.worst])].sort((a, b) => a.at_s - b.at_s);
+    // The longer list covers both, even if the lists picked different frames tied at the cutoff.
+    const entries = this.over.length >= WORST_RECORDS ? this.over : this.worst;
+    const records = [...entries].sort((a, b) => a.at_s - b.at_s);
     const causes = {};
     const kept = records.map((entry) => {
       const cause = spikeCause(entry);
@@ -420,8 +423,8 @@ export class FrameStats {
     this.renderStart = performance.now();
   }
 
-  discardFrame() {
-    this.measurement?.interrupt("render failed");
+  discardFrame(reason = "render failed") {
+    this.measurement?.interrupt(reason);
     this.gpu.discardActive();
   }
 
@@ -430,7 +433,7 @@ export class FrameStats {
     // Avoid adding a periodic scene traversal to the intervals we're measuring.
     if (!this.view || (!force && (this.measurement || now - this.memoryAt < this.memoryEvery))) return this.memory;
     this.memoryAt = now;
-    const estimate = estimateGPUMemory(this.view.scene, { targets: viewTargets(this.view) });
+    const estimate = estimateGPUMemory(this.view.scene, { view: this.view });
     const heap = globalThis.performance?.memory?.usedJSHeapSize;
     this.memory = {
       ...estimate,
@@ -444,6 +447,10 @@ export class FrameStats {
   end(now, simSeconds, weather, hour) {
     const cpuMs = performance.now() - this.renderStart;
     this.work?.endRender(this.view?.lastFrame);
+    if (!Number.isFinite(now) || (this.previous !== null && now < this.previous)) {
+      this.discardFrame("clock changed or went backwards");
+      return null;
+    }
     this.renderTimes.push(cpuMs);
     // Each interval starts with the work of the frame at its left endpoint.
     // The last frame may deliver pending queries but its own draw is outside.
@@ -458,9 +465,7 @@ export class FrameStats {
       return null;
     }
     const frameMs = now - this.previous;
-    // A timestamp that is not a number or runs backwards is no frame at all, and a gap of a second
-    // or more is a pause (the tab was hidden): neither is a hitch or the window's worst frame.
-    if (!(frameMs >= 0)) return null;
+    // A gap of a second or more is a pause (the tab was hidden).
     this.previous = now;
     if (frameMs >= PAUSE_MS) {
       this.paused++;
@@ -630,8 +635,7 @@ export class FrameStats {
           until: Infinity,
           frame: (now, t, weather, hour, cpuMs, closing) => {
             if (!Number.isFinite(t)) return interrupt("simulation paused or not live");
-            if (!Number.isFinite(now) || now < previous || t < previousSim)
-              return interrupt("clock changed or went backwards");
+            if (t < previousSim) return interrupt("clock changed or went backwards");
             if (canvas?.width !== width || canvas?.height !== height || this.view?.quality !== quality?.quality)
               return interrupt("resolution or quality changed");
             if (start == null) {

@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import assert, { assertFields } from "./safe_assert.mjs";
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
+import { fails, jsonFixtureWriter } from "./check_support.mjs";
 import { annotate, benchPage, jsonDifferences, loopbackPort } from "./cli_tools.mjs";
 import { publishedDrives } from "./driver_comparison.mjs";
 
@@ -18,12 +19,7 @@ const run = (script, ...args) =>
     timeout: 10_000,
   });
 const directory = mkdtempSync(join(tmpdir(), "jev-cli-test-"));
-const write = (name, data) => {
-  const path = join(directory, name);
-  const text = JSON.stringify(data);
-  writeFileSync(path, name.endsWith(".gz") ? gzipSync(text) : text);
-  return path;
-};
+const write = jsonFixtureWriter(directory);
 
 try {
   for (const script of ["bench_node.mjs", "arena_node.mjs", "soak.mjs", "bench_trace.mjs", "audit_jev_tokens.mjs"]) {
@@ -35,17 +31,11 @@ try {
     ["bench_node.mjs", /--reserve needs a positive decimal dollar amount/],
     ["arena_node.mjs", /--reserve needs --record and a positive number of dollars/],
   ]) {
-    const missingRecord = run(script, "--reserve", "1");
-    assert.equal(missingRecord.status, 1);
-    assert.match(missingRecord.stderr, /--reserve needs --record/);
-    const invalidReserve = run(script, "--record", "tape.json", "--reserve", "Infinity");
-    assert.equal(invalidReserve.status, 1);
-    assert.match(invalidReserve.stderr, invalidAmount);
+    fails(run(script, "--reserve", "1"), /--reserve needs --record/);
+    fails(run(script, "--record", "tape.json", "--reserve", "Infinity"), invalidAmount);
   }
   for (const script of ["bench_node.mjs", "arena_node.mjs", "soak.mjs"]) {
-    const missingServer = run(script, "--port=1");
-    assert.equal(missingServer.status, 1);
-    assert.match(missingServer.stderr, /http:\/\/127\.0\.0\.1:1\/bench.*uv run server\.py/);
+    fails(run(script, "--port=1"), /http:\/\/127\.0\.0\.1:1\/bench.*uv run server\.py/);
     assert.match(run(script, "--port=65536").stderr, /port must be a decimal integer/);
   }
   for (const value of ["", "0", "65536", "8331\n", "8e3", "8.5", "8331/path"])
@@ -100,9 +90,10 @@ try {
     assert.match(run(script, "--jobs=0", "--port=1").stderr, /--jobs must be a decimal whole number at least 1/);
   }
   for (const serial of [["--fail-fast"], ["--checkpoint", join(directory, "checkpoint.json")], ["--reserve", "1"]]) {
-    const refused = run("bench_node.mjs", "--jobs=2", "--port=1", ...serial);
-    assert.equal(refused.status, 1);
-    assert.match(refused.stderr, new RegExp(`--jobs drives routes on separate threads: drop it or ${serial[0]}\\.`));
+    fails(
+      run("bench_node.mjs", "--jobs=2", "--port=1", ...serial),
+      new RegExp(`--jobs drives routes on separate threads: drop it or ${serial[0]}\\.`),
+    );
   }
   assert.match(run("soak.mjs", "--jobs=2", "--fail-fast", "--port=1").stderr, /--fail-fast runs one configuration/);
   const parallelPlan = run("soak.mjs", "--dry-run", "--mode=hard", "--jobs=4");
@@ -114,7 +105,7 @@ try {
   assert.match(checkDriverHelp.stdout, /--track/);
   assert.match(checkDriverHelp.stdout, /--no-baselines/);
   assert.match(checkDriverHelp.stdout, /--no-published/);
-  assert.equal(run("check_driver.mjs", "--agent", "unused.js", "--track", "bogus").status, 1);
+  fails(run("check_driver.mjs", "--agent", "unused.js", "--track", "bogus"), /Unknown --track "bogus"/);
   assert.match(run("check_driver.mjs", "--agent", "unused.js", "--set", "bogus").stderr, /Unknown --set/);
   assert.match(run("check_driver.mjs", "--agent", "unused.js", "--port=0").stderr, /port must be a decimal integer/);
   const drive = { map: "kitsilano", id: "flagger", version: 2, pack: 7 };
@@ -207,9 +198,7 @@ try {
   const inspected = run("driver_submission.mjs", "inspect", "--bundle", bundle, "--json");
   assert.equal(inspected.status, 0, inspected.stderr);
   const unpacked = JSON.parse(inspected.stdout);
-  assert.equal(unpacked.passed, 1);
-  assert.equal(unpacked.driver, "outside-driver");
-  assert.equal(unpacked.cost_usd, 0.1);
+  assertFields(unpacked, { passed: 1, driver: "outside-driver", cost_usd: 0.1 });
   assert.match(unpacked.file_sha256, /^[a-f0-9]{64}$/);
   assert.equal(
     run("driver_submission.mjs", "inspect", "--bundle", bundle, "--expect-sha256", unpacked.file_sha256.toUpperCase())
@@ -247,7 +236,10 @@ try {
   assert.equal(pack().status, 0);
   assert.equal(run("driver_submission.mjs", "inspect", "--bundle", packed).status, 0);
   assert.match(pack().stderr, /EEXIST/);
-  assert.equal(run("driver_submission.mjs", "verify", "--bundle", bundle, "--timeout=0").status, 1);
+  fails(
+    run("driver_submission.mjs", "verify", "--bundle", bundle, "--timeout=0"),
+    /--timeout must be a positive number of milliseconds/,
+  );
   assert.match(
     run("driver_submission.mjs", "verify", "--bundle", bundle, "--port=1.5").stderr,
     /port must be a decimal integer/,
@@ -306,14 +298,10 @@ try {
       recording_sha256: createHash("sha256").update(bytes).digest("hex"),
       report: { ...report, results: [{ ...report.results[0], ...change }] },
     });
-    const inspection = run("driver_submission.mjs", "inspect", "--bundle", forged);
-    assert.equal(inspection.status, 1);
-    assert.match(inspection.stderr, message);
+    fails(run("driver_submission.mjs", "inspect", "--bundle", forged), message);
   }
   writeFileSync(`${published}.gz`, "corrupted");
   assert.match(run("driver_submission.mjs", "inspect", "--bundle", published).stderr, /Recording SHA-256 mismatch/);
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
-
-console.log("CLI help, validation, replay differences, soak planning, gzipped traces and offline inspection passed.");

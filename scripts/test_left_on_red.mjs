@@ -1,17 +1,15 @@
-// node --experimental-default-type=module scripts/test_left_on_red.mjs
-import assert from "node:assert/strict";
-globalThis.document = { querySelector: () => null };
-const fs = await import("node:fs");
-const { MapData, joinLanes, cumulative, pointAt } = await import("../static/js/map/mapdata.js");
-const { Route } = await import("../static/js/map/route.js");
-const { World } = await import("../static/js/sim/world.js");
-const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
-const { setWeather } = await import("../static/js/sim/weather.js");
-const { phaseOf, pedPhase, StopMemory, STOP_ZONE_M } = await import("../static/js/sim/signals.js");
+import assert, { assertFields } from "./safe_assert.mjs";
+import { fixtureMap } from "./drive_lab_maps.mjs";
+import { signalPack, signalRoutes } from "./junction_fixtures.mjs";
+import { driveThrough, redTurn } from "./junction_drives.mjs";
+import { pedestrian, trackEntry } from "./red_turn_fixtures.mjs";
+const { MapData } = await import("../static/js/map/mapdata.js");
+const { routeFromLanes } = await import("../static/js/demo/routing.js");
+const { CAR } = await import("../static/js/sim/vehicle.js");
+const { phaseOf, StopMemory } = await import("../static/js/sim/signals.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
-const { Pedestrian } = await import("../static/js/sim/pedestrians.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
-const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
+const { decide } = await import("./drive_checks.mjs");
 const { toJevState, buildQuestions, situationClauses } = await import("../static/js/brain/state.js");
 const { buildLlmPrompt } = await import("../static/js/brain/llm-prompt.js");
 const { RulesBrain } = await import("../static/js/brain/rules.js");
@@ -20,202 +18,27 @@ const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { evaluateChallenge } = await import("../static/js/lab/evaluation.js");
 const { rng } = await import("../static/js/common.js");
 
-// Synthetic streets crossing at the origin (the driven approach and exit are marked one-way
-// below), lanes 3.2 m wide; stop lines 8 m before the
-// centre. The car comes from the west (travel +x, its lane at y = -1.6) and turns right to go south
-// (x = -1.6). Traffic from its left comes from the north, southbound in the same lane line.
+// The driven approach from the west and the exit to the north are marked one-way below.
+// Traffic from the right comes from the south. The stop lines are 8 m before the centre.
 const ARM = 150,
   LINE = ARM - 8,
   HALF = 1.6;
 const FRONT = CAR.length - CAR.rearOverhang;
-const right = (a, b) => {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    d = Math.hypot(dx, dy);
-  return [dy / d, -dx / d];
-};
-const names = { w: "West Street", e: "West Street", n: "North Street", s: "North Street" };
-const groups = { w: "A", e: "A", n: "B", s: "B" };
-// (`arms` sets the angle of each arm, degrees counter-clockwise from east; `buildings` are footprints)
-// (`westLanes: 2` gives the car's one-way approach two lanes: lane 0 on the left, lane 1 on the right)
-function junction({ arms = { w: 180, e: 0, n: 90, s: -90 }, buildings = [], westLanes = 1 } = {}) {
-  const ends = { c: [0, 0] },
-    edges = [],
-    lanes = [];
-  for (const [arm, deg] of Object.entries(arms))
-    ends[arm] = [ARM * Math.cos((deg * Math.PI) / 180), ARM * Math.sin((deg * Math.PI) / 180)].map(
-      (v) => Math.round(v * 1e6) / 1e6,
-    );
-  for (const [id, from, to, control, arm] of Object.keys(arms).flatMap((arm) => [
-    [`${arm}_in`, arm, "c", true, arm],
-    [`${arm}_out`, "c", arm, false, arm],
-  ])) {
-    const pts = [ends[from], ends[to]],
-      [rx, ry] = right(...pts);
-    const offsets = id === "w_in" && westLanes === 2 ? [-HALF, HALF] : [HALF];
-    edges.push({
-      id,
-      from,
-      to,
-      pts,
-      length: ARM,
-      lanes: offsets.length,
-      lane_width: 3.2,
-      lane_offsets: offsets,
-      asphalt: [-3.2, 3.2],
-      parking: [0, 0],
-      cls: "secondary",
-      limit: 13.9,
-      oneway: false,
-      name: names[arm],
-      ...(control ? { control: { type: "signal", id: "sig", s_line: LINE, group: groups[arm] } } : {}),
-    });
-    offsets.forEach((o, idx) => lanes.push({ edge: id, idx, pts: pts.map(([x, y]) => [x + rx * o, y + ry * o]) }));
-  }
-  const map = new MapData({
-    bbox: [-75.71, 45.4, -75.68, 45.42],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [
-      {
-        id: "sig",
-        x: 0,
-        y: 0,
-        offset_s: 0,
-        vertices: ["c"],
-        approaches: Object.keys(arms).map((a) => ({ edge: `${a}_in`, group: groups[a], s_line: LINE })),
-      },
-    ],
-    stops: [],
-    buildings,
-  });
-  const routeData = (exit, dir, from = westLanes === 2 ? 1 : 0) => {
-    const polyline = resample(joinLanes(map.lane("w_in", from).pts, map.lane(exit, 0).pts));
-    return {
-      id: `to_${exit}`,
-      polyline,
-      edges: ["w_in", exit],
-      turns: dir ? [{ at_m: ARM, dir, street: names[exit[0]] }] : [],
-      start_s: 0,
-      goal_s: 120,
-    };
-  };
-  return { map, routeData };
-}
-function resample(pts) {
-  const cum = cumulative(pts),
-    out = [];
-  for (let s = 0; s < cum.at(-1); s += 1) out.push(pointAt(pts, cum, s));
-  out.push(pts.at(-1));
-  return out;
+// On a two-lane one-way approach, lane 0 is on the left and lane 1 on the right.
+function junction({ arms, buildings = [], westLanes = 1 } = {}) {
+  const pack = signalPack(ARM, LINE, { arms, westLanes });
+  const map = new MapData({ ...pack, bbox: [-75.71, 45.4, -75.68, 45.42], buildings });
+  return { map, routeData: signalRoutes(map, ARM, westLanes === 2 ? 1 : 0) };
 }
 const { map, routeData } = junction();
 map.edges.get("w_in").oneway = true;
 map.edges.get("n_out").oneway = true;
 const STRAIGHT = routeData("e_out", null),
   LEFT = routeData("n_out", "left");
-const plan = map.intersections.get("sig").plan;
-// red for the car (group A), green for the street from the left (group B), walk for people crossing
-// the car's street beside it; and a red with that walk already over
-const RED = plan.B.start + 1,
-  LATE_RED = plan.B.start + 12;
-assert.equal(phaseOf(map.intersections.get("sig"), RED).A, "red");
-assert.equal(phaseOf(map.intersections.get("sig"), RED).B, "green");
-assert.equal(phaseOf(map.intersections.get("sig"), LATE_RED).A, "red");
-assert.notEqual(pedPhase(map.intersections.get("sig"), "B", LATE_RED + 4), "walk");
-
-function car(id, x, y, psi, v = 0, extra = {}) {
-  const n = new Vehicle(x, y, psi, v);
-  return Object.assign(n, { id }, extra);
-}
 const AT_LINE = -8 - 0.8 - FRONT; // rear axle with the front bumper 0.8 m short of the line
-function setup({
-  x = AT_LINE,
-  y = -HALF,
-  v = 0,
-  npcs = [],
-  route = LEFT,
-  weather = "dry",
-  t = RED,
-  on = map,
-  stopped = false,
-} = {}) {
-  setWeather(weather);
-  const world = new World(on, { parked: 0, pedestrians: 0, weather, leftOnRed: true });
-  world.t = t;
-  Object.assign(world.ego, { x, y, psi: 0, v });
-  world.route = route ? new Route(route, on) : null;
-  world.destination = world.route ? world.route.endPoint() : null;
-  world.npcs = npcs;
-  world._road = world.roadInfo();
-  if (stopped) for (let i = 0; i < 30; i++) world.audit(1 / 30, world.roadInfo());
-  world._road = world.roadInfo();
-  return world;
-}
-function decide(world) {
-  const snap = buildSnapshot(world);
-  const candidates = sampleCandidates(snap, world);
-  return { snap, candidates, ...simulateAll(candidates, snap, world) };
-}
-const passesLine = (r) =>
-  r.eligible.some(
-    (c) => c.sim.progress_m + r.snap.ego.front_m + r.snap.routeProj.s > r.snap.intersection.s_line_route + 1,
-  );
+const { car, setup, passesLine } = redTurn(map, LEFT, AT_LINE, HALF, { leftOnRed: true });
 
-function driveThrough(world, path, { speed = 5, seconds = 5 } = {}) {
-  const dt = 1 / 30;
-  let s = path.project(world.ego.x, world.ego.y).s;
-  const events = [];
-  for (let i = 0; i < seconds / dt; i++) {
-    s += speed * dt;
-    const [x, y] = path.pointAt(s);
-    Object.assign(world.ego, { x, y, psi: path.headingAt(s), v: speed });
-    for (const n of world.npcs) {
-      if (n.path) {
-        n.path.s += n.v * dt;
-        n.path.extend();
-        const [px, py] = n.path.pointAt(n.path.s);
-        Object.assign(n, { x: px, y: py, psi: n.path.headingAt(n.path.s) });
-      } else {
-        n.x += Math.cos(n.psi) * n.v * dt;
-        n.y += Math.sin(n.psi) * n.v * dt;
-      }
-    }
-    world.t += dt;
-    world.audit(dt, world.roadInfo());
-    events.push(...world.events.filter((e) => e.type === "red_light" || e.type === "failed_to_yield"));
-  }
-  return events;
-}
-
-function pedestrian(world, { crossing = false } = {}) {
-  const info = world.crowd.legsAt.get("c"),
-    leg = info.list.find((l) => l.st.edge.id.startsWith("w"));
-  const side = leg.ends[1][1] < 0 ? 1 : -1,
-    from = leg.ends[side],
-    to = leg.ends[-side];
-  const cross = { node: "c", leg, from, to };
-  const at = crossing ? [from[0] + (to[0] - from[0]) * 0.3, from[1] + (to[1] - from[1]) * 0.3] : from;
-  const ped = new Pedestrian({
-    id: "ped",
-    x: at[0],
-    y: at[1],
-    psi: Math.PI / 2,
-    v: crossing ? 1.3 : 0,
-    speed: 1.3,
-    path: [{ p: to, cross }],
-    crossing: crossing ? cross : null,
-    waiting: 0,
-    phase: 0,
-    look: 1,
-  });
-  world.crowd.list.push(ped);
-  return ped;
-}
-
-const { leftOnRedRegion } = await import("../static/js/sim/left-on-red.js");
+const { leftOnRedAllowed, leftOnRedRegion } = await import("../static/js/sim/left-on-red.js");
 for (const box of [
   [-123.17, 49.26, -123.15, 49.27],
   [-123.38, 48.42, -123.36, 48.44],
@@ -274,11 +97,11 @@ const state = toJevState(r.snap, r.candidates, {}),
   { questions } = buildQuestions(r.snap, r.eligible);
 assert.ok(questions.motion.criteria.stop.includes("the car may turn left on red"));
 assert.ok(buildLlmPrompt(r.snap, { state, questions }).messages[0].content.includes("intersection.left_on_red"));
-console.log("✓ eligibility, stop, signs, Québec, option off, traffic from right, sensing, prompts and Rules");
 
 for (const [label, opts, expected] of [
   ["legal", { stopped: true }, 0],
   ["rolling", {}, 1],
+  ["stopped 20 m upstream", { stopped: true, x: -8 - FRONT - 20 }, 1],
   ["straight", { stopped: true, route: STRAIGHT }, 1],
 ]) {
   const w = setup(opts);
@@ -286,6 +109,40 @@ for (const [label, opts, expected] of [
   driveThrough(w, path, { seconds: 10 });
   assert.equal(w.violations.red_lights_run, expected, label);
 }
+{
+  const w = setup();
+  driveThrough(w, w.route, { speed: 0, seconds: 0.4 });
+  driveThrough(w, w.route, { speed: 0.3, seconds: 0.2 });
+  driveThrough(w, w.route, { speed: 0, seconds: 0.4 });
+  driveThrough(w, w.route, { seconds: 10 });
+  assert.equal(w.violations.red_lights_run, 1, "two short pauses separated by rolling do not make a full stop");
+}
+
+// No red-only signs here. An ordinary ban starting during the turn must give the
+// same verdict whether or not the red-only policy is enabled.
+map.restrictions.push({
+  from: "w_in",
+  to: ["n_out"],
+  kind: "no_left_turn",
+  condition: { days: [0], start: 540, end: 600 },
+});
+for (const enabled of [false, true]) {
+  const w = setup({ stopped: true });
+  w.redTurnSigns = enabled;
+  w.clock = { weekday: 0, hour: 8 };
+  assert.equal(buildSnapshot(w).intersection.left_on_red?.go, true);
+  driveThrough(w, w.route, { seconds: 1 });
+  const entry = w.lastSignal?.rightOnRed;
+  assert.equal(entry?.turned, false);
+  assert.equal(entry.leftExits.join(","), "n_out");
+  w.clock.hour = 9;
+  assert.equal(leftOnRedAllowed(w, "w_in", "n_out"), false, "a new entry is now prohibited");
+  driveThrough(w, w.route, { seconds: 9 });
+  assert.equal(entry.turned, true);
+  assert.equal(w.violations.red_lights_run, 0, `the ban began after entry, redTurnSigns=${enabled}`);
+}
+map.restrictions.pop();
+
 for (const id of ["w_in", "n_out"]) {
   map.edges.get(id).oneway = false;
   const w = setup({ stopped: true });
@@ -302,11 +159,94 @@ manual.route = null;
 manual.destination = null;
 driveThrough(manual, manualPath, { seconds: 10 });
 assert.equal(manual.violations.red_lights_run, 0, "manual legal left");
+
+// Split the west approach 10 m before the crossing, with the stop line 8 m
+// before that first vertex. The middle edge goes straight and need not be one-way.
+{
+  const pack = signalPack(ARM, LINE);
+  const west = pack.edges.find((e) => e.id === "w_in"),
+    signal = pack.intersections[0];
+  pack.nodes.push({ id: "near", x: -10, y: 0 });
+  signal.vertices.push("near");
+  signal.x = -5;
+  signal.approaches.find((a) => a.edge === west.id).s_line = LINE - 10;
+  west.control.s_line = LINE - 10;
+  west.to = "near";
+  west.length -= 10;
+  west.pts[1] = [-10, 0];
+  pack.lanes.find((l) => l.edge === west.id).pts[1] = [-10, -HALF];
+  const link = {
+    ...pack.edges.find((e) => e.id === "e_out"),
+    id: "link",
+    from: "near",
+    to: "c",
+    length: 10,
+    pts: [west.pts[1], [0, 0]],
+  };
+  pack.edges.push(link);
+  pack.lanes.push({ edge: link.id, idx: 0, pts: link.pts.map(([x]) => [x, -HALF]) });
+  const grouped = new MapData({ ...pack, bbox: map.routingBbox });
+  grouped.edges.get("w_in").oneway = grouped.edges.get("n_out").oneway = true;
+  const route = (exit) =>
+    routeFromLanes(
+      grouped,
+      ["w_in", "link", exit].map((id) => grouped.lane(id, 0)),
+    );
+  const { setup: atSignal } = redTurn(grouped, route("n_out"), AT_LINE - 10, HALF, { leftOnRed: true });
+  const first = { from: "w_in", to: ["link"] };
+  const last = { from: "link", to: ["n_out"] };
+  for (const [exit, sign, allowed] of [
+    ["n_out", null, true],
+    ["n_out", first, false],
+    ["n_out", last, false],
+    ["s_out", last, true],
+  ]) {
+    grouped.redTurns = sign ? [sign] : [];
+    const w = atSignal({ stopped: true, route: route(exit) });
+    w.clock = { weekday: 0, hour: 8 };
+    w.redTurnSigns = !!sign;
+    const path = w.route;
+    const sensed = buildSnapshot(w).intersection;
+    const direction = exit === "n_out" ? "left" : "right";
+    assert.equal(sensed.turn, direction);
+    assert.equal(!!sensed.no_turn_on_red, !allowed);
+    assert.equal(!!sensed[`${direction}_on_red`]?.go, allowed);
+
+    const fleet = new NpcFleet(w, { count: 0, bikes: 0 });
+    const npc = car("turning", AT_LINE - 10, -HALF, 0, 0, { stopMem: new StopMemory() });
+    npc.path = new NpcPath(grouped, rng(2));
+    npc.path.start("w_in", 0, LINE - 10 - FRONT - 0.8, [
+      ["link", 0],
+      [exit, 0],
+    ]);
+    const approach = npc.path.edges[0];
+    npc.stopMem.update(approach.control, 0.8, 0, 1);
+    assert.equal(fleet.rightOnRed(npc, approach, 0.8, npc.path.s + FRONT, 1 / 30), allowed);
+    w.route = w.destination = null;
+    driveThrough(w, path, { seconds: 12 });
+    assert.ok(Math.abs(w.ego.y) > 30);
+    assert.equal(w.violations.red_lights_run, allowed ? 0 : 1);
+  }
+  // With the crossing outside the group, the same short link is a straight exit.
+  grouped.intersections.get("sig").vertices = ["near"];
+  grouped.redTurns = [last];
+  const separate = atSignal({ stopped: true });
+  separate.redTurnSigns = true;
+  const straight = buildSnapshot(separate).intersection;
+  assertFields(straight, { turn: "straight", no_turn_on_red: undefined, left_on_red: undefined });
+  const separatePath = separate.route;
+  separate.route = separate.destination = null;
+  driveThrough(separate, separatePath, { seconds: 12 });
+  assert.equal(separate.violations.red_lights_run, 1, "a later left cannot legalize going straight on red");
+}
+
 // From a two-lane one-way approach, only the leftmost lane may turn left on red.
 {
   const two = junction({ westLanes: 2 });
   two.map.edges.get("w_in").oneway = true;
   two.map.edges.get("n_out").oneway = true;
+  assert.equal(two.routeData("n_out", "left").polyline[0][1], -1.6, "the default route starts in the right lane");
+  assert.equal(two.map.edges.get("n_out").lanes, 1, "only the approach has a second lane");
   // (the wider approach lengthens its green: its own red, with the street from the left on green)
   const red2 = two.map.intersections.get("sig").plan.B.start + 1;
   assert.equal(phaseOf(two.map.intersections.get("sig"), red2).A, "red");
@@ -356,37 +296,18 @@ for (const bbox of [
   n.path = new NpcPath(map, rng(2));
   n.path.start("w_in", 0, LINE - 30 - FRONT, [["n_out", 0]]);
   fleet.vehicles.push(n);
-  let stopped = 0;
+  const entry = trackEntry(inter, "A", 60);
   for (let i = 0; i < 22 * 60 && n.y < 20; i++) {
     fleet.step(1 / 60);
     w.t += 1 / 60;
-    if (n.v < 0.2 && n.x < -8) stopped += 1 / 60;
+    entry.sample(w.t, n.v, LINE - ARM - n.front[0]);
   }
   assert.ok(n.y > 20, "NPC turned left");
-  assert.ok(stopped > 0.7, "NPC full stop");
-  assert.equal(phaseOf(inter, w.t).A, "red", "NPC turns during red");
+  assert.equal(entry.light, "red", "NPC crossed the line on red");
+  assert.ok(entry.stoppedFor >= 0.7, `NPC held stop for ${entry.stoppedFor.toFixed(3)} s`);
 }
 const challenge = CHALLENGES.find((c) => c.id === "left-on-red");
-const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/a53c5bcf6438.v6.pack.json", import.meta.url)));
-for (const layer of [
-  "transit",
-  "crossings",
-  "zones",
-  "rail",
-  "calming",
-  "scrambles",
-  "buslanes",
-  "restrictions",
-  "contraflow",
-  "driveways",
-  "parks",
-]) {
-  const path = [2, 1]
-    .map((v) => new URL(`../data/maps/a53c5bcf6438.${layer}.v${v}.json`, import.meta.url))
-    .find((p) => fs.existsSync(p));
-  if (path) pack[layer] = JSON.parse(fs.readFileSync(path));
-}
-const calgary = new MapData(pack);
+const calgary = fixtureMap("a53c5bcf6438.v7.pack.json");
 const arenaResults = [];
 for (const brain of ["rules", "cautious"]) {
   const result = await evaluateChallenge(calgary, challenge, { brain });
@@ -399,33 +320,25 @@ for (const brain of ["rules", "cautious"]) {
   const ctx = setupChallenge(calgary, challenge, { brain });
   const w = ctx.world,
     path = w.route;
-  const line = path.controls.find((c) => c.edge === "e594").sRoute,
-    front = w.ego.spec.length - w.ego.spec.rearOverhang;
-  let stop = 0,
-    crossed = false;
+  const { sRoute, control } = path.controls.find((c) => c.edge === "e594");
+  const entry = trackEntry(calgary.intersections.get(control.id), control.group, 60);
+  let audited = false;
   for (let k = 0; k < 60 * 65 && w.route; k++) {
     const before = w.egoStop.completed;
     stepWorld(ctx, 1 / 60, w.t * 1000);
     if (ctx.autopilot.firing) await ctx.autopilot.firing;
-    // Measure the physics each tick, independently of the slower sensing cadence.
-    const distance = line - path.project(w.ego.x, w.ego.y, path.hint).s - front;
-    if (Math.abs(w.ego.v) < 0.2 && distance < STOP_ZONE_M && distance > 0) stop += 1 / 60;
-    if (!crossed && w.lastSignal?.rightOnRed) {
-      crossed = true;
+    if (entry.light === null) entry.sample(w.t, w.ego.v, sRoute - path.project(...w.ego.front, path.hint).s);
+    if (!audited && w.lastSignal?.rightOnRed) {
+      audited = true;
       assert.equal(before, true, `${brain} full stop before crossing`);
-      assert.equal(
-        phaseOf(calgary.intersections.get(calgary.edges.get("e594").control.id), w.t)[
-          calgary.edges.get("e594").control.group
-        ],
-        "red",
-        `${brain} turns on red`,
-      );
+      assert.equal(w.lastSignal.rightOnRed.edge, "e594");
     }
   }
   ctx.autopilot.setEnabled(false);
-  assert.equal(crossed, true, `${brain} crossed on red`);
-  assert.ok(stop >= 0.7 - 1e-8, `${brain} held stop for ${stop.toFixed(3)} s`);
-  console.log(`✓ ${brain} crosses on red after a ${stop.toFixed(2)} s full stop`);
+  assert.equal(audited, true, `${brain} turn recorded at the signal`);
+  assert.equal(entry.light, "red", `${brain} crossed on red`);
+  assert.ok(entry.stoppedFor >= 0.7, `${brain} held stop for ${entry.stoppedFor.toFixed(3)} s`);
+  console.log(`✓ ${brain} crosses on red after a ${entry.stoppedFor.toFixed(2)} s full stop`);
 }
 const { validateEvaluation, EVALUATION_SCHEMA } = await import("../static/js/lab/history.js");
 const { CHALLENGE_VERSION } = await import("../static/js/lab/challenges.js");
@@ -439,5 +352,4 @@ const saved = validateEvaluation({
 console.log(
   `Arena history: two runs each for Rules and cautious add ${(((JSON.stringify(saved.results).length * 4) / (9 * 1024 * 1024)) * 100).toFixed(2)}% of the 9 MB cap`,
 );
-console.log("All left-on-red checks passed.");
 process.exit(0);

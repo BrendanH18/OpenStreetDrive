@@ -4,7 +4,7 @@ reversed coastline that would drown the streets dropped."""
 
 import unittest
 
-import helpers  # noqa: F401
+from helpers import osm_from_ways
 
 from jev.osm.coast import COAST_VERSION, _Box, _area, _inside, coast_from_osm, join_chains, sea_polygons
 from jev.osm.parse import OsmData
@@ -14,14 +14,12 @@ ORIGIN = {"lat": 44.646, "lon": -63.58}
 PROJ = Projection(ORIGIN["lat"], ORIGIN["lon"])
 
 
-def pack(edges=(), nodes=None):
+def pack(edges):
     return {
         "name": "test",
         "origin": ORIGIN,
         "extent": [-200.0, -200.0, 200.0, 200.0],
-        "nodes": nodes
-        if nodes is not None
-        else [{"id": "n0", "x": 0.0, "y": 100.0}, {"id": "n1", "x": 50.0, "y": 150.0}],
+        "nodes": [{"id": "n0", "x": 0.0, "y": 100.0}, {"id": "n1", "x": 50.0, "y": 150.0}],
         "edges": list(edges),
         "buildings": [],
     }
@@ -31,23 +29,14 @@ def street(eid, pts, width=8.0):
     return {"id": eid, "pts": pts, "width": width}
 
 
-class Osm:
-    def __init__(self):
-        self.data = OsmData()
-        self.next = 1
+def ring(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
 
-    def way(self, pts, tags, closed=False):
-        ids = []
-        for x, y in pts:
-            lat, lon = PROJ.to_latlon(x, y)
-            self.data.add_node(self.next, lat, lon)
-            ids.append(self.next)
-            self.next += 1
-        if closed:
-            ids.append(ids[0])
-        self.data.add_way(self.next, ids, tags)
-        self.next += 1
-        return ids
+
+ISLAND = ring(200, 200, 300, 300)
+SHORE = [(-2000, -40), (2000, -40)]  # sea to the south
+QUAY = ([(-300, -40), (300, -40)], {"man_made": "quay"})
+WHARF = (ring(-10, -60, 10, -38), {"man_made": "pier", "name": "Test Wharf"})
 
 
 class SeaPolygonsTest(unittest.TestCase):
@@ -56,14 +45,25 @@ class SeaPolygonsTest(unittest.TestCase):
         box = _Box(0, 0, 1000, 1000)
         # east along y=500: land to the north (left), sea to the south (right)
         coast = [(-200.0, 500.0), (1200.0, 500.0)]
-        island = [(200.0, 200.0), (300.0, 200.0), (300.0, 300.0), (200.0, 300.0), (200.0, 200.0)]  # land inside
-        seas, shores = sea_polygons([coast, island], box)
+        seas, shores = sea_polygons([coast, ISLAND], box)
         self.assertEqual(len(seas), 1)
         self.assertAlmostEqual(abs(_area(seas[0]["outer"])), 500_000.0, places=3)
         self.assertTrue(_inside(seas[0]["outer"], (500, 100)))
         self.assertFalse(_inside(seas[0]["outer"], (500, 900)))
         self.assertEqual(len(seas[0]["holes"]), 1)
         self.assertEqual(len(shores), 2)
+
+    def test_islands_fill_the_box_with_sea_unless_enclosed_by_a_lagoon(self):
+        box = _Box(0, 0, 1000, 1000)
+        self.assertEqual(sea_polygons([], box), ([], []))  # before the flood guard can hide a spurious sea
+        for islands in ([ISLAND], [ISLAND, ring(600, 200, 700, 300)]):
+            (sea,), _ = sea_polygons(islands, box)
+            self.assertEqual(_area(sea["outer"]), -1_000_000)
+            self.assertCountEqual(sea["holes"], [island[:-1] for island in islands])
+        lagoon = ring(100, 100, 400, 400)[::-1]
+        (sea,), _ = sea_polygons([lagoon, ISLAND], box)
+        self.assertEqual(_area(sea["outer"]), -90_000)
+        self.assertEqual(sea["holes"], [ISLAND[:-1]])
 
     def test_reversed_coastline_puts_the_sea_on_the_other_side(self):
         seas, _ = sea_polygons([[(1200.0, 500.0), (-200.0, 500.0)]], _Box(0, 0, 1000, 1000))
@@ -86,15 +86,9 @@ class SeaPolygonsTest(unittest.TestCase):
 
 
 class CoastFromOsmTest(unittest.TestCase):
-    def build(self, edges, *, reverse=False, pier=None, works=True):
-        osm = Osm()
-        line = [(-2000.0, -40.0), (2000.0, -40.0)]  # the shore 40 m south of the street, sea south of it
-        osm.way(line[::-1] if reverse else line, {"natural": "coastline"})
-        if works:
-            osm.way([(-300.0, -40.0), (300.0, -40.0)], {"man_made": "quay"})
-        if pier:
-            osm.way(pier, {"man_made": "pier", "name": "Test Wharf"}, closed=True)
-        return coast_from_osm(osm.data, pack(edges))
+    def build(self, edges, *, shore=SHORE, works=(QUAY,)):
+        osm = osm_from_ways(PROJ, [(shore, {"natural": "coastline"}), *works], share_closing_node=True)
+        return coast_from_osm(osm, pack(edges))
 
     def test_a_street_along_the_shore_gets_a_quay_with_a_boardwalk(self):
         layer = self.build([street("e1", [[-150.0, 0.0], [150.0, 0.0]])])
@@ -123,20 +117,41 @@ class CoastFromOsmTest(unittest.TestCase):
         kerb = self.build([street("e1", [[-150.0, -35.0], [150.0, -35.0]])])["quays"]
         self.assertFalse([p for q in kerb for p in q["pts"] if abs(p[0]) < 150])
         # a park or beach shore with no pier, quay or breakwater near it
-        self.assertEqual(self.build([street("e1", [[-150.0, 0.0], [150.0, 0.0]])], works=False)["quays"], [])
+        self.assertEqual(self.build([street("e1", [[-150.0, 0.0], [150.0, 0.0]])], works=())["quays"], [])
 
-    def test_a_reversed_coastline_that_floods_the_streets_is_dropped(self):
-        layer = self.build([street("e1", [[-150.0, 0.0], [150.0, 0.0]])], reverse=True)
-        self.assertEqual(layer["sea"], [])
+    def test_a_beach_must_still_form_a_ring_after_projection(self):
+        edges = [street("e1", [[-150, 0], [150, 0]])]
+        baseline = self.build(edges)["quays"]
+        self.assertTrue(baseline)
+        beach = ([(-300, -45), (0, -45), (300, -45), (300, -35), (-300, -35), (-300, -45)], {"natural": "beach"})
+        osm = osm_from_ways(PROJ, [(SHORE, {"natural": "coastline"}), QUAY, beach], share_closing_node=True)
+        self.assertEqual(coast_from_osm(osm, pack(edges))["quays"], [])
+        nodes = osm.nodes
+        a, b, c, d, e, _ = osm.ways[-1]["nodes"]
+        # Projected to an open line, a closed segment, or no points at all.
+        for missing in ((a,), (c, d, e), (a, b, c, d, e)):
+            osm.nodes = {n: point for n, point in nodes.items() if n not in missing}
+            self.assertEqual(coast_from_osm(osm, pack(edges))["quays"], baseline)
+
+    def test_sea_is_dropped_if_it_floods_the_junctions(self):
+        edges = [street("e1", [[0, 100], [50, 150]])]
+        self.assertEqual(self.build(edges, shore=SHORE[::-1])["sea"], [])
+        self.assertEqual(self.build(edges, shore=ISLAND, works=())["sea"], [])
+        self.assertEqual(len(self.build(edges, shore=ring(-25, 75, 75, 175), works=())["sea"]), 1)
 
     def test_a_pier_across_a_street_is_left_out(self):
-        wharf = [(-10.0, -60.0), (10.0, -60.0), (10.0, -38.0), (-10.0, -38.0)]
-        kept = self.build([street("e1", [[-150.0, 0.0], [150.0, 0.0]])], pier=wharf)
+        along = street("e1", [[-150, 0], [150, 0]])
+        kept = self.build([along], works=(QUAY, WHARF))
         self.assertEqual([p["name"] for p in kept["piers"]], ["Test Wharf"])
-        crossed = self.build(
-            [street("e1", [[-150.0, 0.0], [150.0, 0.0]]), street("e2", [[0.0, 0.0], [0.0, -70.0]])], pier=wharf
-        )
+        crossed = self.build([along, street("e2", [[0, 0], [0, -70]])], works=(QUAY, WHARF))
         self.assertEqual(crossed["piers"], [])
+
+    def test_parking_on_the_shore_side_blocks_the_quay_and_pier(self):
+        road = street("e1", [[-500, -33], [500, -33]], width=6.4)
+        for asphalt, gaps, piers in (([-3.2, 5.3], [], []), ([-5.3, 3.2], [7.0], ["Test Wharf"])):
+            layer = self.build([{**road, "asphalt": asphalt}], works=(QUAY, WHARF))
+            self.assertEqual([q["gap"] for q in layer["quays"]], gaps)
+            self.assertEqual([p["name"] for p in layer["piers"]], piers)
 
     def test_no_coastline_no_coast(self):
         layer = coast_from_osm(OsmData(), pack([street("e1", [[0.0, 0.0], [10.0, 0.0]])]))

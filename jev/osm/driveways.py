@@ -17,20 +17,17 @@ Driveways meeting a street within END_M of a junction, crossing it at a shallow 
 MIN_ANGLE_DEG from it), or on a roundabout ring are left out. A second driveway within MERGE_M of one
 already kept on the same side of the same street (one mapped twice) is the same one.
 
-The file is separate from the pack (`<key>.driveways.v1.json`), so adding it leaves the streets as
-they were. The sim (static/js/sim/driveway-reversers.js) has cars back out of these now and then;
-nothing else reads it.
+The sim (static/js/sim/driveway-reversers.js) has cars back out of driveways in `<key>.driveways.v1.json`.
+The renderer uses them for kerb openings and map reports count them.
 """
 
 from __future__ import annotations
 
 import math
-from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import List, Tuple
 
 from .. import geometry as g
-from . import fetch
-from .cache import read_layer, write_json
+from .cache import Bbox as Bbox, layer_builder, layer_reader
 from .parse import OsmData
 from .project import Projection
 
@@ -41,52 +38,11 @@ MIN_ANGLE_DEG = 35.0
 MERGE_M = 3.0
 LOOK_M = 6.0  # the driveway's heading: from where it meets the street to this far along it
 
-Bbox = Tuple[float, float, float, float]
-
-
-def driveways_path(maps_dir: Path, bbox: Bbox) -> Path:
-    return maps_dir / ("%s.driveways.v%s.json" % (fetch.cache_key(bbox), DRIVEWAYS_VERSION))
-
-
-def load_driveways(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
-    return read_layer(driveways_path(maps_dir, bbox), "driveways", DRIVEWAYS_VERSION, ("driveways",), log)
-
-
-def build_driveways(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached driveways for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = driveways_path(maps_dir, bbox)
-    if not force:
-        cached = load_driveways(bbox, maps_dir, log=log)
-        if cached is not None:
-            return cached
-    osm = fetch.read_cached_osm(bbox, maps_dir, log) if load_osm is None else load_osm()
-    if osm is None:
-        return None
-    layer = driveways_from_osm(osm, pack)
-    write_json(path, layer)
-    log("map: built %s (%d driveways)" % (path.name, len(layer["driveways"])))
-    return layer
+driveways_path, load_driveways = layer_reader(__name__, "driveways", DRIVEWAYS_VERSION, ("driveways",))
 
 
 def is_driveway(tags: dict) -> bool:
     return tags.get("highway") == "service" and tags.get("service") == "driveway" and tags.get("area") != "yes"
-
-
-def _wrap(a: float) -> float:
-    while a > math.pi:
-        a -= 2 * math.pi
-    while a <= -math.pi:
-        a += 2 * math.pi
-    return a
 
 
 def _nearest(edges: List[dict], p: Tuple[float, float]):
@@ -104,14 +60,15 @@ def _nearest(edges: List[dict], p: Tuple[float, float]):
             seg2 = dx * dx + dy * dy
             if seg2 == 0:
                 continue
-            t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg2))
+            along = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg2
+            t = max(0.0, min(1.0, along))
             q = (a[0] + dx * t, a[1] + dy * t)
             h = math.atan2(dy, dx)
             lat = (p[0] - q[0]) * math.sin(h) - (p[1] - q[1]) * math.cos(h)
-            d = math.hypot(p[0] - q[0], p[1] - q[1])
-            outside = max(0.0, lat - right) if lat >= 0 else max(0.0, left - lat)
-            if outside > NEAR_M:
+            outside = max(0.0, lat - right, left - lat)
+            if math.hypot(outside, (along - t) * math.sqrt(seg2)) > NEAR_M:
                 continue
+            d = math.hypot(p[0] - q[0], p[1] - q[1])
             if best is None or d < best[0]:
                 best = (d, e, (cum[i] + t * (cum[i + 1] - cum[i])) * scale, q, lat, h)
     return None if best is None else best[1:]
@@ -130,10 +87,8 @@ def _point_along(pts: List[Tuple[float, float]], dist: float) -> Tuple[float, fl
 
 
 def driveways_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     edges = [e for e in pack["edges"] if not e.get("ring")]
-    by_id = {e["id"]: e for e in edges}
     kept: List[dict] = []
     for w in osm.ways:
         if not is_driveway(w["tags"]):
@@ -151,7 +106,7 @@ def driveways_from_osm(osm: OsmData, pack: dict) -> dict:
             # (the driveway's way away from the street: from the centreline point to LOOK_M along it)
             far = _point_along(line, LOOK_M)
             heading = math.atan2(far[1] - q[1], far[0] - q[0])
-            across = abs(_wrap(heading - h))
+            across = abs(g.wrap_angle(heading - h))
             if min(across, math.pi - across) < math.radians(MIN_ANGLE_DEG):
                 continue
             side_lat = (far[0] - q[0]) * math.sin(h) - (far[1] - q[1]) * math.cos(h)
@@ -184,7 +139,7 @@ def driveways_from_osm(osm: OsmData, pack: dict) -> dict:
                     "y": g.r2(q[1]),
                     "heading": round(heading, 3),
                     "length": g.r1(length),
-                    "name": by_id[e["id"]].get("name", ""),
+                    "name": e.get("name", ""),
                 }
             )
     return {
@@ -192,3 +147,11 @@ def driveways_from_osm(osm: OsmData, pack: dict) -> dict:
         "name": pack.get("name", ""),
         "driveways": sorted(kept, key=lambda d: (d["edge"], d["s"])),
     }
+
+
+build_driveways = layer_builder(
+    driveways_path,
+    load_driveways,
+    driveways_from_osm,
+    lambda layer: f"{len(layer['driveways'])} driveways",
+)

@@ -6,7 +6,6 @@
 
 import * as THREE from "three";
 import { animationTime, onMotionReset } from "./actor-motion.js";
-import { rememberActorMaterial } from "./actor-resources.js";
 import { carriedOf, createPersonMesh, poseDriver } from "./people.js";
 import { glowTexture, rearSpillTexture } from "./textures.js";
 import { addBeaconSpill } from "./actor-details.js";
@@ -44,10 +43,10 @@ export const SKID = Object.freeze({
   step: 0.3,
 });
 export function skidIntensity(vehicle) {
-  const v = Math.abs(Number(vehicle?.v));
-  if (!(v > SKID.minSpeed)) return 0;
+  const v = Number(vehicle?.v);
+  if (!(Math.abs(v) > SKID.minSpeed)) return 0;
   const slip = (Number(vehicle.slipping) - SKID.slipFrom) / (SKID.slipFull - SKID.slipFrom);
-  const brake = (-Number(vehicle.ax) - SKID.brakeFrom) / (SKID.brakeFull - SKID.brakeFrom);
+  const brake = (-Math.sign(v) * Number(vehicle.ax) - SKID.brakeFrom) / (SKID.brakeFull - SKID.brakeFrom);
   const k = Math.max(Number.isFinite(slip) ? slip : 0, Number.isFinite(brake) ? brake * 0.7 : 0);
   return Math.max(0, Math.min(1, k));
 }
@@ -298,17 +297,14 @@ export function addEgoEffects(mesh) {
   }
   // a blurred disc over the outer face of each wheel, shown as the spokes start to strobe
   if (u.wheels?.length && u.rimRadius > 0) {
-    const material = rememberActorMaterial(
-      mesh,
-      new THREE.MeshStandardMaterial({
-        color: 0xa4aab1,
-        metalness: 0.85,
-        roughness: 0.45,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      }),
-    );
+    const material = new THREE.MeshStandardMaterial({
+      color: 0xa4aab1,
+      metalness: 0.85,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
     const disc = new THREE.CircleGeometry(u.rimRadius * 0.97, 24);
     for (const { pivot } of u.wheels) {
       const outer = pivot.position.z < 0 ? -1 : 1;
@@ -344,10 +340,7 @@ export function addEgoEffects(mesh) {
   if (u.seat?.wheel) {
     const glow = new THREE.Mesh(
       new THREE.PlaneGeometry(0.34, 0.08),
-      rememberActorMaterial(
-        mesh,
-        new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0, depthWrite: false }),
-      ),
+      new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0, depthWrite: false }),
     );
     glow.name = "instrument-glow";
     // (behind the steering wheel, tilted back toward the driver)

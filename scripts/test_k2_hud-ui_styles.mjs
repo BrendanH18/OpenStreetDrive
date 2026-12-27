@@ -1,9 +1,7 @@
-// The HUD's second stylesheet and markup contracts: hud.css is linked and draws only with tokens, every
-// var() resolves, the light theme redraws every colour token the dark one defines, the component
-// colours app.css used to hard-code are tokens, and every element hud.js looks up is in the page.
-// node --experimental-default-type=module scripts/test_k2_hud-ui_styles.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readPalette } from "../static/js/render/street-map.js";
+import { test } from "./named_checks.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const app = read("static/css/app.css");
@@ -14,21 +12,23 @@ const html = read("static/index.html");
 const COLOUR = /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/gi;
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log(`ok - ${name}`);
-};
-
 test("the page links hud.css after the app and lab stylesheets", () => {
-  const links = [...html.matchAll(/<link rel="stylesheet" href="\/css\/([a-z0-9-]+\.css)">/g)].map((m) => m[1]);
-  assert.ok(links.includes("hud.css"));
-  assert.ok(links.indexOf("hud.css") > links.indexOf("app.css") && links.indexOf("hud.css") > links.indexOf("lab.css"));
+  const links = [...html.matchAll(/<link\b(?=[^>]*\srel="stylesheet")[^>]*\shref="\/css\/([^"]+)"/g)].map((m) => m[1]);
+  const hudIndex = links.indexOf("hud.css");
+  for (const name of ["app.css", "lab.css"]) {
+    const index = links.indexOf(name);
+    assert.ok(index >= 0 && index < hudIndex, `${name} must load before hud.css`);
+  }
 });
 
 // Every `:root… { … }` rule is the token layer; colour literals belong there only.
 const blocks = [...strip(hud).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }));
+const rulesFor = (selector) =>
+  blocks
+    .filter((b) => b.selector === selector)
+    .map((b) => b.body)
+    .join("\n");
+const palette = readPalette({ getPropertyValue: (token) => token });
 
 test("hud.css draws with tokens: colour literals only in :root token rules", () => {
   const stray = blocks
@@ -56,11 +56,20 @@ const IS_COLOUR = /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i;
 const colourTokens = (css) =>
   [...css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].filter(([, , value]) => IS_COLOUR.test(value)).map((m) => m[1]);
 
-test("the light theme redraws every colour token of the dark layer", () => {
+test("both themes define the minimap palette and light redraws each dark colour", () => {
   const darkApp = app.slice(app.indexOf(":root {"), app.indexOf("}", app.indexOf(":root {")));
-  const darkHud = hud.slice(hud.indexOf(":root {"), hud.indexOf("}", hud.indexOf(":root {")));
-  const lightAt = hud.indexOf(':root[data-hud-theme="light"] {');
-  const light = hud.slice(lightAt, hud.indexOf("}", lightAt));
+  const darkHud = rulesFor(":root");
+  const light = rulesFor(':root[data-hud-theme="light"]');
+  const tokens = Object.values(palette).filter((token) => token.startsWith("--map-"));
+  assert.ok(tokens.length >= 18);
+  for (const theme of [darkHud, light]) {
+    const declared = new Set([...theme.matchAll(/(--map-[a-z-]+)\s*:/g)].map((m) => m[1]));
+    assert.deepEqual(
+      tokens.filter((token) => !declared.has(token)),
+      [],
+      theme === darkHud ? "dark" : "light",
+    );
+  }
   // (the limit sign is sign art: it keeps its white, ink and zone yellow in either theme)
   const missing = [...new Set([...colourTokens(darkApp), ...colourTokens(darkHud)])].filter(
     (token) => !token.startsWith("--sign-") && !light.includes(`${token}:`),
@@ -107,10 +116,7 @@ test("the new Settings controls and help pieces are in the page", () => {
     assert.ok(html.includes(`id="${id}"`), id);
   assert.ok(/viewport-fit=cover/.test(html), "the page opts into the safe-area insets");
   assert.ok(/<ol class="keys-start"/.test(html), "the shortcut help starts with getting started");
-  assert.ok(
-    html.includes('id="notice-log-alerts"') && html.includes('id="gear"'),
-    "the log filter and the R are in the page",
-  );
+  assert.ok(html.includes('id="notice-log-alerts"') && html.includes('id="gear"'));
 });
 
 test("reduced transparency draws panels and notices solid", () => {
@@ -121,10 +127,9 @@ test("reduced transparency draws panels and notices solid", () => {
 });
 
 test("the full map's key marks each kind with the minimap's own colour", () => {
-  for (const key of ["ego", "traffic", "transit", "emergency", "bike", "destination"])
+  for (const key of ["ego", "traffic", "transit", "emergency", "bike", "destination"]) {
     assert.ok(html.includes(`<i class="key-${key}"></i>`), key);
-  for (const token of ["--map-traffic", "--map-transit", "--map-emergency", "--map-bike"])
-    assert.ok(new RegExp(`\\.map-legend \\.key-[a-z]+ \\{[^}]*var\\(${token}\\)`).test(hud), token);
+    const property = key === "destination" ? "border" : "background";
+    assert.match(rulesFor(`.map-legend .key-${key}`), new RegExp(`${property}: [^;]*var\\(${palette[key]}\\)`), key);
+  }
 });
-
-console.log(`${passed} passed`);

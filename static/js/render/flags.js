@@ -3,6 +3,8 @@
 
 import * as THREE from "three";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
+import { cumulative, projectPoint } from "../map/mapdata.js";
+import { inside } from "../map/waters.js";
 import { lighting } from "./atmosphere.js";
 import { wallTop } from "./buildings.js";
 import { GeoBuilder, hash01 } from "./geo.js";
@@ -26,8 +28,16 @@ export function flagPoles(map) {
     // by the middle of the roof's long side, a step in from the parapet
     const side = hash01(i, 302) < 0.5 ? -1 : 1,
       c = side * Math.max(0, r.hw - 1);
-    // (on the roof as drawn: the walls stop between window rows, buildings.js)
-    out.push({ x: r.cx - r.uy * c, y: r.cy + r.ux * c, z: wallTop(shape).wallH - 0.5 });
+    // A concave roof can recede from its bounding rectangle. Try the centre and the other side too.
+    const edge = [...pts, pts[0]],
+      lengths = cumulative(edge);
+    for (const offset of [c, 0, -c]) {
+      const x = r.cx - r.uy * offset,
+        y = r.cy + r.ux * offset;
+      if (!inside(pts, x, y) || projectPoint(edge, lengths, [x, y]).distance < 0.5) continue;
+      out.push({ x, y, z: wallTop(shape).wallH - 0.5 });
+      break;
+    }
   }
   return out;
 }
@@ -84,7 +94,6 @@ export function buildFlags(map) {
   const b = new GeoBuilder({ colors: true, attributes: { aCloth: 2 } });
   for (const { x, y, z } of poles) {
     const phase = hash01(`${Math.round(x)},${Math.round(y)}`, 1) * 6.28;
-    b.use("aCloth", null);
     b.box(x, y, 1, 0, 0.05, 0.05, z, z + POLE, STEEL);
     b.box(x, y, 1, 0, 0.09, 0.09, z + POLE, z + POLE + 0.14, STEEL, { bottom: true });
     const top = z + POLE - 0.1;

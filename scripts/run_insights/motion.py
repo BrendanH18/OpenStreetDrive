@@ -2,13 +2,8 @@
 
 from math import isfinite
 
-from .profiles import ranking_summary
-
-
-def _ratio(numerator, denominator, scale=1):
-    if denominator > 0:
-        return numerator / denominator * scale
-    return None
+from .outcomes import route_sort_key
+from .profiles import ranking_summary, ratio as _ratio
 
 
 def _moving_time(elapsed, stopped):
@@ -16,10 +11,7 @@ def _moving_time(elapsed, stopped):
 
 
 def _moving_speed(distance, elapsed, stopped):
-    moving = _moving_time(elapsed, stopped)
-    if moving is not None:
-        return _ratio(distance, moving, 3.6)
-    return None
+    return _ratio(distance, _moving_time(elapsed, stopped), 3.6)
 
 
 def _time_share(elapsed, stopped):
@@ -47,11 +39,7 @@ def _rank(description, unit, *fields, calculate=None, lowest_first=False):
                 routes.append({"id": row.get("id"), "value": value})
                 raw_values.append(value)
         routes.sort(
-            key=lambda route: (
-                route["value"] if lowest_first else -route["value"],
-                route["id"] is None,
-                "" if route["id"] is None else str(route["id"]),
-            )
+            key=lambda route: (route["value"] if lowest_first else -route["value"], *route_sort_key(route["id"]))
         )
         for route in routes:
             route["value"] = round(route["value"], 4)

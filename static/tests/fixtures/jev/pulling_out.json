@@ -8,7 +8,7 @@
       "limit": 13.9,
       "speed_vs_limit": "under",
       "target_speed": 4,
-      "target_reason": "car ahead",
+      "target_reason": "car pulling out ahead",
       "speed_vs_target": "above target"
     },
     "visibility": {
@@ -74,7 +74,7 @@
         "max_lateral_accel": 0,
         "progress_m": 19.7,
         "lane": "centered",
-        "outcome": "clear, but closes to 3.8 m of a car"
+        "outcome": "clear, but only 3.8 m of room ahead"
       },
       {
         "id": "keep_lane_hold",
@@ -276,7 +276,7 @@
       "type": "choice",
       "instructions": "You are the driving policy of a car in city traffic. Obey traffic controls and drive as described in `driving_style`. Objects beyond 80 m or behind buildings are unseen; an empty traffic list does not prove the road is clear. Parked cars may conceal people or open doors. A visible open door, parking maneuver or pull-out requires extra clearance or slowing; assess the listed candidate outcomes. Choose the maneuver for the next second using driving_style and the visible situation. The 3-second predictions have passed collision and road-rule checks against observed objects only; unseen objects and later changes remain possible. Weigh progress against braking, cornering, nearby clearance, roadside activity and limited sight lines. car.target_speed is a planning reference for limits, curves and stopping room, not a required choice. You may slow earlier or choose a safe lateral clearance when the situation or style warrants it. Keep moving when there is adequate visible room; hold still only for a present obstruction or a required stop at the car's current position.",
       "criteria": {
-        "keep_lane_faster": "hold lane, speed up to 7.0, +19.7 m, clear, but closes to 3.8 m of a car",
+        "keep_lane_faster": "hold lane, speed up to 7.0, +19.7 m, clear, but only 3.8 m of room ahead",
         "keep_lane_hold": "hold lane, keep 5.0, +15 m, clear",
         "keep_lane_target": "hold lane, slow to 4.0, +12.6 m, clear",
         "keep_lane_cautious": "hold lane, slow to 3.0, +10.2 m, clear",

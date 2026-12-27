@@ -1,5 +1,3 @@
-// Ultra's depth prepass (which objects it draws, how it swaps cut-outs, that it restores the scene)
-// and the bloom folded into the display pass.
 import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
@@ -54,8 +52,10 @@ const renderer = {
     assert.equal(s === scene && c === camera, true);
     assert.equal(this.shadowMap.autoUpdate, false, "the prepass never renders a shadow map");
     assert.equal(s.overrideMaterial === post.prepassMaterial, true);
+    assert.equal(leaves.material === leafDepth, true);
+    assert.equal(leafDepth.allowOverride, false, "Three must keep the cutout mask during the draw");
     s.traverseVisible((o) => {
-      if (o.isMesh || o.isPoints) seen.push([o, o.material]);
+      if (o.isMesh || o.isPoints) seen.push([opaque, leaves, wheel].indexOf(o));
     });
   },
 };
@@ -70,11 +70,7 @@ const post = Object.assign(Object.create(PostFX.prototype), {
 const leafMaterial = leaves.material;
 post.depthPrepass(renderer);
 assert.equal(target === post.depthRT, true);
-assert.deepEqual(
-  seen.map(([o]) => [opaque, leaves, wheel].indexOf(o)),
-  [0, 1, 2],
-);
-assert.equal(seen[1][1] === leafDepth, true);
+assert.deepEqual(seen, [0, 1, 2]);
 assert.equal(leafDepth.allowOverride, true, "the depth material's override flag is restored");
 assert.equal(leaves.material === leafMaterial, true);
 assert.equal(scene.overrideMaterial, null);
@@ -85,11 +81,13 @@ assert.equal(insideHidden.visible, true);
 assert.equal(post.prepassHidden.length + post.prepassSwapped.length, 0);
 
 // A throwing render restores the scene too.
+leafDepth.allowOverride = false;
 renderer.render = () => {
   throw new Error("lost");
 };
 assert.throws(() => post.depthPrepass(renderer), /lost/);
 assert.equal(glass.visible, true);
+assert.equal(leafDepth.allowOverride, false, "overrides stay disabled after a failed draw");
 assert.equal(leaves.material === leafMaterial, true);
 assert.equal(scene.overrideMaterial, null);
 assert.equal(renderer.shadowMap.autoUpdate, true);
@@ -108,6 +106,7 @@ assert.deepEqual(
 globalThis.Image ??= class {};
 let active = null;
 const writes = [];
+const paired = [];
 const gl = {
   capabilities: { maxSamples: 4 },
   clearColor: new THREE.Color(0x123456),
@@ -131,8 +130,9 @@ const gl = {
     active = target;
   },
   clear() {},
-  render() {
+  render({ material }) {
     writes.push(active);
+    if (material.uniforms.pairTaps) paired.push(material.uniforms.pairTaps.value);
   },
 };
 const real = new PostFX(gl, new THREE.Scene(), camera);
@@ -142,6 +142,11 @@ assert.equal(glow === b.renderTargetsHorizontal[0].texture, true);
 assert.equal(writes.length, 2 + 2 * b.nMips, "bright pass, two blurs per mip and the composite");
 assert.equal(writes.includes(real.sceneRT), false, "nothing is copied back onto the scene");
 assert.equal(writes[0] === b.renderTargetBright && writes.at(-1) === b.renderTargetsHorizontal[0], true);
+assert.deepEqual(
+  paired,
+  b.renderTargetsHorizontal.flatMap((_, i) => [i === 0, true]),
+  "pair taps on the first horizontal blur and every vertical blur",
+);
 assert.equal(gl.clearColor.getHex() === 0x123456 && gl.clearAlpha === 0.75 && gl.autoClear === true, true);
 assert.ok(real.display.fragmentShader.includes("texel.rgb += texture2D(tBloom, vUv).rgb;"));
 assert.equal(real.display.uniforms.tBloom.value, null);
@@ -154,4 +159,3 @@ assert.throws(() => real.renderBloom(gl, real.sceneRT), /lost/);
 assert.equal(gl.clearAlpha === 0.75 && gl.autoClear === true, true);
 b._fsQuad.render = quadRender;
 real.dispose();
-console.log("Depth prepass and bloom checks passed.");
