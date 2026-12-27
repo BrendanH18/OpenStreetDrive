@@ -918,6 +918,8 @@ export class NpcFleet {
       v.path = new NpcPath(this.map, this.random, { world: this.world });
       applyTrafficPathPolicy(this.world, v.path);
       v.path.start(lane.edge, lane.idx, sampled);
+      // Retry the draw before placing a car where it cannot reach any exit lane.
+      if (v.path.blockedTurn) continue;
       v.path.s = s;
       v.v0 = lane.edgeRef.limit * (0.85 + this.random() * 0.2);
       v.driver = driverProfile(this.drivers);
@@ -2076,12 +2078,13 @@ export class NpcFleet {
     v.path = new NpcPath(map, this.random, { world });
     // The kerb may be inside the barricades. Check the starting edge before giving up the bay.
     for (const start of TRAFFIC_START) start(world, v);
-    if (v.path.closures?.closed.has(e.id) || !world.parked.remove(car)) return null;
+    if (v.path.closures?.closed.has(e.id)) return null;
+    applyTrafficPathPolicy(world, v.path);
+    v.path.start(e.id, laneIdx, proj.s);
+    if (v.path.blockedTurn || !world.parked.remove(car)) return null;
     v.id = `car_p${++this.pulled}`;
     v.color = car.color;
     v.style = car.style;
-    applyTrafficPathPolicy(world, v.path);
-    v.path.start(e.id, laneIdx, proj.s);
     v.v0 = e.limit * (0.85 + this.events() * 0.2);
     v.driver = driverProfile(this.events);
     v.stopMem = new StopMemory();
