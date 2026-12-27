@@ -1,3 +1,4 @@
+import { drivingNotice } from "../feature-notice.js";
 import { r1, rng } from "../../common.js";
 import { HERITAGE_STREETCAR } from "../vehicle.js";
 import { TrafficVehicle } from "../traffic-vehicle.js";
@@ -257,7 +258,7 @@ export default {
   key: "trains",
   view: () => import("../../render/rail.js"),
   // a level crossing ahead to wait at, for a train coming or for room past the tracks: say so once
-  notice: { at: "afterCrosswalk", order: 2, duration: 2500, style: "safety", read: (world) => crossingNotice(world) },
+  notice: drivingNotice("afterCrosswalk", 2, crossingNotice),
   // (the gong of the nearest one ringing)
   sound: {
     name: "gong",

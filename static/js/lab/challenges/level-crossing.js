@@ -15,12 +15,11 @@ import { rng } from "../../common.js";
 import {
   QUEUE_GAP_M,
   frontWithin,
-  laneScenario,
-  pick,
   queueCar,
   stepAuthored,
   straightStart,
   thawCars,
+  streetScenario,
 } from "./shared/kit.js";
 
 export const challenge = {
@@ -46,64 +45,58 @@ const TRACKS_START_M = 95,
   TAIL_ROOM_M = 2.5,
   QUEUE_CLEAR_S = 4,
   QUEUE_MAX_S = 30;
-const trackSiteCache = new WeakMap();
-function trackSites(map, street) {
-  if (!trackSiteCache.has(map)) {
-    const sites = [];
-    for (const c of railIndex(map).crossings)
-      for (const on of c.edges) {
-        const e = map.edges.get(on.edge),
-          lane = map.lane(on.edge, e.lanes - 1);
-        if (!lane || e.ring || e.control) continue;
-        const left = map.successors(on.edge).find((id) => map.classifyTurn(map.turnAngle(on.edge, id)) === "left");
-        const straight = map
-          .successors(on.edge)
-          .find((id) => map.classifyTurn(map.turnAngle(on.edge, id)) === "straight");
-        if (!left || !straight) continue;
-        const scale = lane.length / Math.max(1, e.length),
-          x = crossingsAhead(map, lane.pts, lane.cum, 0, CAR, lane.length)[0];
-        if (!x || x.c !== c) continue;
-        const far = x.exit_m - CAR.length,
-          lead = lane.length - map.crossingHalfWidth(on.edge) - 1,
-          room = lead - far;
-        if (room < 12 || room > 30) continue;
-        const start = straightStart(map, lane, x.stop_m - TRACKS_START_M);
-        if (!start) continue;
-        sites.push({
-          ...start,
-          crossing: c.id,
-          queue: {
-            edge: on.edge,
-            lane: lane.idx,
-            lead: lead / scale,
-            tail: (far + TAIL_ROOM_M) / scale,
-            left,
-            straight,
-          },
-        });
-      }
-    sites.sort((a, b) => a.crossing.localeCompare(b.crossing) || a.queue.edge.localeCompare(b.queue.edge));
-    trackSiteCache.set(map, sites);
-  }
-  const sites = trackSiteCache.get(map),
-    on = sites.filter((s) => s.queue && map.edges.get(s.queue.edge).name === street);
-  return on.length ? on : sites;
+function trackSites(map) {
+  const sites = [];
+  for (const c of railIndex(map).crossings)
+    for (const on of c.edges) {
+      const e = map.edges.get(on.edge),
+        lane = map.lane(on.edge, e.lanes - 1);
+      if (!lane || e.ring || e.control) continue;
+      const left = map.successors(on.edge).find((id) => map.classifyTurn(map.turnAngle(on.edge, id)) === "left");
+      const straight = map
+        .successors(on.edge)
+        .find((id) => map.classifyTurn(map.turnAngle(on.edge, id)) === "straight");
+      if (!left || !straight) continue;
+      const scale = lane.length / Math.max(1, e.length),
+        x = crossingsAhead(map, lane.pts, lane.cum, 0, CAR, lane.length)[0];
+      if (!x || x.c !== c) continue;
+      const far = x.exit_m - CAR.length,
+        lead = lane.length - map.crossingHalfWidth(on.edge) - 1,
+        room = lead - far;
+      if (room < 12 || room > 30) continue;
+      const start = straightStart(map, lane, x.stop_m - TRACKS_START_M);
+      if (!start) continue;
+      sites.push({
+        ...start,
+        crossing: c.id,
+        queue: {
+          edge: on.edge,
+          lane: lane.idx,
+          lead: lead / scale,
+          tail: (far + TAIL_ROOM_M) / scale,
+          left,
+          straight,
+        },
+      });
+    }
+  sites.sort((a, b) => a.crossing.localeCompare(b.crossing) || a.queue.edge.localeCompare(b.queue.edge));
+  return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const track = pick(
-      trackSites(map, challenge.street),
-      random,
-      "This map has no level crossing with room for a short queue between the tracks and a junction past them.",
-    );
-    return {
-      lane: track.lane,
-      startS: track.startS,
-      through: track.ahead ? [track.ahead] : [],
-      fields: { levelCrossing: { crossing: track.crossing, queue: track.queue } },
-    };
-  });
+export const scenario = streetScenario(
+  trackSites,
+  "This map has no level crossing with room for a short queue between the tracks and a junction past them.",
+  (track) => ({
+    lane: track.lane,
+    startS: track.startS,
+    through: track.ahead ? [track.ahead] : [],
+    fields: { levelCrossing: { crossing: track.crossing, queue: track.queue } },
+  }),
+  (sites, street, map) => {
+    const on = sites.filter((s) => s.queue && map.edges.get(s.queue.edge).name === street);
+    return on.length ? on : sites;
+  },
+);
 
 // The car waiting at the junction to turn left, its indicator on, and the queue behind it, all held
 // until the streetcar has passed by; and the streetcar, standing on its track TRAIN_START_M from the

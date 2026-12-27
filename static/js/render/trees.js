@@ -3,6 +3,7 @@
 // bare. Two materials draw all of them, wood and foliage; the foliage sways, casts dappled shadows and changes
 // its detail with distance in the vertex shader.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { sceneryFor } from "../map/scenery.js";
 import { PointGrid } from "./street-space.js";
@@ -116,10 +117,7 @@ export function leafLitter(spots, forms) {
   geo.setAttribute("aLitter", new THREE.Float32BufferAttribute(centre, 2));
   geo.computeBoundingSphere();
   const material = snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), "grass");
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "leaf-litter", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -153,8 +151,7 @@ export function leafLitter(spots, forms) {
           diffuseColor.rgb *= 0.65 + 0.6 * litterHash( cell + 9.0 );
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `leaf-litter-${prevKey}`;
+  });
   material.needsUpdate = true;
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = "Fallen leaves";
@@ -277,10 +274,7 @@ const morphSpan = ([inward]) => [inward * 0.76, inward * 0.98];
 // level's cards take the size they have in the next one, or shrink away if it has none (tree-shapes.js).
 // `cells`: also tell the atlas's pictures apart (twigs keep their own colours and snow; boughs hold it).
 function moving(material, cells = false) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, `tree-moving-${cells}`, (shader) => {
     shader.uniforms.uTime = lighting.time;
     Object.assign(shader.uniforms, eye);
     shader.vertexShader = shader.vertexShader
@@ -325,19 +319,14 @@ function moving(material, cells = false) {
             : ""
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `tree-moving-${cells}-${prevKey}`;
-  return material;
+  });
 }
 
 // The normals follow the crown, not each card, so they hold on both of a card's faces: flipping them on the back
 // turned the shading inside out on half of the leaves. They also bend a little toward the sun, for a softer turn
 // from light to shade.
 function foliageShading(material) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, "foliage", (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
@@ -372,17 +361,12 @@ function foliageShading(material) {
         }
         #endif`,
       );
-  };
-  material.customProgramCacheKey = () => `foliage-${prevKey}`;
-  return material;
+  });
 }
 
 // Snow driven against one side of the trunks and limbs, in patches, besides what lies on top of them.
 function windward(material) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, "windward", (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
@@ -393,9 +377,7 @@ function windward(material) {
       `#include <common>
       #define SNOW_TRACK (vUp > 0.62 ? 1.0 : smoothstep(0.35, 0.7, snowNoise(vMapUv * vec2(11.0, 7.0))))`,
     );
-  };
-  material.customProgramCacheKey = () => `windward-${prevKey}`;
-  return material;
+  });
 }
 
 let materials = null;

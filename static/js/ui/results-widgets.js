@@ -2,8 +2,9 @@
 // head-to-head comparison, your practice beside the models, the driver card, the source inventory
 // with its data checks, and the page footer. Each takes plain data from lab/results-*.js and builds DOM.
 
+import { textSetting } from "./preferences.js";
 import { stackTable } from "./stacked-table.js";
-import { actionButton, h, copyText } from "../common.js";
+import { tableHead, actionButton, h, copyText } from "../common.js";
 import { downloadBlob, downloadCsv, downloadJson } from "./export.js";
 import {
   consensus,
@@ -26,7 +27,7 @@ import { decisionsText, driverCard, driverRunsCsv, neighbourDriver } from "../la
 import { nextToTry, youVersus, youVersusText } from "../lab/results-you.js";
 import { queryMatches } from "../lab/results-filters.js";
 
-const COMPACT_KEY = "jev-results-compact";
+const compact = textSetting("jev-results-compact");
 
 // Keep the controls usable even when the browser throttles address updates.
 export function replaceResultsUrl(url) {
@@ -79,7 +80,7 @@ function miniTable(caption, headers, rows) {
     "table",
     { class: "results-mini" },
     h("caption", {}, caption),
-    h("thead", {}, h("tr", {}, ...headers.map((label) => h("th", { scope: "col" }, label)))),
+    tableHead(headers),
     ...rows.map((cells) =>
       h("tr", {}, ...cells.map((value, i) => (i ? h("td", {}, value) : h("th", { scope: "row" }, value)))),
     ),
@@ -88,7 +89,7 @@ function miniTable(caption, headers, rows) {
 }
 
 const textButton = (label, onclick, title = null) =>
-  h("button", { type: "button", class: "text-button results-hardest-link", title, onclick }, label);
+  actionButton(label, onclick, { class: "text-button results-hardest-link", title });
 
 const listed = (items) => items.flatMap((item, index) => [index ? ", " : "", item]);
 
@@ -376,22 +377,12 @@ export function columnsControl({ drivers, name, hidden, onchange }) {
 
 // "Compact rows" for the whole page, remembered on this browser.
 export function compactToggle(target = document.body) {
-  let stored = false;
-  try {
-    stored = localStorage.getItem(COMPACT_KEY) === "1";
-  } catch {
-    // Storage is blocked: the toggle still works for this visit.
-  }
+  const stored = compact.read() === "1";
   const box = h("input", {
     type: "checkbox",
     onchange: () => {
       target.classList.toggle("results-compact", box.checked);
-      try {
-        if (box.checked) localStorage.setItem(COMPACT_KEY, "1");
-        else localStorage.removeItem(COMPACT_KEY);
-      } catch {
-        // (as above)
-      }
+      compact.write(box.checked ? "1" : null);
     },
   });
   box.checked = stored;
@@ -413,13 +404,7 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
   const steps = [
     [-1, "← Previous driver"],
     [1, "Next driver →"],
-  ].map(([step, label]) =>
-    h(
-      "button",
-      { type: "button", class: "chip-button", onclick: () => open(neighbourDriver(data, shown, step)) },
-      label,
-    ),
-  );
+  ].map(([step, label]) => actionButton(label, () => open(neighbourDriver(data, shown, step))));
   const dialog = h(
     "dialog",
     { class: "panel driver-card", "aria-labelledby": "driver-card-title" },
@@ -484,17 +469,7 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
           "table",
           { class: "results-mini driver-card-runs" },
           h("caption", {}, "Every published run"),
-          h(
-            "thead",
-            {},
-            h(
-              "tr",
-              {},
-              ...["Suite", "Version", "Where", "Passed", "Date", "Cost", "Source"].map((label) =>
-                h("th", { scope: "col" }, label),
-              ),
-            ),
-          ),
+          tableHead(["Suite", "Version", "Where", "Passed", "Date", "Cost", "Source"]),
           h(
             "tbody",
             {},
@@ -604,11 +579,7 @@ export function sourcesPanel(data, source) {
     "Paths copied.",
   );
   // (the file as published, for scripts/practice_versus.mjs --results or an analysis of your own)
-  const whole = h(
-    "button",
-    { type: "button", class: "chip-button", onclick: () => downloadJson("results.json", data) },
-    "Download the results file",
-  );
+  const whole = actionButton("Download the results file", () => downloadJson("results.json", data));
   return h(
     "div",
     {},

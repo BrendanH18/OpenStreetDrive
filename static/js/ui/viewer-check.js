@@ -3,7 +3,7 @@
 // Progress stays in this browser (localStorage, when it is allowed) and the answers leave only as a file
 // the viewer downloads or copies. The key and the scoring module load after the answers are submitted.
 
-import { $, actionButton, copyText, h } from "../common.js";
+import { selectInput, tableHead, $, actionButton, copyText, h } from "../common.js";
 import { downloadJson } from "./export.js";
 import {
   buildExport,
@@ -286,12 +286,7 @@ $("#vc-next").addEventListener("click", () => {
 function clipSelect(index, side) {
   const pair = state.pairs[index];
   const id = `vc-pair-${index}-${side}`;
-  const select = h(
-    "select",
-    { id },
-    h("option", { value: "" }, "Choose a clip"),
-    CLIPS.map((clip) => h("option", { value: clip }, `Clip ${clip}`)),
-  );
+  const select = selectInput({ id }, [["", "Choose a clip"], ...CLIPS.map((clip) => [clip, `Clip ${clip}`])]);
   select.value = pair.clips[side];
   select.addEventListener("change", () => {
     if (pair.clips[side] === select.value) return;
@@ -501,15 +496,7 @@ $("#vc-reveal").addEventListener("click", async () => {
           "table",
           { class: "vc-key-table" },
           h("caption", {}, "The recorded events"),
-          h(
-            "thead",
-            {},
-            h(
-              "tr",
-              {},
-              ["Event", "Original", "Revised", "What happened"].map((label) => h("th", { scope: "col" }, label)),
-            ),
-          ),
+          tableHead(["Event", "Original", "Revised", "What happened"]),
           h("tbody", {}, rows),
         ),
       ),

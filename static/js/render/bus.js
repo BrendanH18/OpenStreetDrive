@@ -1,22 +1,15 @@
 import { printedFaces, REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
+import { flashPhase, followAnimation, syncCabinLights, CABIN_LIGHT, syncBodySway } from "./actor-motion.js";
+import { destination, headlampTemplate, syncCommercialVehicle } from "./vehicle-common.js";
+import { coachGlass, finished, FINISH } from "./car-finish.js";
 import {
-  rollWheels,
-  flashPhase,
-  followAnimation,
-  syncBrakeMaterial,
-  syncCabinLights,
-  CABIN_LIGHT,
-  syncHeadMaterial,
-  syncBodySway,
-} from "./actor-motion.js";
-import { destination, headlampTemplate } from "./vehicle-common.js";
-import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
-import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
+  addSlidingDoors,
+  addBusBlinkers,
   addContact,
   addTruckWheels,
   block,
-  brakeLamp,
   Coach,
   detail,
   Fittings,
@@ -324,47 +317,25 @@ function busShapes() {
 // `text`: the route number and where it goes, for its destination sign.
 export function createBusMesh(id = "bus", text = "") {
   const spec = BUS;
-  const g = new THREE.Group();
-  g.name = `bus-${id}`;
-  const body = new THREE.Group();
-  g.add(body);
   const shapes = model("bus", busShapes);
-  const add = addCoachwork(body, shapes, shared.glass);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "brake-lamps", false);
+  const { g, body, add } = createCoachwork(`bus-${id}`, shapes, shared.glass);
+  const lights = addDrivingLights(add, shapes, shared.head);
   const sign = add(shapes.sign, destination(signs, text || " "), "destination", false);
   const rearSign = add(shapes.rearSign, destination(signs, text.split(" ")[0] || " "), "rear-route", false);
   // doors on the curb side (+Z): front, by the driver, and centre; closed leaves hide the opening
-  add(shapes.doorways, shared.inside, "doorway", false);
-  const doors = shapes.leaves.map(({ direction, pane, frame }) => {
-    const leaf = add(pane, shared.glass, "door", false);
-    const edge = new THREE.Mesh(frame, carMaterials.part);
-    edge.name = "door-frame";
-    leaf.add(edge);
-    return { leaf, direction };
-  });
+  const doors = addSlidingDoors(add, shapes, shared);
   // amber indicators front and rear at each corner, and on the sides
-  const blinkers = {};
-  for (const side of ["left", "right"]) {
-    const lens = add(shapes.blinkers[side], shared.blink, "turn-indicator", false);
-    lens.visible = false;
-    blinkers[side] = [lens];
-  }
+  const blinkers = addBusBlinkers(add, shapes, shared.blink);
   addContact(g, spec);
   const wheels = addTruckWheels(g, spec, TIRE);
   g.userData = {
-    head,
+    ...lights,
     bus: true,
     wheels,
     tire: TIRE,
     spin: 0,
     doors,
     blinkers,
-    brake,
-    prevV: null,
-    brakeLevel: 0,
     open: 0,
     body,
     signs: [sign.material, rearSign.material],
@@ -374,13 +345,9 @@ export function createBusMesh(id = "bus", text = "") {
 }
 
 export function syncBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
-  mesh.position.set(vehicle.x, 0, -vehicle.y);
-  mesh.rotation.y = vehicle.psi;
-  const u = mesh.userData;
-  syncHeadMaterial(u.head, lightsOn);
+  const u = syncCommercialVehicle(mesh, vehicle, dt, lightsOn, replay, mesh.userData.tire);
   // (the lit cabin shows through the doorways too, while they are open)
   syncCabinLights(shared.glass, lightsOn, shared.inside);
-  rollWheels(u, vehicle, dt, u.tire);
   // the doors slide open outward and along, over about a second
   u.open = followAnimation(u.open, Number(!!vehicle.doors), dt, 3);
   for (const d of u.doors) {
@@ -402,7 +369,6 @@ export function syncBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   for (const m of u.blinkers.right) m.visible = on && (vehicle.signal === "right" || !!vehicle.hazards);
   // (the LED destination signs read brighter after dark)
   for (const sign of u.signs ?? []) sign.emissiveIntensity = 1.4 + 1.2 * Math.max(0, Math.min(1, lightsOn));
-  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
 }
 
 // A kneeling bus at its stop, `open` (0 to 1) as far as the doors are open: 9 cm lower, leaning

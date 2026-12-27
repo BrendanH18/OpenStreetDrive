@@ -26,11 +26,11 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import layer_input, read_layer, write_json
+from .cache import layer_builder, read_layer
 from .graph import parse_digits
 from .parse import OsmData
 from .project import Projection
@@ -53,27 +53,6 @@ def zones_path(maps_dir: Path, bbox: Bbox) -> Path:
 
 def load_zones(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
     return read_layer(zones_path(maps_dir, bbox), "zones", ZONES_VERSION, ("zones",), log)
-
-
-def build_zones(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached zones for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = zones_path(maps_dir, bbox)
-    cached, osm = layer_input(load_zones, bbox, maps_dir, force, log, load_osm)
-    if osm is None:
-        return cached
-    zones = zones_from_osm(osm, pack)
-    log("map: built %s (%d school and playground zones)" % (path.name, len(zones["zones"])))
-    write_json(path, zones)
-    return zones
 
 
 def kind_of(tags: dict, point: bool = False) -> Optional[str]:
@@ -161,8 +140,7 @@ def distance_to(place: dict, p: Point) -> float:
 
 
 def zones_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     edges = [e for e in pack["edges"] if not e.get("ring")]
     samples = {e["id"]: _samples(e) for e in edges}
     zones = []
@@ -181,6 +159,14 @@ def zones_from_osm(osm: OsmData, pack: dict) -> dict:
         if spans:
             zones.append({"id": place["id"], "kind": place["kind"], "name": place["name"], "spans": spans})
     return {"zones_version": ZONES_VERSION, "name": pack.get("name", ""), "zones": zones}
+
+
+build_zones = layer_builder(
+    zones_path,
+    load_zones,
+    zones_from_osm,
+    lambda layer: f"{len(layer['zones'])} school and playground zones",
+)
 
 
 def _samples(e: dict) -> List[Tuple[float, float, float]]:

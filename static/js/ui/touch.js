@@ -13,7 +13,7 @@
 // travel; the controls' size and opacity; hiding the actions; and light haptics as a pedal or an action
 // takes the press and as the steering crosses the centre or reaches full lock.
 
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 
 export const STEER_RANGE_PX = 90;
@@ -225,20 +225,18 @@ export class TouchControls {
       placed("more"),
       this.pedalEls.hardBrake,
     );
-    this.more = h(
-      "button",
+    this.more = actionButton(
+      driveIcon("more"),
+      () => {
+        this.tap(8);
+        this.openTray(!this.trayOpen);
+      },
       {
-        type: "button",
         class: "touch-button touch-more",
         "aria-label": "More driving actions",
         "aria-expanded": "false",
         "aria-controls": this.tray.id,
-        onclick: () => {
-          this.tap(8);
-          this.openTray(!this.trayOpen);
-        },
       },
-      driveIcon("more"),
     );
     this.el = h(
       "div",

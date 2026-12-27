@@ -6,11 +6,10 @@
 // until the car's light has turned red, then holds everyone, and waves Spadina through: the car must go on
 // its red, straight on up Spadina Road. Cars on Bloor go through on their red while it is held, and one
 // arriving once Spadina is waved stops on its green.
+import { placeTrafficCar } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
 import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
-import { CAR, Vehicle } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory, approachPhase } from "../../sim/signals.js";
+import { approachPhase } from "../../sim/signals.js";
 import { placeOfficer } from "../../sim/traffic-officer.js";
 
 export const challenge = {
@@ -130,27 +129,16 @@ export function installOfficer(world, _fleet, scenario) {
 function bloorCar(world, fleet, way, s, v, n) {
   const map = world.map,
     ids = way === "east" ? EAST : WEST,
-    lane = map.lane(ids[0], map.edges.get(ids[0]).lanes - 1),
-    p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, CAR);
-  Object.assign(car, {
+    lane = map.lane(ids[0], map.edges.get(ids[0]).lanes - 1);
+  placeTrafficCar(map, fleet, lane, s, {
     id: `challenge_bloor_${n}`,
     color: [0x8d9299, 0x2b3a55, 0x9b1e1e][n % 3],
     v0: map.edges.get(ids[0]).limit,
     driver: { aMax: 1.6, b: 2.2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    v,
+    plan: ids.slice(1).map((id) => [id, map.edges.get(id).lanes - 1]),
     lcCooldown: 1e6,
   });
-  car.path.start(
-    ids[0],
-    lane.idx,
-    s,
-    ids.slice(1).map((id) => [id, map.edges.get(id).lanes - 1]),
-  );
-  fleet.vehicles.push(car);
 }
 
 // The traffic on Bloor, on cue; the hazard triggers once the car has come up to the officer.

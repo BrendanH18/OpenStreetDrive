@@ -11,12 +11,10 @@
 // car still at the street's 50 km/h to stop, in time for one that slowed when it saw the ball. The route
 // ends BALL_PAST_M past it.
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt, twinOf } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
-import { curbOffset } from "../../sim/roadside.js";
-import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
+import { parkingBlocks, residentialSites, rowRears, parkBothSides } from "./shared/kerb.js";
 import { rng } from "../../common.js";
-import { parkCar } from "./shared/kit.js";
+import { routeScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "chasing-the-ball",
@@ -47,38 +45,18 @@ export const BALL_ROW_M = [55, 30],
 const HIDE_IN_M = 0.6,
   FAR_ROW_M = [45, 35];
 
-const siteCache = new WeakMap();
-export function ballSites(map, street = null) {
-  if (!siteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang,
-      crossed = new Set((map.crosswalks || []).map((c) => c.edge));
-    for (const e of map.edges.values()) {
-      if (
-        e.cls !== "residential" ||
-        !e.parking?.[1] ||
-        e.ring ||
-        e.oneway ||
-        e.lanes !== 1 ||
-        (e.limit || 0) < 40 / 3.6 - 0.1 ||
-        crossed.has(e.id) ||
-        map.zoneSpans.get(e.id)?.length ||
-        map.calmingSpans?.get?.(e.id)?.length
-      )
-        continue;
-      const at = BALL_START_M + front + 4,
-        lo = at - BALL_ROW_M[0],
-        hi = at + BALL_ROW_M[1];
-      if (at + BALL_PAST_M > (e.control?.s_line ?? e.length) - 4) continue;
-      if (!legalStretches(map, e).some(([a, b]) => a <= lo && b >= hi) || !straightKerb(e, lo - 2, hi + 2)) continue;
-      sites.push({ edge: e.id, at, name: e.name });
-    }
-    siteCache.set(map, sites);
-  }
-  const sites = siteCache.get(map),
-    on = sites.filter((s) => s.name === street);
-  return on.length ? on : sites;
-}
+export const ballSites = residentialSites((map, residential) => {
+  const crossed = new Set((map.crosswalks || []).map((c) => c.edge));
+  const at = BALL_START_M + (CAR.length - CAR.rearOverhang) + 4;
+  const blocks = parkingBlocks(
+    map,
+    at - BALL_ROW_M[0],
+    at + BALL_ROW_M[1],
+    at + BALL_PAST_M,
+    (e) => residential(e) && (e.limit || 0) >= 40 / 3.6 - 0.1 && !crossed.has(e.id),
+  );
+  return blocks.map((e) => ({ edge: e.id, at, name: e.name }));
+});
 
 export function ballScenario(map, challenge) {
   const site = ballSites(map, challenge.street)[0];
@@ -89,44 +67,25 @@ export function ballScenario(map, challenge) {
   const front = CAR.length - CAR.rearOverhang;
   const s = (site.at - BALL_START_M - front) * k;
   const route = routeFromLanes(map, [lane], s, (site.at + BALL_PAST_M) * k);
-  const p = pointAt(lane.pts, lane.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: e.id, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    ball: { edge: e.id, at: site.at },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, lane, s, route, { ball: { edge: e.id, at: site.at } });
 }
 
 // The cars along both kerbs, staying put, and the ball waiting in the gap on the right (the world's own
 // balls off).
 export function placeBall(world, { edge, at }, seed) {
-  const map = world.map,
-    e = map.edges.get(edge),
-    random = rng(seed),
-    lat = curbOffset(e, CAR);
-  const colors = [0x8d9299, 0x2b3a55, 0xeeeeea, 0x1a1c20, 0x6b7f5e, 0x9b1e1e, 0xc4c8cc];
-  let n = 0;
-  const park = (side, s, l) => parkCar(world, side, s, l, ++n, colors[Math.floor(random() * colors.length)], n % 6);
-  // (the right kerb: bumper to bumper either side of the gap the ball comes out of)
-  const rears = [];
-  for (let rear = at + BALL_OPEN_M / 2; rear + CAR.length <= at + BALL_ROW_M[1]; rear += CAR.length + BALL_GAP_M)
-    rears.push(rear);
-  for (let rear = at - BALL_OPEN_M / 2 - CAR.length; rear >= at - BALL_ROW_M[0]; rear -= CAR.length + BALL_GAP_M)
-    rears.push(rear);
-  for (const rear of rears.sort((x, y) => x - y)) park(e, rear + CAR.rearOverhang, lat);
-  // (and the far kerb, its twin edge's right, where one may park)
-  const twin = twinOf(map, e);
-  if (twin?.parking?.[1] > 0) {
-    const tl = curbOffset(twin, CAR),
-      L = twin.cum[twin.cum.length - 1],
-      mid = L - at;
-    for (let r = mid - FAR_ROW_M[1]; r + CAR.length <= mid + FAR_ROW_M[0]; r += CAR.length + 1.2 + random() * 1.8)
-      park(twin, r + CAR.rearOverhang, tl);
-  }
+  const rears = rowRears(
+    at - BALL_ROW_M[0],
+    at + BALL_ROW_M[1],
+    at - BALL_OPEN_M / 2,
+    at + BALL_OPEN_M / 2,
+    BALL_GAP_M,
+  );
+  const lat = parkBothSides(world, world.map.edges.get(edge), rng(seed), rears, {
+    at,
+    row: FAR_ROW_M,
+    spacing: 1.2,
+    jitter: 1.8,
+  });
   const balls = world.balls;
   balls.target = 0;
   const ball = balls.place(

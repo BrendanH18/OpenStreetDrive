@@ -1,4 +1,4 @@
-import { $, actionButton, api, appUrl, copyText, h } from "../common.js";
+import { tableHead, $, actionButton, api, appUrl, copyText, h } from "../common.js";
 import { readHistory } from "../sim/drive-score.js";
 import {
   INCIDENT_CSV_HEADERS,
@@ -326,17 +326,7 @@ export class DriveReport {
       h(
         "table",
         {},
-        h(
-          "thead",
-          {},
-          h(
-            "tr",
-            {},
-            ["Driver", "Benchmark verdict", "Duration", "Benchmark score / 100", "Incidents"].map((label) =>
-              h("th", { scope: "col" }, label),
-            ),
-          ),
-        ),
+        tableHead(["Driver", "Benchmark verdict", "Duration", "Benchmark score / 100", "Incidents"]),
         body,
       ),
       challenge.roadTest ? h("p", { class: "muted" }, "The examiner’s sheet determines road-test completion.") : null,
@@ -629,7 +619,7 @@ export class DriveReport {
               { class: "report-storage", role: "status" },
               problem,
               " ",
-              h("button", { type: "button", class: "button", onclick: () => this.export(report) }, "Export the report"),
+              actionButton("Export the report", () => this.export(report), "button"),
             )
           : null,
         newsList(news),
@@ -649,22 +639,16 @@ export class DriveReport {
   reportBar(fromHistory) {
     const place = fromHistory ? this.neighbours : null;
     const step = (target, label, icon) =>
-      h(
-        "button",
-        {
-          class: "icon-button report-neighbour",
-          type: "button",
-          disabled: !target,
-          "aria-label": label,
-          onclick: () => target && this.show(target, true, true),
-        },
-        driveIcon(icon),
-      );
+      actionButton(driveIcon(icon), () => target && this.show(target, true, true), {
+        class: "icon-button report-neighbour",
+        disabled: !target,
+        "aria-label": label,
+      });
     return h(
       "div",
       { class: "dialog-header report-bar" },
       fromHistory
-        ? h("button", { class: "button quiet", type: "button", onclick: () => this.showHistory() }, "← Your drives")
+        ? actionButton("← Your drives", () => this.showHistory(), "button quiet")
         : h("span", { class: "label" }, "Drive report"),
       place?.position
         ? h(
@@ -675,16 +659,10 @@ export class DriveReport {
             step(place.next, "Next drive in the list", "arrow"),
           )
         : null,
-      h(
-        "button",
-        {
-          type: "button",
-          class: "icon-button report-close",
-          "aria-label": "Close report",
-          onclick: () => this.dialog.close(),
-        },
-        driveIcon("close"),
-      ),
+      actionButton(driveIcon("close"), () => this.dialog.close(), {
+        class: "icon-button report-close",
+        "aria-label": "Close report",
+      }),
     );
   }
 

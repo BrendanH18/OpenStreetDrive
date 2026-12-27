@@ -23,11 +23,11 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import layer_input, read_layer, write_json
+from .cache import layer_builder, read_layer
 from .crossings import _snap
 from .graph import drivable_node_ids
 from .parse import OsmData
@@ -50,27 +50,6 @@ def load_calming(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Option
     return read_layer(calming_path(maps_dir, bbox), "calming", CALMING_VERSION, ("devices",), log)
 
 
-def build_calming(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached devices for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = calming_path(maps_dir, bbox)
-    cached, osm = layer_input(load_calming, bbox, maps_dir, force, log, load_osm)
-    if osm is None:
-        return cached
-    calming = calming_from_osm(osm, pack)
-    log("map: built %s (%d speed humps, tables, cushions and bumps)" % (path.name, len(calming["devices"])))
-    write_json(path, calming)
-    return calming
-
-
 def kind_of(tags: dict) -> Optional[str]:
     """The kind of raised device a node's tags make it, or None."""
     for k in (tags.get("traffic_calming") or "").lower().split(";"):
@@ -80,8 +59,7 @@ def kind_of(tags: dict) -> Optional[str]:
 
 
 def calming_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     edges = [e for e in pack["edges"] if not e.get("ring")]
     kept: List[dict] = []
     for nid in sorted(drivable_node_ids(osm)):
@@ -123,3 +101,11 @@ def calming_from_osm(osm: OsmData, pack: dict) -> dict:
         "name": pack.get("name", ""),
         "devices": sorted(kept, key=lambda d: d["id"]),
     }
+
+
+build_calming = layer_builder(
+    calming_path,
+    load_calming,
+    calming_from_osm,
+    lambda layer: f"{len(layer['devices'])} speed humps, tables, cushions and bumps",
+)

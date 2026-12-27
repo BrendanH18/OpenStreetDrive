@@ -1,3 +1,5 @@
+import { drivingNotice, slowStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { r1 } from "../../common.js";
 import {
   CALM_EARLY_M,
@@ -53,40 +55,22 @@ function auditCalming(world) {
 export default {
   key: "calming",
   view: () => import("../../render/traffic-calming.js"),
-  coach: {
-    init: () => ({
-      humpHits: 0,
-      calmed: false,
-    }),
+  coach: incidentCoach({
     seen: "calmed",
-    events: {
-      hump_hit(score, ev) {
-        score.humpHits++;
-        score.incident(
-          "hump_hit",
-          `Took a ${ev.kind === "table" ? "speed table" : `speed ${ev.kind}`} at ${Math.round(ev.kmh)} km/h`,
-          { device: ev.device, kmh: ev.kmh },
-        );
-      },
+    counter: "humpHits",
+    event: "hump_hit",
+    message: (ev) => `Took a ${ev.kind === "table" ? "speed table" : `speed ${ev.kind}`} at ${Math.round(ev.kmh)} km/h`,
+    details: (ev) => ({ device: ev.device, kmh: ev.kmh }),
+    report: "hump_hits",
+    reportOrder: 4,
+    deductions: [{ at: "comfort", order: 0, weight: 8 }],
+    tip: {
+      at: "afterBusLanes",
+      order: 1,
+      text: "Slow right down for speed humps: 30 km/h for a hump or a cushion, 40 for a speed table and a crawl for a bump. Brake before it, not on it, and keep to that speed until the rear wheels are over.",
     },
-    reports: [{ at: "end", order: 4, read: (score) => (score.calmed ? { hump_hits: score.humpHits } : {}) }],
-    deductions: [{ at: "comfort", order: 0, counter: "humpHits", weight: 8 }],
-    tips: [
-      {
-        at: "afterBusLanes",
-        order: 1,
-        when: (score) => score.humpHits,
-        text: "Slow right down for speed humps: 30 km/h for a hump or a cushion, 40 for a speed table and a crawl for a bump. Brake before it, not on it, and keep to that speed until the rear wheels are over.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 13,
-    duration: 2000,
-    read: (world) => calmingNotice(world),
-    style: (line) => (line.slow ? "safety" : ""),
-  },
+  }),
+  notice: drivingNotice("beforeLeftOnRed", 13, calmingNotice, slowStyle, 2000),
   perceptionLine(snap) {
     const tc = snap.traffic_calming;
     const text = tc

@@ -1,7 +1,7 @@
 // The help panel (#keys-help in index.html): a drawn keyboard with what each key does on it, over the lists
 // that name every key, button and gesture in words. The drawing is for the eye; the lists carry the same
 // things for a screen reader and for the search box.
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { usableBindings } from "./guidance.js";
 import { DRIVE_ACTIONS, keyLabel } from "./key-bindings.js";
 import { TOUCH_HELP } from "./touch.js";
@@ -78,11 +78,10 @@ export class HelpView {
       const off = key.textContent === "J" ? "Use the keys below, or select Autopilot to let it drive." : "";
       this.shortcuts.push([tip, [...tip.childNodes], off]);
     }
-    this.again = h(
-      "button",
-      { type: "button", class: "button keys-again", hidden: !onFirstDrive, onclick: () => onFirstDrive?.() },
-      "Show the first-drive hints again",
-    );
+    this.again = actionButton("Show the first-drive hints again", () => onFirstDrive?.(), {
+      class: "button keys-again",
+      hidden: !onFirstDrive,
+    });
     start?.after(this.again);
     // (while the touch controls show, they come first)
     const touch = h(

@@ -22,7 +22,7 @@ import { carMaterials, carPaint, finished, rearLamp, setCarFilm } from "./car-fi
 import { BIKE, CAR } from "../sim/vehicle.js";
 import { getVehicleModel } from "../sim/vehicle-models.js";
 import { glowSprite } from "./signal-lamps.js";
-import { blobTexture, poolTexture } from "./textures.js";
+import { vehicleShadow, poolTexture } from "./textures.js";
 import { EGO_SPOT, analyticHeadlights } from "./night-lights.js";
 import { hash01 } from "./geo.js";
 import { setHeadGlare } from "./head-glare.js";
@@ -89,13 +89,7 @@ const shared = {
     roughness: 0.8,
   }),
   fogOn: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d2, emissiveIntensity: 6 }),
-  blob: new THREE.MeshBasicMaterial({
-    map: blobTexture(),
-    transparent: true,
-    depthWrite: false,
-    color: 0x000000,
-    opacity: 0.65,
-  }),
+  blob: vehicleShadow(),
   pool: new THREE.MeshBasicMaterial({
     map: poolTexture(),
     transparent: true,

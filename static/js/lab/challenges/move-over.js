@@ -10,7 +10,7 @@
 import { CAR, TOW_TRUCK } from "../../sim/vehicle.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { SLOW_FAST_MPS, SLOW_MPS, curbOffset, endsOf } from "../../sim/roadside.js";
-import { frontWithin, laneScenario, pick, preferStreet, releasePedestrian, stepAuthored } from "./shared/kit.js";
+import { byLaneEdge, frontWithin, streetScenario, releasePedestrian, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "move-over",
@@ -36,52 +36,42 @@ const TOW_CLEAR_M = 25,
   OPERATOR_OUT_M = 0.4,
   OPERATOR_PAUSE_S = 3,
   OPERATOR_MPS = 1.3;
-const roadsideSiteCache = new WeakMap();
-function roadsideSites(map, street) {
-  if (!roadsideSiteCache.has(map)) {
-    const sites = [];
-    for (const e of map.edges.values()) {
-      if (
-        e.ring ||
-        e.lanes < 2 ||
-        !(e.parking?.[1] >= 1.8) ||
-        e.limit <= SLOW_MPS + 1 ||
-        e.limit >= SLOW_FAST_MPS + 10 / 3.6
-      )
-        continue;
-      if ((map.crosswalks || []).some((c) => c.edge === e.id)) continue;
-      const straight = map
-        .successors(e.id)
-        .find(
-          (id) =>
-            map.classifyTurn(map.turnAngle(e.id, id)) === "straight" &&
-            map.edges.get(id).lanes >= e.lanes &&
-            !map.edges.get(id).ring,
-        );
-      const L = e.cum.at(-1),
-        to = Math.min(L, e.control?.s_line ?? L) - TOW_CLEAR_M,
-        from = to - (TOW_TRUCK.length + CAR.length + OPERATOR_GAP_M + 0.4);
-      const lane = map.lane(e.id, e.lanes - 1),
-        scale = lane.length / Math.max(1, L);
-      const startS = (to - 0.2 - TOW_TRUCK.length - ROADSIDE_START_M) * scale - (CAR.length - CAR.rearOverhang);
-      if (!straight || startS < 4) continue;
-      sites.push({ lane, startS, stop: { edge: e.id, from, to } });
-    }
-    sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
-    roadsideSiteCache.set(map, sites);
+function roadsideSites(map) {
+  const sites = [];
+  for (const e of map.edges.values()) {
+    if (
+      e.ring ||
+      e.lanes < 2 ||
+      !(e.parking?.[1] >= 1.8) ||
+      e.limit <= SLOW_MPS + 1 ||
+      e.limit >= SLOW_FAST_MPS + 10 / 3.6
+    )
+      continue;
+    if ((map.crosswalks || []).some((c) => c.edge === e.id)) continue;
+    const straight = map
+      .successors(e.id)
+      .find(
+        (id) =>
+          map.classifyTurn(map.turnAngle(e.id, id)) === "straight" &&
+          map.edges.get(id).lanes >= e.lanes &&
+          !map.edges.get(id).ring,
+      );
+    const L = e.cum.at(-1),
+      to = Math.min(L, e.control?.s_line ?? L) - TOW_CLEAR_M,
+      from = to - (TOW_TRUCK.length + CAR.length + OPERATOR_GAP_M + 0.4);
+    const lane = map.lane(e.id, e.lanes - 1),
+      scale = lane.length / Math.max(1, L);
+    const startS = (to - 0.2 - TOW_TRUCK.length - ROADSIDE_START_M) * scale - (CAR.length - CAR.rearOverhang);
+    if (!straight || startS < 4) continue;
+    sites.push({ lane, startS, fields: { roadside: { edge: e.id, from, to } } });
   }
-  return preferStreet(roadsideSiteCache.get(map), street);
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const roadside = pick(
-      roadsideSites(map, challenge.street),
-      random,
-      "This map has no street with two lanes going one way, a parking lane on the right and a limit between 40 and 80 km/h.",
-    );
-    return { lane: roadside.lane, startS: roadside.startS, fields: { roadside: roadside.stop } };
-  });
+export const scenario = streetScenario(
+  roadsideSites,
+  "This map has no street with two lanes going one way, a parking lane on the right and a limit between 40 and 80 km/h.",
+);
 
 // The tow truck at the curb, lights flashing, the car it is about to tow parked behind it, and its
 // operator between the two, at the traffic side, about to step out into the curb lane (see

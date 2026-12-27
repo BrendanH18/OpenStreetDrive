@@ -1,7 +1,7 @@
 // The read-only leaderboard (/results, results.html in the demo): every committed result, from
 // data/results.json (scripts/build_results.py), served by /api/results or the demo's bundled copy.
 
-import { actionButton, api, $, h, appUrl, copyText } from "../common.js";
+import { selectInput, actionButton, api, $, h, appUrl, copyText } from "../common.js";
 import { downloadCsv, downloadJson } from "./export.js";
 import { driveScores } from "../bench/scores.js";
 import { CHALLENGES } from "../lab/challenges.js";
@@ -251,8 +251,8 @@ function tableView(section, filters, count, parts, { columns, exportCsv, exportJ
       h(
         "div",
         { class: "results-toolbar-exports" },
-        h("button", { type: "button", class: "chip-button", onclick: exportCsv }, "Export CSV"),
-        h("button", { type: "button", class: "chip-button", onclick: exportJson }, "Export JSON"),
+        actionButton("Export CSV", exportCsv),
+        actionButton("Export JSON", exportJson),
         ...copyButton("Copy as Markdown", markdown, "Markdown copied."),
       ),
     ),
@@ -457,16 +457,10 @@ function summaryTable(data, { drivers, pilots }, version) {
               h(
                 "th",
                 { scope: "row" },
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    class: "text-button driver-card-link",
-                    title: "Every published run of this driver",
-                    onclick: () => showDriver(d.id),
-                  },
-                  marked(driverDisplayName(data, d.id), state.query),
-                ),
+                actionButton(marked(driverDisplayName(data, d.id), state.query), () => showDriver(d.id), {
+                  class: "text-button driver-card-link",
+                  title: "Every published run of this driver",
+                }),
                 // (after the name, so the row header still starts with the driver)
                 ranks.has(d.id)
                   ? h(
@@ -626,8 +620,7 @@ function filterControls(section, state, config, render) {
     return text ? ` · ${text}` : "";
   };
   for (const [key, { label, choices }] of Object.entries(config.facets)) {
-    const select = h(
-      "select",
+    const select = selectInput(
       {
         "aria-label": label,
         onchange: () => {
@@ -635,7 +628,7 @@ function filterControls(section, state, config, render) {
           render(true);
         },
       },
-      ...choices.map(([value, name]) => h("option", { value }, name)),
+      choices,
     );
     controls.set(key, select);
   }
@@ -1246,12 +1239,7 @@ function challengeTable(
   if (more) {
     // (open track: what the missing filter changed for each driver that ran both tracks)
     const changes = open && guarded ? trackChanges(guarded, matrix).filter((entry) => entry.compared) : [];
-    const drive = (id) =>
-      h(
-        "button",
-        { type: "button", class: "text-button results-hardest-link", onclick: () => filters.set("query", id) },
-        titleOf(id),
-      );
+    const drive = (id) => actionButton(titleOf(id), () => filters.set("query", id), "text-button results-hardest-link");
     const list = (ids) => ids.flatMap((id, index) => [index ? ", " : "", drive(id)]);
     more.replaceChildren(
       ...[
@@ -1512,67 +1500,53 @@ function replayList(list, data) {
     "aria-label": "Search terminal replays",
     oninput: () => render(),
   });
-  const drivers = h(
-    "select",
-    { "aria-label": "Terminal replay driver", onchange: () => render() },
-    ...facet(
+  const replaySelect = (label, choices) =>
+    selectInput({ "aria-label": `Terminal replay ${label}`, onchange: () => render() }, choices);
+  const drivers = replaySelect(
+    "driver",
+    facet(
       "Driver",
       "All drivers",
       list.map((row) => row.driver),
       (id) => driverDisplayName(data, id),
-    ).choices.map(([value, title]) => h("option", { value }, title)),
+    ).choices,
   );
   let shown = list;
-  const script = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      title: "A bash script that replays each recording listed here in turn",
-      onclick: () =>
-        downloadText(
-          "jev-replays.sh",
-          replayScript(
-            shown.map((row) => ({ ...row, driverName: driverDisplayName(data, row.driver) })),
-            { title: "OpenStreetDrive published replays" },
-          ),
-          "text/x-shellscript;charset=utf-8",
-        ),
-    },
+  const script = actionButton(
     "Download as a script",
+    () =>
+      downloadText(
+        "jev-replays.sh",
+        replayScript(
+          shown.map((row) => ({ ...row, driverName: driverDisplayName(data, row.driver) })),
+          { title: "OpenStreetDrive published replays" },
+        ),
+        "text/x-shellscript;charset=utf-8",
+      ),
+    { class: "chip-button", title: "A bash script that replays each recording listed here in turn" },
   );
-  const tracks = h(
-    "select",
-    {
-      "aria-label": "Terminal replay track",
-      onchange: () => render(),
-    },
-    h("option", { value: "" }, "All tracks"),
-    h("option", { value: "guarded" }, "Guarded track"),
-    h("option", { value: "open" }, "Open track"),
-  );
-  const engine = h(
-    "select",
-    {
-      "aria-label": "Terminal replay engine",
-      onchange: () => render(),
-    },
-    ...facet(
+  const tracks = replaySelect("track", [
+    ["", "All tracks"],
+    ["guarded", "Guarded track"],
+    ["open", "Open track"],
+  ]);
+  const engine = replaySelect(
+    "engine",
+    facet(
       "Engine",
       "All recorded engines",
       list.map((row) => row.engine || "unknown"),
       (name) => (name === "unknown" ? "Engine not recorded" : name),
-    ).choices.map(([value, title]) => h("option", { value }, title)),
+    ).choices,
   );
-  const version = h(
-    "select",
-    { "aria-label": "Terminal replay suite", onchange: () => render() },
-    ...facet(
+  const version = replaySelect(
+    "suite",
+    facet(
       "Suite",
       "All suites",
       list.map((r) => r.suite_version),
       suiteLabel,
-    ).choices.map(([value, title]) => h("option", { value }, title)),
+    ).choices,
   );
   const fields = Object.entries({ query: search, driver: drivers, suite: version, track: tracks, engine });
   function persist() {
@@ -1920,7 +1894,7 @@ async function main() {
     if (targetRow) showTargetRow();
     else if (anchor?.closest("main") && !anchor.closest("[hidden]")) anchor.scrollIntoView();
   } catch (err) {
-    const retry = h("button", { type: "button", class: "chip-button", onclick: main }, "Retry results");
+    const retry = actionButton("Retry results", main);
     status.replaceChildren(
       `Could not load the results. ${err.message} `,
       h("span", { class: "results-load-advice" }, `${loadErrorAdvice(err, navigator.onLine !== false)} `),

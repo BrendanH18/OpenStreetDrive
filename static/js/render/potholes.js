@@ -1,3 +1,4 @@
+import { extendShader } from "./material-shader.js";
 import { animationTime, onMotionReset } from "./actor-motion.js";
 // Spring potholes (sim/potholes.js), drawn as broken asphalt: a ragged rim of cracked, crumbled surface
 // round a dark hole with rubble on its floor, one wall catching the light. In rain or snow the hole holds water, a puddle that mirrors the sky like the wet
@@ -65,10 +66,7 @@ function fan(h, radii, scale, { P, U, D, I }) {
 // between crumbling pieces, the outermost of them lost in the road.
 function broken(material, hole) {
   const macro = macroTexture();
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, `pothole-${hole ? "hole" : "rim"}`, (shader) => {
     shader.uniforms.pitNoise = { value: macro };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec2 aPit;\nvarying vec2 vPit;\nvarying vec2 vPitXZ;")
@@ -100,9 +98,7 @@ function broken(material, hole) {
         `#include <normal_fragment_maps>
         normal = normalize( normal - 0.85 * pitWall * ( viewMatrix * vec4( vPit.x, 0.0, vPit.y, 0.0 ) ).xyz );`,
       );
-  };
-  material.customProgramCacheKey = () => `pothole-${hole ? "hole" : "rim"}-${prevKey}`;
-  return material;
+  });
 }
 
 // The potholes of `world`, in its weather: one mesh for the rims and one for the holes.

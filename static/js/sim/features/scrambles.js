@@ -1,3 +1,4 @@
+import { drivingNotice } from "../feature-notice.js";
 import { isScramble, scrambleNotice, scrambleState, setScrambles } from "../signals.js";
 
 export default {
@@ -6,7 +7,7 @@ export default {
   flag: "scramble",
   buildAt: "early",
   build: (_world, { enabled }) => setScrambles(enabled),
-  notice: { at: "end", order: -1, duration: 2500, read: scrambleNotice, style: "safety" },
+  notice: drivingNotice("end", -1, scrambleNotice),
   checkpoint: (world) => setScrambles(world.scrambles),
   coach: {
     init: () => ({ scrambleReds: 0 }),

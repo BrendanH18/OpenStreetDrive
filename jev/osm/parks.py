@@ -29,13 +29,13 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import layer_input, read_layer, write_json
+from .cache import layer_builder, read_layer
 from .parse import OsmData
-from .project import Projection
+from .project import Projection, bounds, nearby_edge_samples
 from .zones import _inside, _join, _to_segment
 
 PARKS_VERSION = "1"
@@ -57,30 +57,6 @@ def parks_path(maps_dir: Path, bbox: Bbox) -> Path:
 
 def load_parks(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
     return read_layer(parks_path(maps_dir, bbox), "parks", PARKS_VERSION, ("areas", "spans"), log)
-
-
-def build_parks(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached parks for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = parks_path(maps_dir, bbox)
-    cached, osm = layer_input(load_parks, bbox, maps_dir, force, log, load_osm)
-    if osm is None:
-        return cached
-    layer = parks_from_osm(osm, pack)
-    write_json(path, layer)
-    log(
-        "map: built %s (%d parks and waters, %d street spans beside them)"
-        % (path.name, len(layer["areas"]), len(layer["spans"]))
-    )
-    return layer
 
 
 def kind_of(tags: dict) -> Optional[str]:
@@ -181,47 +157,19 @@ def _nearest_on(p: Point, a: Point, b: Point) -> Point:
 
 def _box(area: dict, pad: float) -> Tuple[float, float, float, float]:
     pts = [q for ring in area["rings"] for q in ring] + [q for line in area["lines"] for q in line]
-    return (
-        min(x for x, _ in pts) - pad,
-        min(y for _, y in pts) - pad,
-        max(x for x, _ in pts) + pad,
-        max(y for _, y in pts) + pad,
-    )
+    return bounds(pts, pad)
 
 
 def parks_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     found = areas(osm, proj)
     boxes = {a["id"]: _box(a, REACH_M) for a in found}
     kinds = {a["id"]: a["kind"] for a in found}
+    candidates = [(a, boxes[a["id"]]) for a in found]
     spans = []
-    for e in pack["edges"]:
-        if e.get("ring"):
-            continue
-        pts = [tuple(q) for q in e["pts"]]
-        cum = g.cumulative_s(pts)
-        if cum[-1] <= 0:
-            continue
-        scale = e["length"] / cum[-1]
-        ex = [x for x, _ in pts]
-        ey = [y for _, y in pts]
-        near = [
-            a
-            for a in found
-            if boxes[a["id"]][0] <= max(ex)
-            and boxes[a["id"]][2] >= min(ex)
-            and boxes[a["id"]][1] <= max(ey)
-            and boxes[a["id"]][3] >= min(ey)
-        ]
-        if not near:
-            continue
-        n = max(1, int(math.ceil(cum[-1] / STEP_M)))
+    for e, near, samples in nearby_edge_samples(pack["edges"], candidates, STEP_M):
         runs: List[list] = []  # [from, to, left, right]
-        for i in range(n + 1):
-            s = cum[-1] * i / n
-            p = g.point_at(pts, s, cum)
-            h = g.heading_at(pts, s, cum)
+        for at, p, h in samples:
             sides: Dict[str, Tuple[float, str]] = {}
             for a in near:
                 d, q = _distance(a, p)
@@ -237,7 +185,6 @@ def parks_from_osm(osm: OsmData, pack: dict) -> dict:
             if not sides:
                 continue
             left, right = sides.get("left", (0, None))[1], sides.get("right", (0, None))[1]
-            at = s * scale
             if runs and runs[-1][2] == left and runs[-1][3] == right and at - runs[-1][1] <= JOIN_M:
                 runs[-1][1] = at
             # (a blip shorter than JOIN_M with other sides, at a corner, between two of the same, is that one)
@@ -267,3 +214,11 @@ def parks_from_osm(osm: OsmData, pack: dict) -> dict:
         "areas": [a for a in found if a["id"] in used],
         "spans": spans,
     }
+
+
+build_parks = layer_builder(
+    parks_path,
+    load_parks,
+    parks_from_osm,
+    lambda layer: f"{len(layer['areas'])} parks and waters, {len(layer['spans'])} street spans beside them",
+)

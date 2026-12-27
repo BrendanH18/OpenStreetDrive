@@ -1,7 +1,7 @@
 // The parts of the drive report a player reads first (ui/drive-report.js): the verdict and its one number, the
 // moment that mattered with a button that replays it, what is new, and the one thing to do next. The words
 // come from lab/report-verdict.js and lab/key-moment.js.
-import { h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { challengeArtUrl } from "./challenge-art.js";
 import { conditionIcons, placeText } from "./drive-card.js";
@@ -135,7 +135,7 @@ export function nextStep({
     { class: "report-next", "aria-label": "What to do next" },
     href
       ? h("a", { class: "button primary report-next-main", href, title }, inside)
-      : h("button", { type: "button", class: "button primary report-next-main", title, onclick }, inside),
+      : actionButton(inside, onclick, { class: "button primary report-next-main", title }),
     other,
   );
 }

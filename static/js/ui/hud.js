@@ -1,7 +1,7 @@
 // Heads-up display: trip and nav card, pilot controls, instrument cluster, live decision card,
 // incident counters and toast badges.
 
-import { $, h, ms, usd, num, pct, percentile, copyText } from "../common.js";
+import { actionButton, $, h, ms, usd, num, pct, percentile, copyText, setText } from "../common.js";
 import { SPEED_GRACE_MPS } from "../sim/drive-score.js";
 import { pillarOf } from "../brain/registry.js";
 import { FEATURES } from "../sim/features/index.js";
@@ -367,7 +367,7 @@ export class Hud {
     this.units = units;
     this.shownKmh = null;
     this.lastUpdate = -Infinity;
-    if (this.el.speedUnit) setText(this.el.speedUnit, unitLabel(units));
+    setText(this.el.speedUnit, unitLabel(units));
     this.el.limitSign?.setAttribute("aria-label", `Speed limit in ${spokenUnit(units)}`);
     return true;
   }
@@ -414,16 +414,16 @@ export class Hud {
 
   // "Vancouver · Kitsilano · seed 1 · 40 traffic cars" under the Settings title.
   setSettingsSubtitle(text) {
-    if (this.el.settingsSubtitle) setText(this.el.settingsSubtitle, text ? ` ${text}` : "");
+    setText(this.el.settingsSubtitle, text ? ` ${text}` : "");
   }
 
   // Settings > World > Copy drive link: the page's own URL carries the city, car, paint, weather and time.
   async copyDriveLink(href = globalThis.location?.href) {
     const status = this.el.copyLinkStatus;
     const copied = await copyText(String(href));
-    if (status) setText(status, copied ? "Link copied" : "Copying is blocked here; copy the address bar instead");
+    setText(status, copied ? "Link copied" : "Copying is blocked here; copy the address bar instead");
     clearTimeout(this.copyLinkTimer);
-    this.copyLinkTimer = setTimeout(() => status && setText(status, ""), 4000);
+    this.copyLinkTimer = setTimeout(() => setText(status, ""), 4000);
     return copied;
   }
 
@@ -936,15 +936,7 @@ export class Hud {
               : "Choose a drive or set a destination on the map to see the pilot's options and their probabilities.",
         ),
         // (with a route set, the empty card offers the autopilot itself)
-        ...(!autopilot && hasRoute
-          ? [
-              h(
-                "button",
-                { type: "button", class: "chip-button", onclick: () => this.el.autopilot?.click() },
-                "Turn on autopilot",
-              ),
-            ]
-          : []),
+        ...(!autopilot && hasRoute ? [actionButton("Turn on autopilot", () => this.el.autopilot?.click())] : []),
       );
       source.textContent = "–";
       source.className = "source-tag";
@@ -1218,7 +1210,7 @@ export class Hud {
       empty.hidden = rows.length > 0;
       this.logEmptyText ??= empty.textContent;
       const text = log.entries.length && this.logAlertsOnly ? "No alerts so far on this drive." : this.logEmptyText;
-      if (empty.textContent !== text) empty.textContent = text;
+      setText(empty, text);
     }
     // (the list itself only while its tab shows; it catches up when the tab opens)
     if (!list || (!this.logShowing && !force)) return;
@@ -1295,10 +1287,6 @@ export function describe(c) {
   return `${SPEED_VERBS[c.id.split("_").at(-1)] || "Drive"} ${kmh} km/h${shift}`;
 }
 
-function setText(el, value) {
-  const text = String(value);
-  if (el.textContent !== text) el.textContent = text;
-}
 function setClass(el, value) {
   if (el.className !== value) el.className = value;
 }

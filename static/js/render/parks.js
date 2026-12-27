@@ -9,6 +9,7 @@
 // so placement draws on its own hashes and keeps clear of the trees, signs and buildings the
 // simulation knows about. The layer adds at most seven draws for a whole map.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
 import { sceneryFor } from "../map/scenery.js";
@@ -100,10 +101,7 @@ export function lawnMaterial() {
   const material = naturalLawn(
     new THREE.MeshStandardMaterial({ color: 0xe4f2d2, roughness: 0.93, vertexColors: true }),
   );
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "lawn-stripes", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -130,8 +128,7 @@ export function lawnMaterial() {
           diffuseColor.rgb *= 1.0 + 0.16 * sheen;
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `lawn-stripes-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
@@ -143,10 +140,7 @@ export function gardenMaterial() {
     new THREE.MeshStandardMaterial({ map: grassTexture(), color: 0xffffff, roughness: 0.9 }),
     "grass",
   );
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "garden-beds", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vBedXZ;")
       .replace(
@@ -174,8 +168,7 @@ export function gardenMaterial() {
           diffuseColor.rgb = mix( mulch, mix( leaves, bloom, flower ), plant );
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `garden-beds-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }

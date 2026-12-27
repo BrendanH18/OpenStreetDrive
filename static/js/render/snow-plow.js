@@ -4,13 +4,13 @@ import { syncCommercialVehicle } from "./vehicle-common.js";
 import { addWiper } from "./vehicle-parts.js";
 import { carMaterials, finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
   addContact,
   addTruckWheels,
   beacon,
   block,
   box,
-  brakeLamp,
   cabGlass,
   Coach,
   detail,
@@ -373,12 +373,8 @@ export function createPlowMesh(vehicle) {
   const spec = SNOW_PLOW,
     xf = spec.length - spec.rearOverhang,
     color = vehicle.color ?? PLOW_COLOR;
-  const g = new THREE.Group(),
-    body = new THREE.Group();
-  g.name = "snow-plow";
-  g.add(body);
   const shapes = model(`plow:${color}`, () => plowShapes(color));
-  const add = addCoachwork(body, shapes);
+  const { g, body, add } = createCoachwork("snow-plow", shapes);
   // (the blade, angled back toward the right)
   const blade = (name, plate, parts) => {
     const mesh = add(plate, fleetPaint, name, true);
@@ -394,10 +390,7 @@ export function createPlowMesh(vehicle) {
   const wing = blade("wing", shapes.wing, shapes.wingParts);
   wing.rotation.set(0, -Math.PI / 2, 0.12);
   wing.position.set(1.62, 1.75, spec.width / 2 + 0.04);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "tail-lamps", false);
+  const lights = addDrivingLights(add, shapes, shared.head, "tail-lamps");
   // (amber and blue lamps: a pair on the cab roof, a pair on the box's back corners)
   const amber = [],
     blue = [];
@@ -410,15 +403,12 @@ export function createPlowMesh(vehicle) {
   spinner.position.set(-spec.rearOverhang + 0.16, 0.66, 0);
   const turns = shapes.turns.map(([side, shape]) => ({ mesh: add(shape, turnLens(), "turn-indicator", false), side }));
   g.userData = {
-    head,
-    brake,
+    ...lights,
     body,
     wheelbase: spec.wheelbase,
     spinner,
     turns,
     spinAngle: 0,
-    prevV: null,
-    brakeLevel: 0,
     wheels,
     spin: 0,
     amber,

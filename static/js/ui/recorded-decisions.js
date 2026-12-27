@@ -1,5 +1,5 @@
 // Each summary belongs to one historical recording and one authored drive.
-import { appUrl, h } from "../common.js";
+import { selectInput, tableHead, appUrl, h } from "../common.js";
 import { flagText } from "../brain/tracks.js";
 import { decisionProfile } from "../lab/decision-answers.js";
 import { driverDisplayName, mapDisplayName, repositoryArtifactUrl } from "../lab/results.js";
@@ -70,7 +70,7 @@ function answerTable(label, answers) {
     "table",
     { class: "decision-answers" },
     h("caption", {}, label),
-    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Answer"), h("th", { scope: "col" }, "Count"))),
+    tableHead(["Answer", "Count"]),
     h(
       "tbody",
       {},
@@ -217,17 +217,7 @@ function comparisonSummary(data, first, second, title, measure, buildCommit) {
           h(
             "table",
             { class: "decision-answers" },
-            h(
-              "thead",
-              {},
-              h(
-                "tr",
-                {},
-                [coverage ? "Question" : requests ? "Outcome" : "Answer", ...names, "Change (pp)"].map((label) =>
-                  h("th", { scope: "col" }, label),
-                ),
-              ),
-            ),
+            tableHead([coverage ? "Question" : requests ? "Outcome" : "Answer", ...names, "Change (pp)"]),
             h(
               "tbody",
               {},
@@ -325,11 +315,7 @@ export function mountRecordedDecisions(root, publications, data, driveName, buil
   const runPicker = h("select", { id: "decision-recording" });
   const drivePicker = h("select", { id: "decision-drive" });
   const otherPicker = h("select", { id: "decision-with" });
-  const measurePicker = h(
-    "select",
-    {},
-    Object.entries(measures).map(([id, name]) => h("option", { value: id }, name)),
-  );
+  const measurePicker = selectInput({}, Object.entries(measures));
   const measureLabel = h("label", {}, "Measure", measurePicker);
   const swap = h("button", { type: "button", class: "chip-button" }, "Reverse comparison");
   const details = h("div", { class: "decision-details" });

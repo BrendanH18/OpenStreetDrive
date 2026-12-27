@@ -28,11 +28,11 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import layer_input, read_layer, write_json
+from .cache import layer_builder, read_layer
 from .parse import OsmData
 from .project import Projection
 
@@ -59,30 +59,8 @@ def load_transit(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Option
     return read_layer(transit_path(maps_dir, bbox), "transit", TRANSIT_VERSION, ("routes", "stops"), log)
 
 
-def build_transit(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached transit for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = transit_path(maps_dir, bbox)
-    cached, osm = layer_input(load_transit, bbox, maps_dir, force, log, load_osm)
-    if osm is None:
-        return cached
-    transit = transit_from_osm(osm, pack)
-    log("map: built %s (%d routes, %d stops)" % (path.name, len(transit["routes"]), len(transit["stops"])))
-    write_json(path, transit)
-    return transit
-
-
 def transit_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     nodes = {n["id"] for n in pack["nodes"]}
     between: Dict[Tuple[str, str], List[dict]] = {}
     for e in pack["edges"]:
@@ -155,6 +133,14 @@ def transit_from_osm(osm: OsmData, pack: dict) -> dict:
         "routes": routes,
         "stops": sorted(stops.values(), key=lambda s: s["id"]),
     }
+
+
+build_transit = layer_builder(
+    transit_path,
+    load_transit,
+    transit_from_osm,
+    lambda layer: f"{len(layer['routes'])} routes, {len(layer['stops'])} stops",
+)
 
 
 def _chains(members: List[Tuple[int, str]], ways: Dict[int, dict]) -> List[List[int]]:

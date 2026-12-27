@@ -1,4 +1,6 @@
 // Spring potholes (sim/potholes.js) as a feature record (sim/features/index.js, docs/feature-interface.md).
+import { drivingNotice, slowStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { r1 } from "../../common.js";
 import { lateralAt } from "../controller.js";
 import { laneOffset, offsetText, wheelOutcome } from "../lane-hazards.js";
@@ -60,40 +62,32 @@ export default {
   },
   key: "potholes",
   view: () => import("../../render/potholes.js"),
-  coach: {
-    init: () => ({
-      potholes: false,
-      potholeHits: 0,
-    }),
+  coach: incidentCoach({
     seen: "potholes",
-    events: {
-      pothole_hit(score, ev) {
-        score.potholeHits++;
-        score.incident("pothole_hit", `Hit a pothole at ${Math.round(ev.kmh)} km/h`, {
-          pothole: ev.pothole,
-          kmh: ev.kmh,
-          safe_kmh: ev.safe_kmh,
-        });
-      },
+    counter: "potholeHits",
+    event: "pothole_hit",
+    message: (ev) => `Hit a pothole at ${Math.round(ev.kmh)} km/h`,
+    details: (ev) => ({
+      pothole: ev.pothole,
+      kmh: ev.kmh,
+      safe_kmh: ev.safe_kmh,
+    }),
+    report: "pothole_hits",
+    reportOrder: 9,
+    deductions: [{ at: "comfort", order: 1, weight: 10 }],
+    tip: {
+      at: "afterMerge",
+      order: 2,
+      text: "Look well ahead for potholes, especially in spring and when they are full of water. Where your lane leaves room, ease over inside it so both wheels miss the hole; where it doesn't, slow to about 20 km/h before your wheels reach it. Never swerve across a lane line to avoid one.",
     },
-    reports: [{ at: "end", order: 9, read: (score) => (score.potholes ? { pothole_hits: score.potholeHits } : {}) }],
-    deductions: [{ at: "comfort", order: 1, counter: "potholeHits", weight: 10 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 2,
-        when: (score) => score.potholeHits,
-        text: "Look well ahead for potholes, especially in spring and when they are full of water. Where your lane leaves room, ease over inside it so both wheels miss the hole; where it doesn't, slow to about 20 km/h before your wheels reach it. Never swerve across a lane line to avoid one.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 3,
-    duration: 2000,
-    read: (world, autopilot) => potholeNotice(world, autopilot.enabled ? autopilot.snap : null),
-    style: (line) => (line.slow ? "safety" : ""),
-  },
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    3,
+    (world, autopilot) => potholeNotice(world, autopilot.enabled ? autopilot.snap : null),
+    slowStyle,
+    2000,
+  ),
   eventBadges: {
     pothole_hit: (event) => `HIT A POTHOLE AT ${Math.round(event.kmh)} KM/H`,
   },

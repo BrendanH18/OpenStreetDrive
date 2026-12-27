@@ -9,7 +9,7 @@
 // again, and where the browser can share files a Share button sends the photo. The last look is
 // remembered for next time.
 
-import { actionButton, h } from "../common.js";
+import { selectInput, actionButton, h } from "../common.js";
 import { TIME_PRESETS, formatClock } from "../sim/world-clock.js";
 import { driveIcon } from "./drive-icons.js";
 import { PhotoEncoder } from "./photo-encoder.js";
@@ -360,8 +360,7 @@ export class PhotoMode {
       },
     });
     this.weather = setWeather
-      ? h(
-          "select",
+      ? selectInput(
           {
             "aria-label": "Weather",
             onchange: (ev) => {
@@ -369,9 +368,7 @@ export class PhotoMode {
               this.changed();
             },
           },
-          Object.entries({ dry: "Dry", rain: "Rain", fog: "Fog", snow: "Snow" }).map(([value, name]) =>
-            h("option", { value }, name),
-          ),
+          Object.entries({ dry: "Dry", rain: "Rain", fog: "Fog", snow: "Snow" }),
         )
       : null;
     this.grid = h("div", { class: "photo-grid", "aria-hidden": "true", hidden: true });
@@ -380,27 +377,20 @@ export class PhotoMode {
     this.guidePreference = preference("photo-guide", legacyGrid.read() ? "thirds" : "none", undefined, {
       valid: (value) => Object.hasOwn(GUIDES, value),
     });
-    this.guide = h(
-      "select",
+    this.guide = selectInput(
       {
         "aria-label": "Composition guide",
         onchange: (ev) => this.setGuide(ev.target.value),
       },
-      Object.entries(GUIDES).map(([value, label]) => h("option", { value }, label)),
+      Object.entries(GUIDES),
     );
     this.guide.value = this.guidePreference.read();
     this.presetButtons = Object.entries(LOOK_PRESETS).map(([name, preset]) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          "data-photo-preset": name,
-          "aria-pressed": "false",
-          onclick: () => this.applyPreset(name),
-        },
-        preset.label,
-      ),
+      actionButton(preset.label, () => this.applyPreset(name), {
+        class: "chip-button",
+        "data-photo-preset": name,
+        "aria-pressed": "false",
+      }),
     );
     this.fovOutput = h("output", { class: "photo-value" }, "Auto");
     this.fovInput = h("input", {
@@ -414,30 +404,18 @@ export class PhotoMode {
       oninput: (ev) => this.setFov(ev.target.value),
     });
     this.focalButtons = [0, ...FOCAL_LENGTHS].map((mm) =>
-      h(
-        "button",
-        {
-          type: "button",
-          "data-photo-focal": String(mm),
-          "aria-pressed": String(!mm),
-          "aria-label": mm ? `${mm} mm lens` : "The camera's own lens",
-          onclick: () => this.setFov(mm ? fovOf(mm) : 0),
-        },
-        mm ? String(mm) : "Auto",
-      ),
+      actionButton(mm ? String(mm) : "Auto", () => this.setFov(mm ? fovOf(mm) : 0), {
+        "data-photo-focal": String(mm),
+        "aria-pressed": String(!mm),
+        "aria-label": mm ? `${mm} mm lens` : "The camera's own lens",
+      }),
     );
     this.stopButtons = F_STOPS.map((stop) =>
-      h(
-        "button",
-        {
-          type: "button",
-          "data-photo-stop": String(stop),
-          "aria-pressed": String(!stop),
-          "aria-label": stop ? `Aperture f/${stop}` : "Everything in focus",
-          onclick: () => this.setStop(stop),
-        },
-        stop ? `f/${stop}` : "All sharp",
-      ),
+      actionButton(stop ? `f/${stop}` : "All sharp", () => this.setStop(stop), {
+        "data-photo-stop": String(stop),
+        "aria-pressed": String(!stop),
+        "aria-label": stop ? `Aperture f/${stop}` : "Everything in focus",
+      }),
     );
     this.focusOutput = h("output", { class: "photo-value" }, "");
     this.focusInput = h("input", {
@@ -449,51 +427,39 @@ export class PhotoMode {
       "aria-label": "Focus distance",
       oninput: (ev) => this.focusOn(focusAt(Number(ev.target.value))),
     });
-    this.focusCar = h(
-      "button",
-      { type: "button", class: "chip-button", "aria-pressed": "true", onclick: () => this.focusOn("car") },
-      "The car",
-    );
+    this.focusCar = actionButton("The car", () => this.focusOn("car"), {
+      class: "chip-button",
+      "aria-pressed": "true",
+    });
     this.cameraButtons = ["orbit", "cinematic", "chase", "driver", "hood"].map((mode) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "chip-button",
-          "data-photo-camera": mode,
-          "aria-pressed": "false",
-          onclick: () => this.setCamera(mode),
-        },
+      actionButton(
         { orbit: "Free", cinematic: "Cinematic", chase: "Chase", driver: "Driver", hood: "Hood" }[mode],
+        () => this.setCamera(mode),
+        { class: "chip-button", "data-photo-camera": mode, "aria-pressed": "false" },
       ),
     );
     this.status = h("p", { class: "photo-status", role: "status", "aria-live": "polite" });
     const savedOptions = preference("photo-options", {}, undefined, { valid: (v) => v && typeof v === "object" });
     this.optionsPreference = savedOptions;
     const options = savedOptions.read();
-    this.timerSelect = h(
-      "select",
+    this.timerSelect = selectInput(
       { "aria-label": "Self-timer", onchange: () => this.saveOptions() },
-      TIMERS.map((s) => h("option", { value: String(s) }, s ? `${s} s timer` : "No timer")),
+      TIMERS.map((s) => [s, s ? `${s} s timer` : "No timer"]),
+      TIMERS.includes(options.timer) ? options.timer : 0,
     );
-    this.timerSelect.value = String(TIMERS.includes(options.timer) ? options.timer : 0);
-    this.scaleSelect = h(
-      "select",
+    this.scaleSelect = selectInput(
       { "aria-label": "Photo size", onchange: () => this.saveOptions() },
-      SAVE_SCALES.map((s) => h("option", { value: String(s) }, s === 1 ? "Screen size" : `${s}× size`)),
+      SAVE_SCALES.map((s) => [s, s === 1 ? "Screen size" : `${s}× size`]),
+      SAVE_SCALES.includes(options.scale) ? options.scale : 1,
     );
-    this.scaleSelect.value = String(SAVE_SCALES.includes(options.scale) ? options.scale : 1);
     this.cropCheck = h("input", { type: "checkbox", checked: !!options.crop, onchange: () => this.saveOptions() });
     this.stampCheck = h("input", { type: "checkbox", checked: !!options.stamp, onchange: () => this.saveOptions() });
-    const choice = (label, table, value) => {
-      const select = h(
-        "select",
+    const choice = (label, table, value) =>
+      selectInput(
         { "aria-label": label, onchange: () => this.saveOptions() },
-        Object.entries(table).map(([name, item]) => h("option", { value: name }, item.label ?? item)),
+        Object.entries(table).map(([name, item]) => [name, item.label ?? item]),
+        Object.hasOwn(table, value) ? value : Object.keys(table)[0],
       );
-      select.value = Object.hasOwn(table, value) ? value : Object.keys(table)[0];
-      return select;
-    };
     this.formatSelect = choice("File type", PHOTO_FORMATS, options.format);
     this.frameSelect = choice("Border", PHOTO_FRAMES, options.frame);
     this.cornerSelect = choice("Stamp corner", STAMP_CORNERS, options.corner);
@@ -508,22 +474,14 @@ export class PhotoMode {
       oninput: () => this.saveOptions(),
     });
     this.sizeNote = h("p", { class: "photo-status photo-size" });
-    this.clearGallery = h(
-      "button",
-      { type: "button", class: "chip-button", hidden: true, onclick: () => this.emptyGallery() },
-      "Clear photos",
-    );
+    this.clearGallery = actionButton("Clear photos", () => this.emptyGallery(), { class: "chip-button", hidden: true });
     this.carCheck = h("input", {
       type: "checkbox",
       checked: true,
       onchange: (ev) => this.showCar(ev.target.checked),
     });
     this.timeButtons = TIME_JUMPS.map(([name, label]) =>
-      h(
-        "button",
-        { type: "button", class: "chip-button", "data-photo-time": name, onclick: () => this.jumpTime(name) },
-        label,
-      ),
+      actionButton(label, () => this.jumpTime(name), { class: "chip-button", "data-photo-time": name }),
     );
     this.galleryEl = h("div", {
       class: "photo-gallery",
@@ -538,26 +496,12 @@ export class PhotoMode {
     const field = (label, control) =>
       h("label", { class: "photo-field" }, h("span", { class: "label" }, label), control);
     const check = (box, text) => h("label", { class: "check" }, box, ` ${text}`);
-    this.copyButton = h(
-      "button",
-      { type: "button", class: "button quiet", hidden: !canCopyImages(), onclick: () => this.copy() },
-      "Copy",
-    );
-    this.shareButton = h(
-      "button",
-      { type: "button", class: "button quiet", hidden: !canShareFiles(), onclick: () => this.share() },
-      "Share",
-    );
-    this.captureButton = h(
-      "button",
-      {
-        type: "button",
-        class: "button primary photo-capture",
-        "aria-keyshortcuts": "Space",
-        onclick: () => this.capture(),
-      },
-      "Save photo",
-    );
+    this.copyButton = actionButton("Copy", () => this.copy(), { class: "button quiet", hidden: !canCopyImages() });
+    this.shareButton = actionButton("Share", () => this.share(), { class: "button quiet", hidden: !canShareFiles() });
+    this.captureButton = actionButton("Save photo", () => this.capture(), {
+      class: "button primary photo-capture",
+      "aria-keyshortcuts": "Space",
+    });
     this.hint = h("p", { class: "photo-status photo-hint" });
     const parts = {
       camera: [
@@ -614,17 +558,11 @@ export class PhotoMode {
     };
     this.groups = GROUPS.map(([id, label]) => ({
       id,
-      tab: h(
-        "button",
-        {
-          type: "button",
-          role: "tab",
-          id: `photo-tab-${id}`,
-          "aria-controls": `photo-group-${id}`,
-          onclick: () => this.showGroup(id),
-        },
-        label,
-      ),
+      tab: actionButton(label, () => this.showGroup(id), {
+        role: "tab",
+        id: `photo-tab-${id}`,
+        "aria-controls": `photo-group-${id}`,
+      }),
       body: h(
         "div",
         { class: "photo-group", role: "tabpanel", id: `photo-group-${id}`, "aria-labelledby": `photo-tab-${id}` },
@@ -661,18 +599,12 @@ export class PhotoMode {
           { class: "tab-strip", role: "tablist", "aria-label": "Photo controls", onkeydown: (ev) => this.moveTab(ev) },
           this.groups.map(({ tab }) => tab),
         ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "button quiet photo-hide",
-            "aria-label": "Hide photo controls",
-            "aria-keyshortcuts": "H",
-            "data-tip": "Hide photo controls",
-            onclick: () => this.collapse(true),
-          },
-          "Hide",
-        ),
+        actionButton("Hide", () => this.collapse(true), {
+          class: "button quiet photo-hide",
+          "aria-label": "Hide photo controls",
+          "aria-keyshortcuts": "H",
+          "data-tip": "Hide photo controls",
+        }),
       ),
       h(
         "div",
@@ -687,11 +619,10 @@ export class PhotoMode {
       ),
     );
     this.showGroup("camera");
-    this.reveal = h(
-      "button",
-      { type: "button", class: "button photo-reveal", hidden: true, onclick: () => this.collapse(false) },
-      "Show photo controls",
-    );
+    this.reveal = actionButton("Show photo controls", () => this.collapse(false), {
+      class: "button photo-reveal",
+      hidden: true,
+    });
     // The crop, the border and the stamp as they will be saved, over the picture.
     this.stampView = h("span", { class: "photo-stamp" });
     this.footView = h("span", { class: "photo-foot" }, h("b", {}), h("span", {}));
@@ -1339,16 +1270,10 @@ export class PhotoMode {
             { class: "photo-thumb", href: item.url, download: item.name, title: `Save ${item.name} again` },
             h("img", { src: item.url, alt: `Photo ${this.gallery.length - i}: ${item.name}` }),
           ),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "photo-thumb-remove",
-              "aria-label": `Remove photo ${this.gallery.length - i}`,
-              onclick: () => this.removePhoto(item.url),
-            },
-            "×",
-          ),
+          actionButton("×", () => this.removePhoto(item.url), {
+            class: "photo-thumb-remove",
+            "aria-label": `Remove photo ${this.gallery.length - i}`,
+          }),
         ),
       ),
     );

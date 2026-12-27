@@ -2,7 +2,7 @@
 // (in the HUD, as subtitles over the road and, with voice guidance on, aloud), and the result slip in the
 // drive report (ui/drive-report.js), which reuses the report's incident rows and their rewind links.
 import { plural } from "../spelling.js";
-import { actionButton, copyText, h } from "../common.js";
+import { actionButton, copyText, h, setText } from "../common.js";
 import { projectPoint } from "../map/mapdata.js";
 import { examine, examinerScript, instructionAt, instructionDistance } from "../lab/examiner.js";
 import { readRoadTests, roadTestRecord } from "../lab/practice.js";
@@ -35,11 +35,7 @@ export class RoadTestStart {
   constructor(test, route, { place, best = null, onStart }) {
     this.onStart = onStart;
     this.waiting = true;
-    this.button = h(
-      "button",
-      { type: "button", class: "button primary", onclick: () => this.begin() },
-      "Start the test",
-    );
+    this.button = actionButton("Start the test", () => this.begin(), "button primary");
     this.element = h(
       "section",
       { class: "road-test-start", "aria-labelledby": "road-test-start-title" },
@@ -141,7 +137,7 @@ export class ExaminerPrompt {
           ? "Return to the route: follow the highlighted line."
           : line?.text || "Follow the road ahead.";
     }
-    if (this.text.textContent !== text) this.text.textContent = text;
+    setText(this.text, text);
     if (this.said !== text && !quiet) {
       this.subtitleText.textContent = text;
       this.saidAt = now;
@@ -151,16 +147,16 @@ export class ExaminerPrompt {
     if (!quiet || drive?.finished) this.said = text;
     this.subtitle.hidden = quiet || this.saidAt === null || now - this.saidAt > SAID_MS;
     const distance = metres === null ? "" : `In ${metres} m`;
-    if (this.distance.textContent !== distance) this.distance.textContent = distance;
+    setText(this.distance, distance);
     this.distance.hidden = metres === null;
     const where = scriptProgress(this.script, shown);
     const progress = where ? `Direction ${where.position} of ${where.total}` : "";
-    if (this.progress.textContent !== progress) this.progress.textContent = progress;
+    setText(this.progress, progress);
     this.progress.hidden = !where;
     const then = where?.next ? `Then: ${where.next}` : "";
-    if (this.then.textContent !== then) this.then.textContent = then;
+    setText(this.then, then);
     this.then.hidden = !then;
-    if (this.remaining.textContent !== (left ?? "")) this.remaining.textContent = left ?? "";
+    setText(this.remaining, left ?? "");
     this.remaining.hidden = !left;
   }
 }

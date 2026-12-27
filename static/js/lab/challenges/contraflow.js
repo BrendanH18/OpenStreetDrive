@@ -8,8 +8,8 @@
 // CF_RIDER_MPS, so it is still in the narrow block, coming out, as the car gets to the corner: a car that
 // turned in then would meet it head on, with no room to pass. The route ends CF_GOAL_M into the block, or,
 // where the street carries straight on past the next junction, CF_GOAL_M into the next block.
+import { routeScenario } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
 import { contraControl, contraflowOf } from "../../sim/contraflow.js";
 
@@ -73,7 +73,6 @@ export function contraflowScenario(map, challenge) {
     into = map.lane(e.id, e.lanes - 1);
   const front = CAR.length - CAR.rearOverhang,
     s = lane.length - (CF_START_M * lane.length) / a.length - front;
-  const p = pointAt(lane.pts, lane.cum, s);
   // The car continues along the street and the rider comes back along it against traffic.
   const straight = (map.out.get(e.to) || [])
     .map((id) => map.edges.get(id))
@@ -88,15 +87,14 @@ export function contraflowScenario(map, challenge) {
     CF_RIDER_M <= e.length - 2 || !up
       ? { edge: e.id, at: Math.max(2, e.length - CF_RIDER_M) }
       : { edge: up.id, at: Math.max(2, up.length + e.length - CF_RIDER_M) };
-  return {
-    id: challenge.id,
-    start: { edge: lane.edge, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
+  return routeScenario(
+    challenge,
+    lane,
+    s,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    contraflow: { ...rider, v: CF_RIDER_MPS, junction: e.from, kind: contraflowOf(map, e.id).kind },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 1 },
-  };
+    { contraflow: { ...rider, v: CF_RIDER_MPS, junction: e.from, kind: contraflowOf(map, e.id).kind } },
+    { rights: 1 },
+  );
 }
 
 // Put the cyclist down (World option `contraflow`, its own riders off), riding out of the block.

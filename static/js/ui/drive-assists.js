@@ -4,7 +4,7 @@
 // the speeding chime, spoken guidance and the spoken status. Display and input only: nothing here
 // writes simulation state (the world is only read: the car, its road and what is near it).
 
-import { $, h } from "../common.js";
+import { $, h, setText } from "../common.js";
 import { accessibilitySettings } from "./a11y-settings.js";
 import { Announcer, incidentsReadout, statusReadout } from "./announcer.js";
 import { RangeRate, parkingInterval, rearGap } from "./audio-cues.js";
@@ -281,7 +281,7 @@ export class DriveAssists {
       if (this.pedalLayout === "swapped" && (button === BUTTON.LT || button === BUTTON.RT))
         button = button === BUTTON.LT ? BUTTON.RT : BUTTON.LT;
       const name = buttonName(button, family);
-      if (kbd.textContent !== name) kbd.textContent = name;
+      setText(kbd, name);
     }
   }
 

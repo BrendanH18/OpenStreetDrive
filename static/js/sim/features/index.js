@@ -819,6 +819,11 @@ function freezeDeclarations(object) {
 // all records are ready.
 export { hooks };
 
+// Ask only for slots this caller runs. The registry audit flags any slot with no caller.
+export function hooksBySlot(name, slots) {
+  return Object.fromEntries(slots.map((at) => [at, hooks(name, at)]));
+}
+
 function fillHooks(out, name, slot) {
   if (name === "metric" || name === "prompt" || name === "notice")
     throw new Error(`Feature registry: ${name} is data. use recordsAt().`);

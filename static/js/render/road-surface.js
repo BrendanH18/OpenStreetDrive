@@ -9,6 +9,7 @@
 // Render-only: none of it is anywhere the simulation looks. Hazards it does know (potholes, puddles,
 // black ice) have their own meshes, and nothing here is as dark or as deep as they are.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { lighting } from "./atmosphere.js";
 import { hash01 } from "./geo.js";
@@ -350,10 +351,7 @@ export function asphaltMaterial() {
 function roadWear(material) {
   const cracks = crackSealTexture();
   const macro = macroTexture();
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "road-wear-v7", (shader) => {
     shader.uniforms.crackMap = { value: cracks };
     shader.uniforms.wearMacro = { value: macro };
     shader.uniforms.roadWet = lighting.wet;
@@ -403,8 +401,7 @@ function roadWear(material) {
         roughnessFactor = mix( roughnessFactor, 0.38, thaw * ( 1.0 - snowCover ) );
         roughnessFactor = mix( roughnessFactor, 0.04, ponding );`,
       );
-  };
-  material.customProgramCacheKey = () => `road-wear-v7-${prevKey}`;
+  });
 }
 
 // The curb: `face` is the raised one, its uv in CURB_TILE metres along the street and up the face and over
@@ -423,10 +420,7 @@ export function curbMaterial({ color = 0xaaa69c, face = false } = {}) {
   const macro = macroTexture();
   if (face) material.defines = { ...material.defines, CURB_FACE: "" };
   snowable(material, "curb");
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, `curb-v2-${face ? "face" : "flat"}`, (shader) => {
     shader.uniforms.curbMacro = { value: macro };
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -462,9 +456,7 @@ export function curbMaterial({ color = 0xaaa69c, face = false } = {}) {
           normal = normalize( normal + 0.9 * smoothstep( 0.105, 0.15, curbUp ) * ( 1.0 - step( 0.1501, curbUp ) ) * ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
         #endif`,
       );
-  };
-  material.customProgramCacheKey = () => `curb-v2-${face ? "face" : "flat"}-${prevKey}`;
-  return material;
+  });
 }
 
 // How high a raised curb stands, and its texture coordinates at a station: at the road, along its edge and

@@ -4,12 +4,10 @@
 // lane and tailgates it (sim/tailgaters.js), a little over half a second back. The right lane is empty,
 // so the car can move over and let it by. Later the light ahead turns amber, with room to stop gently:
 // a car still being tailgated must brake early and gently, never hard.
+import { routeScenario, placeTrafficCar } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
-import { TrafficVehicle } from "../../sim/traffic-vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory, approachPhase } from "../../sim/signals.js";
+import { approachPhase } from "../../sim/signals.js";
 import { getVehicleModel } from "../../sim/vehicle-models.js";
 import { commitTailgater } from "../../sim/tailgaters.js";
 
@@ -58,16 +56,23 @@ export function tailgaterScenario(map, challenge) {
   const lane = map.lane(edge.id, 0),
     onward = map.lane(exit.id, 0);
   const route = routeFromLanes(map, [lane, onward], START_S, GOAL_S);
-  const p = pointAt(lane.pts, lane.cum, START_S);
-  return {
-    id: challenge.id,
-    start: { edge: edge.id, lane: lane.idx, s: START_S, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, START_S) },
+  return routeScenario(
+    challenge,
+    lane,
+    START_S,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    tailgater: { edge: edge.id, exit: exit.id, lane: lane.idx, gap: GAP_M, speed: START_MPS, signal: edge.control.id },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 1, stops: 0, lefts: 0, rights: 0 },
-  };
+    {
+      tailgater: {
+        edge: edge.id,
+        exit: exit.id,
+        lane: lane.idx,
+        gap: GAP_M,
+        speed: START_MPS,
+        signal: edge.control.id,
+      },
+    },
+    { signals: 1 },
+  );
 }
 
 export function installTailgater(world, fleet, scenario) {
@@ -98,21 +103,15 @@ export function placeTailgater(world, fleet, start, setup, speed, plan) {
     lane = map.lane(setup.edge, setup.lane),
     front = CAR.length - CAR.rearOverhang;
   const s = start.s - getVehicleModel("compact").spec.rearOverhang - setup.gap - front;
-  const p = pointAt(lane.pts, lane.cum, s);
-  const car = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), speed, CAR);
-  Object.assign(car, {
+  const car = placeTrafficCar(map, fleet, lane, s, {
     id: "challenge_tailgater",
     color: 0x1a1c20,
     v0: lane.edgeRef.limit,
     driver: { aMax: 1.8, b: 2.4, s0: 2, T: 1.1, react: 0.5, lcRate: 1 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    v: speed,
+    plan,
     lcCooldown: 1e6,
   });
-  car.path.start(setup.edge, setup.lane, s, plan);
-  fleet.vehicles.push(car);
   commitTailgater(world, car);
   return car;
 }

@@ -6,13 +6,11 @@
 // otherwise empty. One from each lane in turn, the car merges after the third car in the open lane, not
 // straight after the second car in its own. The route ends ZIP_END_M short of the street's stop line, on
 // the same block.
-import { pointAt, headingAt } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
+import { pointAt } from "../../map/mapdata.js";
+import { CAR } from "../../sim/vehicle.js";
 import { LC_LIMIT_MPS, SPAN_M as LC_SPAN_M, laneClosureSites } from "../../sim/lane-closure.js";
 import { rng } from "../../common.js";
-import { laneScenario, pick, preferStreet } from "./shared/kit.js";
+import { blockPlan, streetScenario, placeTrafficCar } from "./shared/kit.js";
 
 export const challenge = {
   id: "zipper",
@@ -37,36 +35,25 @@ const ZIP_START_M = 30,
   ZIP_WAITING = 2,
   ZIP_WAIT_GAP_M = 8,
   ZIP_END_M = 12;
-const zipSiteCache = new WeakMap();
-function zipperSites(map, street) {
-  if (!zipSiteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang,
-      room = 1 + (ZIP_QUEUE - 1) * ZIP_GAP_M + CAR.length + 4;
-    for (const site of laneClosureSites(map)) {
-      const e = map.edges.get(site.edge);
-      if (e.limit <= LC_LIMIT_MPS + 1) continue;
-      const m = Math.min(site.hi, Math.max(site.lo, room)),
-        end = Math.min(e.length, e.control?.s_line ?? e.length) - ZIP_END_M;
-      if (m < room || end < m + LC_SPAN_M + 10) continue;
-      const lane = map.lane(site.edge, e.lanes - 1),
-        k = lane.length / e.length;
-      sites.push({ lane, startS: (m - ZIP_START_M - front) * k, goalS: end * k, closure: { edge: site.edge, m } });
-    }
-    zipSiteCache.set(map, sites);
+function zipperSites(map) {
+  const sites = [],
+    front = CAR.length - CAR.rearOverhang,
+    room = 1 + (ZIP_QUEUE - 1) * ZIP_GAP_M + CAR.length + 4;
+  for (const site of laneClosureSites(map)) {
+    const e = map.edges.get(site.edge);
+    if (e.limit <= LC_LIMIT_MPS + 1) continue;
+    const m = Math.min(site.hi, Math.max(site.lo, room)),
+      end = Math.min(e.length, e.control?.s_line ?? e.length) - ZIP_END_M;
+    if (m < room || end < m + LC_SPAN_M + 10) continue;
+    sites.push(blockPlan(map, e, m - ZIP_START_M - front, end, { laneClosure: { edge: site.edge, m } }));
   }
-  return preferStreet(zipSiteCache.get(map), street);
+  return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const zip = pick(
-      zipperSites(map, challenge.street),
-      random,
-      "This map has no straight block with two lanes going one way, a limit above 30 km/h and room for a lane closure with a queue.",
-    );
-    return { lane: zip.lane, startS: zip.startS, extend: 0, goalS: zip.goalS, fields: { laneClosure: zip.closure } };
-  });
+export const scenario = streetScenario(
+  zipperSites,
+  "This map has no straight block with two lanes going one way, a limit above 30 km/h and room for a lane closure with a queue.",
+);
 
 // The lane closure (see zipperSites), the cars waiting at its merge point in the closed lane, and the
 // queue in the open lane, all standing still.
@@ -81,21 +68,13 @@ function placeZipper(world, fleet, { edge, m }, seed) {
   const add = (lane, fronts, name) =>
     fronts.forEach((f, i) => {
       const L = map.lane(edge, lane),
-        s = ((f - front) * L.length) / e.length,
-        p = pointAt(L.pts, L.cum, s);
-      const car = new Vehicle(p[0], p[1], headingAt(L.pts, L.cum, s), 0);
-      Object.assign(car, {
+        s = ((f - front) * L.length) / e.length;
+      const car = placeTrafficCar(map, fleet, L, s, {
         id: `challenge_${name}_${i + 1}`,
         color: colors[ids.length % colors.length],
         v0: e.limit,
         driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.4 + random() * 0.3, lcRate: 0 },
-        stopMem: new StopMemory(),
-        path: new NpcPath(map, fleet.random),
-        frozen: 0,
-        waiting: 0,
       });
-      car.path.start(edge, lane, s);
-      fleet.vehicles.push(car);
       ids.push(car.id);
     });
   add(

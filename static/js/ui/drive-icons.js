@@ -1,3 +1,4 @@
+import { svgNode } from "../common.js";
 // These are decorative. Every action and instruction also has a text label.
 const paths = {
   wheel:
@@ -87,14 +88,9 @@ export function driveIcon(name) {
 }
 
 export function pathIcon(data) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("class", "drive-icon");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", data);
-  svg.append(path);
-  return svg;
+  return svgNode(
+    "svg",
+    { viewBox: "0 0 24 24", class: "drive-icon", "aria-hidden": "true", focusable: "false" },
+    svgNode("path", { d: data }),
+  );
 }

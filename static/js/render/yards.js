@@ -3,6 +3,7 @@
 // yard-kit.js makes the shapes, and this draws them. Render-only: the simulation never sees
 // any of it. With multi-draw the yards are three draws (the ground, the side and back yards' ground, and everything
 // standing on them) and one per nearby shadow cascade.
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { BatchBuilder, BatchLOD, multiDrawAvailable, shareSites } from "./batching.js";
 import { hideParkedCar, restoreParkedCar } from "./cars.js";
@@ -153,10 +154,7 @@ export function yardGroundMaterial() {
   );
   material.name = "Yard ground";
   material.defines = { ...material.defines, SNOW_TRACK: "yardTrack" };
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "yard-ground", (shader) => {
     shader.vertexShader = shaderEdits(shader.vertexShader, [
       [
         "#include <common>",
@@ -184,8 +182,7 @@ export function yardGroundMaterial() {
       ],
       ["float k = border * reflStrength *", "float k = yardHard * border * reflStrength *"],
     ]);
-  };
-  material.customProgramCacheKey = () => `yard-ground-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }

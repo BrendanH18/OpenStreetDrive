@@ -1,5 +1,7 @@
 // Road closures (sim/road-closures.js) as a feature record (sim/features/index.js,
 // docs/feature-interface.md).
+import { drivingNotice, stopStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { roadClosedNotice } from "../road-closures.js";
 import { r1 } from "../../common.js";
 import {
@@ -46,35 +48,25 @@ export default {
   cautiousStop: (snap) => snap.road_closed?.on_route && snap.road_closed.bumper_to_stop_m < 12,
   key: "roadClosures",
   view: () => import("../../render/road-closures.js"),
-  coach: {
-    init: () => ({
-      roadClosures: false,
-      closureEntries: 0,
-    }),
+  coach: incidentCoach({
     seen: "roadClosures",
-    events: {
-      closure_entry(score, ev) {
-        score.closureEntries++;
-        score.incident("closure_entry", `Drove past a ROAD CLOSED barricade onto ${ev.street || "a closed street"}`, {
-          closure: ev.closure,
-        });
-      },
-    },
-    reports: [
-      { at: "end", order: 18, read: (score) => (score.roadClosures ? { closure_entries: score.closureEntries } : {}) },
-    ],
+    counter: "closureEntries",
+    event: "closure_entry",
+    message: (ev) => `Drove past a ROAD CLOSED barricade onto ${ev.street || "a closed street"}`,
+    details: (ev) => ({
+      closure: ev.closure,
+    }),
+    report: "closure_entries",
+    reportOrder: 18,
     deductions: [
-      { at: "post", order: 2, counter: "closureEntries", weight: 20, category: "safety" },
-      { at: "post", order: 3, counter: "closureEntries", weight: 25, category: "legality" },
+      { at: "post", order: 2, weight: 20, category: "safety" },
+      { at: "post", order: 3, weight: 25, category: "legality" },
     ],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 9,
-        when: (score) => score.closureEntries,
-        text: "A ROAD CLOSED barricade closes the whole street to traffic, however empty it looks. Turn off at the junction before it and follow the detour; if you only see it late, stop short of it and find another way.",
-      },
-    ],
+    tip: {
+      at: "afterMerge",
+      order: 9,
+      text: "A ROAD CLOSED barricade closes the whole street to traffic, however empty it looks. Turn off at the junction before it and follow the detour; if you only see it late, stop short of it and find another way.",
+    },
     guidance: [
       {
         at: "beforeSample",
@@ -83,15 +75,15 @@ export default {
           world.roadClosures?.known.size && normal && score.lastTtc >= 1.5 && knownAhead(world) ? CLOSURE_COACH : "",
       },
     ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 7,
-    duration: 3000,
-    read: (world, autopilot, views) =>
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    7,
+    (world, autopilot, views) =>
       views.roadClosures ? roadClosedNotice(autopilot.enabled ? autopilot.snap : null, world) : null,
-    style: (line) => (line.stop ? "safety" : ""),
-  },
+    stopStyle,
+    3000,
+  ),
   perceptionLine(snap) {
     const rc = snap.road_closed;
     const text = rc

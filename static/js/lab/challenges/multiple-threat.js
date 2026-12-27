@@ -13,10 +13,9 @@ import { HOLD_M } from "../../sim/crosswalk.js";
 import { Pedestrian } from "../../sim/pedestrians.js";
 import { StopMemory } from "../../sim/signals.js";
 import {
+  byLaneEdge,
   ONCOMING_TRIGGER_M,
-  laneScenario,
-  pick,
-  preferStreet,
+  streetScenario,
   reach,
   releasePedestrian,
   stepAuthored,
@@ -41,59 +40,49 @@ export const challenge = {
 
 const THREAT_START_M = 110,
   THREAT_MIN_M = 115;
-const threatSiteCache = new WeakMap();
-function threatSites(map, street) {
-  if (!threatSiteCache.has(map)) {
-    const sites = [];
-    for (const c of map.crosswalks || []) {
-      const base = map.edges.get(c.edge);
-      for (const e of [base, ...[...map.edges.values()].filter((o) => o.from === base.to && o.to === base.from)]) {
-        if (e.lanes < 2 || e.ring || e.limit > BUS_YIELD_LIMIT_MPS) continue;
-        const curb = map.lane(e.id, e.lanes - 1),
-          inner = map.lane(e.id, e.lanes - 2);
-        const s = projectPoint(inner.pts, inner.cum, [c.x, c.y]).s;
-        if (s < THREAT_MIN_M || inner.length - s < 10) continue;
-        const along = (o) => projectPoint(e.pts, e.cum, [o.x, o.y]);
-        const before = (map.crosswalks || []).some(
-          (o) =>
-            o !== c &&
-            (o.edge === e.id || o.edge === base.id) &&
-            (() => {
-              const q = along(o);
-              return q.distance < 3 && q.s < s && q.s > s - THREAT_MIN_M;
-            })(),
-        );
-        if (before || (e.control && e.control.s_line < s && e.control.s_line > s - THREAT_MIN_M)) continue;
-        sites.push({ crosswalk: c.id, lane: inner, curb, s, sCurb: projectPoint(curb.pts, curb.cum, [c.x, c.y]).s });
-      }
+function threatSites(map) {
+  const sites = [];
+  for (const c of map.crosswalks || []) {
+    const base = map.edges.get(c.edge);
+    for (const e of [base, ...[...map.edges.values()].filter((o) => o.from === base.to && o.to === base.from)]) {
+      if (e.lanes < 2 || e.ring || e.limit > BUS_YIELD_LIMIT_MPS) continue;
+      const curb = map.lane(e.id, e.lanes - 1),
+        inner = map.lane(e.id, e.lanes - 2);
+      const s = projectPoint(inner.pts, inner.cum, [c.x, c.y]).s;
+      if (s < THREAT_MIN_M || inner.length - s < 10) continue;
+      const along = (o) => projectPoint(e.pts, e.cum, [o.x, o.y]);
+      const before = (map.crosswalks || []).some(
+        (o) =>
+          o !== c &&
+          (o.edge === e.id || o.edge === base.id) &&
+          (() => {
+            const q = along(o);
+            return q.distance < 3 && q.s < s && q.s > s - THREAT_MIN_M;
+          })(),
+      );
+      if (before || (e.control && e.control.s_line < s && e.control.s_line > s - THREAT_MIN_M)) continue;
+      sites.push({ crosswalk: c.id, lane: inner, curb, s, sCurb: projectPoint(curb.pts, curb.cum, [c.x, c.y]).s });
     }
-    sites.sort(
-      (a, b) => a.crosswalk.localeCompare(b.crosswalk) || String(a.lane.edge).localeCompare(String(b.lane.edge)),
-    );
-    threatSiteCache.set(map, sites);
   }
-  return preferStreet(threatSiteCache.get(map), street);
+  sites.sort((a, b) => a.crosswalk.localeCompare(b.crosswalk) || byLaneEdge(a, b));
+  return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const threat = pick(
-      threatSites(map, challenge.street),
-      random,
-      "This map has no marked crosswalk on a street with two lanes each way and a limit of 60 km/h or less.",
-    );
-    return {
-      lane: threat.lane,
-      startS: threat.s - THREAT_START_M,
-      fields: {
-        multiThreat: {
-          crosswalk: threat.crosswalk,
-          s: threat.s,
-          curb: { edge: threat.curb.edge, lane: threat.curb.idx, s: threat.sCurb },
-        },
+export const scenario = streetScenario(
+  threatSites,
+  "This map has no marked crosswalk on a street with two lanes each way and a limit of 60 km/h or less.",
+  (threat) => ({
+    lane: threat.lane,
+    startS: threat.s - THREAT_START_M,
+    fields: {
+      multiThreat: {
+        crosswalk: threat.crosswalk,
+        s: threat.s,
+        curb: { edge: threat.curb.edge, lane: threat.curb.idx, s: threat.sCurb },
       },
-    };
-  });
+    },
+  }),
+);
 
 // The car stopped at the crosswalk in the curb lane, and the person on the crosswalk just in front of
 // it, 0.6 m right of its middle, about to walk on across to the far sidewalk. Both wait for the car to

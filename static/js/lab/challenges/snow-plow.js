@@ -9,7 +9,7 @@
 import { headingAt, wrapAngle } from "../../map/mapdata.js";
 import { SNOW_PLOW } from "../../sim/vehicle.js";
 import { PLOW_MPS } from "../../sim/snow-plow.js";
-import { laneScenario, pick, preferStreet } from "./shared/kit.js";
+import { byLaneEdge, blockPlan, streetScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "snow-plow",
@@ -32,54 +32,37 @@ const PLOW_START_M = 15,
   PLOW_AHEAD_M = 20,
   PLOW_ROUTE_M = 330,
   PLOW_END_M = 60;
-const plowSiteCache = new WeakMap();
-function plowSites(map, street) {
-  if (!plowSiteCache.has(map)) {
-    const sites = [];
-    for (const e of map.edges.values()) {
-      if (e.ring || e.lanes < 2 || e.limit > 80 / 3.6 + 0.1 || (map.crosswalks || []).some((c) => c.edge === e.id))
-        continue;
-      const end = (e.control?.s_line ?? e.length) - PLOW_END_M;
-      if (end - PLOW_START_M < PLOW_ROUTE_M) continue;
-      const h0 = headingAt(e.pts, e.cum, PLOW_START_M);
-      let straight = true;
-      for (let s = PLOW_START_M; s <= end && straight; s += 10)
-        straight = Math.abs(wrapAngle(headingAt(e.pts, e.cum, s) - h0)) < 0.08;
-      if (!straight) continue;
-      // (the plow carries straight on along the street past the junction, in its leftmost lane)
-      const ahead = [];
-      for (let prev = e.id, i = 0; i < 4; i++) {
-        const next = map
-          .successors(prev)
-          .find((id) => map.classifyTurn(map.turnAngle(prev, id)) === "straight" && !map.edges.get(id).ring);
-        if (!next) break;
-        ahead.push([next, 0]);
-        prev = next;
-      }
-      const lane = map.lane(e.id, e.lanes - 1),
-        scale = lane.length / e.length;
-      sites.push({
-        lane,
-        startS: PLOW_START_M * scale,
-        goalS: (PLOW_START_M + PLOW_ROUTE_M) * scale,
-        plow: { edge: e.id, ahead },
-      });
+function plowSites(map) {
+  const sites = [];
+  for (const e of map.edges.values()) {
+    if (e.ring || e.lanes < 2 || e.limit > 80 / 3.6 + 0.1 || (map.crosswalks || []).some((c) => c.edge === e.id))
+      continue;
+    const end = (e.control?.s_line ?? e.length) - PLOW_END_M;
+    if (end - PLOW_START_M < PLOW_ROUTE_M) continue;
+    const h0 = headingAt(e.pts, e.cum, PLOW_START_M);
+    let straight = true;
+    for (let s = PLOW_START_M; s <= end && straight; s += 10)
+      straight = Math.abs(wrapAngle(headingAt(e.pts, e.cum, s) - h0)) < 0.08;
+    if (!straight) continue;
+    // (the plow carries straight on along the street past the junction, in its leftmost lane)
+    const ahead = [];
+    for (let prev = e.id, i = 0; i < 4; i++) {
+      const next = map
+        .successors(prev)
+        .find((id) => map.classifyTurn(map.turnAngle(prev, id)) === "straight" && !map.edges.get(id).ring);
+      if (!next) break;
+      ahead.push([next, 0]);
+      prev = next;
     }
-    sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
-    plowSiteCache.set(map, sites);
+    sites.push(blockPlan(map, e, PLOW_START_M, PLOW_START_M + PLOW_ROUTE_M, { snowPlow: { edge: e.id, ahead } }));
   }
-  return preferStreet(plowSiteCache.get(map), street);
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const plow = pick(
-      plowSites(map, challenge.street),
-      random,
-      "This map has no long straight street with two lanes or more going one way and a limit of 80 km/h or less.",
-    );
-    return { lane: plow.lane, startS: plow.startS, extend: 0, goalS: plow.goalS, fields: { snowPlow: plow.plow } };
-  });
+export const scenario = streetScenario(
+  plowSites,
+  "This map has no long straight street with two lanes or more going one way and a limit of 80 km/h or less.",
+);
 
 // The snow plow in the leftmost lane (see plowSites), its rear PLOW_AHEAD_M ahead of the car's front,
 // already clearing at its speed, carrying straight on.

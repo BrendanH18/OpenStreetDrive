@@ -1,10 +1,7 @@
 // Two ordinary traffic movements that make following room matter. NPCs still use
 // the common car physics: the script changes a speed goal or starts a lane change.
+import { routeScenario, placeTrafficCar } from "./kit.js";
 import { routeFromLanes } from "../../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../../map/mapdata.js";
-import { TrafficVehicle } from "../../../sim/traffic-vehicle.js";
-import { NpcPath } from "../../../sim/npc.js";
-import { StopMemory } from "../../../sim/signals.js";
 import { WEATHER } from "../../../sim/weather.js";
 import { getVehicleModel } from "../../../sim/vehicle-models.js";
 
@@ -17,16 +14,9 @@ export function followingScenario(map, challenge) {
   const lane = map.lane(edge.id, edge.lanes - 1),
     s = braking ? 30 : 20;
   const route = routeFromLanes(map, [lane], s, 230);
-  const p = pointAt(lane.pts, lane.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: edge.id, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
+  return routeScenario(challenge, lane, s, route, {
     following: { kind: braking ? "brake" : "merge", speed: braking ? 8.5 : 10, gap: braking ? 35 : 28 },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  });
 }
 
 export function installFollowing(world, fleet, scenario) {
@@ -36,21 +26,15 @@ export function installFollowing(world, fleet, scenario) {
     lane = world.map.lane(edge.id, setup.kind === "merge" ? 0 : scenario.start.lane);
   const cruise = setup.speed / WEATHER[world.weather].speed;
   function addCar(s, id, color) {
-    const p = pointAt(lane.pts, lane.cum, s),
-      car = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), setup.speed, spec);
-    Object.assign(car, {
+    const car = placeTrafficCar(world.map, fleet, lane, s, {
       id,
       color,
       v0: cruise,
       driver: { aMax: 1.5, b: 2, s0: 2, T: 1.5, react: 0.5, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(world.map, fleet.random),
-      frozen: 0,
-      waiting: 0,
+      spec,
+      v: setup.speed,
       lcCooldown: 1e6,
     });
-    car.path.start(edge.id, lane.idx, s);
-    fleet.vehicles.push(car);
     return car;
   }
   const s = scenario.start.s + setup.gap + world.ego.spec.length - world.ego.spec.rearOverhang + spec.rearOverhang;

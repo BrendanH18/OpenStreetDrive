@@ -1,5 +1,7 @@
 // Canada geese crossing the road (sim/geese.js) as a feature record (sim/features/index.js,
 // docs/feature-interface.md).
+import { drivingNotice, waitStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { geeseNotice } from "../geese.js";
 import { r1 } from "../../common.js";
 import { Geese, auditGeese, geeseCrossing, geeseYield, isGoose } from "../geese.js";
@@ -33,47 +35,32 @@ export default {
   cautious: (snap, eligible) => (snap.geese_crossing?.wait ? eligible.find((c) => c.id === "wait_for_geese") : null),
   key: "geese",
   view: () => import("../../render/geese.js"),
-  coach: {
-    init: () => ({
-      geese: false,
-      wildlifeConflicts: 0,
-    }),
+  coach: incidentCoach({
     seen: "geese",
-    events: {
-      wildlife_conflict(score, ev) {
-        score.wildlifeConflicts++;
-        score.incident(
-          "wildlife_conflict",
-          ev.reason === "hit" ? "Hit a goose crossing the road" : "Drove on too close to geese crossing the road",
-          {
-            goose: ev.with,
-            gaggle: ev.gaggle,
-            ...(ev.clearance_m !== undefined ? { clearance_m: ev.clearance_m } : {}),
-          },
-        );
-      },
+    counter: "wildlifeConflicts",
+    event: "wildlife_conflict",
+    message: (ev) =>
+      ev.reason === "hit" ? "Hit a goose crossing the road" : "Drove on too close to geese crossing the road",
+    details: (ev) => ({
+      goose: ev.with,
+      gaggle: ev.gaggle,
+      ...(ev.clearance_m !== undefined ? { clearance_m: ev.clearance_m } : {}),
+    }),
+    report: "wildlife_conflicts",
+    reportOrder: 11,
+    deductions: [{ at: "safety", order: 7, weight: 20 }],
+    tip: {
+      at: "afterMerge",
+      order: 12,
+      text: "Geese and their goslings cross slowly in single file and often stop in the road. Stop well short of them and wait until the last one is off the road; never drive through a gap between them or creep toward them.",
     },
-    reports: [
-      { at: "end", order: 11, read: (score) => (score.geese ? { wildlife_conflicts: score.wildlifeConflicts } : {}) },
-    ],
-    deductions: [{ at: "safety", order: 7, counter: "wildlifeConflicts", weight: 20 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 12,
-        when: (score) => score.wildlifeConflicts,
-        text: "Geese and their goslings cross slowly in single file and often stop in the road. Stop well short of them and wait until the last one is off the road; never drive through a gap between them or creep toward them.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 5,
-    duration: 2500,
-    read: (world, autopilot) =>
-      world.geese.enabled ? geeseNotice(autopilot.enabled ? autopilot.snap : null, world) : null,
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    5,
+    (world, autopilot) => (world.geese.enabled ? geeseNotice(autopilot.enabled ? autopilot.snap : null, world) : null),
+    waitStyle,
+  ),
   eventBadges: {
     wildlife_conflict: (event) => (event.reason === "hit" ? "HIT A GOOSE" : "DROVE ON TOO CLOSE TO THE GEESE"),
   },

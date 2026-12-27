@@ -1,4 +1,4 @@
-import { actionButton, copyText, h } from "../common.js";
+import { selectInput, actionButton, copyText, h, setText } from "../common.js";
 import { REPORT_INCIDENT_TIME_TOLERANCE_S } from "../lab/playback.js";
 import { interpolatePose } from "../sim/interpolate.js";
 
@@ -547,29 +547,20 @@ export function mountPublishedReplay(root, buildCommit) {
   if (!root) return;
   // Keep a missing speed distinct from an explicit 1× through history navigation.
   const current = () => replaySelection(new URL(location.href), null);
-  const select = h(
-    "select",
-    { "aria-label": "Published drive" },
-    ...drives.map(([value, title]) => h("option", { value }, title)),
-  );
+  const select = selectInput({ "aria-label": "Published drive" }, drives);
   const player = h("div");
   const actions = h("div", { class: "published-replay-bar" });
   let selectionKey;
   let refreshLinks;
   // (the gallery's previous and next drives, wrapping, as choosing one in the list does)
   const neighbour = (direction) =>
-    h(
-      "button",
-      {
-        type: "button",
-        class: "chip-button",
-        "aria-label": direction < 0 ? "Previous published drive" : "Next published drive",
-        onclick: () => {
-          select.value = neighbourReplay(select.value, direction);
-          select.onchange();
-        },
-      },
+    actionButton(
       direction < 0 ? "← Previous drive" : "Next drive →",
+      () => {
+        select.value = neighbourReplay(select.value, direction);
+        select.onchange();
+      },
+      { class: "chip-button", "aria-label": direction < 0 ? "Previous published drive" : "Next published drive" },
     );
   const toolbar = h("div", { class: "published-replay-bar" }, select, neighbour(-1), neighbour(1), actions);
   root.replaceChildren(toolbar, player);
@@ -611,12 +602,7 @@ export function mountPublishedReplay(root, buildCommit) {
             fallback.focus();
           }
         }),
-        !other &&
-          h(
-            "button",
-            { type: "button", class: "chip-button", onclick: () => downloadJson(`${id}-replay.json`, replay) },
-            "Download replay JSON",
-          ),
+        !other && actionButton("Download replay JSON", () => downloadJson(`${id}-replay.json`, replay)),
         !other && replay.choices.length
           ? actionButton("Download decisions CSV", () =>
               downloadCsv(
@@ -676,11 +662,7 @@ export function mountPublishedReplay(root, buildCommit) {
       if (focus && document.activeElement === document.body) controls.focus();
     } catch (error) {
       if (!signal.aborted) {
-        const retry = h(
-          "button",
-          { type: "button", class: "chip-button", onclick: () => load(selection, { focus: true }) },
-          "Retry replay",
-        );
+        const retry = actionButton("Retry replay", () => load(selection, { focus: true }));
         player.replaceChildren(
           h("p", { role: "status" }, `Could not load the browser replay. ${error.message}.`),
           retry,
@@ -777,7 +759,7 @@ function replayView(replay, paired, unitOf = () => REPLAY_UNITS[0]) {
       : "Awaiting first decision";
     const latest = events[replayIndex(events, time)]?.message;
     const message = eventLabel(replay, latest) || "Drive started";
-    if (message !== event.textContent) event.textContent = message;
+    setText(event, message);
     sample = { time, selectedIndex, selected, speed, metres, frame };
     return sample;
   }
@@ -847,11 +829,7 @@ function pairedReview(left, right, seek, unitOf) {
           "div",
           { class: "published-replay-bar" },
           picker,
-          h(
-            "button",
-            { class: "chip-button", type: "button", onclick: () => seek(Number(picker.value)) },
-            "Jump to moment",
-          ),
+          actionButton("Jump to moment", () => seek(Number(picker.value))),
         )
       : null,
     current,
@@ -937,16 +915,10 @@ export function showDrive(
   const stats = detailed ? driveStats(frames) : null;
   const statsLine = stats ? h("span") : null;
   const brakeButton = stats
-    ? h(
-        "button",
-        {
-          class: "chip-button",
-          type: "button",
-          disabled: !(stats.brake.kmh_per_s > 0),
-          onclick: () => seek(stats.brake.t),
-        },
-        "Go to hardest braking",
-      )
+    ? actionButton("Go to hardest braking", () => seek(stats.brake.t), {
+        class: "chip-button",
+        disabled: !(stats.brake.kmh_per_s > 0),
+      })
     : null;
   let chart = null;
   function refreshStats() {
@@ -960,11 +932,10 @@ export function showDrive(
   const skipStops = detailed && !other && stops.length ? h("input", { type: "checkbox" }) : null;
   const flagged = flagCounts(replay.choices);
   const context = detailed ? h("p", { class: "published-replay-context results-note" }) : null;
-  const loopHere = h(
-    "button",
-    { class: "chip-button", type: "button", "aria-pressed": "false", onclick: () => toggleWindow() },
-    "Loop around here",
-  );
+  const loopHere = actionButton("Loop around here", () => toggleWindow(), {
+    class: "chip-button",
+    "aria-pressed": "false",
+  });
   let loopSpan = null;
   let time = 0,
     speedRate = REPLAY_SPEEDS.includes(String(initialSpeed)) ? initialSpeed : 1,
@@ -1252,11 +1223,10 @@ export function showDrive(
 
   function stepButtons(label, items, step) {
     return [-1, 1].map((direction) =>
-      h(
-        "button",
-        { class: "chip-button", type: "button", disabled: !items.length, onclick: () => step(direction) },
-        `${direction < 0 ? "Prev" : "Next"} ${label}`,
-      ),
+      actionButton(`${direction < 0 ? "Prev" : "Next"} ${label}`, () => step(direction), {
+        class: "chip-button",
+        disabled: !items.length,
+      }),
     );
   }
 
@@ -1278,10 +1248,10 @@ export function showDrive(
           { class: "published-replay-bar" },
           play,
           speedSelect,
-          h("button", { class: "chip-button", type: "button", onclick: () => seek(0) }, "Start"),
-          h("button", { class: "chip-button", type: "button", onclick: () => seek(duration) }, "End"),
-          h("button", { class: "chip-button", type: "button", onclick: () => stepTime(-1) }, "−1 s"),
-          h("button", { class: "chip-button", type: "button", onclick: () => stepTime(1) }, "+1 s"),
+          actionButton("Start", () => seek(0)),
+          actionButton("End", () => seek(duration)),
+          actionButton("−1 s", () => stepTime(-1)),
+          actionButton("+1 s", () => stepTime(1)),
           detailed
             ? [
                 stepButtons("decision", replay.choices, stepDecision),
@@ -1317,10 +1287,8 @@ export function showDrive(
           other ? sharedReadout : primary.readout,
           h("label", { class: "published-replay-loop" }, loop, "Loop"),
           skipStops ? h("label", { class: "published-replay-loop" }, skipStops, "Skip stops") : null,
-          detailed ? h("button", { class: "chip-button", type: "button", onclick: saveFrame }, "Save frame") : null,
-          detailed && document.fullscreenEnabled
-            ? h("button", { class: "chip-button", type: "button", onclick: fullscreen }, "Full screen")
-            : null,
+          detailed ? actionButton("Save frame", saveFrame) : null,
+          detailed && document.fullscreenEnabled ? actionButton("Full screen", fullscreen) : null,
           unitSelect,
         ),
         detailed
@@ -1333,35 +1301,17 @@ export function showDrive(
                 { class: "published-replay-bar published-replay-tools" },
                 goToForm,
                 loopHere,
-                h("button", { class: "chip-button", type: "button", onclick: describe }, "Describe this moment"),
-                replay.choices.length
-                  ? h("button", { class: "chip-button", type: "button", onclick: copyDecision }, "Copy decision")
-                  : null,
-                h(
-                  "button",
-                  {
-                    class: "chip-button",
-                    type: "button",
-                    onclick: () => {
-                      const { headers, rows } = pathCsv(frames);
-                      downloadCsv(`${replay.challenge}-${replay.model}-path.csv`, headers, rows);
-                    },
-                  },
-                  "Download path CSV",
-                ),
+                actionButton("Describe this moment", describe),
+                replay.choices.length ? actionButton("Copy decision", copyDecision) : null,
+                actionButton("Download path CSV", () => {
+                  const { headers, rows } = pathCsv(frames);
+                  downloadCsv(`${replay.challenge}-${replay.model}-path.csv`, headers, rows);
+                }),
                 replay.events.length
-                  ? h(
-                      "button",
-                      {
-                        class: "chip-button",
-                        type: "button",
-                        onclick: () => {
-                          const { headers, rows } = replayEventsCsv(replay.events, (m) => eventLabel(replay, m));
-                          downloadCsv(`${replay.challenge}-${replay.model}-events.csv`, headers, rows);
-                        },
-                      },
-                      "Download events CSV",
-                    )
+                  ? actionButton("Download events CSV", () => {
+                      const { headers, rows } = replayEventsCsv(replay.events, (m) => eventLabel(replay, m));
+                      downloadCsv(`${replay.challenge}-${replay.model}-events.csv`, headers, rows);
+                    })
                   : null,
                 toolStatus,
               ),
@@ -1407,7 +1357,7 @@ export function showDrive(
           { class: "published-replay-stats results-note" },
           statsLine,
           " ",
-          h("button", { class: "chip-button", type: "button", onclick: () => seek(stats.top.t) }, "Go to top speed"),
+          actionButton("Go to top speed", () => seek(stats.top.t)),
           " ",
           brakeButton,
         )
@@ -1424,10 +1374,8 @@ export function showDrive(
               h(
                 "li",
                 {},
-                h(
-                  "button",
-                  { type: "button", class: "chip-button", onclick: () => seek(stop.from) },
-                  `${stop.from.toFixed(1)} to ${stop.to.toFixed(1)} s · ${stop.seconds.toFixed(1)} s`,
+                actionButton(`${stop.from.toFixed(1)} to ${stop.to.toFixed(1)} s · ${stop.seconds.toFixed(1)} s`, () =>
+                  seek(stop.from),
                 ),
               ),
             ),

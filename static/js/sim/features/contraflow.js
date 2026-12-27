@@ -1,3 +1,4 @@
+import { drivingNotice, waitStyle } from "../feature-notice.js";
 import { r1 } from "../../common.js";
 import { cumulative, pointAt } from "../../map/mapdata.js";
 import {
@@ -254,13 +255,7 @@ export default {
       },
     ],
   },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 0,
-    duration: 2500,
-    read: (world, autopilot) => contraflowNotice(world, autopilot.snap),
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+  notice: drivingNotice("beforeLeftOnRed", 0, (world, autopilot) => contraflowNotice(world, autopilot.snap), waitStyle),
   eventBadges: {
     contraflow_conflict: "MET A CONTRAFLOW CYCLIST TOO CLOSE",
   },

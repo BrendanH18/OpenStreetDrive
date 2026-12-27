@@ -4,6 +4,7 @@
 // and with `stepOuts` someone now and then steps out from between them. The core keeps the general sight
 // line (World.sees: buildings, weather, darkness, moving traffic hiding a pedestrian); this record adds
 // what the feature hides and the blind spot's sensing, speed, decision state and wording.
+import { drivingNotice, waitStyle } from "../feature-notice.js";
 import { r1 } from "../../common.js";
 import {
   STEP_OUT_COUNT,
@@ -31,21 +32,9 @@ export default {
   view: () => import("../../render/hidden-hazards.js"),
   notice: [
     // cars parked at the kerb that hide the sidewalk ahead, and someone stepping out from between them
-    {
-      at: "parking",
-      order: 1,
-      duration: 2500,
-      read: (world) => hazardNotice(world),
-      style: (line) => (line.wait ? "safety" : ""),
-    },
+    drivingNotice("parking", 1, hazardNotice, waitStyle),
     // a vehicle hiding a lane the car must give way to (sim/hidden-traffic.js)
-    {
-      at: "parking",
-      order: 2,
-      duration: 2500,
-      read: (world, autopilot) => trafficNotice(world, autopilot.snap),
-      style: (line) => (line.wait ? "safety" : ""),
-    },
+    drivingNotice("parking", 2, (world, autopilot) => trafficNotice(world, autopilot.snap), waitStyle),
   ],
   // (set before the rest of the World is built, as the World's own option was; the step-outs draw from
   // their own random stream, so building them here changes no other draw)

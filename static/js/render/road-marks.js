@@ -6,6 +6,7 @@
 //
 // Lines that carry a rule (stop lines, crossings) are repainted more often and wear less than lane lines.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { hash01 } from "./geo.js";
 import { wetReflective } from "./reflection.js";
@@ -131,10 +132,7 @@ export function paintMaterial(color, { shaped = false, ...options } = {}) {
 // Lane paint wears through in patches where traffic crosses it, and its grit lets the road through. Use
 // wetReflective's world coordinates for both, including on repeated stencil instances.
 function wornPaint(material) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, "worn-paint-v2", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -205,7 +203,5 @@ function wornPaint(material) {
         "#include <roughnessmap_fragment>",
         "#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.9, paintWear * 0.6 );",
       );
-  };
-  material.customProgramCacheKey = () => `worn-paint-v2-${prevKey}`;
-  return material;
+  });
 }

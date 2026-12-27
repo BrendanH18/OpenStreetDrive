@@ -1,6 +1,6 @@
 // Two parts of the drive report (ui/drive-report.js): your own note on the drive, and this report beside
 // any other saved drive of the same one. Data from lab/practice-notes.js and lab/history-tools.js.
-import { h } from "../common.js";
+import { selectInput, tableHead, h } from "../common.js";
 import { attemptLabel, attemptRows, otherAttempts } from "../lab/history-tools.js";
 import { NOTE_LIMIT, readNotes, saveNote } from "../lab/practice-notes.js";
 
@@ -36,8 +36,7 @@ export function attemptPicker(report, history, verdictOf = () => null) {
   const others = otherAttempts(history, report);
   if (!others.length) return null;
   const table = h("table", { class: "attempt-compare-table", hidden: true });
-  const picker = h(
-    "select",
+  const picker = selectInput(
     {
       "aria-label": "Saved drive to compare with",
       onchange: () => {
@@ -45,15 +44,7 @@ export function attemptPicker(report, history, verdictOf = () => null) {
         table.hidden = picker.value === "";
         if (picker.value === "") return;
         table.replaceChildren(
-          h(
-            "thead",
-            {},
-            h(
-              "tr",
-              {},
-              ["", "This drive", attemptLabel(other), "Change"].map((label) => h("th", { scope: "col" }, label)),
-            ),
-          ),
+          tableHead(["", "This drive", attemptLabel(other), "Change"]),
           h(
             "tbody",
             {},
@@ -71,8 +62,7 @@ export function attemptPicker(report, history, verdictOf = () => null) {
         );
       },
     },
-    h("option", { value: "" }, "Choose a saved drive"),
-    others.map((other, i) => h("option", { value: String(i) }, attemptLabel(other))),
+    [["", "Choose a saved drive"], ...others.map((other, i) => [i, attemptLabel(other)])],
   );
   return h(
     "div",

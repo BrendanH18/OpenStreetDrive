@@ -1,7 +1,7 @@
 // Your drives: the reports this browser keeps (at most twenty), as a line of scores and a list with each
 // drive's picture, verdict and score. Its rows open the report (ui/drive-report.js), which this is drawn into.
 // Filtering, sorting and figures are pure functions in lab/drive-history.js and lab/history-tools.js.
-import { actionButton, h } from "../common.js";
+import { actionButton, h, svgNode as svg } from "../common.js";
 import { HISTORY_KEY, HISTORY_LIMIT, isDriveReport, readHistoryState } from "../sim/drive-score.js";
 import {
   HISTORY_FILTER_KEYS,
@@ -40,14 +40,6 @@ import { driveLink } from "../lab/share.js";
 import { challengeArtUrl } from "./challenge-art.js";
 import { driveIcon } from "./drive-icons.js";
 import { downloadCsv, downloadJson } from "./export.js";
-
-// SVG elements need their namespace (common.js h() makes HTML elements).
-const svg = (tag, attrs = {}, ...children) => {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  node.append(...children);
-  return node;
-};
 
 function writeHistory(list) {
   try {
@@ -469,41 +461,35 @@ export function showDriveHistory(report, verdictOf) {
               "Drive again",
             )
           : null,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "icon-button history-delete",
-            "aria-label": `Delete ${r.title}`,
-            title: "Delete drive",
-            onclick: () => {
-              const { reports: latest, available } = readHistoryState();
-              if (!available) {
-                statusEl.textContent = "Could not read drive history to delete the drive.";
-                return;
-              }
-              const record = JSON.stringify(r);
-              const index = latest.findIndex((drive) => JSON.stringify(drive) === record);
-              if (index !== -1) latest.splice(index, 1);
-              if (!updateHistory(latest, index !== -1)) {
-                statusEl.textContent = "Could not save the updated history.";
-                return;
-              }
-              if (index === -1) {
-                statusEl.textContent = "That drive is already gone.";
-                return;
-              }
-              statusEl.replaceChildren(
-                `Deleted "${r.title}". `,
-                h(
-                  "button",
-                  { type: "button", class: "text-button history-undo", onclick: () => restoreDrive(r) },
-                  "Undo",
-                ),
-              );
-            },
-          },
+        actionButton(
           driveIcon("close"),
+          () => {
+            const { reports: latest, available } = readHistoryState();
+            if (!available) {
+              statusEl.textContent = "Could not read drive history to delete the drive.";
+              return;
+            }
+            const record = JSON.stringify(r);
+            const index = latest.findIndex((drive) => JSON.stringify(drive) === record);
+            if (index !== -1) latest.splice(index, 1);
+            if (!updateHistory(latest, index !== -1)) {
+              statusEl.textContent = "Could not save the updated history.";
+              return;
+            }
+            if (index === -1) {
+              statusEl.textContent = "That drive is already gone.";
+              return;
+            }
+            statusEl.replaceChildren(
+              `Deleted "${r.title}". `,
+              h(
+                "button",
+                { type: "button", class: "text-button history-undo", onclick: () => restoreDrive(r) },
+                "Undo",
+              ),
+            );
+          },
+          { class: "icon-button history-delete", "aria-label": `Delete ${r.title}`, title: "Delete drive" },
         ),
       );
     };
@@ -523,16 +509,10 @@ export function showDriveHistory(report, verdictOf) {
       "div",
       { class: "dialog-header report-bar" },
       h("h2", {}, "Your drives"),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "icon-button report-close",
-          "aria-label": "Close history",
-          onclick: () => report.dialog.close(),
-        },
-        driveIcon("close"),
-      ),
+      actionButton(driveIcon("close"), () => report.dialog.close(), {
+        class: "icon-button report-close",
+        "aria-label": "Close history",
+      }),
     ),
     trendEl,
     toolbar,

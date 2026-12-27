@@ -7,7 +7,7 @@
 // start the same too, but Safari grants a page the screen wake lock only after a tap on that page, so an
 // iPhone left alone would lock its screen during the second drive. Finished drives are kept in the browser's
 // storage as well, for the reload that a crash or lost graphics force.
-import { actionButton, appUrl, copyText, h } from "../common.js";
+import { actionButton, appUrl, copyText, h, setText } from "../common.js";
 import { DriveRecorder } from "../lab/recorder.js";
 import { CheckLoop } from "./device-check-route.js";
 import {
@@ -493,9 +493,8 @@ class DeviceCheck {
       // (a slow device takes longer over the warm-up: its last minute does not start until the timing does)
       const gone = (from) => (performance.now() - from) / 1000;
       const left = run.timedFrom ? leg.seconds - gone(run.timedFrom) : Math.max(leg.seconds, whole - gone(since));
-      const set = (node, text) => node.textContent !== text && (node.textContent = text);
-      set(time, `${timeLeft(left)} left`);
-      set(total, rest ? `${timeLeft(Math.max(0, left) + rest)} to go in all` : "Last drive");
+      setText(time, `${timeLeft(left)} left`);
+      setText(total, rest ? `${timeLeft(Math.max(0, left) + rest)} to go in all` : "Last drive");
       bar.style.width = `${Math.round(Math.min(1, 1 - left / whole) * 100)}%`;
     };
     this.show(

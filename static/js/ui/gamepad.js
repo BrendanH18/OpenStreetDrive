@@ -18,15 +18,15 @@
 // off rumble, and invert or speed up the right-stick camera. Buttons are named for the pad's family
 // (Xbox, PlayStation, Nintendo), and steering wheels are left to ui/wheel.js.
 
+import { textSetting } from "./preferences.js";
 export const STICK_DEAD_ZONE = 0.15;
-const DEAD_ZONE_KEY = "jev-gamepad-dead-zone";
-let stickDeadZone = STICK_DEAD_ZONE;
-try {
-  const saved = globalThis.localStorage?.getItem(DEAD_ZONE_KEY);
-  if (saved?.trim() && Number.isFinite(Number(saved))) stickDeadZone = Math.max(0, Math.min(0.5, Number(saved)));
-} catch {
-  // Storage can be unavailable in private browsing.
-}
+const zoneSetting = textSetting("jev-gamepad-dead-zone");
+const savedZone = zoneSetting.read();
+const clampZone = (n) => Math.max(0, Math.min(0.5, n));
+let stickDeadZone =
+  typeof savedZone === "string" && savedZone.trim() && Number.isFinite(Number(savedZone))
+    ? clampZone(Number(savedZone))
+    : STICK_DEAD_ZONE;
 
 export function getDeadZone() {
   return stickDeadZone;
@@ -34,12 +34,8 @@ export function getDeadZone() {
 
 export function setDeadZone(value) {
   if (!Number.isFinite(value)) return stickDeadZone;
-  stickDeadZone = Math.max(0, Math.min(0.5, value));
-  try {
-    globalThis.localStorage?.setItem(DEAD_ZONE_KEY, String(stickDeadZone));
-  } catch {
-    // Retain the setting for this session.
-  }
+  stickDeadZone = clampZone(value);
+  zoneSetting.write(String(stickDeadZone));
   return stickDeadZone;
 }
 // Stick steering response: "linear" maps travel straight to steering; "fine" softens the centre
@@ -58,23 +54,15 @@ export function steerCurve(v, response = getSteerResponse()) {
 }
 // Saved pad options: one localStorage entry each, validated on load.
 function savedChoice(key, list, fallback) {
-  let value = fallback;
-  try {
-    const saved = globalThis.localStorage?.getItem(key);
-    if (list.includes(saved)) value = saved;
-  } catch {
-    // Storage can be unavailable in private browsing.
-  }
+  const setting = textSetting(key);
+  const saved = setting.read();
+  let value = list.includes(saved) ? saved : fallback;
   return {
     get: () => value,
     set(next) {
       if (!list.includes(next)) return value;
       value = next;
-      try {
-        globalThis.localStorage?.setItem(key, next);
-      } catch {
-        // Retain the setting for this session.
-      }
+      setting.write(next);
       return value;
     },
   };

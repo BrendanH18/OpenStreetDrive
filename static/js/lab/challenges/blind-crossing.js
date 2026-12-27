@@ -2,7 +2,7 @@
 // They are hidden from the car 43 m back and in view from 20 m, and walk once the car is 43 m away.
 import { pointAt, headingAt } from "../../map/mapdata.js";
 import { Visibility } from "../../sim/visibility.js";
-import { laneScenario, pick } from "./shared/kit.js";
+import { streetScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "blind-crossing",
@@ -20,9 +20,7 @@ export const challenge = {
     "Ease off while the building still blocks your view. Scan the sidewalk as it comes into view and keep enough room to stop short of anyone crossing your path.",
 };
 
-const blindSites = new WeakMap();
 function occludedCrossings(map, lanes) {
-  if (blindSites.has(map)) return blindSites.get(map);
   const visibility = new Visibility(map),
     sites = [];
   for (const lane of lanes) {
@@ -47,22 +45,18 @@ function occludedCrossings(map, lanes) {
       }
     }
   }
-  blindSites.set(map, sites);
   return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, _challenge, random, lanes) => {
-    const site = pick(
-      occludedCrossings(map, lanes),
-      random,
-      "This map has no clear crossing with a building-obstructed approach.",
-    );
-    return {
-      lane: site.lane,
-      startS: site.hazardS - 65,
-      fields: { crossing: { hazardS: site.hazardS, from: site.from, to: site.to } },
-    };
-  });
+export const scenario = streetScenario(
+  occludedCrossings,
+  "This map has no clear crossing with a building-obstructed approach.",
+  (site) => ({
+    lane: site.lane,
+    startS: site.hazardS - 65,
+    fields: { crossing: { hazardS: site.hazardS, from: site.from, to: site.to } },
+  }),
+  null,
+);
 
 export { installCrossing as install, stepCrossing as step } from "./shared/kit.js";

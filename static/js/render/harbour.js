@@ -13,6 +13,7 @@
 // iron's shadow. Vancouver's maps keep their hand-drawn English Bay (surroundings.js) instead of the
 // mapped sea (`sea: false`); their quays would still be dressed (they have none near their streets).
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { glowsAtNight } from "./atmosphere.js";
 import { GeoBuilder, hash01 } from "./geo.js";
@@ -129,10 +130,7 @@ export const inBerth = (s) => {
 // in meters east and north).
 function deckMaterial() {
   const material = snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }), "concrete");
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "harbour-deck", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -170,8 +168,7 @@ function deckMaterial() {
           diffuseColor.rgb *= mix( 0.96, sett * ( 1.0 - 0.4 * joint ), near );
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `harbour-deck-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }

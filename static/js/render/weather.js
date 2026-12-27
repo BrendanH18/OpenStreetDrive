@@ -3,6 +3,7 @@
 // `userData.surface`; snow settles on whatever faces up (a shader tweak), so roofs, lawns, and the
 // tops of trees and parked cars turn white while walls stay as they are.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { makeRain, makeSnow, makeSplashes, tintPrecipitation, updatePrecipitation } from "./weather-particles.js";
 import { SNOW_WAKES, SnowWake, TireSpray } from "./tire-spray.js";
@@ -86,10 +87,8 @@ export function snowable(material, surface, retention = 1) {
   const uniform = MOVING.has(surface) ? movingSnow : { value: 0 };
   snowUniforms.set(material, uniform);
   material.userData.snow = uniform;
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  const key = `snow-night-${surface === "car" ? "car" : "fixed"}${DEWY.has(surface) ? "-dew" : ""}`;
+  extendShader(material, key, (shader) => {
     shader.uniforms.uSnow = uniform;
     Object.assign(shader.uniforms, nightLights);
     shader.uniforms.skyCloudCover = lighting.clouds;
@@ -173,9 +172,7 @@ export function snowable(material, surface, retention = 1) {
           #endif`,
         )}\n${NIGHT_LIGHT_FRAGMENT}`,
       );
-  };
-  material.customProgramCacheKey = () =>
-    `snow-night-${surface === "car" ? "car" : "fixed"}${DEWY.has(surface) ? "-dew" : ""}-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }

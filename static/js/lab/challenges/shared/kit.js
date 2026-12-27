@@ -55,6 +55,30 @@ export function preferStreet(sites, street) {
   return on.length ? on : sites;
 }
 
+// Sorting before the seeded draw makes the lesson independent of the map's edge order.
+export const byLaneEdge = (a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge));
+
+// A single block on the rightmost lane. Authored distances are in street metres.
+export function blockPlan(map, edge, start, goal, fields) {
+  const lane = map.lane(edge.id, edge.lanes - 1);
+  const scale = lane.length / edge.length;
+  return { lane, startS: start * scale, goalS: goal * scale, extend: 0, fields };
+}
+
+// Search the map once, then apply this drive's preferences and seed on every visit.
+// Sites can be complete lane plans or carry the inputs to a plan built after the draw.
+// A null preference draws from all sites, even if the challenge names a street.
+export function streetScenario(findSites, message, plan = null, prefer = preferStreet) {
+  const cache = new WeakMap();
+  return (map, challenge) =>
+    laneScenario(map, challenge, (map, { street }, random, lanes) => {
+      if (!cache.has(map)) cache.set(map, findSites(map, lanes));
+      const sites = cache.get(map);
+      const site = pick(prefer ? prefer(sites, street, map) : sites, random, message);
+      return plan ? plan(site, map) : site;
+    });
+}
+
 export function turnCounts(route) {
   return {
     lefts: route.turns.filter((t) => t.dir === "left").length,
@@ -63,8 +87,11 @@ export function turnCounts(route) {
 }
 
 export function routeTags(map, route) {
+  return { length_m: Math.round(cumulative(route.polyline).at(-1)), ...routeCounts(map, route) };
+}
+
+function routeCounts(map, route) {
   return {
-    length_m: Math.round(cumulative(route.polyline).at(-1)),
     signals: route.edges.filter((id) => map.edges.get(id).control?.type === "signal").length,
     stops: route.edges.filter((id) => map.edges.get(id).control?.type === "stop").length,
     ...turnCounts(route),
@@ -89,6 +116,28 @@ export function straightStart(map, lane, startS) {
   if (!before) return null;
   const start = straightOn(map, lane, before.id);
   return { lane: start, startS: startS + start.length, ahead: lane };
+}
+
+// Authored route counts describe the lesson. The starting lane can differ from
+// the route's first lane (for example, when merging into a turn lane).
+export function routeScenario(challenge, lane, s, route, fields, counts) {
+  const [x, y] = pointAt(lane.pts, lane.cum, s);
+  return {
+    id: challenge.id,
+    start: { edge: lane.edge, lane: lane.idx, s, x, y, psi: headingAt(lane.pts, lane.cum, s) },
+    route,
+    goal: route.polyline.at(-1),
+    traffic_seed: challenge.seed,
+    ...fields,
+    tags: {
+      length_m: Math.round(cumulative(route.polyline).at(-1)),
+      signals: 0,
+      stops: 0,
+      lefts: 0,
+      rights: 0,
+      ...counts,
+    },
+  };
 }
 
 // A drive along a chain of lanes. `find(map, challenge, random, lanes)` picks the site (`random` is
@@ -135,23 +184,7 @@ export function laneScenario(map, challenge, find = null) {
     goal = plan?.goalS;
   const goalS = goal === undefined ? last.length - 10 : typeof goal === "function" ? goal(last, length) : goal;
   const route = routeFromLanes(map, chain, startS, Math.max(10, goalS));
-  const p = pointAt(start.pts, start.cum, startS);
-  return {
-    id: challenge.id,
-    start: {
-      edge: start.edge,
-      lane: start.idx,
-      s: startS,
-      x: p[0],
-      y: p[1],
-      psi: headingAt(start.pts, start.cum, startS),
-    },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    ...(plan?.fields || {}),
-    tags: routeTags(map, route),
-  };
+  return routeScenario(challenge, start, startS, route, plan?.fields, routeCounts(map, route));
 }
 
 // --- Installing ----------------------------------------------------------------------------------
@@ -202,6 +235,19 @@ export function parkCar(world, side, s, lat, number, color, style) {
   world.parked.add(car);
 }
 
+// Give an authored car the same path, stop memory and field layout as ordinary traffic.
+// The lane and rear axle station fix both its initial pose and the start of that path.
+export function placeTrafficCar(map, fleet, lane, s, { v = 0, spec = CAR, plan, ...fields }) {
+  const [x, y] = pointAt(lane.pts, lane.cum, s);
+  const car = new TrafficVehicle(x, y, headingAt(lane.pts, lane.cum, s), v, spec);
+  Object.assign(car, { frozen: 0, waiting: 0, ...fields });
+  car.stopMem = new StopMemory();
+  car.path = new NpcPath(map, fleet.random);
+  car.path.start(lane.edge, lane.idx, s, plan);
+  fleet.vehicles.push(car);
+  return car;
+}
+
 // Distances run back from the reference bumper along the opposing lane. The car's axle is farther back.
 export function placeOpposingCars(map, fleet, random, opposite, front, { count, distance, gap, held }) {
   const lane = map.lane(opposite, 0),
@@ -209,42 +255,30 @@ export function placeOpposingCars(map, fleet, random, opposite, front, { count, 
     first = projectPoint(lane.pts, lane.cum, front).s - distance - (CAR.length - CAR.rearOverhang),
     ids = [];
   for (let i = 0; i < count; i++) {
-    const s = first - i * gap,
-      p = pointAt(lane.pts, lane.cum, s);
-    const car = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), held ? 0 : limit, CAR);
-    Object.assign(car, {
+    const s = first - i * gap;
+    const car = placeTrafficCar(map, fleet, lane, s, {
       id: `challenge_oncoming_${i + 1}`,
       color: [0x9b1e1e, 0xb0b5b9][i % 2],
       v0: limit,
       driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.5 + random() * 0.3, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
+      v: held ? 0 : limit,
       frozen: held ? 1e6 : 0,
-      waiting: 0,
     });
-    car.path.start(opposite, 0, s);
-    fleet.vehicles.push(car);
     ids.push(car.id);
   }
   return ids;
 }
 
 export function queueCar(map, fleet, random, lane, s, index, plan) {
-  const p = pointAt(lane.pts, lane.cum, s);
-  const car = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
-  Object.assign(car, {
+  const car = placeTrafficCar(map, fleet, lane, s, {
     id: `challenge_queue_${index + 1}`,
     color: [0x3d5a80, 0xb0b5b9, 0x6b2737, 0x2f4f3a][index % 4],
     v0: 11,
     driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.6 + random() * 0.4, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
+    plan,
     frozen: 1e6,
-    waiting: 0,
     ...(index === 0 ? { signal: "left" } : {}),
   });
-  car.path.start(lane.edge, lane.idx, s, plan);
-  fleet.vehicles.push(car);
   return car.id;
 }
 
@@ -342,20 +376,14 @@ export function thawCars(fleet, ids) {
 // --- Traffic set off at the trigger --------------------------------------------------------------
 
 function releaseCar(map, fleet, lane, s, plan, { id, color, v, v0, react }) {
-  const p = pointAt(lane.pts, lane.cum, s),
-    car = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v);
-  Object.assign(car, {
+  const car = placeTrafficCar(map, fleet, lane, s, {
     id,
     color,
     v0,
     driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    v,
+    plan,
   });
-  car.path.start(lane.edge, lane.idx, s, plan);
-  fleet.vehicles.push(car);
   return car.id;
 }
 
@@ -437,7 +465,7 @@ export function oncomingSites(map) {
       green = approachPhase(inter, edge.id, t) === "green" && approachPhase(inter, opposite, t) === "green";
     if (green) sites.push({ lane: map.lane(edge.id, 0), left, opposite, straight });
   }
-  sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
+  sites.sort(byLaneEdge);
   leftSites.set(map, sites);
   return sites;
 }

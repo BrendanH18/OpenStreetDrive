@@ -1,3 +1,4 @@
+import { drivingNotice, slowStyle } from "../feature-notice.js";
 import { sunGlareNotice } from "../sun-glare.js";
 import { r1 } from "../../common.js";
 import {
@@ -49,13 +50,7 @@ export default {
       },
     ],
   },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 14,
-    duration: 2500,
-    read: (world) => sunGlareNotice(world),
-    style: (line) => (line.slow ? "safety" : ""),
-  },
+  notice: drivingNotice("beforeLeftOnRed", 14, sunGlareNotice, slowStyle),
   seen: "sunGlareSeen",
   day: true,
   utcOffset: true,

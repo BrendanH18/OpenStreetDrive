@@ -1,7 +1,7 @@
 // Explore: one neighbourhood's map fills the window, with what it is like on the left and all of them along
 // the bottom, west to east, as the title screen has its cities. The map is the way to a trip too: pick a
 // place on it, see the route and what it asks, and set off (ui/explorer-route-plan.js).
-import { $, api, appUrl, h } from "../common.js";
+import { selectInput, actionButton, $, api, appUrl, h, setText } from "../common.js";
 import { PLACES } from "../lab/practice.js";
 import { nearestStreet } from "../render/minimap.js";
 import { fitView, mapLayers, paintStreets, readPalette, sketchLayers } from "../render/street-map.js";
@@ -140,7 +140,7 @@ export class Explorer {
       onPick: (place) => this.pick(place),
       onPoint: (place) => {
         const text = place ? place.name : "";
-        if (this.readout.textContent !== text) this.readout.textContent = text;
+        setText(this.readout, text);
       },
     });
     this.readout = h("p", { class: "sr-only", role: "status" });
@@ -176,8 +176,7 @@ export class Explorer {
       });
     this.region = filter("Filter by region", "region");
     this.character = filter("Filter by driving style", "character");
-    this.sortMaps = h(
-      "select",
+    this.sortMaps = selectInput(
       {
         "aria-label": "Sort neighbourhoods",
         "aria-controls": "explorer-maps",
@@ -186,14 +185,13 @@ export class Explorer {
           this.renderMaps();
         },
       },
-      SORTS.map(([value, label]) => h("option", { value }, label)),
+      SORTS,
     );
     this.sortMaps.value = sortPreference.read();
-    this.resetFilters = h(
-      "button",
-      { class: "chip-button", type: "button", hidden: true, onclick: () => this.clearFilters() },
-      "Clear filters",
-    );
+    this.resetFilters = actionButton("Clear filters", () => this.clearFilters(), {
+      class: "chip-button",
+      hidden: true,
+    });
     this.filterRow = h(
       "div",
       { id: "explorer-filters", class: "atlas-filters", hidden: true },
@@ -202,22 +200,20 @@ export class Explorer {
       h("label", {}, h("span", {}, "Order"), this.sortMaps),
       this.resetFilters,
     );
-    this.filterToggle = h(
-      "button",
+    this.filterToggle = actionButton(
+      driveIcon("filter"),
+      () => {
+        this.filterRow.hidden = !this.filterRow.hidden;
+        this.filterToggle.setAttribute("aria-expanded", String(!this.filterRow.hidden));
+        this.layOut();
+      },
       {
-        type: "button",
         class: "icon-button",
         "aria-label": "Filter and sort neighbourhoods",
         "aria-expanded": "false",
         "aria-controls": "explorer-filters",
         "data-tip": "Filter and sort",
-        onclick: () => {
-          this.filterRow.hidden = !this.filterRow.hidden;
-          this.filterToggle.setAttribute("aria-expanded", String(!this.filterRow.hidden));
-          this.layOut();
-        },
       },
-      driveIcon("filter"),
     );
     this.mapsView = h("div", {
       id: "explorer-maps",
@@ -267,11 +263,7 @@ export class Explorer {
     );
     this.words = h("div", { class: "atlas-words" }, this.placeView, this.routePlan?.view);
     const zoom = (icon, label, act) =>
-      h(
-        "button",
-        { type: "button", class: "icon-button", "aria-label": label, "data-tip": label, onclick: act },
-        driveIcon(icon),
-      );
+      actionButton(driveIcon(icon), act, { class: "icon-button", "aria-label": label, "data-tip": label });
     this.zooms = h(
       "div",
       { class: "atlas-zoom" },
@@ -849,7 +841,7 @@ export class Explorer {
       "div",
       { class: "explorer-error" },
       h("div", {}, h("strong", {}, title), h("p", {}, detail)),
-      h("button", { type: "button", class: "button", onclick: retry }, action),
+      actionButton(action, retry, "button"),
     );
   }
 

@@ -1,7 +1,8 @@
+import { textSetting } from "./preferences.js";
 import { h } from "../common.js";
 import { tabAfter } from "./hud-layout.js";
 
-const TAB_KEY = "jev-fsd-library-tab-v1";
+const activeTab = textSetting("jev-fsd-library-tab-v1", () => globalThis.sessionStorage);
 
 // The four views share one driver and one set of controls. Keep each panel
 // mounted so a search, an unfinished goal or an import preview survives a switch.
@@ -39,20 +40,9 @@ export function libraryTabs(sections) {
       tab.setAttribute("aria-selected", String(i === index));
       panels[i].hidden = i !== index;
     }
-    if (remember) {
-      try {
-        sessionStorage.setItem(TAB_KEY, sections[index].id);
-      } catch {
-        // The tabs still work when storage is blocked.
-      }
-    }
+    if (remember) activeTab.write(sections[index].id);
   }
-  let saved;
-  try {
-    saved = sessionStorage.getItem(TAB_KEY);
-  } catch {
-    // Start on Challenges when storage is unavailable.
-  }
+  const saved = activeTab.read();
   select(
     Math.max(
       0,

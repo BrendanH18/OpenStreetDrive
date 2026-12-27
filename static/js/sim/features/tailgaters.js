@@ -1,3 +1,5 @@
+import { drivingNotice } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { tailgaterNotice } from "../tailgaters.js";
 import { r1 } from "../../common.js";
 import { laneChangeLength } from "../controller.js";
@@ -60,32 +62,24 @@ export default {
   },
   key: "tailgaters",
   view: () => import("../../render/tailgaters.js"),
-  coach: {
-    init: () => ({
-      tailgaters: false,
-      brakeChecks: 0,
-    }),
+  coach: incidentCoach({
     seen: "tailgaters",
-    events: {
-      brake_check(score, ev) {
-        score.brakeChecks++;
-        score.incident("brake_check", "Braked hard with a tailgater close behind, with nothing ahead calling for it", {
-          with: ev.with,
-          decel_mps2: ev.decel_mps2,
-          need_mps2: ev.need_mps2,
-        });
-      },
+    counter: "brakeChecks",
+    event: "brake_check",
+    message: () => "Braked hard with a tailgater close behind, with nothing ahead calling for it",
+    details: (ev) => ({
+      with: ev.with,
+      decel_mps2: ev.decel_mps2,
+      need_mps2: ev.need_mps2,
+    }),
+    report: "brake_checks",
+    reportOrder: 12,
+    deductions: [{ at: "post", order: 0, weight: 20, category: "safety" }],
+    tip: {
+      at: "afterMerge",
+      order: 7,
+      text: "Never brake-check a tailgater: they can't stop in time. Increase your gap to the car ahead so you can brake early and gently, don't speed up to please them, and let them by: move into the right lane when it's safe, or ease off a little so they can pass.",
     },
-    reports: [{ at: "end", order: 12, read: (score) => (score.tailgaters ? { brake_checks: score.brakeChecks } : {}) }],
-    deductions: [{ at: "post", order: 0, counter: "brakeChecks", weight: 20, category: "safety" }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 7,
-        when: (score) => score.brakeChecks,
-        text: "Never brake-check a tailgater: they can't stop in time. Increase your gap to the car ahead so you can brake early and gently, don't speed up to please them, and let them by: move into the right lane when it's safe, or ease off a little so they can pass.",
-      },
-    ],
     guidance: [
       {
         at: "beforeSample",
@@ -95,15 +89,10 @@ export default {
       },
       { at: "afterSample", order: 0, read: (_score, { world }) => (world.tailgaters?.behind ? TAILGATER_COACH : "") },
     ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 6,
-    duration: 2500,
-    read: (world, autopilot) =>
-      world.tailgaters?.enabled ? tailgaterNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
-    style: "safety",
-  },
+  }),
+  notice: drivingNotice("beforeLeftOnRed", 6, (world, autopilot) =>
+    world.tailgaters?.enabled ? tailgaterNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
+  ),
   eventBadges: {
     brake_check: "BRAKE CHECK · TAILGATER BEHIND",
   },

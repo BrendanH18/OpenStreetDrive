@@ -1,6 +1,8 @@
 // Black ice (sim/black-ice.js) as a feature record (sim/features/index.js, docs/feature-interface.md).
 // Grip itself is the car model's: the World builds this record in every world, so one without ice clears
 // `ROAD.gripAt` (sim/vehicle.js) and vehicle stepping stays exactly as without the feature.
+import { drivingNotice, slowStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { iceNotice } from "../black-ice.js";
 import { r1 } from "../../common.js";
 import { hazardSpeed } from "../lane-hazards.js";
@@ -57,44 +59,32 @@ export default {
     snap.black_ice && !snap.following ? eligible.find((c) => c.id === "slow_for_ice") : null,
   key: "ice",
   view: () => import("../../render/black-ice.js"),
-  coach: {
-    init: () => ({
-      ice: false,
-      iceOverspeed: 0,
-    }),
+  coach: incidentCoach({
     seen: "ice",
-    events: {
-      ice_overspeed(score, ev) {
-        score.iceOverspeed++;
-        score.incident(
-          "ice_overspeed",
-          ev.reason === "fast"
-            ? `Crossed black ice at ${Math.round(ev.kmh)} km/h`
-            : ev.reason === "skid"
-              ? "Skidded on black ice"
-              : `${ev.reason === "brake" ? "Braked" : "Accelerated"} hard on black ice`,
-          { patch: ev.patch, reason: ev.reason, kmh: ev.kmh, safe_kmh: ev.safe_kmh },
-        );
-      },
+    counter: "iceOverspeed",
+    event: "ice_overspeed",
+    message: (ev) =>
+      ev.reason === "fast"
+        ? `Crossed black ice at ${Math.round(ev.kmh)} km/h`
+        : ev.reason === "skid"
+          ? "Skidded on black ice"
+          : `${ev.reason === "brake" ? "Braked" : "Accelerated"} hard on black ice`,
+    details: (ev) => ({ patch: ev.patch, reason: ev.reason, kmh: ev.kmh, safe_kmh: ev.safe_kmh }),
+    report: "ice_overspeed",
+    reportOrder: 14,
+    deductions: [{ at: "safety", order: 8, weight: 20 }],
+    tip: {
+      at: "afterMerge",
+      order: 13,
+      text: "Near freezing, expect black ice on bridges, overpasses and shaded stretches, even when the road looks only dry or damp. Slow down before them, on the dry road, and cross the ice steadily: no braking, accelerating or sharp steering on it. If you are already on it, ease off and keep the wheel straight.",
     },
-    reports: [{ at: "end", order: 14, read: (score) => (score.ice ? { ice_overspeed: score.iceOverspeed } : {}) }],
-    deductions: [{ at: "safety", order: 8, counter: "iceOverspeed", weight: 20 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 13,
-        when: (score) => score.iceOverspeed,
-        text: "Near freezing, expect black ice on bridges, overpasses and shaded stretches, even when the road looks only dry or damp. Slow down before them, on the dry road, and cross the ice steadily: no braking, accelerating or sharp steering on it. If you are already on it, ease off and keep the wheel straight.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 9,
-    duration: 2500,
-    read: (world, autopilot, views) => (views.ice ? iceNotice(world, autopilot.enabled ? autopilot.snap : null) : null),
-    style: (line) => (line.slow ? "safety" : ""),
-  },
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    9,
+    (world, autopilot, views) => (views.ice ? iceNotice(world, autopilot.enabled ? autopilot.snap : null) : null),
+    slowStyle,
+  ),
   eventBadges: {
     ice_overspeed: (event) =>
       event.reason === "fast"

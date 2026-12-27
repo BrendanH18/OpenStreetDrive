@@ -9,15 +9,11 @@
 // past it. The parker starts RP_LEAD_M ahead of the car (front to rear bumper) and RP_STOP_M short of
 // its stop. The route ends RP_PAST_M past the gap.
 import { routeFromLanes } from "../../demo/routing.js";
-import { cumulative, headingAt, pointAt, twinOf } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
-import { curbOffset } from "../../sim/roadside.js";
-import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
+import { CAR } from "../../sim/vehicle.js";
+import { parkingBlocks, residentialSites, rowRears, parkBothSides } from "./shared/kerb.js";
 import { commitParker, parkerPlan } from "../../sim/parkers.js";
 import { rng } from "../../common.js";
-import { parkCar } from "./shared/kit.js";
+import { routeScenario, placeTrafficCar } from "./shared/kit.js";
 
 export const challenge = {
   id: "room-to-park",
@@ -48,39 +44,15 @@ export const RP_GAP_M = 8,
   RP_PAST_M = 60,
   RP_SPACING_M = 1.3;
 
-const siteCache = new WeakMap();
 // Where the gap's back (its own `s` along the street) can be, on blocks of `street` (or any, where it has
 // none) that fit: the parker's start and the car's behind it on the block, the rows and route on it too.
-export function parkerSites(map, street = null) {
-  if (!siteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang;
-    for (const e of map.edges.values()) {
-      if (
-        e.cls !== "residential" ||
-        !e.parking?.[1] ||
-        e.ring ||
-        e.oneway ||
-        e.lanes !== 1 ||
-        map.zoneSpans.get(e.id)?.length ||
-        map.calmingSpans?.get?.(e.id)?.length
-      )
-        continue;
-      const back = RP_ROW_M[0] + 12,
-        end = (e.control?.s_line ?? e.length) - 4;
-      const gap = Math.max(back, RP_STOP_M + RP_LEAD_M + front + CAR.length + 12);
-      const lo = gap - RP_ROW_M[0],
-        hi = gap + RP_GAP_M + RP_ROW_M[1];
-      if (gap + RP_GAP_M + RP_PAST_M > end) continue;
-      if (!legalStretches(map, e).some(([a, b]) => a <= lo && b >= hi) || !straightKerb(e, lo - 2, hi + 2)) continue;
-      sites.push({ edge: e.id, gap, name: e.name });
-    }
-    siteCache.set(map, sites);
-  }
-  const sites = siteCache.get(map),
-    on = sites.filter((s) => s.name === street);
-  return on.length ? on : sites;
-}
+export const parkerSites = residentialSites((map, residential) => {
+  const front = CAR.length - CAR.rearOverhang;
+  const gap = Math.max(RP_ROW_M[0] + 12, RP_STOP_M + RP_LEAD_M + front + CAR.length + 12);
+  const end = gap + RP_GAP_M;
+  const blocks = parkingBlocks(map, gap - RP_ROW_M[0], end + RP_ROW_M[1], end + RP_PAST_M, residential);
+  return blocks.map((e) => ({ edge: e.id, gap, name: e.name }));
+});
 
 export function parkerScenario(map, challenge) {
   const site = parkerSites(map, challenge.street)[0];
@@ -94,73 +66,40 @@ export function parkerScenario(map, challenge) {
   const parkerS = site.gap + RP_GAP_M - RP_STOP_M;
   const s = (parkerS - CAR.rearOverhang - RP_LEAD_M - front) * k;
   const route = routeFromLanes(map, [lane], s, (site.gap + RP_GAP_M + RP_PAST_M) * k);
-  const p = pointAt(lane.pts, lane.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: e.id, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    parker: { edge: e.id, gap: site.gap, s: parkerS * k },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, lane, s, route, { parker: { edge: e.id, gap: site.gap, s: parkerS * k } });
 }
 
 // The cars along both kerbs, staying put but for the one gap, and the parker ahead of the car, both at
 // RP_MPS (the world's own parkers picked none: it is the only one).
 export function placeParker(world, fleet, spec, seed) {
   const map = world.map,
-    e = map.edges.get(spec.edge),
-    random = rng(seed),
-    lat = curbOffset(e, CAR);
-  const colors = [0x8d9299, 0x2b3a55, 0xeeeeea, 0x1a1c20, 0x6b7f5e, 0x9b1e1e, 0xc4c8cc];
-  let n = 0;
-  const park = (side, s, l) => parkCar(world, side, s, l, ++n, colors[Math.floor(random() * colors.length)], n % 6);
-  // (the right kerb: bumper to bumper either side of the gap, from RP_ROW_M[0] behind it to RP_ROW_M[1] past)
-  const rears = [];
-  for (
-    let rear = spec.gap + RP_GAP_M;
-    rear + CAR.length <= spec.gap + RP_GAP_M + RP_ROW_M[1];
-    rear += CAR.length + RP_SPACING_M
-  )
-    rears.push(rear);
-  for (let rear = spec.gap - CAR.length; rear >= spec.gap - RP_ROW_M[0]; rear -= CAR.length + RP_SPACING_M)
-    rears.push(rear);
-  for (const rear of rears.sort((x, y) => x - y)) park(e, rear + CAR.rearOverhang, lat);
-  // (and the far kerb, its twin edge's right, where one may park)
-  const twin = twinOf(map, e);
-  if (twin?.parking?.[1] > 0) {
-    const tl = curbOffset(twin, CAR),
-      L = twin.cum[twin.cum.length - 1],
-      mid = L - spec.gap;
-    for (let r = mid - RP_ROW_M[1] - 20; r + CAR.length <= mid + RP_ROW_M[0]; r += CAR.length + 1.4 + random() * 2.2)
-      park(twin, r + CAR.rearOverhang, tl);
-  }
+    e = map.edges.get(spec.edge);
+  const end = spec.gap + RP_GAP_M;
+  const rears = rowRears(spec.gap - RP_ROW_M[0], end + RP_ROW_M[1], spec.gap, end, RP_SPACING_M);
+  parkBothSides(world, e, rng(seed), rears, {
+    at: spec.gap,
+    row: [RP_ROW_M[0], RP_ROW_M[1] + 20],
+    spacing: 1.4,
+    jitter: 2.2,
+  });
   // the parker, in the car's lane ahead of it, already signalling for the gap
-  const lane = map.lane(e.id, e.lanes - 1),
-    p = pointAt(lane.pts, lane.cum, spec.s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, spec.s), RP_MPS, CAR);
-  Object.assign(car, {
+  const lane = map.lane(e.id, e.lanes - 1);
+  const car = placeTrafficCar(map, fleet, lane, spec.s, {
     id: "challenge_parker",
     color: 0x9b1e1e,
     style: 2,
     v0: RP_MPS,
     driver: { aMax: 1.4, b: 2.0, s0: 2, T: 1.3, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    v: RP_MPS,
     lcCooldown: 1e6,
   });
-  car.path.start(e.id, lane.idx, spec.s);
-  fleet.vehicles.push(car);
   world.parkers.next = Infinity;
   const found = parkerPlan(world, car);
   if (!found || Math.abs(found.plan.sTo - (spec.gap + RP_GAP_M)) > 1.5)
     throw new Error("The parker could not plan its way into the gap.");
   commitParker(world, car, found.plan, { stay: true });
   world.ego.v = RP_MPS;
-  return { parker: { carId: car.id }, at: [p[0], p[1]] };
+  return { parker: { carId: car.id }, at: [car.x, car.y] };
 }
 
 // The hazard is the parker stopping to reverse in: it triggers once it has.

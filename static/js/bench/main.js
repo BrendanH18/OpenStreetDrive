@@ -3,7 +3,7 @@
 // { record: true } or { replay: "<recording name>" } records or replays a model driver's answers
 // (brain/recording.js).
 
-import { api, $, h, appUrl, copyText } from "../common.js";
+import { actionButton, api, $, h, appUrl, copyText, setText } from "../common.js";
 import { downloadBlob, downloadCsv, downloadJson } from "../ui/export.js";
 import { saveWatchReplay } from "../ui/replay-link.js";
 import { MapData } from "../map/mapdata.js";
@@ -965,7 +965,7 @@ function renderVerdict(state) {
       ? `${driven.length} of ${total} driven, ${passed === driven.length ? "all passed" : `${passed} passed`} so far`
       : `${passed === driven.length ? (passed === 1 ? "The route passed" : `All ${passed} routes passed`) : `${passed} of ${driven.length} routes passed`}${driven.length < total ? `, ${total - driven.length} not driven` : ""}`;
   // (written only when it changes: a run redraws often)
-  if ($("#bench-verdict").textContent !== text) $("#bench-verdict").textContent = text;
+  setText($("#bench-verdict"), text);
   const progress = $("#bench-progress");
   progress.hidden = !live;
   progress.max = Math.max(1, total);
@@ -985,18 +985,13 @@ function renderReasons(state) {
   $("#bench-reasons").replaceChildren(
     ...(reasons.length ? [h("span", {}, "Failed for")] : []),
     ...reasons.map(([reason, n]) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "toggle reason",
-          title: `Show the routes that failed with ${reason}`,
-          onclick: () => {
-            $("#bench-search").value = reason;
-            render(state);
-          },
-        },
+      actionButton(
         `${reason} (${n})`,
+        () => {
+          $("#bench-search").value = reason;
+          render(state);
+        },
+        { class: "toggle reason", title: `Show the routes that failed with ${reason}` },
       ),
     ),
   );
@@ -1131,20 +1126,14 @@ function render(state) {
         class: cls,
         "aria-sort": tableSort.key === key ? (tableSort.direction === 1 ? "ascending" : "descending") : null,
       },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "table-sort",
-          onclick: () => {
-            tableSort = { key, direction: tableSort.key === key ? -tableSort.direction : 1 };
-            render(state);
-            $(`#results button[data-sort="${key}"]`).focus();
-          },
-          "data-sort": key,
-          title: COLUMN_HELP[key] ?? null,
-        },
+      actionButton(
         label,
+        () => {
+          tableSort = { key, direction: tableSort.key === key ? -tableSort.direction : 1 };
+          render(state);
+          $(`#results button[data-sort="${key}"]`).focus();
+        },
+        { class: "table-sort", "data-sort": key, title: COLUMN_HELP[key] ?? null },
       ),
     );
   const head = h(

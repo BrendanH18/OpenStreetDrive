@@ -16,7 +16,7 @@ import { curbOffset } from "../../sim/roadside.js";
 import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
 import { passStreet } from "../../sim/cyclist-pass.js";
 import { rng } from "../../common.js";
-import { laneScenario, parkCar, pick, placeOpposingCars, preferStreet } from "./shared/kit.js";
+import { byLaneEdge, streetScenario, parkCar, placeOpposingCars } from "./shared/kit.js";
 
 export const challenge = {
   id: "cyclist-pass",
@@ -45,67 +45,51 @@ const CP_START_M = 20,
   CP_PAST_M = 80,
   CP_PARKED_GAP_M = 1.6,
   CP_BLOCK_M = 160;
-const cyclistSiteCache = new WeakMap();
-function cyclistPassSites(map, street) {
-  if (!cyclistSiteCache.has(map)) {
-    const sites = [],
-      ego = getVehicleModel("compact").spec,
-      front = ego.length - ego.rearOverhang;
-    for (const e of map.edges.values()) {
-      const ps = passStreet(map, e.id);
-      if (
-        !ps ||
-        !e.bike ||
-        !e.parking?.[1] ||
-        e.length < CP_BLOCK_M ||
-        ps.crosswalks.length ||
-        ps.rails.length ||
-        !straightKerb(e, 0, e.length)
-      )
-        continue;
-      const next = map
-        .successors(e.id)
-        .find(
-          (id) =>
-            id !== ps.opposite &&
-            map.edges.get(id).name === e.name &&
-            Math.abs(map.turnAngle(e.id, id)) < 0.2 &&
-            passStreet(map, id) &&
-            map.edges.get(id).length > CP_PAST_M + 10,
-        );
-      if (!next) continue;
-      const lane = map.lane(e.id, 0),
-        ahead = map.lane(next, 0);
-      sites.push({
-        lane,
-        ahead,
-        startS: (CP_START_M * lane.length) / e.length - front,
-        goalS: (CP_PAST_M * ahead.length) / map.edges.get(next).length,
-        cyclist: { edge: e.id, next, rear: CP_START_M + CP_AHEAD_M },
-      });
-    }
-    sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
-    cyclistSiteCache.set(map, sites);
+function cyclistPassSites(map) {
+  const sites = [],
+    ego = getVehicleModel("compact").spec,
+    front = ego.length - ego.rearOverhang;
+  for (const e of map.edges.values()) {
+    const ps = passStreet(map, e.id);
+    if (
+      !ps ||
+      !e.bike ||
+      !e.parking?.[1] ||
+      e.length < CP_BLOCK_M ||
+      ps.crosswalks.length ||
+      ps.rails.length ||
+      !straightKerb(e, 0, e.length)
+    )
+      continue;
+    const next = map
+      .successors(e.id)
+      .find(
+        (id) =>
+          id !== ps.opposite &&
+          map.edges.get(id).name === e.name &&
+          Math.abs(map.turnAngle(e.id, id)) < 0.2 &&
+          passStreet(map, id) &&
+          map.edges.get(id).length > CP_PAST_M + 10,
+      );
+    if (!next) continue;
+    const lane = map.lane(e.id, 0),
+      ahead = map.lane(next, 0);
+    sites.push({
+      lane,
+      through: [ahead],
+      extend: 0,
+      startS: (CP_START_M * lane.length) / e.length - front,
+      goalS: (CP_PAST_M * ahead.length) / map.edges.get(next).length,
+      fields: { cyclistPass: { edge: e.id, next, rear: CP_START_M + CP_AHEAD_M } },
+    });
   }
-  return preferStreet(cyclistSiteCache.get(map), street);
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const cyc = pick(
-      cyclistPassSites(map, challenge.street),
-      random,
-      "This map has no long straight block of a two-way bike route with one lane each way and a parking lane, that carries straight on.",
-    );
-    return {
-      lane: cyc.lane,
-      startS: cyc.startS,
-      through: [cyc.ahead],
-      extend: 0,
-      goalS: cyc.goalS,
-      fields: { cyclistPass: cyc.cyclist },
-    };
-  });
+export const scenario = streetScenario(
+  cyclistPassSites,
+  "This map has no long straight block of a two-way bike route with one lane each way and a parking lane, that carries straight on.",
+);
 
 // Both kerbs of the block lined with parked cars (see cyclistPassSites), staying put; the cyclist out in
 // the lane, riding straight on; and the cars coming the other way, already moving.

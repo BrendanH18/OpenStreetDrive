@@ -7,7 +7,14 @@ import { STOP_ZONE_M } from "../sim/signals.js";
 import { current as weather } from "../sim/weather.js";
 import { CLEARING_M, firstOf, followingLabel, HOOK_STOP_M, ONCOMING_STOP_M, waitsItsTurn } from "./sensors.js";
 import { ZONE_HOURS, ZONE_NAMES } from "../sim/speed-zones.js";
-import { extraRedTurn, featureMotion, signalDecision, hooks, junctionPlan } from "../sim/features/index.js";
+import {
+  extraRedTurn,
+  featureMotion,
+  signalDecision,
+  hooks,
+  hooksBySlot,
+  junctionPlan,
+} from "../sim/features/index.js";
 import { flagText } from "./tracks.js";
 
 // The registered features' decision state and wording (sim/features/index.js), each where that feature's
@@ -17,74 +24,74 @@ const GREEN_SIGNAL_CLAUSES = hooks("greenSignalClause");
 const SIGNAL_CLAUSES = hooks("signalClause");
 const YELLOW_SIGNAL_CLAUSES = hooks("yellowSignalClause");
 const AFTER_CROSS_TRAFFIC = hooks("intersectionModelFields", "afterCrossTraffic");
-const STATE = {
-  buses: hooks("state", "buses"),
-  afterCrosswalk: hooks("state", "afterCrosswalk"),
-  beforeParking: hooks("state", "beforeParking"),
-  beforeRoadConstraints: hooks("state", "beforeRoadConstraints"),
-  beforeMerge: hooks("state", "beforeMerge"),
-  signal: hooks("state", "signal"),
-  afterFollowing: hooks("state", "afterFollowing"),
-  afterParking: hooks("state", "afterParking"),
-  beforePlow: hooks("state", "beforePlow"),
-  nearbySpecial: hooks("state", "nearbySpecial"),
-  afterPlow: hooks("state", "afterPlow"),
-  restrictions: hooks("state", "restrictions"),
-  afterCalming: hooks("state", "afterCalming"),
-  driveways: hooks("state", "driveways"),
-  beforeRunner: hooks("state", "beforeRunner"),
-  streetHazards: hooks("state", "streetHazards"),
-  junctions: hooks("state", "junctions"),
-  rearTraffic: hooks("state", "rearTraffic"),
-  afterRearTraffic: hooks("state", "afterRearTraffic"),
-  beforeTurnaround: hooks("state", "beforeTurnaround"),
-  parking: hooks("state", "parking"),
-  blindSpots: hooks("state", "blindSpots"),
-  destination: hooks("state", "destination"),
-};
+const STATE = hooksBySlot("state", [
+  "buses",
+  "afterCrosswalk",
+  "beforeParking",
+  "beforeRoadConstraints",
+  "beforeMerge",
+  "signal",
+  "afterFollowing",
+  "afterParking",
+  "beforePlow",
+  "nearbySpecial",
+  "afterPlow",
+  "restrictions",
+  "afterCalming",
+  "driveways",
+  "beforeRunner",
+  "streetHazards",
+  "junctions",
+  "rearTraffic",
+  "afterRearTraffic",
+  "beforeTurnaround",
+  "parking",
+  "blindSpots",
+  "destination",
+]);
 const ACTIVE_OUTCOME = hooks("activeOutcome");
 const OUTCOME_BY_ID = hooks("outcome", "ids"),
   LANE_CHANGE_OUTCOME = hooks("outcome", "laneChange"),
   SLOW_OUTCOME = hooks("slowOutcome", "lane"),
   SLOW_OUTCOME_LAST = hooks("slowOutcome");
-const CLAUSE = {
-  buses: hooks("clause", "buses"),
-  afterCrosswalk: hooks("clause", "afterCrosswalk"),
-  stopStart: hooks("clause", "stopStart"),
-  signal: hooks("clause", "signal"),
-  beforeParking: hooks("clause", "beforeParking"),
-  afterJunctionBox: hooks("clause", "afterJunctionBox"),
-  afterClosure: hooks("clause", "afterClosure"),
-  afterParking: hooks("clause", "afterParking"),
-  afterPassing: hooks("clause", "afterPassing"),
-  following: hooks("clause", "following"),
-  restrictions: hooks("clause", "restrictions"),
-  afterCalming: hooks("clause", "afterCalming"),
-  beforeCalming: hooks("clause", "beforeCalming"),
-  driveways: hooks("clause", "driveways"),
-  beforeRunner: hooks("clause", "beforeRunner"),
-  streetHazards: hooks("clause", "streetHazards"),
-  ice: hooks("clause", "ice"),
-  rearTraffic: hooks("clause", "rearTraffic"),
-  afterRearTraffic: hooks("clause", "afterRearTraffic"),
-  beforeFollowing: hooks("clause", "beforeFollowing"),
-  parking: hooks("clause", "parking"),
-  blindSpots: hooks("clause", "blindSpots"),
-  destination: hooks("clause", "destination"),
-};
-const HOLD_STILL = {
-  buses: hooks("holdStill", "buses"),
-  afterCrosswalk: hooks("holdStill", "afterCrosswalk"),
-  beforeParking: hooks("holdStill", "beforeParking"),
-  beforeMerge: hooks("holdStill", "beforeMerge"),
-  afterFlagger: hooks("holdStill", "afterFlagger"),
-  driveways: hooks("holdStill", "driveways"),
-  beforeRunner: hooks("holdStill", "beforeRunner"),
-  late: hooks("holdStill", "late"),
-  afterLate: hooks("holdStill", "afterLate"),
-  parking: hooks("holdStill", "parking"),
-  destination: hooks("holdStill", "destination"),
-};
+const CLAUSE = hooksBySlot("clause", [
+  "buses",
+  "afterCrosswalk",
+  "stopStart",
+  "signal",
+  "beforeParking",
+  "afterJunctionBox",
+  "afterClosure",
+  "afterParking",
+  "afterPassing",
+  "following",
+  "restrictions",
+  "afterCalming",
+  "beforeCalming",
+  "driveways",
+  "beforeRunner",
+  "streetHazards",
+  "ice",
+  "rearTraffic",
+  "afterRearTraffic",
+  "beforeFollowing",
+  "parking",
+  "blindSpots",
+  "destination",
+]);
+const HOLD_STILL = hooksBySlot("holdStill", [
+  "buses",
+  "afterCrosswalk",
+  "beforeParking",
+  "beforeMerge",
+  "afterFlagger",
+  "driveways",
+  "beforeRunner",
+  "late",
+  "afterLate",
+  "parking",
+  "destination",
+]);
 const PEDESTRIAN_HANDLERS = hooks("handlesPedestrian");
 const RETURN_CLAUSES = hooks("returnClause");
 const SUPPRESS_FOLLOWING_CLAUSE = hooks("suppressFollowingClause");
@@ -846,38 +853,23 @@ export function buildQuestions(snap, eligible, meta = {}) {
     const hookWait = snap.right_hook
       ? ", when the car turns right and has reached the point where it waits for a cyclist on its right (`cyclist_on_right.wait_in_m` under 2)"
       : "";
-    const beforeRunnerWait = HOLD_STILL.beforeRunner.map((h) => h(snap)).join("");
-    // And waiting for what a registered feature asks the car to wait for, geese crossing the road, say
-    // (sim/features/index.js).
-    const featureWait = HOLD_STILL.driveways.map((h) => h(snap)).join("");
-    const featureWaitLater = HOLD_STILL.late.map((h) => h(snap)).join("");
-    const afterLateWait = HOLD_STILL.afterLate.map((h) => h(snap)).join("");
-    // And waiting for the registered features before the crosswalk: letting a bus pull out from its stop, say.
-    const busesWait = HOLD_STILL.buses.map((h) => h(snap)).join("");
-    // And looking past a vehicle stopped at a crosswalk before passing it.
+    const waitFor = (...slots) => slots.flatMap((slot) => HOLD_STILL[slot].map((hold) => hold(snap))).join("");
+    const trafficWait = waitFor("beforeRunner", "driveways", "late", "afterLate", "buses");
     const cwWait = snap.crosswalk_stop
       ? ", when a vehicle in the next lane is stopped at a crosswalk and the car has stopped short of it (`stopped_at_crosswalk.wait_in_m` under 2)"
       : "";
-    // And waiting for the registered features after the crosswalk: for a school bus with its reds
-    // flashing, behind a streetcar's open doors, or short of a level crossing, say.
-    const afterCrosswalkWait = HOLD_STILL.afterCrosswalk.map((h) => h(snap)).join("");
+    const afterCrosswalkWait = waitFor("afterCrosswalk");
     const boxWait = snap.junction_box
       ? ", when traffic past the junction ahead leaves no room for the car and it has stopped at the line (`junction_box.wait_in_m` under 2), even on a green"
       : "";
-    const beforeMergeWait = HOLD_STILL.beforeMerge.map((h) => h(snap)).join("");
-    const afterFlaggerWait = HOLD_STILL.afterFlagger.map((h) => h(snap)).join("");
-    const approachWait = HOLD_STILL.beforeParking.map((h) => h(snap)).join("");
-    const featureParkingWait = HOLD_STILL.parking.map((h) => h(snap)).join("");
-    // (and waiting to reverse into a space at the destination, say: sim/features/destination-parking.js)
-    const destinationWait = HOLD_STILL.destination.map((h) => h(snap)).join("");
-    // (what a registered feature adds to reaching the destination: parking, the space is the destination)
+    const approachWait = waitFor("beforeMerge", "afterFlagger", "beforeParking", "parking", "destination");
     const arrival = ARRIVAL_CRITERIA.map((criterion) => criterion(snap)).join("");
     questions.motion = {
       type: "choice",
       instructions: `${pre} Decide whether the car should keep moving or hold still right now.`,
       criteria: {
         drive: `Keep moving: cruising, slowing down, or rolling up to a stop line that is not reached yet all count as driving. Use this while safely approaching a line, obstacle, crossing pedestrian (including mid-block), or destination still ahead; slow or brake as needed.${snap.turnaround ? " Turning round (`turn_around`) is driving too, its legs back included." : ""}${DESTINATION_DRIVE_CRITERIA.map((criterion) => criterion(snap)).join("")}${DRIVE_CRITERIA.map((criterion) => criterion(snap)).join("")}`,
-        stop: `Hold completely still right now. Correct only when the car is already at the line (\`intersection.distance\` is "at") with a red or unseen signal${redOk}, a stop not yet completed, or a roundabout yield line with \`ring_traffic\` true, when a pedestrian is crossing right in front (\`pedestrian.distance\` is "at")${waitLeft}${turnWait}${giveWait}${hookWait}${beforeRunnerWait}${featureWait}${featureWaitLater}${afterLateWait}${busesWait}${cwWait}${afterCrosswalkWait}${boxWait}${beforeMergeWait}${afterFlaggerWait}${approachWait}${featureParkingWait}${destinationWait}, when the path directly ahead is blocked, or when the car has reached the destination${arrival}.`,
+        stop: `Hold completely still right now. Correct only when the car is already at the line (\`intersection.distance\` is "at") with a red or unseen signal${redOk}, a stop not yet completed, or a roundabout yield line with \`ring_traffic\` true, when a pedestrian is crossing right in front (\`pedestrian.distance\` is "at")${waitLeft}${turnWait}${giveWait}${hookWait}${trafficWait}${cwWait}${afterCrosswalkWait}${boxWait}${approachWait}, when the path directly ahead is blocked, or when the car has reached the destination${arrival}.`,
       },
     };
   } else {

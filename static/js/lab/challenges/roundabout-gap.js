@@ -1,11 +1,10 @@
 // "Find your gap": the Cunard Street approach to Halifax's North Park roundabout.
 // Three cars already in the ring pass the entry before the driven car takes the third exit.
 // Authored traffic uses ordinary NPC paths and physics; all mutable state lives in the fleet.
+import { placeTrafficCar } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
 import { cumulative, headingAt, pointAt, projectPoint } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
+import { CAR } from "../../sim/vehicle.js";
 
 export const challenge = {
   id: "roundabout-gap",
@@ -82,21 +81,15 @@ export function placeRoundaboutTraffic(world, fleet, spec) {
       if (remaining <= lane.length) break;
       remaining -= lane.length;
     } while (before.length <= ring.edges.length);
-    const s = lane.length - remaining,
-      p = pointAt(lane.pts, lane.cum, s);
-    const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), TRAFFIC_MPS);
-    Object.assign(car, {
+    const s = lane.length - remaining;
+    const car = placeTrafficCar(map, fleet, lane, s, {
       id: `challenge_ring_${k + 1}`,
       color: [0x6b2737, 0x3d5a80, 0xb0b5b9][k],
       v0: TRAFFIC_MPS,
       driver: { aMax: 1.2, b: 2, s0: 2, T: 1.3, react: 0.5, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
-      frozen: 0,
-      waiting: 0,
+      v: TRAFFIC_MPS,
+      plan: [...before.slice(1).map((id) => [id, 0]), ...spec.onward],
     });
-    car.path.start(edge.id, 0, s, [...before.slice(1).map((id) => [id, 0]), ...spec.onward]);
-    fleet.vehicles.push(car);
     return car.id;
   });
   return { ringCarIds: carIds, at: [entry.x, entry.y], triggered: true };

@@ -1,3 +1,4 @@
+import { drivingNotice, waitStyle } from "../feature-notice.js";
 import { vanNotice } from "../double-parked.js";
 import { oncomingPassConflict } from "../cyclist-pass.js";
 import {
@@ -181,13 +182,7 @@ export default {
     ],
     directionExempt: (world) => !!world.doubleParked?.passing(),
   },
-  notice: {
-    at: "beforePlow",
-    order: 0,
-    duration: 2500,
-    read: (world) => vanNotice(world),
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+  notice: drivingNotice("beforePlow", 0, vanNotice, waitStyle),
   perceptionLine(snap) {
     const dp = snap.double_parked;
     const text = dp

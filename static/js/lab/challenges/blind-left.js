@@ -7,11 +7,16 @@
 // through; beyond what the car can see at first, and then hidden behind the van. BLIND_TURN_S after it
 // is BLIND_PAST_M past the junction's centre (or BLIND_MAX_S after setting off, whatever happens), the
 // van turns.
-import { pointAt, headingAt } from "../../map/mapdata.js";
-import { Vehicle, DELIVERY_VAN } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
-import { ONCOMING_TRIGGER_M, laneScenario, oncomingSites, pick, reach, stepAuthored } from "./shared/kit.js";
+import { DELIVERY_VAN } from "../../sim/vehicle.js";
+import {
+  ONCOMING_TRIGGER_M,
+  laneScenario,
+  oncomingSites,
+  pick,
+  reach,
+  stepAuthored,
+  placeTrafficCar,
+} from "./shared/kit.js";
 
 export const challenge = {
   id: "blind-left",
@@ -74,44 +79,33 @@ function placeBlindLeft(world, fleet, { edge, turn, straight }) {
   const map = world.map,
     lane = map.lane(edge, 0),
     L = lane.cum[lane.cum.length - 1];
-  const s = L - BLIND_VAN_M - (DELIVERY_VAN.length - DELIVERY_VAN.rearOverhang),
-    p = pointAt(lane.pts, lane.cum, s);
-  const van = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0, DELIVERY_VAN);
-  Object.assign(van, {
+  const s = L - BLIND_VAN_M - (DELIVERY_VAN.length - DELIVERY_VAN.rearOverhang);
+  const van = placeTrafficCar(map, fleet, lane, s, {
     id: "challenge_van",
     kind: "delivery_van",
     color: 0xeeeeea,
     v0: 9,
     signal: "left",
     driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.6, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
+    spec: DELIVERY_VAN,
+    plan: [[turn, 0]],
     frozen: 1e6,
-    waiting: 0,
   });
-  van.path.start(edge, 0, s, [[turn, 0]]);
-  fleet.vehicles.push(van);
   return { vanId: van.id, blindLeft: { edge, turn, straight } };
 }
 function releaseHidden(world, fleet, { edge, straight: then }) {
   const map = world.map,
     e = map.edges.get(edge);
   const lane = map.lane(edge, 1),
-    s = Math.max(2, (e.control.s_line * lane.length) / Math.max(1, e.length) - BLIND_CAR_M),
-    p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), BLIND_CAR_MPS);
-  Object.assign(car, {
+    s = Math.max(2, (e.control.s_line * lane.length) / Math.max(1, e.length) - BLIND_CAR_M);
+  const car = placeTrafficCar(map, fleet, lane, s, {
     id: "challenge_hidden",
     color: 0x9b1e1e,
     v0: BLIND_CAR_MPS,
     driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.5, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    v: BLIND_CAR_MPS,
+    plan: [[then, Math.min(1, map.edges.get(then).lanes - 1)]],
   });
-  car.path.start(edge, 1, s, [[then, Math.min(1, map.edges.get(then).lanes - 1)]]);
-  fleet.vehicles.push(car);
   return car.id;
 }
 

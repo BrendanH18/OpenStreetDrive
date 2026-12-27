@@ -5,13 +5,11 @@
 // there (`held`); once the car's front is WZ_TRIGGER_M from its line those cars set off through the
 // one lane, and once the last of them is past its own line (or after WZ_HOLD_MAX_S) the flaggers go
 // on as usual: STOP both ways until the one lane is clear, then SLOW for the car.
-import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
-import { Vehicle, CAR } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
+import { projectPoint } from "../../map/mapdata.js";
+import { CAR } from "../../sim/vehicle.js";
 import { SPAN_M as WZ_SPAN_M, WZ_LIMIT_MPS, workZoneSites } from "../../sim/work-zone.js";
 import { rng } from "../../common.js";
-import { frontWithin, laneScenario, pick, preferStreet, stepAuthored, thawCars } from "./shared/kit.js";
+import { frontWithin, streetScenario, stepAuthored, thawCars, placeTrafficCar } from "./shared/kit.js";
 
 export const challenge = {
   id: "flagger",
@@ -35,34 +33,25 @@ const WZ_START_M = 65,
   WZ_CARS = 3,
   WZ_CAR_GAP_M = 12,
   WZ_HOLD_MAX_S = 40;
-const workZoneSiteCache = new WeakMap();
-function flaggerSites(map, street) {
-  if (!workZoneSiteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang;
-    for (const site of workZoneSites(map)) {
-      const e = map.edges.get(site.closed);
-      if (e.limit <= WZ_LIMIT_MPS + 1) continue;
-      const a = Math.min(site.hi, Math.max(site.lo, WZ_START_M + front + 4)),
-        lane = map.lane(site.closed, 0);
-      const startS = ((a - WZ_START_M - front) * lane.length) / e.length;
-      if (startS < 2 || e.length - a - WZ_SPAN_M < WZ_CARS * WZ_CAR_GAP_M + 6) continue;
-      sites.push({ lane, startS, zone: { closed: site.closed, open: site.open, a } });
-    }
-    workZoneSiteCache.set(map, sites);
+function flaggerSites(map) {
+  const sites = [],
+    front = CAR.length - CAR.rearOverhang;
+  for (const site of workZoneSites(map)) {
+    const e = map.edges.get(site.closed);
+    if (e.limit <= WZ_LIMIT_MPS + 1) continue;
+    const a = Math.min(site.hi, Math.max(site.lo, WZ_START_M + front + 4)),
+      lane = map.lane(site.closed, 0);
+    const startS = ((a - WZ_START_M - front) * lane.length) / e.length;
+    if (startS < 2 || e.length - a - WZ_SPAN_M < WZ_CARS * WZ_CAR_GAP_M + 6) continue;
+    sites.push({ lane, startS, fields: { workZone: { closed: site.closed, open: site.open, a } } });
   }
-  return preferStreet(workZoneSiteCache.get(map), street);
+  return sites;
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const flagger = pick(
-      flaggerSites(map, challenge.street),
-      random,
-      "This map has no straight block of a two-way street with one lane each way, a limit above 30 km/h and room for a work zone.",
-    );
-    return { lane: flagger.lane, startS: flagger.startS, fields: { workZone: flagger.zone } };
-  });
+export const scenario = streetScenario(
+  flaggerSites,
+  "This map has no straight block of a two-way street with one lane each way, a limit above 30 km/h and room for a work zone.",
+);
 
 // The work zone (see flaggerSites), its flaggers holding STOP for the car, and the cars waiting at its
 // far end, short of their stop line, until the car comes up (also the compound drive "First snow in
@@ -79,20 +68,13 @@ export function placeWorkZone(world, fleet, { closed, open, a }, seed) {
   for (let i = 0; i < WZ_CARS; i++) {
     // (rear axles: the first one's front 4 m short of its line)
     const s = ((line - 4 - (CAR.length - CAR.rearOverhang) - i * WZ_CAR_GAP_M) * lane.length) / e.length;
-    const p = pointAt(lane.pts, lane.cum, s),
-      car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
-    Object.assign(car, {
+    const car = placeTrafficCar(map, fleet, lane, s, {
       id: `challenge_zone_${i + 1}`,
       color: [0x2b3a55, 0xb0b5b9, 0x9b1e1e][i % 3],
       v0: 11,
       driver: { aMax: 1.4, b: 2, s0: 2, T: 1.3, react: 0.5 + random() * 0.3, lcRate: 0 },
-      stopMem: new StopMemory(),
-      path: new NpcPath(map, fleet.random),
       frozen: 1e6,
-      waiting: 0,
     });
-    car.path.start(open, 0, s);
-    fleet.vehicles.push(car);
     ids.push(car.id);
   }
   return { workZoneId: z.id, zoneCarIds: ids, at: z.flaggers.closed };

@@ -11,16 +11,16 @@
 import { pointAt, headingAt } from "../../map/mapdata.js";
 import { CAR } from "../../sim/vehicle.js";
 import { curbOffset } from "../../sim/roadside.js";
-import { legalStretches, straight as straightKerb } from "../../sim/parallel-park.js";
+import { parkingBlocks, rowRears } from "./shared/kerb.js";
 import { QUIET, STEP_OUT_M } from "../../sim/hidden-hazards.js";
 import { rng } from "../../common.js";
 import {
+  byLaneEdge,
+  blockPlan,
   frontWithin,
-  laneScenario,
+  streetScenario,
   parkCar,
-  pick,
   placeWalker,
-  preferStreet,
   releasePedestrian,
   stepAuthored,
 } from "./shared/kit.js";
@@ -49,53 +49,28 @@ const STEP_START_M = 110,
   STEP_HIDE_M = 0.6,
   STEP_PAST_M = 30,
   STEP_MPS = 1.5;
-const stepSiteCache = new WeakMap();
-function stepOutSites(map, street) {
-  if (!stepSiteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang,
-      crossed = new Set((map.crosswalks || []).map((c) => c.edge));
-    for (const e of map.edges.values()) {
-      if (
-        !e.parking?.[1] ||
-        e.ring ||
-        e.oneway ||
-        e.lanes !== 1 ||
-        !QUIET.has(e.cls) ||
-        (e.limit || 0) < 40 / 3.6 - 0.1 ||
-        crossed.has(e.id) ||
-        map.zoneSpans.get(e.id)?.length
-      )
-        continue;
-      const at = STEP_START_M + front + 4,
-        lo = at - STEP_ROW_M[0],
-        hi = at + STEP_ROW_M[1];
-      if (at + STEP_PAST_M > (e.control?.s_line ?? e.length) - 4) continue;
-      if (!legalStretches(map, e).some(([a, b]) => a <= lo && b >= hi) || !straightKerb(e, lo - 2, hi + 2)) continue;
-      const lane = map.lane(e.id, e.lanes - 1),
-        k = lane.length / e.length;
-      sites.push({
-        lane,
-        startS: (at - STEP_START_M - front) * k,
-        goalS: (at + STEP_PAST_M) * k,
-        stepOut: { edge: e.id, at },
-      });
-    }
-    sites.sort((x, y) => String(x.stepOut.edge).localeCompare(String(y.stepOut.edge)));
-    stepSiteCache.set(map, sites);
+function stepOutSites(map) {
+  const sites = [],
+    front = CAR.length - CAR.rearOverhang,
+    crossed = new Set((map.crosswalks || []).map((c) => c.edge));
+  const at = STEP_START_M + front + 4;
+  const blocks = parkingBlocks(
+    map,
+    at - STEP_ROW_M[0],
+    at + STEP_ROW_M[1],
+    at + STEP_PAST_M,
+    (e) => QUIET.has(e.cls) && (e.limit || 0) >= 40 / 3.6 - 0.1 && !crossed.has(e.id),
+  );
+  for (const e of blocks) {
+    sites.push(blockPlan(map, e, at - STEP_START_M - front, at + STEP_PAST_M, { stepOut: { edge: e.id, at } }));
   }
-  return preferStreet(stepSiteCache.get(map), street);
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const step = pick(
-      stepOutSites(map, challenge.street),
-      random,
-      "This map has no straight block of a quiet two-way street with one lane each way and a parking lane, long enough and outside any school or playground zone.",
-    );
-    return { lane: step.lane, startS: step.startS, extend: 0, goalS: step.goalS, fields: { stepOut: step.stepOut } };
-  });
+export const scenario = streetScenario(
+  stepOutSites,
+  "This map has no straight block of a quiet two-way street with one lane each way and a parking lane, long enough and outside any school or playground zone.",
+);
 
 // The cars lining the kerb (see stepOutSites), staying put, and the child hidden between the two either
 // side of their line, who will walk straight across the street to just past the far kerb without
@@ -106,11 +81,8 @@ function placeStepOut(world, { edge, at }, seed) {
     e = map.edges.get(edge),
     lat = curbOffset(e, CAR);
   const colors = [0x8d9299, 0x2b3a55, 0xeeeeea, 0x1a1c20, 0x6b7f5e, 0x9b1e1e];
-  const step = CAR.length + STEP_GAP_M,
-    rears = [];
-  for (let rear = at + STEP_GAP_M / 2; rear + CAR.length <= at + STEP_ROW_M[1]; rear += step) rears.push(rear);
-  for (let rear = at - STEP_GAP_M / 2 - CAR.length; rear >= at - STEP_ROW_M[0]; rear -= step) rears.push(rear);
-  for (const [i, rear] of rears.sort((x, y) => x - y).entries()) {
+  const rears = rowRears(at - STEP_ROW_M[0], at + STEP_ROW_M[1], at - STEP_GAP_M / 2, at + STEP_GAP_M / 2, STEP_GAP_M);
+  for (const [i, rear] of rears.entries()) {
     parkCar(world, e, rear + CAR.rearOverhang, lat, i + 1, colors[i % colors.length], [2, 0, 4, 1, 5, 3][i % 6]);
   }
   const p = pointAt(e.pts, e.cum, at),

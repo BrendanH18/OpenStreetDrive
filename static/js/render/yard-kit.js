@@ -1,6 +1,7 @@
 // The plants, fences, walls and parking hardware that yards.js stands on the plan of yard-plan.js. Every
 // piece is a small shape in one picture atlas with one material, so a whole neighbourhood is a single draw.
 // Shapes are in metres: x along the street, y up, +z away from the street, at the sizes PIECES gives.
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { PIECES } from "./yard-plan.js";
 import { LEAF_CUTOFF, levelsTexture } from "./textures.js";
@@ -1110,10 +1111,7 @@ const pressed = (source, caps = "") =>
 
 // Cut-out leaves keep the light of their clump on both faces (as the tree crowns do).
 function yardShader(material, snow) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, "yard", (shader) => {
     shader.uniforms.uSnow = snow;
     // (a cap is snow all through)
     shader.vertexShader = pressed(shader.vertexShader, "\nif ( abs( soft - 2.0 ) < 0.1 ) vUp = 2.0;");
@@ -1135,8 +1133,7 @@ function yardShader(material, snow) {
         #endif`,
       ],
     ]);
-  };
-  material.customProgramCacheKey = () => `yard-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }

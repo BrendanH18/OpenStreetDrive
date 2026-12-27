@@ -1,3 +1,5 @@
+import { drivingNotice } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { parkerNotice } from "../parkers.js";
 import { r1 } from "../../common.js";
 import {
@@ -36,36 +38,23 @@ export default {
   cautious: (snap, eligible) => (snap.parking_ahead?.wait ? eligible.find((c) => c.id === "wait_for_parker") : null),
   key: "parkers",
   view: () => import("../../render/parkers.js"),
-  coach: {
-    init: () => ({
-      parkers: false,
-      parkingConflicts: 0,
-    }),
+  coach: incidentCoach({
     seen: "parkers",
-    events: {
-      parking_conflict(score, ev) {
-        score.parkingConflicts++;
-        score.incident(
-          "parking_conflict",
-          ev.reason === "passed"
-            ? "Went round a car while it was parallel parking"
-            : "Blocked the room a car parallel parking needed to reverse into",
-          { with: ev.with, phase: ev.phase },
-        );
-      },
+    counter: "parkingConflicts",
+    event: "parking_conflict",
+    message: (ev) =>
+      ev.reason === "passed"
+        ? "Went round a car while it was parallel parking"
+        : "Blocked the room a car parallel parking needed to reverse into",
+    details: (ev) => ({ with: ev.with, phase: ev.phase }),
+    report: "parking_conflicts",
+    reportOrder: 17,
+    deductions: [{ at: "legality", order: 3, weight: 20 }],
+    tip: {
+      at: "afterMerge",
+      order: 8,
+      text: "A car ahead signalling and stopping beside a gap in the parked cars is about to parallel park. Stop well back, leaving it the room to reverse into, and wait until it is in. Don't creep up behind it, and don't try to go round it while it signals or reverses.",
     },
-    reports: [
-      { at: "end", order: 17, read: (score) => (score.parkers ? { parking_conflicts: score.parkingConflicts } : {}) },
-    ],
-    deductions: [{ at: "legality", order: 3, counter: "parkingConflicts", weight: 20 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 8,
-        when: (score) => score.parkingConflicts,
-        text: "A car ahead signalling and stopping beside a gap in the parked cars is about to parallel park. Stop well back, leaving it the room to reverse into, and wait until it is in. Don't creep up behind it, and don't try to go round it while it signals or reverses.",
-      },
-    ],
     guidance: [
       {
         at: "beforeSample",
@@ -74,15 +63,10 @@ export default {
       },
       { at: "afterSample", order: 2, read: (_score, { world }) => (world.parkers?.behind ? PARKER_COACH : "") },
     ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 12,
-    duration: 2500,
-    read: (world, autopilot) =>
-      world.parkers?.enabled ? parkerNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
-    style: "safety",
-  },
+  }),
+  notice: drivingNotice("beforeLeftOnRed", 12, (world, autopilot) =>
+    world.parkers?.enabled ? parkerNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
+  ),
   eventBadges: {
     parking_conflict: (event) => (event.reason === "passed" ? "WENT ROUND A CAR PARKING" : "BLOCKED A CAR PARKING"),
   },

@@ -2,6 +2,7 @@
 // higher at the corners, grey-brown with road grit and slush where they face the street. Cull the
 // cells separately for every camera and light. These banks are scenery only.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
 import { batchStaticMeshes, multiDrawAvailable } from "./batching.js";
@@ -114,10 +115,7 @@ function bankMaterial() {
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: THREE.DoubleSide }),
     "bank",
   );
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  return extendShader(material, "snowbank", (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <normalmap_pars_fragment>",
@@ -155,9 +153,7 @@ function bankMaterial() {
           normal = normalize( normal - ( viewMatrix * vec4( fall.x, 0.0, fall.y, 0.0 ) ).xyz * ( bankNear * 26.0 ) );
         }`,
       );
-  };
-  material.customProgramCacheKey = () => `snowbank-${prevKey}`;
-  return material;
+  });
 }
 
 // The normals of a run of `n` cross-sections from vertex `base` on, as BufferGeometry.computeVertexNormals gives

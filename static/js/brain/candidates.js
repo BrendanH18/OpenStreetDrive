@@ -32,6 +32,7 @@ import {
   PRIORITY_IDS,
   featureObstacle,
   hooks,
+  hooksBySlot,
   featureOptionalDetour,
   laneControlDetour,
   primaryDetour,
@@ -51,23 +52,23 @@ const LINE_STOP_BEFORE_FOLLOWER = hooks("lineStop", "beforeFollower");
 const PREDICTION_IGNORE = hooks("predictionIgnore");
 const PREDICTION_STILL = hooks("predictionStill");
 const SETTLE = hooks("candidateSettle");
-const CANDIDATES = {
-  buses: hooks("candidates", "buses"),
-  afterCrosswalk: hooks("candidates", "afterCrosswalk"),
-  beforeMerge: hooks("candidates", "beforeMerge"),
-  afterFlagger: hooks("candidates", "afterFlagger"),
-  restrictions: hooks("candidates", "restrictions"),
-  beforeRunner: hooks("candidates", "beforeRunner"),
-  driveways: hooks("candidates", "driveways"),
-  streetHazards: hooks("candidates", "streetHazards"),
-  junctions: hooks("candidates", "junctions"),
-  rearTraffic: hooks("candidates", "rearTraffic"),
-  afterRightHook: hooks("candidates", "afterRightHook"),
-  beforeParking: hooks("candidates", "beforeParking"),
-  afterParking: hooks("candidates", "afterParking"),
-  parking: hooks("candidates", "parking"),
-  destination: hooks("candidates", "destination"),
-};
+const CANDIDATES = hooksBySlot("candidates", [
+  "buses",
+  "afterCrosswalk",
+  "beforeMerge",
+  "afterFlagger",
+  "restrictions",
+  "beforeRunner",
+  "driveways",
+  "streetHazards",
+  "junctions",
+  "rearTraffic",
+  "afterRightHook",
+  "beforeParking",
+  "afterParking",
+  "parking",
+  "destination",
+]);
 // (a feature's own stop in place of the destination's, such as the space it parks in; and its manoeuvres
 // carried on until done, after the turnaround: sim/features/destination-parking.js)
 const REPLACES_DESTINATION_STOP = hooks("replacesDestinationStop");

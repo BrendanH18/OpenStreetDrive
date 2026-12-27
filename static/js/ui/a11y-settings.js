@@ -4,7 +4,7 @@
 // preference (ui/preferences.js) applied as a class or custom property on <body>; none changes the
 // simulation.
 
-import { h } from "../common.js";
+import { selectInput, h } from "../common.js";
 import { choiceGroup } from "./choice-group.js";
 import { preference } from "./preferences.js";
 import { settingHeading, settingRow } from "./setting-row.js";
@@ -71,12 +71,11 @@ export function accessibilitySettings({ onChange = () => {}, systemMotion = null
     onChange(name, value);
   };
   const list = (setting, suffix, options, name, help, parse = (v) => v) => {
-    const el = h(
-      "select",
+    const el = selectInput(
       { id: `${id}-${suffix}`, onchange: (ev) => set(setting, parse(ev.target.value)) },
-      options.map(([value, label]) => h("option", { value: String(value) }, label)),
+      options,
+      values[setting],
     );
-    el.value = String(values[setting]);
     const row = settingRow(el, name, help);
     if (options.length <= 3) choiceGroup(el);
     return row;

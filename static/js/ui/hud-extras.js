@@ -6,7 +6,7 @@
 // screen awake, pausing on focus loss). Display and input only: the world is read, never written,
 // except through the app's own actions (set a destination, pause).
 
-import { $, copyText, h, percentile } from "../common.js";
+import { $, copyText, h, percentile, setText } from "../common.js";
 import { FOLLOW_SPANS_M, nearestStreet } from "../render/minimap.js";
 import { SPEED_GRACE_MPS } from "../sim/drive-score.js";
 import { getVehicleModel } from "../sim/vehicle-models.js";
@@ -45,10 +45,6 @@ import {
 } from "./units.js";
 import { VOICE_RATES, Voice, VoiceCues } from "./voice.js";
 
-const setText = (el, value) => {
-  const text = String(value);
-  if (el && el.textContent !== text) el.textContent = text;
-};
 const setHidden = (el, hidden) => {
   if (el && el.hidden !== hidden) el.hidden = hidden;
 };

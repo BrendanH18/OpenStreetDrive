@@ -28,11 +28,11 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import layer_input, read_layer, write_json
+from .cache import layer_builder, read_layer
 from .graph import drivable_node_ids
 from .parse import OsmData
 from .project import Projection
@@ -57,34 +57,12 @@ def load_rail(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[
     return read_layer(rail_path(maps_dir, bbox), "rail", RAIL_VERSION, ("tracks", "crossings"), log)
 
 
-def build_rail(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached tracks and level crossings for a bbox, built from its raw OSM download if that is
-    on disk (it is never downloaded here). None when there is neither."""
-    path = rail_path(maps_dir, bbox)
-    cached, osm = layer_input(load_rail, bbox, maps_dir, force, log, load_osm)
-    if osm is None:
-        return cached
-    rail = rail_from_osm(osm, pack)
-    log("map: built %s (%d tracks, %d level crossings)" % (path.name, len(rail["tracks"]), len(rail["crossings"])))
-    write_json(path, rail)
-    return rail
-
-
 def is_track(tags: dict) -> bool:
     return tags.get("railway") in KINDS and tags.get("disused") != "yes" and tags.get("abandoned") != "yes"
 
 
 def rail_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     extent = pack.get("extent") or [-1e9, -1e9, 1e9, 1e9]
     on_road = drivable_node_ids(osm)
     edges = [e for e in pack["edges"] if not e.get("ring")]
@@ -170,6 +148,14 @@ def rail_from_osm(osm: OsmData, pack: dict) -> dict:
         "tracks": sorted(tracks, key=lambda t: t["id"]),
         "crossings": sorted(crossings, key=lambda c: c["id"]),
     }
+
+
+build_rail = layer_builder(
+    rail_path,
+    load_rail,
+    rail_from_osm,
+    lambda layer: f"{len(layer['tracks'])} tracks, {len(layer['crossings'])} level crossings",
+)
 
 
 def _chains(ways: List[dict]):

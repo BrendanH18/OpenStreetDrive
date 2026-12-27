@@ -1,6 +1,6 @@
 // Edit the recording in source seconds. Only playback and the length of the finished film
 // depend on the speed choice. No edits are written to a checkpoint.
-import { h, clamp } from "../common.js";
+import { selectInput, actionButton, h, clamp, setText } from "../common.js";
 import { choiceGroup } from "./choice-group.js";
 import { CLIP_CAMERAS } from "./clip-camera.js";
 import {
@@ -27,13 +27,9 @@ const seconds = (t) => `${Number(t.toFixed(2))} s`;
 const button = (icon, name, onclick, style = "") =>
   h("button", { type: "button", class: `button ${style}`, onclick }, clipIcon(icon), name);
 const iconButton = (icon, name, onclick) =>
-  h("button", { type: "button", class: "icon-button", "aria-label": name, "data-tip": true, onclick }, clipIcon(icon));
+  actionButton(clipIcon(icon), onclick, { class: "icon-button", "aria-label": name, "data-tip": true });
 function choices(name, options, onchange) {
-  return h(
-    "select",
-    { "aria-label": name, onchange: (e) => onchange(e.target.value) },
-    Object.entries(options).map(([value, label]) => h("option", { value }, label)),
-  );
+  return selectInput({ "aria-label": name, onchange: (e) => onchange(e.target.value) }, Object.entries(options));
 }
 
 export class ClipEditor {
@@ -359,7 +355,7 @@ export class ClipEditor {
     this.timeline.update(edit, time);
     this.timeLabel.textContent = clipTime(time - this.zero);
     const moment = momentAt(this.moments, time)?.label ?? "";
-    if (this.detail.textContent !== moment) this.detail.textContent = moment;
+    setText(this.detail, moment);
     const split = canSplit(edit, time);
     const state = `${index}/${outside}/${split}/${!!this.playing}`;
     this.undo.disabled = !this.past.length;

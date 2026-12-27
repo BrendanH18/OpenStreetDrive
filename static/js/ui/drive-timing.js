@@ -1,6 +1,6 @@
 // Only mounted with ?stats=1. The renderer records startup and timed drives.
 // No progress timer or extra overlay competes with the drive being measured.
-import { actionButton, copyText, h, ms as elapsed } from "../common.js";
+import { selectInput, actionButton, copyText, h, ms as elapsed } from "../common.js";
 import { downloadJson } from "./export.js";
 
 export function describeStartup(timing) {
@@ -100,12 +100,10 @@ export function driveTiming({ readout, context, paused, start, notify }) {
     startup: readout.startup ? { ...readout.startup, notes: notes.value.trim() } : null,
     runs: [...results.values()],
   });
-  const duration = h(
-    "select",
-    { "aria-label": "Drive timing duration" },
-    h("option", { value: "60" }, "1 minute"),
-    h("option", { value: "600" }, "10 minutes"),
-  );
+  const duration = selectInput({ "aria-label": "Drive timing duration" }, [
+    ["60", "1 minute"],
+    ["600", "10 minutes"],
+  ]);
   const notes = h("input", {
     type: "text",
     maxlength: 240,

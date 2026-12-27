@@ -5,6 +5,7 @@
 // grazing angles that the standard BRDF gives. Rain roughens and chops it, and the water near the
 // shore is lighter where the bed shows through (`aShore`, 0 at the edge to 1 a few meters out).
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import { bounds } from "../map/polygon.js";
 import { lighting } from "./atmosphere.js";
@@ -31,10 +32,7 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
   snowable(material, "water");
   material.userData.water = true;
   const shallowColor = new THREE.Color(shallow);
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, `water-${chop}-${haze}-${whitecaps}`, (shader) => {
     shader.uniforms.waterRipples = { value: ripples };
     shader.uniforms.waterTime = lighting.time;
     shader.uniforms.waterWet = lighting.wet;
@@ -103,8 +101,7 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
         #include <aomap_fragment>`,
       );
     if (whitecaps) shader.fragmentShader = `#define WATER_WHITECAPS\n${shader.fragmentShader}`;
-  };
-  material.customProgramCacheKey = () => `water-${chop}-${haze}-${whitecaps}-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }

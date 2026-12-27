@@ -1,3 +1,5 @@
+import { drivingNotice } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { r1 } from "../../common.js";
 import { BallChase, REACT_S, auditBalls, ballInRoad, ballNotice, ballYield, coverAfter } from "../ball-chase.js";
 
@@ -38,43 +40,24 @@ export default {
     snap.ball_in_road?.limit_mps != null && !snap.pedestrian ? eligible.find((c) => c.id === "slow_for_ball") : null,
   key: "balls",
   view: () => import("../../render/ball-chase.js"),
-  coach: {
-    init: () => ({
-      balls: false,
-      ballWarnings: 0,
-    }),
+  coach: incidentCoach({
     seen: "balls",
-    events: {
-      ball_warning_ignored(score, ev) {
-        score.ballWarnings++;
-        score.incident(
-          "ball_warning_ignored",
-          "Drove on past where a ball rolled out, too fast to stop for a child after it",
-          { ball: ev.ball, kmh: ev.kmh },
-        );
-      },
+    counter: "ballWarnings",
+    event: "ball_warning_ignored",
+    message: () => "Drove on past where a ball rolled out, too fast to stop for a child after it",
+    details: (ev) => ({ ball: ev.ball, kmh: ev.kmh }),
+    report: "ball_warnings_ignored",
+    reportOrder: 10,
+    deductions: [{ at: "safety", order: 6, weight: 25 }],
+    tip: {
+      at: "afterMerge",
+      order: 3,
+      text: "A ball bouncing into the street means a child may be right behind it, hidden by the parked cars. Slow right down, to a speed you can stop from short of where it came out, and stay ready to stop until the child has come and gone back to the curb.",
     },
-    reports: [
-      { at: "end", order: 10, read: (score) => (score.balls ? { ball_warnings_ignored: score.ballWarnings } : {}) },
-    ],
-    deductions: [{ at: "safety", order: 6, counter: "ballWarnings", weight: 25 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 3,
-        when: (score) => score.ballWarnings,
-        text: "A ball bouncing into the street means a child may be right behind it, hidden by the parked cars. Slow right down, to a speed you can stop from short of where it came out, and stay ready to stop until the child has come and gone back to the curb.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 4,
-    duration: 2500,
-    read: (world, autopilot, views) =>
-      views.balls ? ballNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
-    style: "safety",
-  },
+  }),
+  notice: drivingNotice("beforeLeftOnRed", 4, (world, autopilot, views) =>
+    views.balls ? ballNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
+  ),
   eventBadges: {
     ball_warning_ignored: "TOO FAST PAST WHERE A BALL ROLLED OUT",
   },

@@ -24,10 +24,10 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Optional, Tuple
 
 from . import fetch
-from .cache import layer_input, read_layer, write_json
+from .cache import layer_builder, read_layer
 from .parse import OsmData
 from .project import Projection
 from .zones import _to_segment as _seg_dist
@@ -49,27 +49,6 @@ def load_scrambles(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Opti
     return read_layer(scrambles_path(maps_dir, bbox), "scrambles", SCRAMBLES_VERSION, ("scrambles",), log)
 
 
-def build_scrambles(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached scramble crossings for a bbox, built from its raw OSM download if that is on disk
-    (it is never downloaded here). None when there is neither."""
-    path = scrambles_path(maps_dir, bbox)
-    cached, osm = layer_input(load_scrambles, bbox, maps_dir, force, log, load_osm)
-    if osm is None:
-        return cached
-    scrambles = scrambles_from_osm(osm, pack)
-    log("map: built %s (%d scramble crossings)" % (path.name, len(scrambles["scrambles"])))
-    write_json(path, scrambles)
-    return scrambles
-
-
 def says_scramble(tags: dict) -> bool:
     """Whether a crossing's tags say it is part of a scramble."""
     if (tags.get("crossing:scramble") or "").lower() == "yes" or (tags.get("crossing") or "").lower() == "scramble":
@@ -80,8 +59,7 @@ def says_scramble(tags: dict) -> bool:
 
 
 def scrambles_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     xy = {}
 
     def at(nid):
@@ -123,3 +101,11 @@ def scrambles_from_osm(osm: OsmData, pack: dict) -> dict:
         "name": pack.get("name", ""),
         "scrambles": sorted(out, key=lambda s: s["signal"]),
     }
+
+
+build_scrambles = layer_builder(
+    scrambles_path,
+    load_scrambles,
+    scrambles_from_osm,
+    lambda layer: f"{len(layer['scrambles'])} scramble crossings",
+)

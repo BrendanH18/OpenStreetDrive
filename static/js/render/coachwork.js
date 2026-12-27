@@ -18,7 +18,7 @@ import { flatQuads } from "./car-body.js";
 import { geometryOf } from "./solid-geometry.js";
 import { carMaterials, carPaint, finished, FINISH, packCabin } from "./car-finish.js";
 import { detailLevel, SHADOW_ONLY_LAYER } from "./lod.js";
-import { blobTexture } from "./textures.js";
+import { vehicleShadow } from "./textures.js";
 
 const BLACK = 0x111214,
   ARCH_STEPS = 9;
@@ -77,13 +77,7 @@ function fewerRows(rows) {
 // Paint whose colour is in the vertices, so a livery is part of the one bodywork draw.
 export const fleetPaint = carPaint(0xffffff);
 fleetPaint.vertexColors = true;
-const contact = new THREE.MeshBasicMaterial({
-  map: blobTexture(),
-  transparent: true,
-  depthWrite: false,
-  color: 0x000000,
-  opacity: 0.65,
-});
+const contact = vehicleShadow();
 shareActorResources([fleetPaint, contact]);
 
 // What can be laid on a skin, by its places: `point(face, u, y, side)`, and the heights where it bends (`rows`).
@@ -1120,6 +1114,44 @@ class Plainer {
     });
     this.build = this.lists = null;
   }
+}
+
+// Keep the body free to lean on its suspension while the wheels stay on the road.
+export function createCoachwork(name, shapes, windows) {
+  const g = new THREE.Group();
+  g.name = name;
+  const body = new THREE.Group();
+  g.add(body);
+  return { g, body, add: addCoachwork(body, shapes, windows) };
+}
+
+export function addDrivingLights(add, shapes, template, rearName = "brake-lamps") {
+  const head = template.clone(),
+    brake = brakeLamp();
+  add(shapes.head, head, "headlamps", false);
+  add(shapes.brake, brake, rearName, false);
+  return { head, brake, prevV: null, brakeLevel: 0 };
+}
+
+export function addSlidingDoors(add, shapes, { inside, glass }) {
+  add(shapes.doorways, inside, "doorway", false);
+  return shapes.leaves.map(({ pane, frame, ...motion }) => {
+    const leaf = add(pane, glass, "door", false);
+    const edge = new THREE.Mesh(frame, carMaterials.part);
+    edge.name = "door-frame";
+    leaf.add(edge);
+    return { leaf, ...motion };
+  });
+}
+
+export function addBusBlinkers(add, shapes, material) {
+  const blinkers = {};
+  for (const side of ["left", "right"]) {
+    const lens = add(shapes.blinkers[side], material, "turn-indicator", false);
+    lens.visible = false;
+    blinkers[side] = [lens];
+  }
+  return blinkers;
 }
 
 // Add the solid part of a vehicle to `body`: paint, windows and fittings.

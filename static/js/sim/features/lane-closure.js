@@ -1,3 +1,4 @@
+import { drivingNotice, stopStyle } from "../feature-notice.js";
 import { r1 } from "../../common.js";
 import { pointAt, projectPoint, headingAt } from "../../map/mapdata.js";
 import { comfort } from "../vehicle.js";
@@ -510,13 +511,7 @@ export default {
     at: "beforeParking",
     text: `- At a lane closure (\`lane_closure\`), zipper merge: stay in the car's lane right up to the merge point, never changing lanes before it, then take turns, one from each lane. In the closed lane, choose \`wait_to_merge\` when \`situation\` says it is not the car's turn, and keep the car at the merge point until \`lane_closure.your_turn\` is true; then its candidates already take it across. In the open lane, choose \`let_merge_in\` when \`situation\` says to let the car at the merge in, and go once it is across in front.`,
   },
-  notice: {
-    at: "beforeMerge",
-    order: 100,
-    duration: 2500,
-    read: laneClosureNotice,
-    style: (line) => (line.stop ? "safety" : ""),
-  },
+  notice: drivingNotice("beforeMerge", 100, laneClosureNotice, stopStyle),
   coachCorridor: (world, limit) => world.laneClosures?.passing(limit),
   coach: {
     init: () => ({ closures: false, mergeCutIns: 0, mergeTurnsTaken: 0, earlyMerges: 0 }),

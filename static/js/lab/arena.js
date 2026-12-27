@@ -1,4 +1,5 @@
-import { actionButton, api, $, h, usd, appUrl, copyText } from "../common.js";
+import { textSetting } from "../ui/preferences.js";
+import { selectInput, actionButton, api, $, h, usd, appUrl, copyText, setText } from "../common.js";
 import { downloadCsv, downloadJson } from "../ui/export.js";
 import { MapData } from "../map/mapdata.js";
 import { challengeById, CHALLENGES, CHALLENGE_VERSION, COMPOUND_DRIVES } from "./challenges.js";
@@ -390,8 +391,8 @@ function agents() {
     const input = tile.querySelector("input");
     input.checked = selection.has(a.id) && a.available !== false;
     input.disabled = a.available === false || running || editingHistory || Boolean(targetedPlan);
-    write(tile.querySelector(".agent-name"), a.label);
-    write(tile.querySelector("small"), a.note || aboutDriver(a));
+    setText(tile.querySelector(".agent-name"), a.label);
+    setText(tile.querySelector("small"), a.note || aboutDriver(a));
     return tile;
   });
   if (tiles.length !== list.children.length || tiles.some((tile, i) => tile !== list.children[i]))
@@ -406,9 +407,6 @@ const agentTile = (id) =>
     h("input", { type: "checkbox", value: id }),
     h("span", {}, h("span", { class: "agent-name" }), h("small")),
   );
-const write = (element, text) => {
-  if (element.textContent !== text) element.textContent = text;
-};
 // Lists the saved runs in both pickers, which go on naming `shown` and `baseline`, lines of the list, while
 // they are in it.
 function historyControls(shown, baseline) {
@@ -725,20 +723,15 @@ function render() {
           h(
             "th",
             { "aria-sort": tableSort === index ? (sortDirection === 1 ? "ascending" : "descending") : null },
-            h(
-              "button",
-              {
-                type: "button",
-                class: "table-sort",
-                "data-arena-sort": index,
-                onclick: () => {
-                  sortDirection = tableSort === index ? -sortDirection : 1;
-                  tableSort = index;
-                  render();
-                  saveView();
-                },
-              },
+            actionButton(
               label,
+              () => {
+                sortDirection = tableSort === index ? -sortDirection : 1;
+                tableSort = index;
+                render();
+                saveView();
+              },
+              { class: "table-sort", "data-arena-sort": index },
             ),
           ),
         ),
@@ -993,21 +986,16 @@ function render() {
               )
             : null,
           ids.length > 1
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  class: "toggle agent-only",
-                  "aria-pressed": String($("#arena-filter-agent").value === id),
-                  onclick: () => {
-                    const filter = $("#arena-filter-agent");
-                    filter.value = filter.value === id ? "" : id;
-                    pendingAgentFilter = "";
-                    render();
-                    saveView();
-                  },
-                },
+            ? actionButton(
                 $("#arena-filter-agent").value === id ? "Show every agent" : "Show only its attempts",
+                () => {
+                  const filter = $("#arena-filter-agent");
+                  filter.value = filter.value === id ? "" : id;
+                  pendingAgentFilter = "";
+                  render();
+                  saveView();
+                },
+                { class: "toggle agent-only", "aria-pressed": String($("#arena-filter-agent").value === id) },
               )
             : null,
         );
@@ -1067,15 +1055,10 @@ function detailsNavigation(result) {
   const rows = filteredResults(visibleRun()?.results || []);
   const step = (direction) => {
     const next = neighbourAttempt(rows, result, direction);
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "toggle",
-        disabled: !next,
-        onclick: () => next && details(next, detailsTrigger),
-      },
+    return actionButton(
       direction < 0 ? "← Previous attempt" : "Next attempt →",
+      () => next && details(next, detailsTrigger),
+      { class: "toggle", disabled: !next },
     );
   };
   const index = rows.indexOf(result);
@@ -1093,13 +1076,11 @@ function decisionsSection(trace, flaggedChoices) {
   const list = h("div", {});
   const shownCount = h("span", { role: "status" });
   const count = (records) => records.reduce((n, d) => n + (d.repeats || 1), 0);
-  const kind = h(
-    "select",
-    { "aria-label": "Recorded decisions to list", onchange: () => fill() },
-    h("option", { value: "" }, "Every decision"),
-    h("option", { value: "fallback" }, "Fallbacks and errors"),
-    h("option", { value: "flagged" }, "Flagged choices"),
-  );
+  const kind = selectInput({ "aria-label": "Recorded decisions to list", onchange: () => fill() }, [
+    ["", "Every decision"],
+    ["fallback", "Fallbacks and errors"],
+    ["flagged", "Flagged choices"],
+  ]);
   const fill = () => {
     const picked = filterDecisions(trace, kind.value);
     shownCount.textContent = ` ${picked.length} of ${trace.length} records`;
@@ -1622,21 +1603,14 @@ function setUpNotifications() {
   const box = $("#arena-notify");
   if (!("Notification" in window)) return;
   box.parentElement.hidden = false;
-  try {
-    box.checked = localStorage.getItem(ARENA_NOTIFY_KEY) === "1" && Notification.permission === "granted";
-  } catch {
-    // Storage is unavailable: the choice lasts until the page closes.
-  }
+  const preference = textSetting(ARENA_NOTIFY_KEY);
+  box.checked = preference.read() === "1" && Notification.permission === "granted";
   box.addEventListener("change", async () => {
     if (box.checked && (await Notification.requestPermission()) !== "granted") {
       box.checked = false;
       $("#arena-status").textContent = "The browser does not allow notifications from this page.";
     }
-    try {
-      localStorage.setItem(ARENA_NOTIFY_KEY, box.checked ? "1" : "0");
-    } catch {
-      // As above.
-    }
+    preference.write(box.checked ? "1" : "0");
   });
 }
 async function run() {

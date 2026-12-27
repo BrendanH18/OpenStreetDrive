@@ -10,12 +10,13 @@ import {
 import { destination, headlampTemplate } from "./vehicle-common.js";
 import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
+  addSlidingDoors,
   addContact,
   bare,
   bars,
   block,
-  brakeLamp,
   Coach,
   detail,
   Fittings,
@@ -412,12 +413,8 @@ function streetcarShapes() {
 
 // `text`: its route number and where it goes, for its destination sign.
 export function createStreetcarMesh(id = "streetcar", text = "") {
-  const g = new THREE.Group();
-  g.name = `streetcar-${id}`;
-  const body = new THREE.Group();
-  g.add(body);
   const shapes = model("streetcar", streetcarShapes);
-  const add = addCoachwork(body, shapes, shared.glass);
+  const { g, body, add } = createCoachwork(`streetcar-${id}`, shapes, shared.glass);
   add(shapes.pantograph, carMaterials.part, "pantograph", true);
   // the pantograph head arcs on the wire now and then after dark (render/rail.js trolleyArcing)
   const arc = glowSprite({ color: 0xbfd8ff });
@@ -425,28 +422,15 @@ export function createStreetcarMesh(id = "streetcar", text = "") {
   arc.position.set(XR + 15.1, WIRE_Y + 0.02, 0);
   arc.visible = false;
   body.add(arc);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "brake-lamps", false);
+  const lights = addDrivingLights(add, shapes, shared.head);
   const sign = add(shapes.sign, destination(signs, text || " "), "destination", false);
   // doors on the curb side (+Z): double leaves that slide apart, the lit cabin behind them
-  add(shapes.doorways, shared.inside, "doorway", false);
-  const doors = shapes.leaves.map(({ side, pane, frame }) => {
-    const leaf = add(pane, shared.glass, "door", false);
-    const edge = new THREE.Mesh(frame, carMaterials.part);
-    edge.name = "door-frame";
-    leaf.add(edge);
-    return { leaf, side };
-  });
+  const doors = addSlidingDoors(add, shapes, shared);
   addContact(g, STREETCAR);
   g.userData = {
-    head,
+    ...lights,
     streetcar: true,
     doors,
-    brake,
-    prevV: null,
-    brakeLevel: 0,
     open: 0,
     body,
     swayPivot: [(XR + XF) / 2, 1.2],

@@ -11,7 +11,7 @@ import { pointAt, headingAt } from "../../map/mapdata.js";
 import { Vehicle, BIKE } from "../../sim/vehicle.js";
 import { NpcPath, stripOffset } from "../../sim/npc.js";
 import { StopMemory } from "../../sim/signals.js";
-import { ONCOMING_TRIGGER_M, laneScenario, pick, reach, stepAuthored } from "./shared/kit.js";
+import { byLaneEdge, ONCOMING_TRIGGER_M, reach, stepAuthored, streetScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "right-hook",
@@ -31,9 +31,7 @@ export const challenge = {
 
 const HOOK_START_M = 95,
   HOOK_LEAD_M = 15;
-const hookSiteCache = new WeakMap();
 function hookSites(map) {
-  if (hookSiteCache.has(map)) return hookSiteCache.get(map);
   let sites = [];
   const exit = (id, dir, min) =>
     map
@@ -57,18 +55,13 @@ function hookSites(map) {
     if (right && straight) sites.push({ lane: map.lane(edge.id, edge.lanes - 1), right, straight, bike: !!edge.bike });
   }
   if (sites.some((s) => s.bike)) sites = sites.filter((s) => s.bike);
-  sites.sort((a, b) => String(a.lane.edge).localeCompare(String(b.lane.edge)));
-  hookSiteCache.set(map, sites);
-  return sites;
+  return sites.sort(byLaneEdge);
 }
 
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, _challenge, random) => {
-    const hook = pick(
-      hookSites(map),
-      random,
-      "This map has no right turn with a parking lane a cyclist rides straight on past.",
-    );
+export const scenario = streetScenario(
+  hookSites,
+  "This map has no right turn with a parking lane a cyclist rides straight on past.",
+  (hook, map) => {
     const startS = hook.lane.length - HOOK_START_M,
       turn = map.lane(hook.right, map.edges.get(hook.right).lanes - 1);
     return {
@@ -77,7 +70,9 @@ export const scenario = (map, challenge) =>
       through: [turn],
       fields: { cyclist: { edge: hook.lane.edge, s: startS + HOOK_LEAD_M, then: hook.straight } },
     };
-  });
+  },
+  null,
+);
 
 function placeCyclist(world, fleet, { edge, s, then }) {
   const map = world.map,

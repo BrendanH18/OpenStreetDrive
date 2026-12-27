@@ -1,15 +1,7 @@
 // Your licence on screen (lab/licence.js): the plate you have earned, what earns the next one, and a ring for
 // each skill that fills as clean drives show it. The drive report draws it small, the Practice tab large.
-import { h } from "../common.js";
+import { h, svgNode as svg } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
-
-const NS = "http://www.w3.org/2000/svg";
-const svg = (tag, attrs, ...children) => {
-  const node = document.createElementNS(NS, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  node.append(...children);
-  return node;
-};
 
 // The plate a new driver carries: a red L, a green N, and a tick on blue for a full licence. Drawn artwork, as
 // the road signs are, so it keeps its own colours in every theme.

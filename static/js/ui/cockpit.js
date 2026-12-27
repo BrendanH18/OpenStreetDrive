@@ -1,11 +1,6 @@
+import { svgNode } from "../common.js";
 import { HOOD_FOV } from "../render/camera-lens.js";
 
-const SVG = "http://www.w3.org/2000/svg";
-const svgNode = (tag, attrs = {}) => {
-  const node = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  return node;
-};
 const stroke = (d, color, attrs) => svgNode("path", { d, fill: "none", stroke: color, ...attrs });
 const clamp01 = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 // Light levels move in twentieths, so a clock that runs writes to the layer a few times a drive.

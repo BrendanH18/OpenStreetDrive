@@ -186,7 +186,7 @@ export function driveLibrary(lab) {
     { class: "challenge-empty", hidden: true },
     h("h2", {}, "No matching challenges"),
     h("p", {}, "Try another search, or clear your filters to see every drive."),
-    h("button", { type: "button", class: "button", onclick: reset }, "Clear filters"),
+    actionButton("Clear filters", reset, "button"),
     emptyHints,
   );
   const skills = h("div", { class: "library-skills", role: "group", "aria-label": "Skill" });
@@ -419,23 +419,16 @@ export function driveLibrary(lab) {
     filterToggle.lastChild.textContent = applied ? `Filters · ${applied}` : "Filters";
     chips.replaceChildren(
       ...inUse.map(({ key, label }) =>
-        h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button challenge-chip",
-            "aria-label": `Remove filter ${label}`,
-            onclick: () => {
-              setFilter(key, "");
-              (chips.querySelector("button") || controls.query).focus();
-            },
-          },
+        actionButton(
           `${label} ×`,
+          () => {
+            setFilter(key, "");
+            (chips.querySelector("button") || controls.query).focus();
+          },
+          { class: "chip-button challenge-chip", "aria-label": `Remove filter ${label}` },
         ),
       ),
-      ...(inUse.length > 1
-        ? [h("button", { type: "button", class: "chip-button", onclick: reset }, "Clear filters")]
-        : []),
+      ...(inUse.length > 1 ? [actionButton("Clear filters", reset)] : []),
     );
   }
 
@@ -580,11 +573,7 @@ export function driveLibrary(lab) {
       if (Object.keys(before.practice).length || Object.keys(before.road_tests).length)
         backupStatus.append(
           " ",
-          h(
-            "button",
-            { type: "button", class: "text-button practice-reset-undo", onclick: () => undoReset(before) },
-            "Undo",
-          ),
+          actionButton("Undo", () => undoReset(before), "text-button practice-reset-undo"),
         );
       adopt({ practice: {}, roadTests: {}, available: true });
     },
@@ -720,17 +709,13 @@ export function driveLibrary(lab) {
     emptyHints.replaceChildren(
       ...(shown.length ? [] : relaxations(CHALLENGES, filters, practice.records, failedByAi)).map(
         ({ key, count: left }) =>
-          h(
-            "button",
-            {
-              type: "button",
-              class: "button challenge-relax",
-              onclick: () => {
-                setFilter(key, "");
-                controls.query.focus();
-              },
-            },
+          actionButton(
             `Remove the ${FILTER_NAMES[key]} filter (${left} challenge${left === 1 ? "" : "s"})`,
+            () => {
+              setFilter(key, "");
+              controls.query.focus();
+            },
+            "button challenge-relax",
           ),
       ),
     );

@@ -18,7 +18,7 @@ import { headlampTemplate } from "./vehicle-common.js";
 import { addWiper } from "./vehicle-parts.js";
 import { carMaterials, finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
   addContact,
   addTruckWheels,
   bare,
@@ -44,7 +44,7 @@ import {
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
 import { AMBULANCE, FIRE_TRUCK } from "../sim/vehicle.js";
-import { blobTexture } from "./textures.js";
+import { vehicleShadow } from "./textures.js";
 import { hash01 } from "./geo.js";
 import { setLampGlare } from "./head-glare.js";
 import { snowable } from "./weather.js";
@@ -81,13 +81,7 @@ export const shared = {
   stripe: new THREE.MeshStandardMaterial({ color: 0xc8161d, roughness: 0.5 }),
   reflective: new THREE.MeshStandardMaterial({ color: 0xf5f0d8, emissive: 0x3a3520, roughness: 0.4 }),
   head: headlampTemplate,
-  blob: new THREE.MeshBasicMaterial({
-    map: blobTexture(),
-    transparent: true,
-    depthWrite: false,
-    color: 0x000000,
-    opacity: 0.65,
-  }),
+  blob: vehicleShadow(),
 };
 shareActorResources(Object.values(shared));
 
@@ -608,11 +602,7 @@ export function createEmergencyMesh(kind, id = kind) {
     head.addGroup(half, half, 1);
     return { ...all, head };
   });
-  const g = new THREE.Group();
-  g.name = `emergency-${kind}`;
-  const body = new THREE.Group();
-  g.add(body);
-  const add = addCoachwork(body, shapes);
+  const { g, body, add } = createCoachwork(`emergency-${kind}`, shapes);
   const head = shared.head.clone(),
     headRight = shared.head.clone(),
     brake = brakeLamp();

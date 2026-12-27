@@ -1,3 +1,4 @@
+import { drivingNotice, waitStyle } from "../feature-notice.js";
 import { r1 } from "../../common.js";
 import { onStreet, pointAt } from "../../map/mapdata.js";
 import { wrap } from "../world.js";
@@ -618,13 +619,7 @@ export default {
     at: "afterParkingAdvice",
     text: `- Behind a cyclist riding in the car's lane on a street with one lane each way (\`cyclist_pass\`), never squeeze past it in the lane. Choose \`follow_cyclist\` to stay behind it while \`situation\` says it cannot be passed or the oncoming lane is not clear, and \`pass_cyclist\` only when \`situation\` says the oncoming lane is clear for the whole pass: it goes round through the oncoming lane at least \`cyclist_pass.min_passing_distance_m\` clear of the cyclist (1 m where the limit is 50 km/h or less, 1.5 m above) and back in ahead of it. Once passing, carry on, unless \`situation\` says to fall back in behind.`,
   },
-  notice: {
-    at: "afterTraffic",
-    order: 0,
-    duration: 2500,
-    read: cyclistNotice,
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+  notice: drivingNotice("afterTraffic", 0, cyclistNotice, waitStyle),
   coach: {
     init: (world) => ({ cyclists: !!world.passCyclists, closePasses: 0, cyclistCutoffs: 0 }),
     directionExempt: (world) => !!egoPassing(world),

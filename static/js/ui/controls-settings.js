@@ -3,7 +3,7 @@
 // levels and the cues. Every choice is a display or input preference (ui/preferences.js); none changes the
 // simulation. The parts go into the places index.html keeps for them (ui/drive-assists.js).
 
-import { h } from "../common.js";
+import { selectInput, h } from "../common.js";
 import {
   BUTTON_ACTIONS,
   LOOK_SPEEDS,
@@ -98,15 +98,7 @@ export function controlsSettings({
   testSound = null,
 }) {
   const id = `controls-${++sectionCount}`;
-  const select = (suffix, options, value, onchange) => {
-    const el = h(
-      "select",
-      { id: `${id}-${suffix}`, onchange },
-      options.map(([v, text]) => h("option", { value: String(v) }, text)),
-    );
-    el.value = String(value);
-    return el;
-  };
+  const select = (suffix, options, value, onchange) => selectInput({ id: `${id}-${suffix}`, onchange }, options, value);
   const checkbox = (suffix, checked, onchange) =>
     h("input", { type: "checkbox", id: `${id}-${suffix}`, checked, onchange });
   // A slider with its readout in percent: { input, output }.
@@ -133,43 +125,39 @@ export function controlsSettings({
   };
 
   // Gamepad: steering, pedals, rumble, the camera stick and the buttons.
-  const response = select(
+  const gamepadSelect = (suffix, options, value, save) =>
+    select(suffix, options, value, ({ target }) => {
+      target.value = save(target.value);
+    });
+  const response = gamepadSelect(
     "response",
     [
       ["linear", "Linear"],
       ["fine", "Fine centre"],
     ],
     getSteerResponse(),
-    (ev) => {
-      ev.target.value = setSteerResponse(ev.target.value);
-    },
+    setSteerResponse,
   );
-  const pedals = select(
+  const pedals = gamepadSelect(
     "pedals",
     [
       ["standard", "RT accelerates, LT brakes"],
       ["swapped", "LT accelerates, RT brakes"],
     ],
     getPedalLayout(),
-    (ev) => {
-      ev.target.value = setPedalLayout(ev.target.value);
-    },
+    setPedalLayout,
   );
-  const rumble = select(
+  const rumble = gamepadSelect(
     "rumble",
     Object.keys(RUMBLE_LEVELS).map((name) => [name, title(name)]),
     getRumbleLevel(),
-    (ev) => {
-      ev.target.value = setRumbleLevel(ev.target.value);
-    },
+    setRumbleLevel,
   );
-  const lookSpeed = select(
+  const lookSpeed = gamepadSelect(
     "look",
     Object.keys(LOOK_SPEEDS).map((name) => [name, title(name)]),
     getLookSpeed(),
-    (ev) => {
-      ev.target.value = setLookSpeed(ev.target.value);
-    },
+    setLookSpeed,
   );
   const invert = checkbox("invert", getLookInvert(), (ev) => {
     ev.target.checked = setLookInvert(ev.target.checked);
@@ -206,8 +194,7 @@ export function controlsSettings({
     { class: "pad-button-rows", role: "group", "aria-label": "Gamepad buttons" },
     REMAPPABLE_BUTTONS.map((button) => {
       const label = h("span", { class: "binding-action" });
-      const choice = h(
-        "select",
+      const choice = selectInput(
         {
           "data-pad-button": String(button),
           onchange: (ev) => {
@@ -224,7 +211,7 @@ export function controlsSettings({
             );
           },
         },
-        Object.entries(PAD_ACTION_LABELS).map(([value, text]) => h("option", { value }, text)),
+        Object.entries(PAD_ACTION_LABELS),
       );
       buttonSelects.set(button, choice);
       buttonLabels.set(button, label);

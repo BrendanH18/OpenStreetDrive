@@ -6,11 +6,11 @@ import { detailedWheel, plainWheel, WHEEL_HALF } from "./car-wheels.js";
 import { FINISH, finished } from "./car-finish.js";
 import { geometryOf } from "./solid-geometry.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
   addContact,
   addWheels,
   block,
-  brakeLamp,
   cabGlass,
   Coach,
   detail,
@@ -27,7 +27,6 @@ import {
 // hazards are on. The departing van gets a new traffic mesh with the same colour. As for cars,
 // local +X is forward, +Z is right and the rear axle is at the origin.
 
-import * as THREE from "three";
 import { DELIVERY_VAN } from "../sim/vehicle.js";
 import { lamp, shared } from "./emergency.js";
 import { hash01 } from "./geo.js";
@@ -315,16 +314,9 @@ function vanShapes(color) {
 export function createVanMesh(vehicle) {
   const spec = DELIVERY_VAN,
     color = vehicle.color ?? 0xf2f2ee;
-  const g = new THREE.Group(),
-    body = new THREE.Group();
-  g.name = "delivery-van";
-  g.add(body);
   const shapes = model(`van:${color}`, () => vanShapes(color));
-  const add = addCoachwork(body, shapes);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "tail-lamps", false);
+  const { g, body, add } = createCoachwork("delivery-van", shapes);
+  const lights = addDrivingLights(add, shapes, shared.head, "tail-lamps");
   // (the hazards: amber lamps at the four corners and on the mirrors, blinking together)
   const lenses = shapes.lenses.map(([name, side, shape]) => ({
     mesh: add(shape, lamp(AMBER), name, false),
@@ -336,12 +328,9 @@ export function createVanMesh(vehicle) {
   }));
   const wheels = addWheels(g, spec, TIRE, () => wheel);
   g.userData = {
-    head,
-    brake,
+    ...lights,
     body,
     wheelbase: spec.wheelbase,
-    prevV: null,
-    brakeLevel: 0,
     van: true,
     wheels,
     spin: 0,

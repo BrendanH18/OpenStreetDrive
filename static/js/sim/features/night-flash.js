@@ -1,3 +1,4 @@
+import { drivingNotice } from "../feature-notice.js";
 import { roadRank } from "../../map/mapdata.js";
 import {
   flashControl,
@@ -94,5 +95,5 @@ export default {
     at: "introduction",
     text: "Flashing amber means slow and proceed cautiously, yielding to pedestrians and vehicles already in the junction. Flashing red means a full stop, then yield to main-street traffic as at a two-way stop; neither is an advance green or a right-on-red decision.",
   },
-  notice: { at: "beforePlow", order: -2, duration: 2500, read: nightFlashNotice, style: "stop" },
+  notice: drivingNotice("beforePlow", -2, nightFlashNotice, "stop"),
 };

@@ -2,7 +2,7 @@
 // Each is shown once, on its own, beside the thing it is about, and goes when it has been done, which may
 // be before it was ever shown. Skip passes over one and Skip all the rest; what is done or skipped is
 // remembered in this browser. Display only: it reads the drive and writes nothing to it.
-import { $, h } from "../common.js";
+import { actionButton, $, h } from "../common.js";
 import { readPadButtons } from "./controls-settings.js";
 import { driveIcon } from "./drive-icons.js";
 import { BUTTON, REMAPPABLE_BUTTONS, buttonName, getPedalLayout } from "./gamepad.js";
@@ -127,8 +127,8 @@ export class FirstDrive {
       "div",
       { class: "first-hint-actions" },
       this.count,
-      h("button", { type: "button", class: "first-hint-skip", onclick: () => this.skip() }, "Skip"),
-      h("button", { type: "button", class: "first-hint-skip", onclick: () => this.skip(true) }, "Skip all"),
+      actionButton("Skip", () => this.skip(), "first-hint-skip"),
+      actionButton("Skip all", () => this.skip(true), "first-hint-skip"),
     );
     this.el = h(
       "div",

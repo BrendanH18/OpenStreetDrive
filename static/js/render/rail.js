@@ -26,7 +26,7 @@ import { pointAt, headingAt } from "../map/mapdata.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { glowSprite } from "./signal-lamps.js";
-import { asphaltSurface, blobTexture, concreteTexture } from "./textures.js";
+import { asphaltSurface, vehicleShadow, concreteTexture } from "./textures.js";
 import { snowable } from "./weather.js";
 
 const GAUGE_M = 1.435;
@@ -66,13 +66,7 @@ const shared = {
     roughness: 0.1,
     metalness: 0.4,
   }),
-  blob: new THREE.MeshBasicMaterial({
-    map: blobTexture(),
-    transparent: true,
-    depthWrite: false,
-    color: 0x000000,
-    opacity: 0.6,
-  }),
+  blob: vehicleShadow(0.6),
   // the rail's head polished bright by the wheels, its sides rust brown (vertex colours)
   rail: snowable(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.38 }), "paint"),
   // crushed stone (it gets its pictures with the first tracks: ballastMaterial)

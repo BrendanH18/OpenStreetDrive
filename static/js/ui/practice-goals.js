@@ -1,4 +1,4 @@
-import { actionButton, h } from "../common.js";
+import { selectInput, actionButton, h } from "../common.js";
 import { challengeConfig } from "../lab/challenge-config.js";
 import {
   GOAL_KEY,
@@ -22,16 +22,15 @@ export function practiceGoals(drives) {
   const progress = h("p", { class: "practice-goal-status", role: "status" });
   const action = h("a", { class: "chip-button practice-goal-drive", hidden: true });
   const notice = h("p", { class: "practice-goal-status", role: "status" });
-  const objective = h(
-    "select",
+  const objective = selectInput(
     {},
-    Object.entries(OBJECTIVES).map(([key, value]) => h("option", { value: key }, value.label)),
+    Object.entries(OBJECTIVES).map(([key, value]) => [key, value.label]),
   );
   const scope = h("select");
   const target = h("input", { type: "number", inputmode: "numeric", step: 1, min: 1, required: true, value: 1 });
   const help = h("p", { id: "goal-help", class: "lab-footnote" });
   const submit = h("button", { type: "submit", class: "chip-button" });
-  const remove = h("button", { type: "button", class: "chip-button", onclick: () => save(null) }, "Remove goal");
+  const remove = actionButton("Remove goal", () => save(null));
   // (how far along the saved goal is, and the drives that would move it: lab/practice-goals.js)
   const meter = h("progress", { class: "practice-goal-meter", max: 1, value: 0, hidden: true });
   const candidates = h("p", { class: "practice-goal-candidates", hidden: true });

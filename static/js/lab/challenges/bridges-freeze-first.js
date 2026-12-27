@@ -8,11 +8,9 @@
 // has to brake on it; one who slowed before the bridge, and again before the ice, stops on the dry
 // road past it. The car starts moving, on the bridge's south approach, and its drive ends on 3rd Avenue
 // South, short of the roundabout.
+import { routeScenario, placeTrafficCar } from "./shared/kit.js";
 import { routeFromLanes } from "../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../map/mapdata.js";
-import { Vehicle } from "../../sim/vehicle.js";
-import { NpcPath } from "../../sim/npc.js";
-import { StopMemory } from "../../sim/signals.js";
+import { pointAt } from "../../map/mapdata.js";
 import { getVehicleModel } from "../../sim/vehicle-models.js";
 import { patchOn } from "../../sim/black-ice.js";
 
@@ -67,38 +65,23 @@ export function iceScenario(map, challenge) {
     throw new Error("Bridges freeze first needs Saskatoon's bridges layer.");
   const lanes = CHAIN.map((id) => map.lane(id, 0)),
     route = routeFromLanes(map, lanes, START_S, GOAL_S);
-  const l = lanes[0],
-    p = pointAt(l.pts, l.cum, START_S);
-  return {
-    id: challenge.id,
-    start: { edge: CHAIN[0], lane: 0, s: START_S, x: p[0], y: p[1], psi: headingAt(l.pts, l.cum, START_S) },
-    route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    blackIce: { edge: DECK, ...ICE_PATCH },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 0, stops: 0, lefts: 0, rights: 0 },
-  };
+  return routeScenario(challenge, lanes[0], START_S, route, { blackIce: { edge: DECK, ...ICE_PATCH } });
 }
 
 // A car on lane 0 of `edge`, `s` along it, at `v`, planned on along `planned` ([edge, lane] pairs).
 function trafficCar(world, fleet, id, edge, s, v, planned, color) {
   const spec = getVehicleModel("compact").spec,
-    lane = world.map.lane(edge, 0),
-    p = pointAt(lane.pts, lane.cum, s);
-  const car = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, spec);
-  Object.assign(car, {
+    lane = world.map.lane(edge, 0);
+  const car = placeTrafficCar(world.map, fleet, lane, s, {
     id,
     color,
     v0: 13.9,
     driver: { aMax: 1.3, b: 2, s0: 2.5, T: 1.6, react: 0.6, lcRate: 0 },
-    stopMem: new StopMemory(),
-    path: new NpcPath(world.map, fleet.random),
-    frozen: 0,
-    waiting: 0,
+    spec,
+    v,
+    plan: planned,
     lcCooldown: 1e6,
   });
-  car.path.start(edge, 0, s, planned);
-  fleet.vehicles.push(car);
   return car;
 }
 

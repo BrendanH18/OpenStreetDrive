@@ -15,7 +15,7 @@ import { isJunction } from "../../sim/emergency.js";
 import { approachPhase, movementSignal } from "../../sim/signals.js";
 import { boxEnd } from "../../sim/junction-box.js";
 import { rng } from "../../common.js";
-import { QUEUE_GAP_M, laneScenario, pick, queueCar, stepAuthored, straightStart, thawCars } from "./shared/kit.js";
+import { QUEUE_GAP_M, queueCar, stepAuthored, straightStart, thawCars, streetScenario } from "./shared/kit.js";
 
 export const challenge = {
   id: "junction-box",
@@ -42,83 +42,77 @@ const BOX_START_M = 60,
   BOX_RED_S = 6,
   BOX_MAX_S = 90,
   BOX_AHEAD_EDGES = 3;
-const boxSiteCache = new WeakMap();
-function boxSites(map, street) {
-  if (!boxSiteCache.has(map)) {
-    const sites = [];
-    const turn = (from, dir) => map.successors(from).find((id) => map.classifyTurn(map.turnAngle(from, id)) === dir);
-    for (const e of map.edges.values()) {
-      const c = e.control,
-        inter = c?.type === "signal" ? map.intersections.get(c.id) : null;
-      if (!inter || e.lanes !== 1 || e.ring) continue;
-      let green = true;
-      for (let t = BOX_GREEN_S[0]; t <= BOX_GREEN_S[1] && green; t += 0.5)
-        green = movementSignal(approachPhase(inter, e.id, t), "straight") === "green";
-      if (!green) continue;
-      // (straight on past it to a junction where traffic can turn left)
-      const ahead = [];
-      let cur = e.id,
-        length = 0,
-        left = null,
-        straight = null;
-      for (let k = 0; k < BOX_AHEAD_EDGES; k++) {
-        const next = turn(cur, "straight"),
-          ne = next && map.edges.get(next);
-        if (ne?.lanes !== 1 || ne.ring || ne.control?.type === "signal") break;
-        ahead.push(next);
-        cur = next;
-        if (isJunction(map, ne.to)) {
-          left = turn(next, "left");
-          straight = turn(next, "straight");
-          break;
-        }
-        length += map.lane(next, 0).length;
+function boxSites(map) {
+  const sites = [];
+  const turn = (from, dir) => map.successors(from).find((id) => map.classifyTurn(map.turnAngle(from, id)) === dir);
+  for (const e of map.edges.values()) {
+    const c = e.control,
+      inter = c?.type === "signal" ? map.intersections.get(c.id) : null;
+    if (!inter || e.lanes !== 1 || e.ring) continue;
+    let green = true;
+    for (let t = BOX_GREEN_S[0]; t <= BOX_GREEN_S[1] && green; t += 0.5)
+      green = movementSignal(approachPhase(inter, e.id, t), "straight") === "green";
+    if (!green) continue;
+    // (straight on past it to a junction where traffic can turn left)
+    const ahead = [];
+    let cur = e.id,
+      length = 0,
+      left = null,
+      straight = null;
+    for (let k = 0; k < BOX_AHEAD_EDGES; k++) {
+      const next = turn(cur, "straight"),
+        ne = next && map.edges.get(next);
+      if (ne?.lanes !== 1 || ne.ring || ne.control?.type === "signal") break;
+      ahead.push(next);
+      cur = next;
+      if (isJunction(map, ne.to)) {
+        left = turn(next, "left");
+        straight = turn(next, "straight");
+        break;
       }
-      if (!left || !straight) continue;
-      const last = map.edges.get(cur),
-        lane = map.lane(cur, 0),
-        scale = lane.length / Math.max(1, last.length);
-      const line = last.control?.s_line ?? map.priorityOf(cur)?.s_line ?? last.length - map.crossingHalfWidth(cur) - 1;
-      const lead = length + line * scale,
-        far = boxEnd(map, e.id, 0),
-        room = lead - far;
-      if (room < BOX_ROOM_M[0] || room > BOX_ROOM_M[1]) continue;
-      const approach = map.lane(e.id, 0),
-        startS = (c.s_line * approach.length) / Math.max(1, e.length) - BOX_START_M;
-      const start = straightStart(map, approach, startS);
-      if (!start) continue;
-      sites.push({
-        ...start,
-        signal: c.id,
-        group: c.group,
-        queue: { edges: ahead, lead, tail: far + BOX_TAIL_M, left, straight },
-      });
+      length += map.lane(next, 0).length;
     }
-    sites.sort((a, b) => a.signal.localeCompare(b.signal) || a.queue.edges[0].localeCompare(b.queue.edges[0]));
-    boxSiteCache.set(map, sites);
+    if (!left || !straight) continue;
+    const last = map.edges.get(cur),
+      lane = map.lane(cur, 0),
+      scale = lane.length / Math.max(1, last.length);
+    const line = last.control?.s_line ?? map.priorityOf(cur)?.s_line ?? last.length - map.crossingHalfWidth(cur) - 1;
+    const lead = length + line * scale,
+      far = boxEnd(map, e.id, 0),
+      room = lead - far;
+    if (room < BOX_ROOM_M[0] || room > BOX_ROOM_M[1]) continue;
+    const approach = map.lane(e.id, 0),
+      startS = (c.s_line * approach.length) / Math.max(1, e.length) - BOX_START_M;
+    const start = straightStart(map, approach, startS);
+    if (!start) continue;
+    sites.push({
+      ...start,
+      signal: c.id,
+      group: c.group,
+      queue: { edges: ahead, lead, tail: far + BOX_TAIL_M, left, straight },
+    });
   }
-  const sites = boxSiteCache.get(map),
-    on = sites.filter((s) => (s.ahead || s.lane).edgeRef.name === street);
-  return on.length ? on : sites;
+  sites.sort((a, b) => a.signal.localeCompare(b.signal) || a.queue.edges[0].localeCompare(b.queue.edges[0]));
+  return sites;
 }
 
 // (through the signal, along the queue past it; past the box, only as far as the street after the
 // queue: the queue moves off ahead of the car)
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const box = pick(
-      boxSites(map, challenge.street),
-      random,
-      "This map has no signalled junction on a one-lane street with room past it for a short queue before the next junction.",
-    );
-    return {
-      lane: box.lane,
-      startS: box.startS,
-      through: [...(box.ahead ? [box.ahead] : []), ...box.queue.edges.map((id) => map.lane(id, 0))],
-      extend: BOX_ROUTE_M,
-      fields: { junctionBox: { signal: box.signal, group: box.group, queue: box.queue } },
-    };
-  });
+export const scenario = streetScenario(
+  boxSites,
+  "This map has no signalled junction on a one-lane street with room past it for a short queue before the next junction.",
+  (box, map) => ({
+    lane: box.lane,
+    startS: box.startS,
+    through: [...(box.ahead ? [box.ahead] : []), ...box.queue.edges.map((id) => map.lane(id, 0))],
+    extend: BOX_ROUTE_M,
+    fields: { junctionBox: { signal: box.signal, group: box.group, queue: box.queue } },
+  }),
+  (sites, street) => {
+    const on = sites.filter((s) => (s.ahead || s.lane).edgeRef.name === street);
+    return on.length ? on : sites;
+  },
+);
 
 // The car waiting at the far junction to turn left, its indicator on, and the queue behind it back to
 // just past the signal's junction, all held until the car's light has been red a while (see boxSites).

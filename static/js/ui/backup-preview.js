@@ -133,7 +133,7 @@ export function practiceImport(status, onImported, nameOf) {
       h(
         "div",
         { class: "practice-backup" },
-        h("button", { type: "button", class: "chip-button", onclick: apply }, "Restore this backup"),
+        actionButton("Restore this backup", apply),
         actionButton("Cancel import", () => dismiss("Import cancelled. Your saved progress was kept.")),
       ),
     );

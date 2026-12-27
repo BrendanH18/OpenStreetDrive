@@ -35,7 +35,7 @@ import urllib.request
 import webbrowser
 import zlib
 from email.utils import formatdate, parsedate_to_datetime
-from functools import cache, lru_cache
+from functools import cache, lru_cache, partialmethod
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -73,6 +73,7 @@ from jev.config import (
     closest_preset,
     parse_bbox,
 )
+from jev.geometry import is_finite_number
 from jev.osm import fetch
 from jev.osm.cache import write_bytes
 from jev.osm.pack import build_pack, pack_path, synthetic_pack
@@ -630,6 +631,14 @@ def api_diagnostics(_body, _query):
     }
 
 
+def _model_status():
+    return {
+        "llm": llm_setup.public(settings, llm_registry),
+        "decision": decision_setup.public(settings, decision_registry, client),
+        "keys": key_setup.public(settings),
+    }
+
+
 def api_status(_body, query):
     """The server's state for the app: version, model drivers, spend and the loaded map."""
     entry = load_map(_map_query(query))
@@ -640,9 +649,7 @@ def api_status(_body, query):
         "price_per_mtok_input": PRICE_PER_INPUT_TOKEN_USD * 1_000_000,
         "spend": client.guard.snapshot(),
         "npcs": settings.npcs,
-        "llm": llm_setup.public(settings, llm_registry),
-        "decision": decision_setup.public(settings, decision_registry, client),
-        "keys": key_setup.public(settings),
+        **_model_status(),
         "map": {
             **map_identity(entry["bbox"]),
             "bbox": list(entry["bbox"]),
@@ -689,48 +696,51 @@ def _synthetic_router():
     return Router(synthetic_pack())
 
 
+def _flag(body, name):
+    value = body.get(name, False)
+    if not isinstance(value, bool):
+        raise BadRequest(f"{name} must be a boolean")
+    return value
+
+
 def _routing_router(body):
     selector = _map_selector(body.get("bbox"))
-    synthetic = body.get("synthetic", False)
-    if not isinstance(synthetic, bool):
-        raise BadRequest("synthetic must be a boolean")
     # The same synthetic grid serves every fallback bbox, even after its streets become available.
-    if synthetic:
+    if _flag(body, "synthetic"):
         return _synthetic_router()
     return load_map(selector)["router"]
 
 
-def _coordinate_problem(name, raw, fields=("x", "y")):
-    """Which coordinate of a refused point is at fault: "; to.y is missing"."""
+def _route_number(value):
+    # Routes and drive suggestions accept numeric strings. The snap API requires JSON numbers.
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _route_point(name, raw, fields=("x", "y")):
     if not isinstance(raw, dict):
-        return "; %s is %s" % (name, "missing" if raw is None else "not an object")
+        return None, "; %s is %s" % (name, "missing" if raw is None else "not an object")
+    point = {}
     for field in fields:
         value = raw.get(field)
         if value is None:
-            return f"; {name}.{field} is missing"
-        try:
-            usable = not isinstance(value, bool) and math.isfinite(float(value))
-        except (TypeError, ValueError, OverflowError):
-            usable = False
-        if not usable:
-            return f"; {name}.{field} is not a finite number"
-    return ""
+            return None, f"; {name}.{field} is missing"
+        point[field] = _route_number(value)
+        if point[field] is None:
+            return None, f"; {name}.{field} is not a finite number"
+    return point, ""
 
 
 def api_drives(body, _query):
     """Three suggested drives from the car's position: an easy cruise, junction practice, a long tour."""
-    raw = body.get("from")
-    try:
-        if not isinstance(raw, dict) or any(isinstance(raw[k], bool) for k in ("x", "y", "heading")):
-            raise TypeError()
-        start = {k: float(raw[k]) for k in ("x", "y", "heading")}
-        if not all(math.isfinite(v) for v in start.values()):
-            raise ValueError()
-    except (KeyError, TypeError, ValueError, OverflowError):
-        raise BadRequest(
-            "from {x, y, heading} with finite coordinates is required"
-            + _coordinate_problem("from", raw, ("x", "y", "heading"))
-        )
+    start, problem = _route_point("from", body.get("from"), ("x", "y", "heading"))
+    if problem:
+        raise BadRequest("from {x, y, heading} with finite coordinates is required" + problem)
     start["heading"] = _heading(start["heading"])
     router = _routing_router(body)
     tried = {}
@@ -752,18 +762,12 @@ def api_drives(body, _query):
 
 
 def _finite_coordinate(raw, field, *, optional=False):
-    value = raw.get(field) if isinstance(raw, dict) else None
+    value = raw.get(field)
     if value is None and optional:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not is_finite_number(value):
         raise BadRequest("%s must be a finite number" % field)
-    try:
-        number = float(value)
-    except OverflowError:
-        raise BadRequest("%s must be a finite number" % field) from None
-    if not math.isfinite(number):
-        raise BadRequest("%s must be a finite number" % field)
-    return number
+    return float(value)
 
 
 MAX_SNAP_RADIUS_M = 500.0
@@ -789,58 +793,36 @@ def api_snap(body, _query):
     return {"snap": router.snap_summary(snap), "nearby": nearby}
 
 
+def _route_integer(value, name):
+    try:
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            raise ValueError
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise BadRequest(f"{name} must be an integer") from None
+
+
 def api_route(body, _query):
     """Up to three routes between two points (`explain: true` adds how the search chose them)."""
     raw_start, raw_goal = body.get("from"), body.get("to")
-    wanted = "from {x, y, heading?} and to {x, y} with finite coordinates are required"
-    if not isinstance(raw_start, dict) or not isinstance(raw_goal, dict):
-        raise BadRequest(wanted + _coordinate_problem("from", raw_start) + _coordinate_problem("to", raw_goal))
-    try:
-        sx, sy = raw_start["x"], raw_start["y"]
-        sh = raw_start.get("heading")
-        gx, gy = raw_goal["x"], raw_goal["y"]
-        if any(isinstance(v, bool) for v in (sx, sy, sh, gx, gy)):
-            raise TypeError("boolean is not a coordinate")
-        start = {
-            "x": float(sx),
-            "y": float(sy),
-            "heading": float(sh) if sh is not None else None,
-        }
-        goal = {"x": float(gx), "y": float(gy)}
-        coords = [start["x"], start["y"], goal["x"], goal["y"]]
-        if start["heading"] is not None:
-            coords.append(start["heading"])
-        if not all(math.isfinite(v) for v in coords):
-            raise ValueError("coordinates must be finite")
-    except (KeyError, TypeError, ValueError, OverflowError):
-        fields = ("x", "y") if raw_start.get("heading") is None else ("x", "y", "heading")
-        raise BadRequest(wanted + _coordinate_problem("from", raw_start, fields) + _coordinate_problem("to", raw_goal))
+    has_heading = isinstance(raw_start, dict) and raw_start.get("heading") is not None
+    fields = ("x", "y", "heading") if has_heading and isinstance(raw_goal, dict) else ("x", "y")
+    start, start_error = _route_point("from", raw_start, fields)
+    goal, goal_error = _route_point("to", raw_goal)
+    if start_error or goal_error:
+        raise BadRequest(
+            "from {x, y, heading?} and to {x, y} with finite coordinates are required" + start_error + goal_error
+        )
+    start.setdefault("heading", None)
     raw_k = body.get("k")
-    try:
-        if isinstance(raw_k, bool) or (isinstance(raw_k, float) and not raw_k.is_integer()):
-            raise TypeError("k is not an integer")
-        asked_k = int(1 if raw_k is None else raw_k)
-        k = max(1, min(asked_k, 3))
-    except (TypeError, ValueError, OverflowError):
-        raise BadRequest("k must be an integer")
-    raw_hour = body.get("hour", 15.5)
-    try:
-        if isinstance(raw_hour, bool):
-            raise TypeError("boolean is not hour")
-        hour = float(raw_hour)
-        if not math.isfinite(hour):
-            raise ValueError("hour must be finite")
-    except (TypeError, ValueError, OverflowError):
+    asked_k = _route_integer(1 if raw_k is None else raw_k, "k")
+    k = max(1, min(asked_k, 3))
+    hour = _route_number(body.get("hour", 15.5))
+    if hour is None:
         raise BadRequest("hour must be a finite number")
     if not 0 <= hour < 24:
         raise BadRequest("hour must be from 0 up to 24")
-    raw_weekday = body.get("weekday", 0)
-    try:
-        if isinstance(raw_weekday, bool) or (isinstance(raw_weekday, float) and not raw_weekday.is_integer()):
-            raise TypeError("weekday is not an integer")
-        weekday = int(raw_weekday)
-    except (TypeError, ValueError, OverflowError):
-        raise BadRequest("weekday must be an integer")
+    weekday = _route_integer(body.get("weekday", 0), "weekday")
     if not 0 <= weekday <= 6:
         raise BadRequest("weekday must be from 0 (Monday) to 6 (Sunday)")
     # (edges no route may enter: a block closed for an event, static/js/sim/road-closures.js)
@@ -853,12 +835,8 @@ def api_route(body, _query):
         or not all(isinstance(a, str) and 0 < len(a) <= 64 and a.isprintable() and a.strip() == a for a in avoid)
     ):
         raise BadRequest("avoid must be a list of edge ids")
-    restrictions = body.get("restrictions", False)
-    if not isinstance(restrictions, bool):
-        raise BadRequest("restrictions must be a boolean")
-    explain = body.get("explain", False)
-    if not isinstance(explain, bool):
-        raise BadRequest("explain must be a boolean")
+    restrictions = _flag(body, "restrictions")
+    explain = _flag(body, "explain")
     if start["heading"] is not None:
         start["heading"] = _heading(start["heading"])
     router = _routing_router(body)
@@ -923,16 +901,9 @@ def api_llm_decide(body, _query):
         raise BadRequest(str(err))
 
 
-def _probe_force(body):
-    force = body.get("force", False)
-    if not isinstance(force, bool):
-        raise BadRequest("force must be a boolean")
-    return force
-
-
 def api_llm_check(body, _query):
     """Probe every configured endpoint (GET {base_url}/models, no spend). POST so it needs the token."""
-    return {"endpoints": llm_registry.check_all(force=_probe_force(body))}
+    return {"endpoints": llm_registry.check_all(force=_flag(body, "force"))}
 
 
 def _setup(action, body):
@@ -949,12 +920,7 @@ def _saved(result):
     with llm_setup._lock:
         llm_registry.reload()
         decision_registry.reload()
-        return {
-            **result,
-            "llm": llm_setup.public(settings, llm_registry),
-            "decision": decision_setup.public(settings, decision_registry, client),
-            "keys": key_setup.public(settings),
-        }
+        return {**result, **_model_status()}
 
 
 def _mutate_setup(action, body, message, result_key):
@@ -1004,7 +970,7 @@ def api_decision_decide(body, _query):
 
 def api_decision_check(body, _query):
     """Probe every decision endpoint (one free GET each). POST so it needs the token."""
-    return {"endpoints": decision_registry.check_all(force=_probe_force(body))}
+    return {"endpoints": decision_registry.check_all(force=_flag(body, "force"))}
 
 
 def api_decision_models(body, _query):
@@ -1208,6 +1174,40 @@ def _artifact_filters(query, name_is_valid):
     return before, suite, driver
 
 
+def _artifact_page(query, *, recording):
+    limit = _list_limit(query, 50 if recording else 30)
+    valid_name = _recording_basename if recording else _run_name
+    before, suite, driver = _artifact_filters(query, valid_name)
+    if recording:
+        paths = sorted(
+            [*RECORDINGS_DIR.glob("*.json"), *RECORDINGS_DIR.glob("*.json.gz")],
+            key=lambda p: (_recording_name(p), p.name.endswith(".json")),
+            reverse=True,
+        )
+    else:
+        paths = sorted(RUNS_DIR.glob("*.json"), reverse=True)
+    items = []
+    seen = set()
+    for path in paths:
+        name = _recording_name(path) if recording else path.stem
+        if name in seen or not valid_name(name) or (before is not None and name >= before):
+            continue
+        item = _listed_artifact(path, recording=recording)
+        if item is None:
+            continue
+        # An uncompressed recording takes precedence over its gzip copy, even if filtered out.
+        seen.add(name)
+        summary = item["header"] if recording else item
+        if suite is not None and summary.get("suite_version", "legacy") != suite:
+            continue
+        if driver is not None and (summary.get("driver") if recording else item["config"].get("brain")) != driver:
+            continue
+        items.append(item)
+        if len(items) == limit:
+            break
+    return items
+
+
 def api_bench_runs(_body, query):
     """Recent runs, newest first: name, config, and summary (?name=<run> returns one in full)."""
     name = _artifact_query_name(query)
@@ -1224,22 +1224,7 @@ def api_bench_runs(_body, query):
         if not _usable_run(data):
             raise BadRequest("Run %s could not be read" % name)
         return data
-    limit = _list_limit(query, 30)
-    before, suite, driver = _artifact_filters(query, _run_name)
-    runs = []
-    for path in sorted(RUNS_DIR.glob("*.json"), reverse=True):
-        if len(runs) >= limit:
-            break
-        if not _run_name(path.stem) or (before is not None and path.stem >= before):
-            continue
-        item = _listed_artifact(path)
-        if (
-            item is not None
-            and (suite is None or item["suite_version"] == suite)
-            and (driver is None or item["config"].get("brain") == driver)
-        ):
-            runs.append(item)
-    return {"runs": runs}
+    return {"runs": _artifact_page(query, recording=False)}
 
 
 # Model recordings (ROADMAP 2.6): every answer a model driver got, keyed by its request, so a run
@@ -1365,34 +1350,7 @@ def api_recordings(_body, query):
         if found:
             raise BadRequest("Recording %s could not be read" % name)
         raise NotFound("No recording named %s" % name)
-    recordings = []
-    limit = _list_limit(query, 50)
-    before, suite, driver = _artifact_filters(query, _recording_basename)
-    if RECORDINGS_DIR.is_dir():
-        paths = sorted(
-            list(RECORDINGS_DIR.glob("*.json")) + list(RECORDINGS_DIR.glob("*.json.gz")),
-            key=lambda p: (_recording_name(p), p.name.endswith(".json")),
-            reverse=True,
-        )
-    else:
-        paths = []
-    seen = set()
-    for path in paths:
-        if len(recordings) >= limit:
-            break
-        rec_name = _recording_name(path)
-        if rec_name in seen or not _recording_basename(rec_name) or (before is not None and rec_name >= before):
-            continue
-        item = _listed_artifact(path, recording=True)
-        if item is None:
-            continue
-        seen.add(rec_name)
-        header = item["header"]
-        if (suite is None or header.get("suite_version", "legacy") == suite) and (
-            driver is None or header.get("driver") == driver
-        ):
-            recordings.append(item)
-    return {"recordings": recordings}
+    return {"recordings": _artifact_page(query, recording=True)}
 
 
 def api_results(_body, _query):
@@ -1854,8 +1812,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(415, {"error": "Content-Encoding is not supported"})
         route = ROUTES.get(("GET" if method == "HEAD" else method, path))
         if route is not None:
-            if length > (MAX_RECORDING_BYTES if path == "/api/recordings/save" else MAX_BODY_BYTES):
-                limit = MAX_RECORDING_BYTES if path == "/api/recordings/save" else MAX_BODY_BYTES
+            limit = MAX_RECORDING_BYTES if path == "/api/recordings/save" else MAX_BODY_BYTES
+            if length > limit:
                 raise BadRequest("Request body too large: this endpoint accepts %d MiB" % (limit >> 20))
             try:
                 body = self._read_body(length)
@@ -2016,26 +1974,13 @@ class Handler(BaseHTTPRequestHandler):
         value = self.headers.get(name)
         return [] if value is None else [value]
 
-    def do_GET(self):
-        self._handle("GET")
-
-    def do_POST(self):
-        self._handle("POST")
-
-    def do_HEAD(self):
-        self._handle("HEAD")
-
-    def do_OPTIONS(self):
-        self._handle("OPTIONS")
-
-    def do_PUT(self):
-        self._handle("PUT")
-
-    def do_PATCH(self):
-        self._handle("PATCH")
-
-    def do_DELETE(self):
-        self._handle("DELETE")
+    do_GET = partialmethod(_handle, "GET")
+    do_POST = partialmethod(_handle, "POST")
+    do_HEAD = partialmethod(_handle, "HEAD")
+    do_OPTIONS = partialmethod(_handle, "OPTIONS")
+    do_PUT = partialmethod(_handle, "PUT")
+    do_PATCH = partialmethod(_handle, "PATCH")
+    do_DELETE = partialmethod(_handle, "DELETE")
 
 
 def _arguments(argv):

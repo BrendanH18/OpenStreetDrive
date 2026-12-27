@@ -1,3 +1,5 @@
+import { drivingNotice, waitStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { r1 } from "../../common.js";
 import {
   DrivewayReversers,
@@ -44,49 +46,31 @@ export default {
     snap.reversing_vehicle?.wait ? eligible.find((c) => c.id === "yield_to_reversing") : null,
   key: "driveways",
   view: () => import("../../render/driveway-reversers.js"),
-  coach: {
-    init: () => ({
-      driveways: false,
-      reversingConflicts: 0,
-    }),
+  coach: incidentCoach({
     seen: "driveways",
-    events: {
-      reversing_conflict(score, ev) {
-        score.reversingConflicts++;
-        score.incident(
-          "reversing_conflict",
-          ev.reason === "close_pass"
-            ? "Squeezed past a car backing out of a driveway"
-            : "Did not stop for a car backing out into the lane",
-          { car: ev.with, clearance_m: ev.clearance_m },
-        );
-      },
+    counter: "reversingConflicts",
+    event: "reversing_conflict",
+    message: (ev) =>
+      ev.reason === "close_pass"
+        ? "Squeezed past a car backing out of a driveway"
+        : "Did not stop for a car backing out into the lane",
+    details: (ev) => ({ car: ev.with, clearance_m: ev.clearance_m }),
+    report: "reversing_conflicts",
+    reportOrder: 8,
+    deductions: [{ at: "safety", order: 5, weight: 20 }],
+    tip: {
+      at: "afterMerge",
+      order: 14,
+      text: "Watch driveways for reversing lights. Slow down when a car is backing out ahead, and once it is coming into your lane, stop and give it room to finish; never try to squeeze past behind it.",
     },
-    reports: [
-      {
-        at: "end",
-        order: 8,
-        read: (score) => (score.driveways ? { reversing_conflicts: score.reversingConflicts } : {}),
-      },
-    ],
-    deductions: [{ at: "safety", order: 5, counter: "reversingConflicts", weight: 20 }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 14,
-        when: (score) => score.reversingConflicts,
-        text: "Watch driveways for reversing lights. Slow down when a car is backing out ahead, and once it is coming into your lane, stop and give it room to finish; never try to squeeze past behind it.",
-      },
-    ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 2,
-    duration: 2500,
-    read: (world, autopilot) =>
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    2,
+    (world, autopilot) =>
       world.driveways.enabled ? reverserNotice(autopilot.enabled ? autopilot.snap : null, world) : null,
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+    waitStyle,
+  ),
   eventBadges: {
     reversing_conflict: (event) =>
       event.reason === "close_pass" ? "SQUEEZED PAST A CAR BACKING OUT" : "DID NOT STOP FOR A CAR BACKING OUT",

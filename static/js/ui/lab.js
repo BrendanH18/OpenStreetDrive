@@ -9,7 +9,7 @@ import { driveIcon } from "./drive-icons.js";
 import { cityUrl, titleScreen } from "./lab-title.js";
 import { driveLibrary } from "./lab-library.js";
 import { drawStreets, showDone } from "./title-backdrop.js";
-import { $, appUrl, h } from "../common.js";
+import { actionButton, $, appUrl, h } from "../common.js";
 import { shown } from "../slices.js";
 import { challengeById } from "../lab/challenges.js";
 import { agentDefinitions, registerAgent, agentOptionLabel } from "../brain/registry.js";
@@ -834,18 +834,13 @@ export class DriveLab {
     const rows = visible.map((c) => h("div", {}, h("span", {}, c.id.replaceAll("_", " ")), h("b", {}, c.reason)));
     if (hiddenCount > 0) {
       rows.push(
-        h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button perception-more",
-            "aria-expanded": String(!!this.rejectionsExpanded),
-            onclick: () => {
-              this.rejectionsExpanded = !this.rejectionsExpanded;
-              this.renderRejections(this.lastPerceptionData?.rejected || rejected);
-            },
-          },
+        actionButton(
           this.rejectionsExpanded ? "Show fewer" : `Show ${hiddenCount} more`,
+          () => {
+            this.rejectionsExpanded = !this.rejectionsExpanded;
+            this.renderRejections(this.lastPerceptionData?.rejected || rejected);
+          },
+          { class: "chip-button perception-more", "aria-expanded": String(!!this.rejectionsExpanded) },
         ),
       );
     }

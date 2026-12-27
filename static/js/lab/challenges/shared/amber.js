@@ -1,5 +1,5 @@
+import { routeScenario } from "./kit.js";
 import { routeFromLanes } from "../../../demo/routing.js";
-import { pointAt, headingAt, cumulative } from "../../../map/mapdata.js";
 import { approachPhase } from "../../../sim/signals.js";
 import { WEATHER } from "../../../sim/weather.js";
 import { getVehicleModel } from "../../../sim/vehicle-models.js";
@@ -23,16 +23,14 @@ export function amberScenario(map, challenge) {
     front = spec.length - spec.rearOverhang;
   const s = (edge.control.s_line * lane.length) / edge.length - room - front;
   const route = routeFromLanes(map, [lane, onward], s, 100);
-  const p = pointAt(lane.pts, lane.cum, s);
-  return {
-    id: challenge.id,
-    start: { edge: edge.id, lane: lane.idx, s, x: p[0], y: p[1], psi: headingAt(lane.pts, lane.cum, s) },
+  return routeScenario(
+    challenge,
+    lane,
+    s,
     route,
-    goal: route.polyline.at(-1),
-    traffic_seed: challenge.seed,
-    amber: { edge: edge.id, speed: snowStop ? 2 : 10 * WEATHER[challenge.weather].speed },
-    tags: { length_m: Math.round(cumulative(route.polyline).at(-1)), signals: 1, stops: 0, lefts: 0, rights: 0 },
-  };
+    { amber: { edge: edge.id, speed: snowStop ? 2 : 10 * WEATHER[challenge.weather].speed } },
+    { signals: 1 },
+  );
 }
 
 export function installAmber(world, scenario) {

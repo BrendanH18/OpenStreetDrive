@@ -2,7 +2,7 @@
 // stand among the published drivers, what their verdicts say about the drive, who failed the same way,
 // the open track, the other published drivers, a bar per duration, the score's parts, and the
 // comparison as text or CSV. Everything is read from lab/versus.js `versusModel`.
-import { actionButton, copyText, h } from "../common.js";
+import { actionButton, copyText, h, svgNode as svg } from "../common.js";
 import {
   SCORE_PARTS,
   VERSUS_CSV_HEADERS,
@@ -101,13 +101,6 @@ export function versusGlance(model) {
   );
 }
 
-const NS = "http://www.w3.org/2000/svg";
-const svg = (tag, attrs, ...children) => {
-  const node = document.createElementNS(NS, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  node.append(...children);
-  return node;
-};
 const WIDTH = 900,
   HEIGHT = 150;
 

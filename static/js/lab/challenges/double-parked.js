@@ -1,24 +1,11 @@
-// Round the van: a delivery van double-parked (sim/double-parked.js) in the car's lane on a block of
-// the challenge's `street` (where it has one), beside VAN_PARKED cars parked at the curb, with the car
-// starting from a standstill, its front VAN_START_M short of the van. Once its front is VAN_TRIGGER_M
-// from the van, VAN_CARS cars, VAN_CAR_GAP_M apart, come down the oncoming lane at the street's limit,
-// the first from VAN_ONCOMING_M past the van's front: out of the car's sight at first, and in the way
-// round just as it gets to the van. Going round straight away, it would meet them there; past them the
-// way is clear. The route ends VAN_PAST_M past the van, on its street.
+// The waiting cars are out of sight when the drive starts. They pass the double-parked van
+// just as the driver reaches it. After the second car, the way round is clear.
 import { pointAt } from "../../map/mapdata.js";
 import { CAR, DELIVERY_VAN } from "../../sim/vehicle.js";
 import { curbOffset } from "../../sim/roadside.js";
 import { vanSites } from "../../sim/double-parked.js";
 import { rng } from "../../common.js";
-import {
-  frontWithin,
-  laneScenario,
-  parkCar,
-  pick,
-  placeOpposingCars,
-  preferStreet,
-  stepAuthored,
-} from "./shared/kit.js";
+import { frontWithin, streetScenario, parkCar, placeOpposingCars, stepAuthored } from "./shared/kit.js";
 
 export const challenge = {
   id: "double-parked",
@@ -37,53 +24,37 @@ export const challenge = {
     "Stop about a car length back where you have room to pull out and see farther past the van. Wait for an opposing-lane gap long enough to get around the van and fully back into your lane.",
 };
 
-const VAN_START_M = 62,
-  VAN_TRIGGER_M = 40,
-  VAN_CARS = 2,
-  VAN_CAR_GAP_M = 14,
-  VAN_ONCOMING_M = 70,
-  VAN_PAST_M = 45,
-  VAN_PARKED = 4;
-const vanSiteCache = new WeakMap();
-function doubleParkSites(map, street) {
-  if (!vanSiteCache.has(map)) {
-    const sites = [],
-      front = CAR.length - CAR.rearOverhang;
-    for (const site of vanSites(map)) {
-      const e = map.edges.get(site.edge),
-        lane = map.lane(site.edge, 0);
-      const rear = Math.min(site.hi, Math.max(site.lo, VAN_START_M + front + 4)),
-        van = rear + DELIVERY_VAN.length;
-      const startS = ((rear - VAN_START_M - front) * lane.length) / e.length;
-      if (
-        startS < 2 ||
-        !e.parking?.[1] ||
-        e.length - van < VAN_ONCOMING_M + (VAN_CARS - 1) * VAN_CAR_GAP_M + 6 ||
-        van + VAN_PAST_M > (e.control?.s_line ?? e.length) - 3
-      )
-        continue;
-      sites.push({
-        lane,
-        startS,
-        goalS: ((van + VAN_PAST_M) * lane.length) / e.length,
-        van: { edge: site.edge, rear },
-      });
-    }
-    vanSiteCache.set(map, sites);
+const VAN_TRIGGER_M = 40;
+const layout = { start: 62, past: 45, parked: 4, count: 2, gap: 14, distance: 70 };
+
+// Both lessons start with the car at rest. Measure to the rear of the stopped vehicle from
+// the driver's front bumper and allow space for all the oncoming cars beyond its nose.
+export function stoppedVehicleSites(map, candidates, vehicle, { start, past, count, distance, gap }) {
+  const sites = [];
+  const front = CAR.length - CAR.rearOverhang;
+  for (const { edge, hi, lo } of candidates) {
+    const e = map.edges.get(edge);
+    const lane = map.lane(edge, 0);
+    const rear = Math.min(hi, Math.max(lo, start + front + 4));
+    const end = rear + vehicle.length;
+    const startS = ((rear - start - front) * lane.length) / e.length;
+    if (
+      startS < 2 ||
+      !e.parking?.[1] ||
+      e.length - end < distance + (count - 1) * gap + 6 ||
+      end + past > (e.control?.s_line ?? e.length) - 3
+    )
+      continue;
+    sites.push({ lane, startS, goalS: ((end + past) * lane.length) / e.length, stop: { edge, rear } });
   }
-  return preferStreet(vanSiteCache.get(map), street);
+  return sites;
 }
 
-// (past the van, along its street only)
-export const scenario = (map, challenge) =>
-  laneScenario(map, challenge, (map, challenge, random) => {
-    const van = pick(
-      doubleParkSites(map, challenge.street),
-      random,
-      "This map has no straight block of a two-way street with one lane each way and a parking lane, with room for a van to double-park.",
-    );
-    return { lane: van.lane, startS: van.startS, extend: 0, goalS: van.goalS, fields: { doubleParked: van.van } };
-  });
+export const scenario = streetScenario(
+  (map) => stoppedVehicleSites(map, vanSites(map), DELIVERY_VAN, layout),
+  "This map has no straight block of a two-way street with one lane each way and a parking lane, with room for a van to double-park.",
+  ({ stop, ...route }) => ({ ...route, extend: 0, fields: { doubleParked: stop } }),
+);
 
 // The same curb row and waiting traffic flank the delivery van and the collection truck.
 export function placeVanTraffic(world, fleet, d, random, { rear, parked, ...oncoming }) {
@@ -110,13 +81,7 @@ export function releaseVanTraffic(_world, fleet, state) {
 export function install(world, fleet, challenge, scenario) {
   const d = world.doubleParked.place({ ...scenario.doubleParked, color: 0xf2f2ee });
   d.held = true;
-  const traffic = placeVanTraffic(world, fleet, d, rng(challenge.seed), {
-    rear: d.rear,
-    parked: VAN_PARKED,
-    count: VAN_CARS,
-    distance: VAN_ONCOMING_M,
-    gap: VAN_CAR_GAP_M,
-  });
+  const traffic = placeVanTraffic(world, fleet, d, rng(challenge.seed), { ...layout, rear: d.rear });
   Object.assign(world.challenge, { vanId: d.van.id, ...traffic });
 }
 

@@ -1,3 +1,4 @@
+import { drivingNotice, waitStyle } from "../feature-notice.js";
 import { r1, rng } from "../../common.js";
 import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
 import { pickSpawnLane } from "../traffic-geometry.js";
@@ -455,13 +456,7 @@ export default {
     at: "nearbySpecial",
     text: `- Behind a snow plow (\`snow_plow\`), keep to \`car.target_speed\`, which keeps the car \`snow_plow.keep_back_m\` back. Never pass one on the right, nor draw level with one on its right: prefer a candidate whose \`end_speed\` is at or below \`car.target_speed\`. Pass one only with a \`change_left_*\` candidate when \`situation\` says the car may, and move back in front of it only when \`situation\` says to.`,
   },
-  notice: {
-    at: "beforePlow",
-    order: 100,
-    duration: 2500,
-    read: plowNotice,
-    style: (line) => (line.wait ? "safety" : ""),
-  },
+  notice: drivingNotice("beforePlow", 100, plowNotice, waitStyle),
   coach: {
     init: () => ({ plows: false, plowClose: 0, plowCounted: null, plowRightPasses: 0, plowCutIns: 0 }),
     guidance: [

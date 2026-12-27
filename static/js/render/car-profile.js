@@ -1,3 +1,4 @@
+import { svgNode as draw } from "../common.js";
 // A car from the side as a flat drawing, from the same curves its body is built with (car-designs.js): what
 // the garage shows until its pictures are drawn, and where 3D isn't available. All six share one scale.
 
@@ -62,13 +63,6 @@ export function carProfile(model) {
     wheels: [0, d.wb].map((x) => ({ x: round(x + shift), y: lift, r: d.tire, arch: round(d.arch) })),
   };
 }
-
-const NS = "http://www.w3.org/2000/svg";
-const draw = (tag, attributes) => {
-  const node = document.createElementNS(NS, tag);
-  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
-  return node;
-};
 
 // The drawing itself. Its paint is the page's --vehicle-paint (css/settings.css).
 export function profilePicture(model) {

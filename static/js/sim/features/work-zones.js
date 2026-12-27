@@ -1,3 +1,4 @@
+import { drivingNotice, stopStyle } from "../feature-notice.js";
 import { r1 } from "../../common.js";
 import { pointAt } from "../../map/mapdata.js";
 import { detourAt, lookahead } from "../controller.js";
@@ -255,13 +256,7 @@ export default {
   stepBeforeTraffic: { at: "afterParked", run: (world, _fleet, dt) => world.workZones.step(dt) },
   resetContact: (world) => world.flaggerYields?.clear(),
   audit: { at: "beforeMerge", run: auditFlaggers },
-  notice: {
-    at: "beforeMerge",
-    order: 0,
-    duration: 2500,
-    read: workZoneNotice,
-    style: (line) => (line.stop ? "safety" : ""),
-  },
+  notice: drivingNotice("beforeMerge", 0, workZoneNotice, stopStyle),
   obstacle: { test: isWorkZone, traffic: true },
   standingVehicleLabel: (o) => (isWorkZone(o) ? "work zone" : null),
   trafficSpawnBlocked: (world, x, y) => world.workZones?.covers(x, y),

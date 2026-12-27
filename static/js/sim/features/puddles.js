@@ -1,4 +1,6 @@
 // Puddles at the kerb (sim/puddles.js) as a feature record (sim/features/index.js, docs/feature-interface.md).
+import { drivingNotice, slowStyle } from "../feature-notice.js";
+import { incidentCoach } from "../incident-coach.js";
 import { puddleNotice } from "../puddles.js";
 import { r1 } from "../../common.js";
 import { laneOffset, offsetText, wheelOutcome } from "../lane-hazards.js";
@@ -49,35 +51,25 @@ export default {
   },
   key: "puddles",
   view: () => import("../../render/puddles.js"),
-  coach: {
-    init: () => ({
-      puddles: false,
-      splashes: 0,
-    }),
+  coach: incidentCoach({
     seen: "puddles",
-    events: {
-      pedestrian_splashed(score, ev) {
-        score.splashes++;
-        score.incident("pedestrian_splashed", `Splashed a pedestrian from a puddle at ${Math.round(ev.kmh)} km/h`, {
-          puddle: ev.puddle,
-          person: ev.person,
-          kmh: ev.kmh,
-          splash_kmh: ev.splash_kmh,
-        });
-      },
+    counter: "splashes",
+    event: "pedestrian_splashed",
+    message: (ev) => `Splashed a pedestrian from a puddle at ${Math.round(ev.kmh)} km/h`,
+    details: (ev) => ({
+      puddle: ev.puddle,
+      person: ev.person,
+      kmh: ev.kmh,
+      splash_kmh: ev.splash_kmh,
+    }),
+    report: "pedestrians_splashed",
+    reportOrder: 16,
+    deductions: [{ at: "post", order: 1, weight: 20, category: "legality" }],
+    tip: {
+      at: "afterMerge",
+      order: 5,
+      text: "In the rain, watch for puddles by the kerb, at corners and over drains, and for people on the sidewalk or waiting at a bus stop beside them. Where your lane leaves room, ease over inside it so your wheels miss the water. Otherwise, slow right down, below about 20 km/h, until you're through. Splashing someone is careless driving.",
     },
-    reports: [
-      { at: "end", order: 16, read: (score) => (score.puddles ? { pedestrians_splashed: score.splashes } : {}) },
-    ],
-    deductions: [{ at: "post", order: 1, counter: "splashes", weight: 20, category: "legality" }],
-    tips: [
-      {
-        at: "afterMerge",
-        order: 5,
-        when: (score) => score.splashes,
-        text: "In the rain, watch for puddles by the kerb, at corners and over drains, and for people on the sidewalk or waiting at a bus stop beside them. Where your lane leaves room, ease over inside it so your wheels miss the water. Otherwise, slow right down, below about 20 km/h, until you're through. Splashing someone is careless driving.",
-      },
-    ],
     guidance: [
       {
         at: "beforeSample",
@@ -86,15 +78,14 @@ export default {
       },
       { at: "afterSample", order: 1, read: (_score, { world }) => (world.puddleWarn ? PUDDLE_COACH : "") },
     ],
-  },
-  notice: {
-    at: "beforeLeftOnRed",
-    order: 10,
-    duration: 2500,
-    read: (world, autopilot, views) =>
+  }),
+  notice: drivingNotice(
+    "beforeLeftOnRed",
+    10,
+    (world, autopilot, views) =>
       views.puddles ? puddleNotice(world, autopilot.enabled ? autopilot.snap : null) : null,
-    style: (line) => (line.slow ? "safety" : ""),
-  },
+    slowStyle,
+  ),
   eventBadges: {
     pedestrian_splashed: (event) => `SPLASHED A PEDESTRIAN AT ${Math.round(event.kmh)} KM/H`,
   },

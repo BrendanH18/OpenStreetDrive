@@ -38,6 +38,7 @@ import {
   FEATURE_SNAPSHOT_FIELDS,
   featureObstacle,
   hooks,
+  hooksBySlot,
   junctionPlan,
 } from "../sim/features/index.js";
 
@@ -45,60 +46,60 @@ import {
 // what it adds to the snapshot, the speed ceiling, the target speed and the hazard flags.
 const SENSE_SIGNAL_CONTROL = hooks("senseSignalControl");
 const INTERSECTION_FIELDS_AFTER_RIGHT = hooks("intersectionFields", "afterRightTurn");
-const SENSE = {
-  beforeLaneState: hooks("sense", "beforeLaneState"),
-  afterRightHook: hooks("sense", "afterRightHook"),
-  buses: hooks("sense", "buses"),
-  afterPedestrians: hooks("sense", "afterPedestrians"),
-  afterCrosswalk: hooks("sense", "afterCrosswalk"),
-  beforeWorkZone: hooks("sense", "beforeWorkZone"),
-  beforeTarget: hooks("sense", "beforeTarget"),
-  end: hooks("sense"),
-  beforeParking: hooks("sense", "beforeParking"),
-  afterParking: hooks("sense", "afterParking"),
-  parking: hooks("sense", "parking"),
-  afterCalming: hooks("sense", "afterCalming"),
-  beforeRunner: hooks("sense", "beforeRunner"),
-  following: hooks("sense", "following"),
-  driveways: hooks("sense", "driveways"),
-  streetHazards: hooks("sense", "streetHazards"),
-  late: hooks("sense", "late"),
-  junctions: hooks("sense", "junctions"),
-  blindSpots: hooks("sense", "blindSpots"),
-  destination: hooks("sense", "destination"),
-};
-const LIMIT = {
-  beforeBlindSpots: hooks("limit", "beforeBlindSpots"),
-  beforeWorkZone: hooks("limit", "beforeWorkZone"),
-  beforeParking: hooks("limit", "beforeParking"),
-  passing: hooks("limit", "passing"),
-  beforeRunner: hooks("limit", "beforeRunner"),
-  driveways: hooks("limit", "driveways"),
-  streetHazards: hooks("limit", "streetHazards"),
-  parking: hooks("limit", "parking"),
-};
-const TARGET = {
-  afterBus: hooks("target", "afterBus"),
-  afterLeader: hooks("target", "afterLeader"),
-  beforeCrosswalk: hooks("target", "beforeCrosswalk"),
-  beforeParking: hooks("target", "beforeParking"),
-  beforeMerge: hooks("target", "beforeMerge"),
-  beforeParked: hooks("target", "beforeParked"),
-  buses: hooks("target", "buses"),
-  afterCrosswalk: hooks("target", "afterCrosswalk"),
-  afterSchoolBus: hooks("target", "afterSchoolBus"),
-  streetcars: hooks("target", "streetcars"),
-  parking: hooks("target", "parking"),
-  beforeCurve: hooks("target", "beforeCurve"),
-  beforeRoadside: hooks("target", "beforeRoadside"),
-  restrictions: hooks("target", "restrictions"),
-  driveways: hooks("target", "driveways"),
-  streetHazards: hooks("target", "streetHazards"),
-  beforeEmergency: hooks("target", "beforeEmergency"),
-  beforeRunner: hooks("target", "beforeRunner"),
-  blindSpots: hooks("target", "blindSpots"),
-  destination: hooks("target", "destination"),
-};
+const SENSE = hooksBySlot("sense", [
+  "beforeLaneState",
+  "afterRightHook",
+  "buses",
+  "afterPedestrians",
+  "afterCrosswalk",
+  "beforeWorkZone",
+  "beforeTarget",
+  "end",
+  "beforeParking",
+  "afterParking",
+  "parking",
+  "afterCalming",
+  "beforeRunner",
+  "following",
+  "driveways",
+  "streetHazards",
+  "late",
+  "junctions",
+  "blindSpots",
+  "destination",
+]);
+const LIMIT = hooksBySlot("limit", [
+  "beforeBlindSpots",
+  "beforeWorkZone",
+  "beforeParking",
+  "passing",
+  "beforeRunner",
+  "driveways",
+  "streetHazards",
+  "parking",
+]);
+const TARGET = hooksBySlot("target", [
+  "afterBus",
+  "afterLeader",
+  "beforeCrosswalk",
+  "beforeParking",
+  "beforeMerge",
+  "beforeParked",
+  "buses",
+  "afterCrosswalk",
+  "afterSchoolBus",
+  "streetcars",
+  "parking",
+  "beforeCurve",
+  "beforeRoadside",
+  "restrictions",
+  "driveways",
+  "streetHazards",
+  "beforeEmergency",
+  "beforeRunner",
+  "blindSpots",
+  "destination",
+]);
 const LANE_GAP_BLOCKED = hooks("laneGapBlocked");
 const LANE_TARGET_FIELDS = hooks("laneTargetFields");
 const LANE_PASS_BLOCKED = hooks("lanePassBlocked");
@@ -112,22 +113,22 @@ const FOLLOWING_POLICY = hooks("followingPolicy");
 const STANDING_VEHICLE_LABELS = hooks("standingVehicleLabel");
 const CROSSWALK_VEHICLE = hooks("crosswalkVehicle");
 const VEHICLE_LABELS = hooks("vehicleLabel");
-const HAZARD = {
-  afterRightHook: hooks("hazard", "afterRightHook"),
-  buses: hooks("hazard", "buses"),
-  afterCrosswalk: hooks("hazard", "afterCrosswalk"),
-  beforeWorkZone: hooks("hazard", "beforeWorkZone"),
-  parkingApproach: hooks("hazard", "parkingApproach"),
-  afterParking: hooks("hazard", "afterParking"),
-  parking: hooks("hazard", "parking"),
-  beforeRunner: hooks("hazard", "beforeRunner"),
-  driveways: hooks("hazard", "driveways"),
-  streetHazards: hooks("hazard", "streetHazards"),
-  rearTraffic: hooks("hazard", "rearTraffic"),
-  late: hooks("hazard", "late"),
-  blindSpots: hooks("hazard", "blindSpots"),
-  destination: hooks("hazard", "destination"),
-};
+const HAZARD = hooksBySlot("hazard", [
+  "afterRightHook",
+  "buses",
+  "afterCrosswalk",
+  "beforeWorkZone",
+  "parkingApproach",
+  "afterParking",
+  "parking",
+  "beforeRunner",
+  "driveways",
+  "streetHazards",
+  "rearTraffic",
+  "late",
+  "blindSpots",
+  "destination",
+]);
 // (and how slowly and gently it crosses a junction over what a registered feature makes slippery)
 const TURN_PACE = hooks("turnPace");
 // (and the move inside its lane a registered feature has it make, over toward the middle between

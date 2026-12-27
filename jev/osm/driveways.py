@@ -25,11 +25,11 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 from .. import geometry as g
 from . import fetch
-from .cache import layer_input, read_layer, write_json
+from .cache import layer_builder, read_layer
 from .parse import OsmData
 from .project import Projection
 
@@ -49,27 +49,6 @@ def driveways_path(maps_dir: Path, bbox: Bbox) -> Path:
 
 def load_driveways(bbox: Bbox, maps_dir: Path, *, log=lambda _msg: None) -> Optional[dict]:
     return read_layer(driveways_path(maps_dir, bbox), "driveways", DRIVEWAYS_VERSION, ("driveways",), log)
-
-
-def build_driveways(
-    bbox: Bbox,
-    maps_dir: Path,
-    pack: dict,
-    force: bool = False,
-    log: Callable[[str], None] = lambda m: None,
-    *,
-    load_osm: Callable[[], OsmData | None] | None = None,
-) -> Optional[dict]:
-    """The cached driveways for a bbox, built from its raw OSM download if that is on disk (it is never
-    downloaded here). None when there is neither."""
-    path = driveways_path(maps_dir, bbox)
-    cached, osm = layer_input(load_driveways, bbox, maps_dir, force, log, load_osm)
-    if osm is None:
-        return cached
-    layer = driveways_from_osm(osm, pack)
-    write_json(path, layer)
-    log("map: built %s (%d driveways)" % (path.name, len(layer["driveways"])))
-    return layer
 
 
 def is_driveway(tags: dict) -> bool:
@@ -118,8 +97,7 @@ def _point_along(pts: List[Tuple[float, float]], dist: float) -> Tuple[float, fl
 
 
 def driveways_from_osm(osm: OsmData, pack: dict) -> dict:
-    origin = pack.get("origin") or {}
-    proj = Projection(origin.get("lat", 0.0), origin.get("lon", 0.0))
+    proj = Projection.for_pack(pack)
     edges = [e for e in pack["edges"] if not e.get("ring")]
     kept: List[dict] = []
     for w in osm.ways:
@@ -179,3 +157,11 @@ def driveways_from_osm(osm: OsmData, pack: dict) -> dict:
         "name": pack.get("name", ""),
         "driveways": sorted(kept, key=lambda d: (d["edge"], d["s"])),
     }
+
+
+build_driveways = layer_builder(
+    driveways_path,
+    load_driveways,
+    driveways_from_osm,
+    lambda layer: f"{len(layer['driveways'])} driveways",
+)

@@ -4,14 +4,14 @@ import { syncCommercialVehicle } from "./vehicle-common.js";
 import { addWiper } from "./vehicle-parts.js";
 import { finished, FINISH } from "./car-finish.js";
 import {
-  addCoachwork,
+  createCoachwork,
+  addDrivingLights,
   addContact,
   addTruckWheels,
   beacon,
   bare,
   block,
   box,
-  brakeLamp,
   cabGlass,
   Coach,
   detail,
@@ -290,28 +290,18 @@ function truckShapes(color) {
 export function createTruckMesh(vehicle) {
   const spec = COLLECTION_TRUCK,
     color = vehicle.color ?? 0x2f6b3a;
-  const g = new THREE.Group(),
-    body = new THREE.Group();
-  g.name = "collection-truck";
-  g.add(body);
   const shapes = model(`collection:${color}`, () => truckShapes(color));
-  const add = addCoachwork(body, shapes);
-  const head = shared.head.clone(),
-    brake = brakeLamp();
-  add(shapes.head, head, "headlamps", false);
-  add(shapes.brake, brake, "tail-lamps", false);
+  const { g, body, add } = createCoachwork("collection-truck", shapes);
+  const lights = addDrivingLights(add, shapes, shared.head, "tail-lamps");
   // (amber beacons on the cab roof and the tailgate's top corners; amber hazards front and back)
   const beacons = shapes.beacons.map((shape) => add(shape, lamp(AMBER), "beacon", false));
   const hazards = shapes.hazards.map(([side, shape]) => ({ mesh: add(shape, lamp(AMBER), "hazard", false), side }));
   addContact(g, spec, 0.8);
   const wheels = addTruckWheels(g, spec, TIRE);
   g.userData = {
-    head,
-    brake,
+    ...lights,
     body,
     wheelbase: spec.wheelbase,
-    prevV: null,
-    brakeLevel: 0,
     truck: true,
     wheels,
     spin: 0,

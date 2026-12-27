@@ -2,6 +2,7 @@
 // Noise is tileable so surfaces repeat without seams; a second low-frequency "macro" texture is
 // sampled at a much larger scale to break up the visible repetition on big surfaces.
 
+import { extendShader } from "./material-shader.js";
 import * as THREE from "three";
 import {
   FACADE_PX,
@@ -807,6 +808,17 @@ export const blobTexture = () =>
     return toTexture(c, { repeat: false, srgb: false });
   });
 
+// Each batch owns its material. Only the soft-edged shadow texture is shared.
+export function vehicleShadow(opacity = 0.65) {
+  return new THREE.MeshBasicMaterial({
+    map: blobTexture(),
+    transparent: true,
+    depthWrite: false,
+    color: 0x000000,
+    opacity,
+  });
+}
+
 // Headlight throw on the road, seen from above: u runs away from the car, v across it. Brightest a
 // few meters ahead, widening and fading with distance.
 export const poolTexture = () =>
@@ -869,10 +881,7 @@ export const destinationPinTexture = () =>
 // map tiles one macro tile spans (inverse); `strength` is the brightness swing.
 export function withMacroVariation(material, macroScale, strength = 0.35) {
   const macro = macroTexture();
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
+  extendShader(material, `macro${macroScale}:${strength}`, (shader) => {
     shader.uniforms.macroMap = { value: macro };
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <map_pars_fragment>", "#include <map_pars_fragment>\nuniform sampler2D macroMap;")
@@ -882,8 +891,7 @@ export function withMacroVariation(material, macroScale, strength = 0.35) {
         float macroV = texture2D( macroMap, vMapUv * ${macroScale.toFixed(5)} ).r * 0.6 + texture2D( macroMap, vMapUv * ${(macroScale * 3.7).toFixed(5)} + 0.31 ).r * 0.4;
         diffuseColor.rgb *= 1.0 + (macroV - 0.5) * ${(strength * 2).toFixed(3)};`,
       );
-  };
-  material.customProgramCacheKey = () => `macro${macroScale}:${strength}-${prevKey}`;
+  });
   material.needsUpdate = true;
   return material;
 }
