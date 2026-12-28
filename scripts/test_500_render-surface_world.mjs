@@ -260,11 +260,13 @@ for (const material of facadeMaterials.values()) {
       .map(Number);
   const parts = ["casing", "cap", "sill", "opening"].map(rect);
   assert.ok(parts.every((r) => r.length === 4 && r.every(Number.isFinite)));
+  // Use the shader's ground-floor height. test_home_lights checks the offset at each balcony.
+  const [doorHeight] = statement(/float doorZ = [^;]+;/, "the door height");
   const [, drawsAt] = statement(
-    /if \( (doorKind == 0\.0 && traced < 0\.5 && [^{]*?) \) \{ vec2 dq = vec2\( doorX, wallZ \);/,
+    /if \( (doorKind == 0\.0 && traced < 0\.5 && [^{]*?) \) \{ vec2 dq = vec2\( doorX, doorZ \);/,
     "the door's box",
   );
-  const draws = glslFn("", ["doorKind", "traced", "doorX", "wallZ", "doorPx"], drawsAt);
+  const draws = glslFn(doorHeight, ["doorKind", "traced", "doorX", "wallZ", "doorPx"], drawsAt);
   let reached = 0;
   for (const u of [0.005, 0.1, 0.6, 1.6])
     for (const zPx of [0.005, 0.2, 0.6, 1.2]) {
