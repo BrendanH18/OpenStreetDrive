@@ -31,6 +31,7 @@ from jev.osm.calming import load_calming
 from jev.osm.contraflow import load_contraflow
 from jev.osm.crossings import load_crossings
 from jev.osm.driveways import load_driveways
+from jev.osm.parcels import load_parcels
 from jev.osm.parks import load_parks
 from jev.osm.bridges import load_bridges
 from jev.osm.coast import load_coast
@@ -65,6 +66,7 @@ LAYERS = {
     "parks": load_parks,
     "bridges": load_bridges,
     "coast": load_coast,
+    "parcels": load_parcels,
 }
 COPY_SUFFIXES = {"js": ".js", "css": ".css", "vendor": ".js", "replays": ".json"}
 VENDOR_TEXT_FILES = {"LICENSE", "README.md"}
@@ -83,6 +85,7 @@ EXTRA_ASSETS = {
 }
 ATTRIBUTION = (
     "Map data © OpenStreetMap contributors, ODbL 1.0. https://www.openstreetmap.org/copyright\n"
+    "Contains information licensed under the Open Government Licence – Vancouver. https://opendata.vancouver.ca/pages/licence/\n"
     "Three.js: MIT, see vendor/three/LICENSE. Jev FSD: MIT.\n"
 )
 REQUIRED_ASSETS = (".nojekyll", *EXTRA_ASSETS, "ATTRIBUTION.txt", "vendor/three/LICENSE")

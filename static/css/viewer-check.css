@@ -31,11 +31,16 @@
 .viewer-check .vc-primary { background: var(--lab); border-color: var(--lab); color: var(--lab-deepest); font-weight: 650; }
 .vc-step-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
 .vc-progress { margin: 0; color: var(--lab-dim); font-size: 13px; }
-#vc-progress-bar { width: 100%; height: 6px; accent-color: var(--lab); margin: 4px 0 14px; }
-/* The clips are 800 × 500; the stage keeps that shape whether the clip, its cover or nothing shows. */
-.vc-stage { position: relative; aspect-ratio: 16 / 10; width: 100%; background: var(--lab-deepest); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+#vc-progress-bar { display: block; width: 100%; height: 6px; accent-color: var(--lab); margin: 4px 0 14px; }
+/* Keep the 800 × 500 frame below the heading and progress bar even with a phone's toolbars visible. */
+.vc-stage {
+  position: relative; aspect-ratio: 16 / 10; width: 100%; margin-inline: auto; scroll-margin-block: 4px;
+  max-width: calc((100vh - 72px) * 1.6); max-width: calc((100svh - 72px) * 1.6);
+  background: var(--lab-deepest); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden;
+}
 .vc-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--lab-deepest); }
 .vc-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; }
+.vc-play-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .vc-answers { margin-top: 8px; }
 .vc-pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 0 14px; }
 .vc-pair-row { margin: 8px 0; }

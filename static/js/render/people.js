@@ -27,14 +27,32 @@ const KEEP_CLOTHES_M = 45; // nobody changes clothes within sight when the weath
 const seasonOf = (weather) =>
   weather === true ? "rain" : weather === "rain" || weather === "fog" || weather === "snow" ? weather : "dry";
 
+function personOrder({ look, child, worker, helmet = false }, season, wear) {
+  return order("person", look, { child: !!child, worker: !!worker, helmet }, season, wear);
+}
+
 // Have a worker make the shapes of the people of a street (paint-ahead.js) before createPersonMesh asks for them.
 export function peopleAhead(people, weather) {
   const wear = { hardHat: false, police: false, seated: false };
-  makeAhead(
-    people.map(({ look, child = false, worker = false, helmet = false }) =>
-      order("person", look, { child: !!child, worker: !!worker, helmet }, seasonOf(weather), wear),
-    ),
-  );
+  const season = seasonOf(weather);
+  makeAhead(people.map((person) => personOrder(person, season, wear)));
+}
+
+// The driver has nothing in either hand. We know their look before the street's people, in time to
+// ask for the seated figure with the car. The cabin stays dry in every weather.
+function driverLook() {
+  let look = 0;
+  while (Object.values(carriedOf(`driver-${look}`)).some(Boolean)) look++;
+  return `driver-${look}`;
+}
+const DRIVER = { look: driverLook() };
+
+export function driverOrder() {
+  return personOrder(DRIVER, "dry", { hardHat: false, police: false, seated: true });
+}
+
+export function createDriverMesh(seat) {
+  return createPersonMesh(DRIVER.look, { seat });
 }
 
 // Dress someone for a season. Only the geometry changes; the skeleton stays.
@@ -78,10 +96,10 @@ function show(mesh, umbrellaUp) {
 
 // `worker`: a hi-vis vest over the top, as a tow truck's operator wears; `hardHat`: a road worker's;
 // `police`: an officer's uniform under it; `helmet`: a cyclist, whose helmet the caller adds; `weather`: the
-// drive's, to dress for.
+// drive's, to dress for. With a `seat`, dress and pose the driver directly after binding the skeleton.
 export function createPersonMesh(
   look = 0,
-  { child = false, worker = false, helmet = false, hardHat = false, police = false, weather = null } = {},
+  { child = false, worker = false, helmet = false, hardHat = false, police = false, weather = null, seat = null } = {},
 ) {
   const traits = personTraits(look, { child, worker, helmet });
   const bones = [];
@@ -128,8 +146,8 @@ export function createPersonMesh(
     lead: traits.idle > Math.PI ? 1 : -1,
     lift: 0.14 * traits.build,
     plain: false,
+    season: seasonOf(weather),
   };
-  dress(g, seasonOf(weather));
   g.add(body);
   g.updateMatrixWorld(true);
   g.bind(new THREE.Skeleton(bones));
@@ -138,6 +156,8 @@ export function createPersonMesh(
   g.castShadow = true;
   g.receiveShadow = true;
   g.scale.setScalar(traits.size);
+  if (seat) poseDriver(g, seat);
+  else dress(g, g.userData.season);
   return g;
 }
 

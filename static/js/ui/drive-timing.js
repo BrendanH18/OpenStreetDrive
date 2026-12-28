@@ -1,25 +1,85 @@
-// Only mounted with ?stats=1. The renderer records startup and timed drives.
+// Only mounted with ?stats=1. The device check shares the startup readout.
 // No progress timer or extra overlay competes with the drive being measured.
-import { selectInput, actionButton, copyText, h, ms as elapsed } from "../common.js";
+import { selectInput, actionButton, copyText, h, ms as elapsed, pct } from "../common.js";
 import { downloadJson } from "./export.js";
 
+export const SCENERY_LABELS = {
+  scene: "Scene setup",
+  buildings: "Buildings",
+  plans: "Prepare yard plans",
+  walls: "Walls and roofs",
+  signs: "Street signs",
+  trees: "Trees",
+  ground: "Leaves and mulch",
+  parks: "Parks",
+  furniture: "Street furniture and bridges",
+  surroundings: "Distant scenery",
+  shore: "Shore and landmarks",
+  sky: "Birds, flags and smoke",
+  roads: "Roads",
+  yards: "Yards and parking",
+  finish: "Finish scenery",
+};
+
+export const STARTUP_LABELS = {
+  ...SCENERY_LABELS,
+  page: "Page and modules",
+  status: "Simulator status",
+  map_load: "Load streets",
+  map_setup: "Map and interface",
+  graphics: "Start graphics",
+  scenery: "Build scenery",
+  simulation: "Vehicles and simulation",
+  shaders: "Prepare shaders",
+  controls: "Finish setup",
+  frame_wait: "Wait for first frame",
+  frame_update: "Update drive",
+  frame_render: "Submit scene",
+  frame_ui: "Draw instruments",
+};
+
+function timingRow(label, duration, total, showShare = false) {
+  const share = total > 0 ? duration / total : 0;
+  return [
+    h("dt", {}, label),
+    h(
+      "dd",
+      { style: { "--share": `${share * 100}%` } },
+      elapsed(duration),
+      showShare && h("span", {}, " ", share > 0 && share < 0.01 ? "<1%" : pct(share)),
+    ),
+  ];
+}
+
+function describeScenery({ scenery_ms, phases_ms }) {
+  const total = phases_ms.scenery;
+  if (!scenery_ms || !Number.isFinite(total) || total <= 0) return null;
+  const parts = Object.entries(scenery_ms)
+    .filter(([name, ms]) => Object.hasOwn(SCENERY_LABELS, name) && Number.isFinite(ms) && ms >= 0 && ms <= total)
+    .sort((a, b) => b[1] - a[1]);
+  if (!parts.length) return null;
+  return h(
+    "details",
+    { class: "timing-scenery" },
+    h("summary", {}, "Scenery breakdown"),
+    h("p", {}, "Percentages show each part’s share of scenery time, including waits and parallel work."),
+    h(
+      "dl",
+      {},
+      parts.map(([name, ms]) => timingRow(SCENERY_LABELS[name], ms, total, true)),
+    ),
+  );
+}
+
+const mib = (bytes) => `${(bytes / 1048576).toFixed(1)}\u00a0MiB`;
+
 export function describeStartup(timing) {
-  const labels = {
-    page: "Page and modules",
-    status: "Simulator status",
-    map_load: "Load streets",
-    map_setup: "Map and interface",
-    graphics: "Start graphics",
-    scenery: "Build scenery",
-    simulation: "Vehicles and simulation",
-    shaders: "Prepare shaders",
-    controls: "Finish setup",
-    frame_wait: "Wait for first frame",
-    frame_update: "Update drive",
-    frame_render: "Submit scene",
-    frame_ui: "Draw instruments",
-  };
   const { buffers, programs_before_draw: before, programs_after_draw: after } = timing;
+  const { heap_peak_bytes: peak, heap_peak_at: at, heap_at_frame_bytes: frame } = timing;
+  const stage = typeof at === "string" && Object.hasOwn(STARTUP_LABELS, at) ? STARTUP_LABELS[at] : null;
+  const heap = [];
+  if (Number.isFinite(peak) && peak > 0) heap.push(`Highest reading ${mib(peak)}${stage ? ` (${stage})` : ""}`);
+  if (Number.isFinite(frame) && frame > 0) heap.push(`${mib(frame)} at frame submission`);
   const inlineTime = (ms) => elapsed(ms).replace(" ", "\u00a0");
   const flags = [
     timing.backgrounded && "page hidden",
@@ -39,11 +99,10 @@ export function describeStartup(timing) {
     h(
       "dl",
       {},
-      Object.entries(timing.phases_ms).map(([name, duration]) => [
-        h("dt", {}, labels[name]),
-        h("dd", { style: { "--share": `${(duration / (timing.first_frame_ms || 1)) * 100}%` } }, elapsed(duration)),
-      ]),
+      Object.entries(timing.phases_ms).map(([name, ms]) => timingRow(STARTUP_LABELS[name], ms, timing.first_frame_ms)),
     ),
+    describeScenery(timing),
+    heap.length > 0 && h("p", {}, `Sampled JS heap · ${heap.join(" · ")}.`),
     h(
       "p",
       {},
@@ -56,7 +115,7 @@ export function describeStartup(timing) {
       h(
         "p",
         {},
-        `Buffer uploads · ${(buffers.upload_bytes / 1048576).toFixed(1)}\u00a0MiB.`,
+        `Buffer uploads · ${mib(buffers.upload_bytes)}.`,
         buffers.calls > 0 &&
           (buffers.cpu_ms > 0
             ? ` WebGL calls took about ${buffers.cpu_ms}\u00a0ms of scene submission time.`

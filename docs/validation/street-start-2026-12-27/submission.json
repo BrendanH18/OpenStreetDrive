@@ -1,0 +1,1413 @@
+{
+ "options": {
+  "version": "[('before', '0bcb3013'), ('after', '.')]",
+  "case": "[('kitsilano:low:drive:cold:rain', {'map': 'kitsilano', 'seed': 1, 'quality': 'low', 'time': '15:30', 'drive': 'manual', 'weather': 'rain'}, 'cold'), ('victoria:low:drive:cold', {'map': 'victoria', 'seed': 1, 'quality': 'low', 'time': '15:30', 'drive': 'manual'}, 'cold')]",
+  "runs": "7",
+  "out": "/home/user/roadlead/lastsubmitted",
+  "size": "(1440, 900)",
+  "cpu": "1",
+  "latency": "0",
+  "mbps": "0",
+  "dwell": "2",
+  "until": "submitted",
+  "watch": "0",
+  "settle": "False",
+  "yards": "True",
+  "profile": "False",
+  "trace": "False"
+ },
+ "cases": {
+  "kitsilano:low:drive:cold:rain": {
+   "runs": {
+    "before": [
+     {
+      "painted": 128,
+      "ready": 3271.2999999998137,
+      "submitted": 6904.9000000003725,
+      "picture": 16195.200000000186,
+      "shown": 16417.200000000186,
+      "yard reply: entrances": 690.6999999992549,
+      "yard reply: front": 925.2999999998137,
+      "yard reply: back": 1247.5,
+      "frozen before controls": 391,
+      "frozen before": 391,
+      "frozen after": 64,
+      "blocked": 1200,
+      "step: Loading map": 218.59999999962747,
+      "step: Checking simulator": 8.299999999813735,
+      "step: Loading streets": 5.7999999998137355,
+      "step: Building 626": 36.30000000074506,
+      "step: Starting 3D": 391.8999999994412,
+      "step: Building scenery": 2483.7999999998137,
+      "step: Preparing the": 91.0,
+      "line off": 0.7707394683624627,
+      "megabytes": 2.299657,
+      "requests": 30,
+      "heap MB": 306.222037,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 128,
+      "ready": 3262.5,
+      "submitted": 7177.399999999441,
+      "picture": 16578.799999999814,
+      "shown": 16738.5,
+      "yard reply: entrances": 722.7000000001863,
+      "yard reply: front": 1049.7000000001863,
+      "yard reply: back": 1335.4000000003725,
+      "frozen before controls": 403,
+      "frozen before": 403,
+      "frozen after": 0,
+      "blocked": 1245,
+      "step: Loading map": 229.20000000018626,
+      "step: Checking simulator": 9.299999999813735,
+      "step: Loading streets": 6.5,
+      "step: Building 626": 28.100000000558794,
+      "step: Starting 3D": 403.8999999994412,
+      "step: Building scenery": 2457.7000000001863,
+      "step: Preparing the": 91.20000000018626,
+      "line off": 0.7750900618334976,
+      "megabytes": 2.299658,
+      "requests": 30,
+      "heap MB": 276.194015,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 132,
+      "ready": 3486.699999999255,
+      "submitted": 6870.5999999996275,
+      "picture": 16279,
+      "shown": 16478.099999999627,
+      "yard reply: entrances": 506.0,
+      "yard reply: front": 906.2999999998137,
+      "yard reply: back": 1283.3999999994412,
+      "frozen before controls": 431,
+      "frozen before": 431,
+      "frozen after": 71,
+      "blocked": 1297,
+      "step: Loading map": 232.69999999925494,
+      "step: Checking simulator": 10.700000000186265,
+      "step: Loading streets": 6.7000000001862645,
+      "step: Building 626": 38.40000000037253,
+      "step: Starting 3D": 432.19999999925494,
+      "step: Building scenery": 2608.4000000003725,
+      "step: Preparing the": 119.59999999962747,
+      "line off": 0.7583979342278604,
+      "megabytes": 2.299659,
+      "requests": 30,
+      "heap MB": 304.214937,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 128,
+      "ready": 3368.300000000745,
+      "submitted": 6807.600000000559,
+      "picture": 16942.10000000056,
+      "shown": 17144.10000000056,
+      "yard reply: entrances": 669.2999999998137,
+      "yard reply: front": 987.7000000001863,
+      "yard reply: back": 1302.2000000001863,
+      "frozen before controls": 389,
+      "frozen before": 389,
+      "frozen after": 130,
+      "blocked": 1217,
+      "step: Loading map": 225.0,
+      "step: Checking simulator": 9.0,
+      "step: Loading streets": 7.0,
+      "step: Building 626": 31.0,
+      "step: Starting 3D": 389.6000000005588,
+      "step: Building scenery": 2571.5,
+      "step: Preparing the": 98.5,
+      "line off": 0.773524244492259,
+      "megabytes": 2.299658,
+      "requests": 30,
+      "heap MB": 300.594381,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 260,
+      "ready": 3473.4000000003725,
+      "submitted": 7002.200000000186,
+      "picture": 16349.799999999814,
+      "shown": 16534.200000000186,
+      "yard reply: entrances": 652.4000000003725,
+      "yard reply: front": 991.4000000003725,
+      "yard reply: back": 1295.6000000005588,
+      "frozen before controls": 418,
+      "frozen before": 418,
+      "frozen after": 139,
+      "blocked": 1243,
+      "step: Loading map": 239.09999999962747,
+      "step: Checking simulator": 8.299999999813735,
+      "step: Loading streets": 5.900000000372529,
+      "step: Building 626": 32.5,
+      "step: Starting 3D": 418.59999999962747,
+      "step: Building scenery": 2494.5,
+      "step: Preparing the": 120.30000000074506,
+      "line off": 0.7599263345066387,
+      "megabytes": 2.299658,
+      "requests": 30,
+      "heap MB": 298.474257,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 124,
+      "ready": 3095.7999999998137,
+      "submitted": 6810.4000000003725,
+      "picture": 15773.900000000373,
+      "shown": 15981,
+      "yard reply: entrances": 587.7999999998137,
+      "yard reply: front": 904.6000000005588,
+      "yard reply: back": 1210.7999999998137,
+      "frozen before controls": 404,
+      "frozen before": 404,
+      "frozen after": 68,
+      "blocked": 1080,
+      "step: Loading map": 211.5,
+      "step: Checking simulator": 7.699999999254942,
+      "step: Loading streets": 5.7000000001862645,
+      "step: Building 626": 26.90000000037253,
+      "step: Starting 3D": 404.5,
+      "step: Building scenery": 2298.7999999998137,
+      "step: Preparing the": 105.09999999962747,
+      "line off": 0.7762824604217624,
+      "megabytes": 2.299657,
+      "requests": 30,
+      "heap MB": 272.786821,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 124,
+      "ready": 3115,
+      "submitted": 7103.300000000745,
+      "picture": 16837.60000000056,
+      "shown": 17081.800000000745,
+      "yard reply: entrances": 634.0,
+      "yard reply: front": 936.2999999998137,
+      "yard reply: back": 1221.3999999994412,
+      "frozen before controls": 402,
+      "frozen before": 402,
+      "frozen after": 76,
+      "blocked": 1130,
+      "step: Loading map": 212.1000000005588,
+      "step: Checking simulator": 8.200000000186265,
+      "step: Loading streets": 6.199999999254942,
+      "step: Building 626": 29.40000000037253,
+      "step: Starting 3D": 402.70000000018626,
+      "step: Building scenery": 2311.5999999996275,
+      "step: Preparing the": 107.79999999981374,
+      "line off": 0.7876363146740728,
+      "megabytes": 2.299655,
+      "requests": 30,
+      "heap MB": 274.410501,
+      "programs ready": 104,
+      "programs drawn": 104
+     }
+    ],
+    "after": [
+     {
+      "painted": 136,
+      "ready": 3128.699999999255,
+      "submitted": 7096.399999999441,
+      "picture": 16642.299999999814,
+      "shown": 16805.5,
+      "yard reply: entrances": 197.90000000037253,
+      "yard reply: front": 606.2999999998137,
+      "yard reply: back": 867.7999999998137,
+      "frozen before controls": 400,
+      "frozen before": 400,
+      "frozen after": 118,
+      "blocked": 1097,
+      "step: Loading map": 218.70000000018626,
+      "step: Checking simulator": 9.0,
+      "step: Loading streets": 6.0,
+      "step: Building 626": 30.09999999962747,
+      "step: Starting 3D": 401.30000000074506,
+      "step: Building scenery": 2327.199999999255,
+      "step: Preparing the": 92.5,
+      "line off": 0.7838228556127569,
+      "megabytes": 2.36342,
+      "requests": 30,
+      "heap MB": 273.946349,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 120,
+      "ready": 3136.899999999441,
+      "submitted": 6982.799999999814,
+      "picture": 16159.599999999627,
+      "shown": 16373.799999999814,
+      "yard reply: entrances": 192.29999999981374,
+      "yard reply: front": 667.5999999996275,
+      "yard reply: back": 832.0,
+      "frozen before controls": 378,
+      "frozen before": 378,
+      "frozen after": 72,
+      "blocked": 1102,
+      "step: Loading map": 219.40000000037253,
+      "step: Checking simulator": 9.0,
+      "step: Loading streets": 5.3999999994412065,
+      "step: Building 626": 31.299999999813735,
+      "step: Starting 3D": 378.80000000074506,
+      "step: Building scenery": 2365.199999999255,
+      "step: Preparing the": 93.70000000018626,
+      "line off": 0.7784195483028082,
+      "megabytes": 2.363421,
+      "requests": 30,
+      "heap MB": 304.095183,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 128,
+      "ready": 3107.7000000001863,
+      "submitted": 7224.4000000003725,
+      "picture": 17004.400000000373,
+      "shown": 17164.200000000186,
+      "yard reply: entrances": 260.5,
+      "yard reply: front": 615.6999999992549,
+      "yard reply: back": 854.6999999992549,
+      "frozen before controls": 451,
+      "frozen before": 451,
+      "frozen after": 0,
+      "blocked": 1136,
+      "step: Loading map": 243.3999999994412,
+      "step: Checking simulator": 10.299999999813735,
+      "step: Loading streets": 7.1000000005587935,
+      "step: Building 626": 33.200000000186265,
+      "step: Starting 3D": 452.09999999962747,
+      "step: Building scenery": 2236.7000000001863,
+      "step: Preparing the": 86.5,
+      "line off": 0.7889370899896424,
+      "megabytes": 2.363419,
+      "requests": 30,
+      "heap MB": 276.033117,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 140,
+      "ready": 3185.100000000559,
+      "submitted": 7093.600000000559,
+      "picture": 16160.100000000559,
+      "shown": 16330.600000000559,
+      "yard reply: entrances": 210.20000000018626,
+      "yard reply: front": 650.2000000001863,
+      "yard reply: back": 1007.2999999998137,
+      "frozen before controls": 401,
+      "frozen before": 401,
+      "frozen after": 0,
+      "blocked": 1171,
+      "step: Loading map": 216.1000000005588,
+      "step: Checking simulator": 10.599999999627471,
+      "step: Loading streets": 6.1000000005587935,
+      "step: Building 626": 30.799999999813735,
+      "step: Starting 3D": 402.0,
+      "step: Building scenery": 2385.7999999998137,
+      "step: Preparing the": 89.70000000018626,
+      "line off": 0.7749612384112984,
+      "megabytes": 2.363417,
+      "requests": 30,
+      "heap MB": 293.914214,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 132,
+      "ready": 3056.600000000559,
+      "submitted": 7130,
+      "picture": 16616.400000000373,
+      "shown": 16840.5,
+      "yard reply: entrances": 240.3999999994412,
+      "yard reply: front": 625.7000000001863,
+      "yard reply: back": 860.2000000001863,
+      "frozen before controls": 400,
+      "frozen before": 400,
+      "frozen after": 69,
+      "blocked": 1144,
+      "step: Loading map": 220.59999999962747,
+      "step: Checking simulator": 8.799999999813735,
+      "step: Loading streets": 6.2000000001862645,
+      "step: Building 626": 30.0,
+      "step: Starting 3D": 400.90000000037253,
+      "step: Building scenery": 2249.5999999996275,
+      "step: Preparing the": 99.90000000037253,
+      "line off": 0.7884970755024756,
+      "megabytes": 2.363417,
+      "requests": 30,
+      "heap MB": 274.575563,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 124,
+      "ready": 2999.4000000003725,
+      "submitted": 6922.5,
+      "picture": 16227.800000000745,
+      "shown": 16393.60000000056,
+      "yard reply: entrances": 207.3999999994412,
+      "yard reply: front": 620.5,
+      "yard reply: back": 885.0,
+      "frozen before controls": 375,
+      "frozen before": 375,
+      "frozen after": 132,
+      "blocked": 1040,
+      "step: Loading map": 216.6000000005588,
+      "step: Checking simulator": 9.0,
+      "step: Loading streets": 5.3999999994412065,
+      "step: Building 626": 28,
+      "step: Starting 3D": 375.6000000005588,
+      "step: Building scenery": 2242.2999999998137,
+      "step: Preparing the": 86.5,
+      "line off": 0.7870383564317618,
+      "megabytes": 2.363418,
+      "requests": 30,
+      "heap MB": 302.412663,
+      "programs ready": 104,
+      "programs drawn": 104
+     },
+     {
+      "painted": 132,
+      "ready": 3255.600000000559,
+      "submitted": 6812,
+      "picture": 16282.400000000373,
+      "shown": 16500.799999999814,
+      "yard reply: entrances": 194.1000000005588,
+      "yard reply: front": 665.4000000003725,
+      "yard reply: back": 934.7000000001863,
+      "frozen before controls": 438,
+      "frozen before": 438,
+      "frozen after": 69,
+      "blocked": 1220,
+      "step: Loading map": 221.80000000074506,
+      "step: Checking simulator": 9.299999999813735,
+      "step: Loading streets": 6.8999999994412065,
+      "step: Building 626": 30.300000000745058,
+      "step: Starting 3D": 439.3999999994412,
+      "step: Building scenery": 2422,
+      "step: Preparing the": 87.6000000005588,
+      "line off": 0.7727004751284425,
+      "megabytes": 2.363419,
+      "requests": 30,
+      "heap MB": 273.971587,
+      "programs ready": 104,
+      "programs drawn": 104
+     }
+    ]
+   },
+   "line": {
+    "before": [
+     [
+      263.5,
+      0.05
+     ],
+     [
+      695.6000000005588,
+      0.15
+     ],
+     [
+      882.4000000003725,
+      0.16
+     ],
+     [
+      927.5,
+      0.17
+     ],
+     [
+      953.1000000005588,
+      0.18
+     ],
+     [
+      988.1000000005588,
+      0.19
+     ],
+     [
+      1014.3000000007451,
+      0.2
+     ],
+     [
+      1050.2000000001863,
+      0.21
+     ],
+     [
+      1085.5,
+      0.22
+     ],
+     [
+      1102.5,
+      0.23
+     ],
+     [
+      1128.4000000003725,
+      0.24
+     ],
+     [
+      1155.1000000005588,
+      0.25
+     ],
+     [
+      1187,
+      0.26
+     ],
+     [
+      1213.5,
+      0.27
+     ],
+     [
+      1258.2000000001863,
+      0.28
+     ],
+     [
+      1274.7000000001863,
+      0.29
+     ],
+     [
+      1301.6000000005588,
+      0.3
+     ],
+     [
+      1328.2000000001863,
+      0.31
+     ],
+     [
+      1349,
+      0.32
+     ],
+     [
+      1450,
+      0.33
+     ],
+     [
+      1494.800000000745,
+      0.34
+     ],
+     [
+      1630.1000000005588,
+      0.38
+     ],
+     [
+      1665.2000000001863,
+      0.39
+     ],
+     [
+      1752.7000000001863,
+      0.41
+     ],
+     [
+      1809.1000000005588,
+      0.42
+     ],
+     [
+      1863,
+      0.43
+     ],
+     [
+      1959.300000000745,
+      0.45
+     ],
+     [
+      2110.100000000559,
+      0.5
+     ],
+     [
+      2126.7000000001863,
+      0.51
+     ],
+     [
+      2409.800000000745,
+      0.59
+     ],
+     [
+      2470.100000000559,
+      0.6
+     ],
+     [
+      2631.9000000003725,
+      0.64
+     ],
+     [
+      2696.5,
+      0.66
+     ],
+     [
+      2833.600000000559,
+      0.73
+     ],
+     [
+      2979.300000000745,
+      0.77
+     ],
+     [
+      3007.2000000001863,
+      0.8
+     ],
+     [
+      3115.100000000559,
+      0.97
+     ],
+     [
+      17081.800000000745,
+      1
+     ]
+    ],
+    "after": [
+     [
+      276.29999999981374,
+      0.05
+     ],
+     [
+      745.9000000003725,
+      0.15
+     ],
+     [
+      955.2999999998137,
+      0.16
+     ],
+     [
+      998.7999999998137,
+      0.17
+     ],
+     [
+      1024.5,
+      0.18
+     ],
+     [
+      1051.2999999998137,
+      0.19
+     ],
+     [
+      1077.7000000001863,
+      0.2
+     ],
+     [
+      1111.9000000003725,
+      0.21
+     ],
+     [
+      1129.4000000003725,
+      0.22
+     ],
+     [
+      1146.5,
+      0.23
+     ],
+     [
+      1172.2999999998137,
+      0.24
+     ],
+     [
+      1190,
+      0.25
+     ],
+     [
+      1207,
+      0.26
+     ],
+     [
+      1232.2999999998137,
+      0.27
+     ],
+     [
+      1248.5,
+      0.28
+     ],
+     [
+      1275,
+      0.29
+     ],
+     [
+      1292.6000000005588,
+      0.3
+     ],
+     [
+      1329,
+      0.31
+     ],
+     [
+      1356.2000000001863,
+      0.32
+     ],
+     [
+      1520.2999999998137,
+      0.33
+     ],
+     [
+      1578.7999999998137,
+      0.34
+     ],
+     [
+      1717.2000000001863,
+      0.38
+     ],
+     [
+      1748.2000000001863,
+      0.39
+     ],
+     [
+      1835.4000000003725,
+      0.41
+     ],
+     [
+      1894.4000000003725,
+      0.42
+     ],
+     [
+      1947.1000000005588,
+      0.43
+     ],
+     [
+      2029.2999999998137,
+      0.45
+     ],
+     [
+      2182.7999999998137,
+      0.5
+     ],
+     [
+      2202.2999999998137,
+      0.51
+     ],
+     [
+      2578.9000000003725,
+      0.59
+     ],
+     [
+      2648.5,
+      0.6
+     ],
+     [
+      2775.2999999998137,
+      0.64
+     ],
+     [
+      2831,
+      0.66
+     ],
+     [
+      2952.600000000559,
+      0.73
+     ],
+     [
+      3130.100000000559,
+      0.77
+     ],
+     [
+      3168,
+      0.8
+     ],
+     [
+      3255.600000000559,
+      0.97
+     ],
+     [
+      16500.799999999814,
+      1
+     ]
+    ]
+   }
+  },
+  "victoria:low:drive:cold": {
+   "runs": {
+    "before": [
+     {
+      "painted": 128,
+      "ready": 3509,
+      "submitted": 6657.399999999441,
+      "picture": 15462,
+      "shown": 15723,
+      "yard reply: entrances": 917.5,
+      "yard reply: front": 1195.3999999994412,
+      "yard reply: back": 1329.7999999998137,
+      "frozen before controls": 713,
+      "frozen before": 713,
+      "frozen after": 50,
+      "blocked": 1549,
+      "step: Loading map": 221.09999999962747,
+      "step: Checking simulator": 7.7999999998137355,
+      "step: Loading streets": 5.0,
+      "step: Building 556": 30.5,
+      "step: Starting 3D": 368.6000000005588,
+      "step: Building scenery": 2754.2000000001863,
+      "step: Preparing the": 86.79999999981374,
+      "line off": 0.7468237613686955,
+      "megabytes": 2.266995,
+      "requests": 30,
+      "heap MB": 256.151449,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 144,
+      "ready": 3895.7000000001863,
+      "submitted": 6687.299999999814,
+      "picture": 15336.700000000186,
+      "shown": 15594.099999999627,
+      "yard reply: entrances": 1080.0,
+      "yard reply: front": 1377.0,
+      "yard reply: back": 1548.0,
+      "frozen before controls": 721,
+      "frozen before": 721,
+      "frozen after": 457,
+      "blocked": 1737,
+      "step: Loading map": 250.5,
+      "step: Checking simulator": 8.400000000372529,
+      "step: Loading streets": 5,
+      "step: Building 556": 31.200000000186265,
+      "step: Starting 3D": 395.09999999962747,
+      "step: Building scenery": 3069.2999999998137,
+      "step: Preparing the": 90.1000000005588,
+      "line off": 0.7201747455768588,
+      "megabytes": 2.266995,
+      "requests": 30,
+      "heap MB": 263.582684,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 144,
+      "ready": 3746.600000000559,
+      "submitted": 6190.700000000186,
+      "picture": 14664.800000000745,
+      "shown": 14878.400000000373,
+      "yard reply: entrances": 1031.9000000003725,
+      "yard reply: front": 1343.2999999998137,
+      "yard reply: back": 1506.9000000003725,
+      "frozen before controls": 655,
+      "frozen before": 655,
+      "frozen after": 57,
+      "blocked": 1629,
+      "step: Loading map": 220.70000000018626,
+      "step: Checking simulator": 8.799999999813735,
+      "step: Loading streets": 5.6000000005587935,
+      "step: Building 556": 28.799999999813735,
+      "step: Starting 3D": 373.79999999981374,
+      "step: Building scenery": 2976.5,
+      "step: Preparing the": 81.20000000018626,
+      "line off": 0.7181852887406935,
+      "megabytes": 2.266995,
+      "requests": 30,
+      "heap MB": 257.291712,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 140,
+      "ready": 3896.5,
+      "submitted": 6528.4000000003725,
+      "picture": 15539.300000000745,
+      "shown": 15810.700000000186,
+      "yard reply: entrances": 1109.7999999998137,
+      "yard reply: front": 1380.2999999998137,
+      "yard reply: back": 1531.6000000005588,
+      "frozen before controls": 711,
+      "frozen before": 711,
+      "frozen after": 53,
+      "blocked": 1590,
+      "step: Loading map": 236.3999999994412,
+      "step: Checking simulator": 8.100000000558794,
+      "step: Loading streets": 6.0,
+      "step: Building 556": 33.299999999813735,
+      "step: Starting 3D": 391.79999999981374,
+      "step: Building scenery": 3107.7999999998137,
+      "step: Preparing the": 72.29999999981374,
+      "line off": 0.7235529736191342,
+      "megabytes": 2.266995,
+      "requests": 30,
+      "heap MB": 256.620716,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 140,
+      "ready": 3769.399999999441,
+      "submitted": 6258.5,
+      "picture": 15364.099999999627,
+      "shown": 15571.799999999814,
+      "yard reply: entrances": 1013.2999999998137,
+      "yard reply: front": 1311.1000000005588,
+      "yard reply: back": 1458.1000000005588,
+      "frozen before controls": 745,
+      "frozen before": 745,
+      "frozen after": 0,
+      "blocked": 1689,
+      "step: Loading map": 225.0,
+      "step: Checking simulator": 8.299999999813735,
+      "step: Loading streets": 5.2000000001862645,
+      "step: Building 556": 34.200000000186265,
+      "step: Starting 3D": 435.20000000018626,
+      "step: Building scenery": 2944.2000000001863,
+      "step: Preparing the": 71.8999999994412,
+      "line off": 0.7279342144132671,
+      "megabytes": 2.266996,
+      "requests": 30,
+      "heap MB": 261.590178,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 132,
+      "ready": 3539.5,
+      "submitted": 6321.5999999996275,
+      "picture": 14761.199999999255,
+      "shown": 15001.799999999814,
+      "yard reply: entrances": 1083.5999999996275,
+      "yard reply: front": 1306.7999999998137,
+      "yard reply: back": 1440.4000000003725,
+      "frozen before controls": 604,
+      "frozen before": 604,
+      "frozen after": 75,
+      "blocked": 1383,
+      "step: Loading map": 239.59999999962747,
+      "step: Checking simulator": 7.900000000372529,
+      "step: Loading streets": 6.099999999627471,
+      "step: Building 556": 27.799999999813735,
+      "step: Starting 3D": 346.40000000037253,
+      "step: Building scenery": 2809.9000000003725,
+      "step: Preparing the": 64.0,
+      "line off": 0.7340549800690803,
+      "megabytes": 2.266994,
+      "requests": 30,
+      "heap MB": 251.881248,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 152,
+      "ready": 3883.4000000003725,
+      "submitted": 6659,
+      "picture": 14696,
+      "shown": 14900.799999999814,
+      "yard reply: entrances": 1118.8999999994412,
+      "yard reply: front": 1381.0,
+      "yard reply: back": 1501.0999999996275,
+      "frozen before controls": 679,
+      "frozen before": 679,
+      "frozen after": 56,
+      "blocked": 1678,
+      "step: Loading map": 252.1000000005588,
+      "step: Checking simulator": 8.199999999254942,
+      "step: Loading streets": 5.300000000745058,
+      "step: Building 556": 35.0,
+      "step: Starting 3D": 490.3999999994412,
+      "step: Building scenery": 2982.100000000559,
+      "step: Preparing the": 73.0,
+      "line off": 0.7093831203693479,
+      "megabytes": 2.266995,
+      "requests": 30,
+      "heap MB": 255.776885,
+      "programs ready": 106,
+      "programs drawn": 106
+     }
+    ],
+    "after": [
+     {
+      "painted": 160,
+      "ready": 2968.5999999996275,
+      "submitted": 5884.700000000186,
+      "picture": 14592,
+      "shown": 14770.400000000373,
+      "yard reply: entrances": 268.29999999981374,
+      "yard reply: front": 573.2999999998137,
+      "yard reply: back": 708.2000000001863,
+      "frozen before controls": 409,
+      "frozen before": 409,
+      "frozen after": 498,
+      "blocked": 1139,
+      "step: Loading map": 246.6000000005588,
+      "step: Checking simulator": 7.3999999994412065,
+      "step: Loading streets": 7.5,
+      "step: Building 556": 27.299999999813735,
+      "step: Starting 3D": 410.5,
+      "step: Building scenery": 2110.5,
+      "step: Preparing the": 99.5,
+      "line off": 0.7690169528245983,
+      "megabytes": 2.272955,
+      "requests": 30,
+      "heap MB": 368.661159,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 136,
+      "ready": 2807,
+      "submitted": 5565,
+      "picture": 13895.5,
+      "shown": 14165,
+      "yard reply: entrances": 288.0,
+      "yard reply: front": 588.0,
+      "yard reply: back": 702.3999999994412,
+      "frozen before controls": 324,
+      "frozen before": 324,
+      "frozen after": 107,
+      "blocked": 1060,
+      "step: Loading map": 243.90000000037253,
+      "step: Checking simulator": 8.0,
+      "step: Loading streets": 5.5,
+      "step: Building 556": 34.0,
+      "step: Starting 3D": 325.3999999994412,
+      "step: Building scenery": 2023.4000000003725,
+      "step: Preparing the": 129.09999999962747,
+      "line off": 0.7718355100600071,
+      "megabytes": 2.272954,
+      "requests": 30,
+      "heap MB": 250.501965,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 128,
+      "ready": 2569.2999999998137,
+      "submitted": 5652.5,
+      "picture": 13962.899999999441,
+      "shown": 14159.5,
+      "yard reply: entrances": 298.1000000005588,
+      "yard reply: front": 599.0,
+      "yard reply: back": 627.9000000003725,
+      "frozen before controls": 342,
+      "frozen before": 342,
+      "frozen after": 502,
+      "blocked": 896,
+      "step: Loading map": 209.29999999981374,
+      "step: Checking simulator": 6.6000000005587935,
+      "step: Loading streets": 4.099999999627471,
+      "step: Building 556": 23.40000000037253,
+      "step: Starting 3D": 344.79999999981374,
+      "step: Building scenery": 1866.3999999994412,
+      "step: Preparing the": 79.6000000005588,
+      "line off": 0.7885387902115581,
+      "megabytes": 2.272956,
+      "requests": 30,
+      "heap MB": 350.100015,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 132,
+      "ready": 2839.5,
+      "submitted": 5497.600000000559,
+      "picture": 13892.600000000559,
+      "shown": 14112.200000000186,
+      "yard reply: entrances": 293.79999999981374,
+      "yard reply: front": 625.0,
+      "yard reply: back": 738.6000000005588,
+      "frozen before controls": 379,
+      "frozen before": 379,
+      "frozen after": 0,
+      "blocked": 1064,
+      "step: Loading map": 217.90000000037253,
+      "step: Checking simulator": 8.299999999813735,
+      "step: Loading streets": 5.599999999627471,
+      "step: Building 556": 28.5,
+      "step: Starting 3D": 380.29999999981374,
+      "step: Building scenery": 2072.800000000745,
+      "step: Preparing the": 82.3999999994412,
+      "line off": 0.7687911169059422,
+      "megabytes": 2.272955,
+      "requests": 30,
+      "heap MB": 341.435875,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 144,
+      "ready": 2959.2999999998137,
+      "submitted": 5806.200000000186,
+      "picture": 13963.5,
+      "shown": 14228.599999999627,
+      "yard reply: entrances": 293.1000000005588,
+      "yard reply: front": 640.0,
+      "yard reply: back": 759.6000000005588,
+      "frozen before controls": 365,
+      "frozen before": 365,
+      "frozen after": 465,
+      "blocked": 1174,
+      "step: Loading map": 262.29999999981374,
+      "step: Checking simulator": 9.700000000186265,
+      "step: Loading streets": 6.0,
+      "step: Building 556": 31.399999999441206,
+      "step: Starting 3D": 365.6000000005588,
+      "step: Building scenery": 2145.0,
+      "step: Preparing the": 95.79999999981374,
+      "line off": 0.7620104578103595,
+      "megabytes": 2.272954,
+      "requests": 30,
+      "heap MB": 231.224541,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 132,
+      "ready": 2689,
+      "submitted": 5495.200000000186,
+      "picture": 14140.599999999627,
+      "shown": 14379.299999999814,
+      "yard reply: entrances": 235.0,
+      "yard reply: front": 542.2000000001863,
+      "yard reply: back": 669.2000000001863,
+      "frozen before controls": 351,
+      "frozen before": 351,
+      "frozen after": 566,
+      "blocked": 1013,
+      "step: Loading map": 230.59999999962747,
+      "step: Checking simulator": 7.800000000745058,
+      "step: Loading streets": 5.599999999627471,
+      "step: Building 556": 27.799999999813735,
+      "step: Starting 3D": 352.1000000005588,
+      "step: Building scenery": 1912.0,
+      "step: Preparing the": 114.59999999962747,
+      "line off": 0.7829950693010066,
+      "megabytes": 2.272956,
+      "requests": 30,
+      "heap MB": 258.404108,
+      "programs ready": 106,
+      "programs drawn": 106
+     },
+     {
+      "painted": 128,
+      "ready": 2681.899999999441,
+      "submitted": 5913.5,
+      "picture": 13918.899999999441,
+      "shown": 14142.899999999441,
+      "yard reply: entrances": 300.79999999981374,
+      "yard reply: front": 627.8999999994412,
+      "yard reply: back": 721.0,
+      "frozen before controls": 372,
+      "frozen before": 372,
+      "frozen after": 0,
+      "blocked": 973,
+      "step: Loading map": 215.1000000005588,
+      "step: Checking simulator": 7.8999999994412065,
+      "step: Loading streets": 6.2000000001862645,
+      "step: Building 556": 28.0,
+      "step: Starting 3D": 373.20000000018626,
+      "step: Building scenery": 1936.9000000003725,
+      "step: Preparing the": 76.8999999994412,
+      "line off": 0.7803712817032188,
+      "megabytes": 2.272953,
+      "requests": 30,
+      "heap MB": 259.100964,
+      "programs ready": 106,
+      "programs drawn": 106
+     }
+    ]
+   },
+   "line": {
+    "before": [
+     [
+      302.90000000037253,
+      0.05
+     ],
+     [
+      828.2999999998137,
+      0.15
+     ],
+     [
+      1602,
+      0.16
+     ],
+     [
+      1628.5,
+      0.17
+     ],
+     [
+      1646.9000000003725,
+      0.18
+     ],
+     [
+      1666.2999999998137,
+      0.19
+     ],
+     [
+      1684.0999999996275,
+      0.2
+     ],
+     [
+      1702.7000000001863,
+      0.21
+     ],
+     [
+      1726.5,
+      0.22
+     ],
+     [
+      1744.7999999998137,
+      0.23
+     ],
+     [
+      1763.0999999996275,
+      0.24
+     ],
+     [
+      1781,
+      0.25
+     ],
+     [
+      1790.9000000003725,
+      0.26
+     ],
+     [
+      1817.7999999998137,
+      0.27
+     ],
+     [
+      1826.4000000003725,
+      0.28
+     ],
+     [
+      1845.7000000001863,
+      0.29
+     ],
+     [
+      1855.7000000001863,
+      0.3
+     ],
+     [
+      1864.4000000003725,
+      0.31
+     ],
+     [
+      1874.9000000003725,
+      0.32
+     ],
+     [
+      1951.9000000003725,
+      0.33
+     ],
+     [
+      1974.7999999998137,
+      0.34
+     ],
+     [
+      2070.9000000003725,
+      0.38
+     ],
+     [
+      2098.0999999996275,
+      0.39
+     ],
+     [
+      2179.9000000003725,
+      0.41
+     ],
+     [
+      2243.2000000001863,
+      0.42
+     ],
+     [
+      2282.2999999998137,
+      0.43
+     ],
+     [
+      2336.5999999996275,
+      0.45
+     ],
+     [
+      2467.2000000001863,
+      0.5
+     ],
+     [
+      2620.7000000001863,
+      0.51
+     ],
+     [
+      3321.7999999998137,
+      0.59
+     ],
+     [
+      3390.7999999998137,
+      0.6
+     ],
+     [
+      3469.2000000001863,
+      0.64
+     ],
+     [
+      3549.7000000001863,
+      0.66
+     ],
+     [
+      3640.2000000001863,
+      0.73
+     ],
+     [
+      3780.4000000003725,
+      0.77
+     ],
+     [
+      3810.4000000003725,
+      0.8
+     ],
+     [
+      3883.4000000003725,
+      0.97
+     ],
+     [
+      14900.799999999814,
+      1
+     ]
+    ],
+    "after": [
+     [
+      266.8999999994412,
+      0.05
+     ],
+     [
+      668.0999999996275,
+      0.15
+     ],
+     [
+      854.5999999996275,
+      0.16
+     ],
+     [
+      874,
+      0.17
+     ],
+     [
+      891.6999999992549,
+      0.18
+     ],
+     [
+      909.3999999994412,
+      0.19
+     ],
+     [
+      919.1999999992549,
+      0.2
+     ],
+     [
+      927.3999999994412,
+      0.21
+     ],
+     [
+      945.2999999998137,
+      0.22
+     ],
+     [
+      964.8999999994412,
+      0.23
+     ],
+     [
+      991.7999999998137,
+      0.24
+     ],
+     [
+      1010,
+      0.25
+     ],
+     [
+      1028.8999999994412,
+      0.26
+     ],
+     [
+      1047.5,
+      0.27
+     ],
+     [
+      1063.5,
+      0.28
+     ],
+     [
+      1081.2999999998137,
+      0.29
+     ],
+     [
+      1090.5999999996275,
+      0.3
+     ],
+     [
+      1099.7999999998137,
+      0.31
+     ],
+     [
+      1108.7999999998137,
+      0.32
+     ],
+     [
+      1190.5,
+      0.33
+     ],
+     [
+      1213.7999999998137,
+      0.34
+     ],
+     [
+      1374.8999999994412,
+      0.38
+     ],
+     [
+      1429.5,
+      0.39
+     ],
+     [
+      1505.5,
+      0.41
+     ],
+     [
+      1561.7999999998137,
+      0.42
+     ],
+     [
+      1632.2999999998137,
+      0.43
+     ],
+     [
+      1699.8999999994412,
+      0.45
+     ],
+     [
+      1830.8999999994412,
+      0.5
+     ],
+     [
+      1944.5,
+      0.51
+     ],
+     [
+      2141.699999999255,
+      0.59
+     ],
+     [
+      2188.199999999255,
+      0.6
+     ],
+     [
+      2250.5,
+      0.64
+     ],
+     [
+      2311.0999999996275,
+      0.66
+     ],
+     [
+      2434.699999999255,
+      0.73
+     ],
+     [
+      2580.5,
+      0.77
+     ],
+     [
+      2605,
+      0.8
+     ],
+     [
+      2681.899999999441,
+      0.97
+     ],
+     [
+      14142.899999999441,
+      1
+     ]
+    ]
+   }
+  }
+ }
+}

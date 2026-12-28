@@ -287,7 +287,9 @@ the selection and choose **Select around playhead**.
   **½×** slows both playback and the saved clip. The timeline always shows the original drive time.
 - Under **Frame**, keep the original shape or choose wide, square or portrait. The renderer draws the street
   at that shape. Captions hold up to 60 characters. A joined emoji counts as one character.
-  Narrow frames shorten the caption with an ellipsis. The OpenStreetMap credit stays in the picture.
+  Narrow frames shorten the caption with an ellipsis. The OpenStreetMap credit stays in the
+  picture on real maps. Clips from maps with Vancouver property outlines also carry the City's
+  licence statement. Both credits wrap to fit the picture.
 - **Export** shows each frame as the device renders it. Longer jobs show an estimate of the time left.
   Keep the tab open until the finished clip appears. **Cancel export** takes you back to the editor.
   Use **Download WebM** or **Download WebP**, or **Share clip** on devices that can share that file.
@@ -558,6 +560,11 @@ walls, the roof's shape, pitch and cover, the porch's roof and posts, dormers, b
 the shop signs. Everything a house gets comes from its key, so it is the same house in every drive. The looks are
 stylised cues, not surveyed houses. A map with no look keeps the plain one.
 
+In Montréal the [outside stair](../validation/montreal-stairs-2026-12-27/README.md) turns from a paved
+approach up to a balcony. An upper door takes the place of a window in the wall behind it. A flight
+needs a clear walk, room to turn and a landing at a door. Where it cannot fit, the balcony keeps
+its end rail. The steps, railings and inferred doors have no effect on the drive.
+
 `render/house-fronts.js` draws what stands at the front: a porch (a shed, hipped or gabled roof with a beam under it,
 posts, railings and steps), a stoop with a hood over the door where the map has no porch and the yard has room
 (`stoopBoxes`), a special's balcony, a plex's stair and balconies, a bay over the porch, dormers and chimneys. Rules
@@ -758,10 +765,10 @@ a street tree has a clear edge, so the lawn around it shows through instead of a
 A small field, baked once per map, tells the shader how far each point is from the nearest curb, the nearest
 sidewalk, driveway or lot entrance, and the nearest building or hedge, and which lot it is in. It covers the map
 and follows the streets out to 150 m past its edge, then fades to plain lawn over its last 30 m, so no line shows
-where it stops. It holds at most 700 × 700 texels, one every 2.1 to 2.7 m on the 12 maps, and takes 2.5 MiB with
+where it stops. It targets 490,000 texels plus a one-texel border, one every 2.1 to 2.7 m on the 12 maps, and takes about 2.5 MiB with
 its mip chain. While the streets are built, the page turns the map's curbs, walks, walls and lots into plain
-shapes in typed arrays (`lawnPlanSteps`, under 4 ms in Node on Boat), and a worker draws them into the field
-(`lawnFieldLater`, `render/lawn-worker.js` running `map/lawn-field.js`, 50 to 110 ms) while the rest of the
+shapes in typed arrays (`lawnPlanSteps`), and a worker draws them into the field
+(`lawnFieldLater`, `render/lawn-worker.js` running `map/lawn-field.js`) while the rest of the
 street is built. The street does not wait for it: the lawns show plain grass until it comes, and a field that
 comes once the street is on screen fades in over a second (`lawnShow`). With no worker, or one that fails before
 the street is on screen, the page bakes the field itself in 4 ms slices while the street is built, so the first frame
@@ -769,6 +776,12 @@ has it as before. A worker that fails later, or has sent nothing 5 s after the s
 (`LAWN_WORKER_WAIT_MS`), is replaced by the same bake between frames. The blades are one 512-pixel tile 2.3 m
 across (1.3 MiB). Low reads three textures for each pixel of lawn, as before: the field, the noise and the blades. High and Ultra add a second blade sample, turned and
 scaled so that no repeat shows, a larger noise and the blades' tilt.
+
+The fourth channel holds a shade for each [mapped parcel](../maps.md#vancouver-parcel-outlines).
+Outside those outlines, grass takes the shade of the nearest building within reach. A building
+whose centre falls in exactly one parcel uses that parcel's shade, so a lawn can continue to the
+sidewalk. Elsewhere buildings keep their individual shades. These choices leave all three distance
+channels and the texture size unchanged.
 
 Sidewalk slabs differ a shade in tint as well as tone. Soil washes onto their edges in stretches, the middle
 where people walk is a little cleaner, and some slabs have a hairline crack. The joints, curb ramps, tactile
@@ -808,9 +821,26 @@ gravel and boulders, and Montréal has iron rails and red and white flowers. A m
 a plain mix. Compare [each neighbourhood before and after](../validation/livelier-streets-2026-12-19/README.md).
 
 **Surveyed or made up.** Building outlines, streets, sidewalks, driveways and parks come from the
-map pack. The yards, fences and lots are invented to fit the space left over. A yard is as wide
-as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
-porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
+map pack. The renderer chooses what grows or stands between them. In Kitsilano and Mount Pleasant,
+[parcel outlines](../maps.md#vancouver-parcel-outlines) divide the lawns. `lot-lines.js` checks
+whether a house fits one parcel facing this street. It projects the four corners along and across
+the street, checks that they agree with the house and its neighbours, and interpolates between
+them so a fence follows even a slightly angled boundary. The soil, planting and fence all start
+at the property, leaving any strip between the sidewalk and the lot open. One side fence reaches
+the deeper of two adjoining yards. A gap seen from a cross street can reach behind those
+houses. Before planting a bed in the gap, the planner checks the whole stone rim against
+the matched boundaries. It leaves 40 cm on either side for a cedar hedge and another
+20 cm for grass, even when the hedge arrives after the first frame.
+In every neighbourhood, a bed more than six
+metres behind the sidewalk can also be in the path of a fence or a patio. The planner
+reserves each of these beds on the ground grid as soon as its shrubs are in place.
+[Compare both streets](../validation/lot-lines-2026-12-27/README.md).
+A garage can limit the space for a bed or swing without moving the back fence forward.
+On bends, at disputed boundaries or without parcel data, the lines still run roughly
+halfway between houses. All fences keep the same clearance
+and visibility checks. The gate leaves the porch path open to the sidewalk.
+
+A parking lot needs open ground beside a shop or a larger building. It gets
 an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars, on worn asphalt with sealed cracks like the older streets'.
 Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
 grass, as at a driveway (`roads.js` takes the plan's `entrances`).
@@ -860,10 +890,11 @@ and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a 
 - They are drawn in 4 ms slices between frames, so no step of theirs may be long: a loop over thousands of
   pieces or quads yields every few hundred or few thousand (`SWEEP_STEP`, `GROUND_STEP`). With multi-draw,
   `groundSteps` uses `BatchBuilder.buildSteps()` to pause between preparing hundreds of tiles, copying the
-  geometry and computing the bounds. Only the finished batch joins the scene. Once the yards are done,
-  nothing may keep the planner, which with the front yards' plan holds some 50 to 100 MiB.
-  `scripts/test_back_yard_slices.mjs` fails a step over 8 ms in Node and a planner still held after a forced
-  collection, on Kitsilano and Ottawa, with and without multi-draw.
+  geometry and computing the bounds. Only the finished batch joins the scene. Packing the front yards
+  releases the original pieces. Only the path without multi-draw keeps ground sheets to rebuild squares
+  the back yards share. Nothing may keep the planner once both parts are drawn.
+  `scripts/test_back_yard_slices.mjs` checks those lifetimes after forced collections and fails a step
+  over 8 ms in Node on Kitsilano and Ottawa, with and without multi-draw.
 - The materials edit Three's shader text and the weather and reflection patches through `shaderEdits`, which
   warns when the text has changed. `scripts/test_yards.mjs` fails on that warning.
 
@@ -1049,19 +1080,26 @@ in the browser, so a new viewer needs no downloads or written sheet. The viewer 
 device, browser and screen, which the page fills in from the browser. They watch clips A to H in
 order, once each at normal speed with no controls. After each clip they say who moved or waited,
 where the risk was and any light change with its time, and can mark each answer unclear. Next they
-match the two clips of each moment and replay each pair, this time with controls. For each pair they
+match the two clips of each moment. Opening replays locks those answers and matches, even on reload.
+They can then play each pair again with controls. For each pair they
 say which version, if either, made the event easier to recognise and the first visual detail that helped.
 
 - **Nothing leaves the browser.** Progress is saved in `localStorage` when the browser allows it,
   and the page still works without it. After submitting, the viewer downloads
   `viewer-check-<time>.json` or copies the same JSON. The page requests only its own files.
 - **The key stays hidden until the answers are in.** The page fetches `key.json` and loads
-  `static/js/ui/viewer-check-score.js` only after submission locks the answers. The viewer can then
+  `static/js/ui/viewer-check-score.js` only after submission locks the preferences and notes. The viewer can then
   show the recorded events and how many pairs they matched.
 - **The clips stay in one place.** The local server serves the eight clips and the key from the
   documentation folder at `assets/viewer-check/` (`VIEWER_CHECK_FILES` in `jev/config.py`). The demo
   build copies the same files there, about 5.3 MB. The page holds each clip in memory before it
-  plays, so the single viewing never stops to download.
+  plays, so the single viewing never stops to download. If playback fails, the page prepares
+  a fresh copy for one retry. A browser refusing to start the video leaves the retry available.
+  Hiding the tab during a clip interrupts the viewing. An incomplete play counts as
+  an interruption even across a reload. A blocked tap keeps the downloaded copy
+  ready to play. Continuing without a retry or failing twice records the playback
+  error. A successful play stays locked. With storage available, an older tab checks
+  for the latest answers before playing or saving.
 - **The file** has `format: "jev-viewer-check/1"`, a random response ID, the start, submit and export
   times, the answers in clip order with any fields marked unclear, the four pairs with the preferred
   clip (or `neither` or `unclear`), the notes, and the environment. The environment keeps what the
@@ -1071,18 +1109,33 @@ say which version, if either, made the event easier to recognise and the first v
   to each step's heading and labels every field. It plays a clip only when the viewer presses
   Play. With reduced motion it says so, and it never scrolls smoothly.
 
-Tabulate the files viewers send back:
+Tabulate the files viewers send back. The second command also saves the scores
+and a worksheet for the person reviewing ambiguous light timings.
 
 ```sh
 node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json
-node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json --json tally.json
+node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json --json tally.json --review timing.md
 ```
 
-The tally prints Markdown tables. For each moment it gives the pairs matched and which version viewers
-preferred. It counts how often the expected cues appear in the answers for the original and revised
-clips, such as a person, the door or a signal. It also counts unclear fields per version and how far
-stated brake-light times at the crossing are from 0.92 s. It reports the lower median absolute
-error, the smaller of the two middle errors for an even number of answers. Incomplete files are
-listed and left out, and a response downloaded twice counts once. The cue counts rely on keyword
-matches, so read the answers before drawing conclusions. `scripts/test_viewer_check.mjs` checks
+The tally reports matching and preference for each recorded moment. A clip that failed to play
+contributes no answers. The other clip of that moment still counts for individual observations,
+but the pair drops out of matching and preference. Clips completed after an interruption count,
+and the tally reports how many were restarted.
+An export can be complete with no playable clips. Check the exclusions and denominators.
+Invalid or incomplete files are listed and left out. A response downloaded twice counts once.
+Only responses begun under the current viewing rules (`protocol: 2`) count. An earlier
+version of the page allowed edits after replay. You can still finish and download older
+responses. The tally lists them separately and leaves them out of the counts.
+
+The cue counts rely on keyword matches, so read the answers before drawing conclusions.
+Timing needs a single explicit brake-light or brake-lamp onset in the crossing's lights answer.
+The optional `--review` file lists only the crossing descriptions left for manual
+review (`brake_time.to_review` in the JSON). It numbers the responses and shows the
+viewer's wording, clip letter and any uncertainty or interruption. It omits
+which version each letter represents to keep the review blind. Record
+your judgement alongside each answer. The worksheet leaves the automatic totals
+alone. Check the free text for identifying details before sharing it.
+The half-second test uses the recorded frame time of 11/12 s before rounding. The tally gives
+absolute errors to hundredths of a second and uses the lower of the two middle errors for an
+even number of answers. `scripts/test_viewer_check.mjs` checks
 the answers, export and scoring. `scripts/browser_viewer_check.py` runs the page on desktop and phone.

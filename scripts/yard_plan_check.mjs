@@ -15,6 +15,7 @@
 // - a parking lot reaches the street and covers nothing that was there before it, and its cars stay inside
 //   it, apart from each other and away from the sidewalk and the entrance;
 // - no fence or wall runs beside another, or stands alone as a stub;
+// - shrub and gravel beds on open ground stay clear of both early and late fences;
 // - each city's side and back yards have a mix of fences and things in them of their own, all of kinds the
 //   yards' batch is built with before they are planned (LATER_KINDS);
 // - the ground is drawn where the plan has it (yard_ground_check.mjs);
@@ -41,6 +42,7 @@ const { boxPolygon } = await import("../static/js/map/building-scenery.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { CURB, GUTTER, sidewalkOffset, streetOf } = await import("../static/js/map/streets.js");
 const { Visibility } = await import("../static/js/sim/visibility.js");
+const { obbPolygonOverlap } = await import("../static/js/sim/collision.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
 
 export const MAPS = Object.fromEntries(Object.entries(names).sort(([, a], [, b]) => a.localeCompare(b)));
@@ -586,6 +588,67 @@ function checkBridgeApproaches() {
   }
 }
 
+// Check actual panels at full width, including estimated fences off the surveyed
+// lines. An early hedge can meet a later bed, or a late panel cut through one.
+function checkOpenBeds(id, rims, pieces) {
+  assert.ok(rims.length > 0, `${id}: no open-ground beds checked`);
+  const beds = new Rings(6);
+  for (const rim of rims) beds.add(rim);
+  for (const { kind, x, y, h, sx, size } of pieces) {
+    if (!EDGES.includes(kind) && !BACKS.includes(kind) && kind !== "gate") continue;
+    const halfLength = PIECES[kind].hl * sx;
+    const halfWidth = PIECES[kind].hw * size;
+    for (const { pts } of beds.near(x, y, halfLength + halfWidth)) {
+      if (obbPolygonOverlap({ center: [x, y], heading: h, halfLength, halfWidth }, pts))
+        assert.fail(`${id}: ${kind} at ${x.toFixed(2)}, ${y.toFixed(2)} crosses a bed on open ground`);
+    }
+  }
+}
+
+// Count complete panels on a surveyed line, independently of the planner's frontage match.
+function checkMappedFences(id, parcels, pieces, ground) {
+  const edges = new Near();
+  for (const { pts } of parcels) {
+    for (const [i, [x, y]] of pts.entries()) {
+      const [a, b] = pts.at(i - 1);
+      const length = Math.hypot(a - x, b - y);
+      const edge = { x, y, length, ux: (a - x) / length, uy: (b - y) / length };
+      edges.add(edge, ...bounds([pts[i], pts.at(i - 1)]));
+    }
+  }
+  // A stone rim is a fan of triangles around one centre. Check the finished
+  // panels, including the ones that arrived after the cross street's beds.
+  const beds = new Rings(6);
+  for (const { surface, quads } of ground) {
+    if (surface !== "stone" || quads.length < 3 || !quads.every(([p]) => p === quads[0][0])) continue;
+    beds.add(quads.map((q) => q[1]));
+  }
+  assert.ok(beds.cells.size > 0, `${id}: no island beds checked`);
+  let low = 0,
+    tall = 0;
+  for (const { kind, x, y, h, sx } of pieces) {
+    const front = EDGES.includes(kind);
+    if (!front && !BACKS.includes(kind)) continue;
+    for (const edge of edges.at(x, y)) {
+      const { ux, uy, length } = edge;
+      const dx = x - edge.x,
+        dy = y - edge.y;
+      const along = dx * ux + dy * uy;
+      if (along < sx || along > length - sx || Math.abs(dx * uy - dy * ux) > 1e-6) continue;
+      if (Math.abs(Math.sin(h) * ux - Math.cos(h) * uy) > 1e-6) continue;
+      for (let d = -sx; d <= sx; d += 0.1)
+        if (beds.holds(x + d * ux, y + d * uy))
+          assert.fail(`${id}: ${kind} at ${x.toFixed(2)}, ${y.toFixed(2)} runs through a planting bed`);
+      if (front) low++;
+      else tall++;
+      break;
+    }
+  }
+  const [minLow, minTall] = id === "kitsilano" ? [2000, 6700] : [700, 2400];
+  assert.ok(low >= minLow && tall >= minTall, `${id}: only ${low} low and ${tall} tall panels on mapped boundaries`);
+  console.log(`${id}: ${low} low and ${tall} tall fence, wall or hedge panels follow mapped boundaries`);
+}
+
 function checkPlan(id, key) {
   const map = loadMap(key);
   const before = JSON.stringify(map.pack);
@@ -598,12 +661,26 @@ function checkPlan(id, key) {
   const { water } = outskirtsOf(map);
   const furniture = streetFurniture(map);
   const options = { id, shapes, doors, keep: walks, water, furniture };
+  const rims = [];
   const { random } = Math;
-  Math.random = () => assert.fail("a plan must not draw random numbers");
-  const plan = atOnce(yardPlanSteps(map, options));
-  Math.random = random;
+  const { island } = YardPlanner.prototype;
+  let plan;
+  try {
+    Math.random = () => assert.fail("a plan must not draw random numbers");
+    YardPlanner.prototype.island = function (side, s, d, along, deep, key, ...rest) {
+      const rim = island.call(this, side, s, d, along, deep, key, ...rest);
+      if (rim && key.startsWith("open:")) rims.push(rim);
+      return rim;
+    };
+    plan = atOnce(yardPlanSteps(map, options));
+  } finally {
+    Math.random = random;
+    YardPlanner.prototype.island = island;
+  }
   assert.ok(JSON.stringify(map.pack) === before, `${id}: planning leaves the map alone`);
   const { pieces, ground, cars, lots, counts, later } = plan;
+  checkOpenBeds(id, rims, pieces);
+  if (id === "kitsilano" || id === "mount_pleasant") checkMappedFences(id, map.pack.parcels.parcels, pieces, ground);
   checkGround(id, ground);
   assert.ok(pieces.length > 10000 && counts.yards > 300 && lots.length > 30, `${id}: ${JSON.stringify(counts)}`);
   // (the yards' batch is built before the side and back yards are planned, with the shapes of LATER_KINDS only)

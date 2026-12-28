@@ -176,3 +176,6 @@ OpenStreetDrive is an independent research simulator. It has no affiliation with
 [MIT-licensed code](LICENSE) · [Three.js](https://threejs.org) · Inspired by [JevPilot](https://github.com/standardagents/jevpilot)
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+
+[Vancouver parcel outlines](docs/maps.md#vancouver-parcel-outlines) come from the City of Vancouver.
+Contains information licensed under the [Open Government Licence – Vancouver](https://opendata.vancouver.ca/pages/licence/).

@@ -4,6 +4,8 @@
 // imports viewer-check-score.js only after the answers are submitted.
 
 export const FORMAT = "jev-viewer-check/1";
+// The file shape is unchanged. Earlier pages allowed edits after a replay.
+export const PROTOCOL = 2;
 export const STUDY = "docs/validation/graphics-2026-12-12/recognition";
 // The worksheet's order (README.md there): four moments, each shown twice, shuffled.
 export const CLIPS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -13,7 +15,8 @@ export const FIELDS = ["who", "risk", "lights"];
 export const PAIR_COUNT = 4;
 export const NOT_EITHER = ["neither", "unclear"];
 export const STEPS = ["intro", "viewing", "pairing", "submit", "done"];
-const PLAYBACK = ["", "ended", "error"];
+// Empty is the initial state. Only a completed attempt belongs in an export.
+const PLAYBACK = ["ended", "error"];
 // Long enough for a paragraph; a pasted essay is cut rather than filling the browser's storage.
 export const MAX_TEXT = 2000;
 const MAX_ENVIRONMENT_TEXT = 200;
@@ -33,6 +36,7 @@ export function emptyPair() {
 export function emptyState() {
   return {
     format: FORMAT,
+    protocol: PROTOCOL,
     response_id: "",
     started_at: null,
     submitted_at: null,
@@ -53,6 +57,8 @@ export function restoreState(saved) {
   state.response_id = text(saved.response_id, 64);
   state.started_at = isTime(saved.started_at) ? saved.started_at : null;
   state.submitted_at = isTime(saved.submitted_at) ? saved.submitted_at : null;
+  // Resuming or downloading an older response must not upgrade the way it was collected.
+  if (saved.protocol !== PROTOCOL && (state.started_at || state.submitted_at || state.response_id)) state.protocol = 1;
   if (state.submitted_at) state.step = "done";
   else if (saved.step !== "done" && STEPS.includes(saved.step)) state.step = saved.step;
   if (Number.isInteger(saved.clip_index) && saved.clip_index >= 0 && saved.clip_index < CLIPS.length)
@@ -63,8 +69,8 @@ export function restoreState(saved) {
     const from = saved.clips?.[clip];
     if (!from || typeof from !== "object") continue;
     const to = state.clips[clip];
-    to.watched = from.watched === true;
     to.playback = PLAYBACK.includes(from.playback) ? from.playback : "";
+    to.watched = from.watched === true && to.playback !== "";
     to.interrupted = from.interrupted === true;
     for (const field of FIELDS) to[field] = text(from[field]);
     to.unclear = FIELDS.filter((field) => Array.isArray(from.unclear) && from.unclear.includes(field));
@@ -109,7 +115,8 @@ export function readiness(state) {
   const items = [];
   for (const clip of CLIPS) {
     const answer = state.clips[clip];
-    if (!answer.watched) items.push({ blocking: true, text: `Watch clip ${clip}.` });
+    if (!answer.watched || !PLAYBACK.includes(answer.playback))
+      items.push({ blocking: true, text: `Watch clip ${clip}.` });
     else if (FIELDS.every((field) => !answer[field].trim() && !answer.unclear.includes(field)))
       items.push({ blocking: false, text: `Clip ${clip} has no answers. Mark a field unclear if you had to guess.` });
   }
@@ -162,6 +169,7 @@ export function describeScreen({ width, height, pixelRatio, innerWidth, innerHei
 export function buildExport(state, detected = {}, now = new Date()) {
   return {
     format: FORMAT,
+    protocol: state.protocol,
     study: STUDY,
     response_id: state.response_id,
     clip_order: [...CLIPS],
@@ -193,6 +201,8 @@ export function validateExport(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return ["The file is not a JSON object."];
   if (data.format !== FORMAT) return [`Expected format ${FORMAT}, found ${JSON.stringify(data.format)}.`];
   const problems = [];
+  if (data.study !== STUDY) problems.push(`Expected study ${STUDY}.`);
+  if (data.clip_seconds !== CLIP_SECONDS) problems.push(`Expected clip_seconds to be ${CLIP_SECONDS}.`);
   if (typeof data.response_id !== "string" || !data.response_id.trim())
     problems.push("response_id must be a non-empty string.");
   if (JSON.stringify(data.clip_order) !== JSON.stringify(CLIPS)) problems.push("The clip order is not A to H.");
@@ -211,6 +221,7 @@ export function validateExport(data) {
     else if (new Set(answer.unclear).size !== answer.unclear.length)
       problems.push(`Clip ${answer.clip} repeats an unclear field.`);
     if (answer.watched !== true) problems.push(`Clip ${answer.clip} was not watched.`);
+    if (!PLAYBACK.includes(answer.playback)) problems.push(`Clip ${answer.clip} needs playback "ended" or "error".`);
   }
   const pairs = Array.isArray(data.pairs) ? data.pairs : [];
   if (pairs.length !== PAIR_COUNT || pairs.some((pair) => !Array.isArray(pair?.clips) || pair.clips.length !== 2))

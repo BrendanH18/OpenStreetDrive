@@ -255,7 +255,25 @@ export class SceneBatch extends THREE.BatchedMesh {
       if (!item.corners) vertices += item.getAttribute("position").count;
       indices += item.corners?.length ?? item.getIndex()?.count ?? 0;
     }
-    this.setGeometrySize(this._maxVertexCount + vertices, this._maxIndexCount + indices);
+    // A distant wall skips triangles but uses the very same vertices. Growing the entire
+    // batch here would copy every vertex attribute just to append to the index.
+    const old = this.geometry;
+    if (old.index && shapes.every((item) => item.corners)) {
+      const previous = old.index.array;
+      const array = new previous.constructor(this._maxIndexCount + indices);
+      array.set(previous);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setIndex(new THREE.BufferAttribute(array, 1));
+      // Fresh attributes have their own upload state, just as with setGeometrySize.
+      for (const [name, { array, itemSize, normalized }] of Object.entries(old.attributes))
+        geometry.setAttribute(name, new THREE.BufferAttribute(array, itemSize, normalized));
+      old.dispose(); // (including GPU bindings if switching from High to Low after a draw)
+      this.geometry = geometry;
+      this._maxIndexCount = array.length;
+      this._visibilityChanged = true;
+    } else {
+      this.setGeometrySize(this._maxVertexCount + vertices, this._maxIndexCount + indices);
+    }
     const site = this.site;
     const ids = shapes.map((item) =>
       item.corners ? this.addCorners(item.shape, item.corners) : this.addGeometry(item),

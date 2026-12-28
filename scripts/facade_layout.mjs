@@ -12,11 +12,11 @@ const fract = (x) => x - Math.floor(x);
 export const keyOf = (x, y) => `${f(x)},${f(y)}`;
 
 // aDoor, decoded as the shader does (facadeDoor): its kind (-1 none, 0 drawn, 1 a box, 2 a paired
-// entrance) and its centre, as aWall counts along the wall
+// entrance), its centre as aWall counts along the wall and the balcony doors above it
 export function decodeDoor(raw) {
   const v = f(raw);
   const kind = v < B.DOOR_NONE / 2 ? -1 : Math.floor(f(f(v + B.DOOR_SLACK) / B.DOOR_STEP));
-  return { kind, at: f(v - f(kind * B.DOOR_STEP)) };
+  return { kind: kind % 3, at: f(v - f(kind * B.DOOR_STEP)), levels: Math.max(0, Math.floor(kind / 3)) };
 }
 
 // The walls of a group's facades of `kind` ("house" or "block"), by their ground corners (keyOf(p) >

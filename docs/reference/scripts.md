@@ -68,6 +68,7 @@ fails the Lint job when it is out of date.
 | `scripts/condition_effect.mjs` | What a condition costs each driver: fog, rain or snow against dry roads, city features against bare streets, or the open track against the guarded one. |
 | `scripts/demo_doc_links.py` | Check repository-relative links and anchors in Markdown without network access. |
 | `scripts/demo_manifest.py` | Inventory, verify or compare a packaged demo without using the source checkout. |
+| `scripts/device_check_report.mjs` | Compare Mac and phone device-check exports in Markdown, offline. |
 | `scripts/diagnose_route.py` | Explain a manually specified route on a prepared map without starting a server. |
 | `scripts/doc_tools.mjs` | Questions about the Markdown docs that come up before an edit: who links to this page or heading, which pages nothing links to, what a page's heading anchors are, and how big the docs are. |
 | `scripts/drive_checks.mjs` | Candidate simulations, model requests and synchronous Rules drives for the driving checks. |
@@ -98,6 +99,7 @@ fails the Lint job when it is out of date.
 | `scripts/heldout_study.mjs` | Plan the two held-out model runs and read their saved evidence without driving or replaying a route. |
 | `scripts/hud_shots.py` | Screenshots of the driving HUD at desktop, tablet and phone widths, downscaled for the docs. |
 | `scripts/import_graph.mjs` | The repository's JavaScript import graph, read statically: which module imports which names from which file. |
+| `scripts/import_parcels.py` | Make a render-only yard layer from the City of Vancouver's property parcel polygons. |
 | `scripts/inspect_map.py` | Answer questions about a prepared map: find a street, corner or lane, list places with a feature, and see how far a drive gets. |
 | `scripts/inspect_run.py` | Query a saved Jev benchmark without starting the simulator. |
 | `scripts/inspect_tape.mjs` | Inspect stored decision queues without starting a server or reconstructing a request. |

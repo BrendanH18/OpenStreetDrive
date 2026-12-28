@@ -30,10 +30,11 @@ shows the first drive, route guidance and the library on desktop and phone.
 Open **Drive Lab** from the trip card, or **Menu → Drive Lab** on a phone.
 The library keeps the selected tab and filters when you return from a drive.
 The [game-wide overhaul](docs/validation/game-overhaul-2026-12-21/README.md) of 21 December rebuilt the menus, driving
-display, settings, Explore, photo mode, sound, cars, people, trees, houses, roads and light, with the same drives. Next are
-the checks only a person or a real device can make: listen to the sound, time High and Low on a graphics card and a
-phone, and open it in Safari and Firefox. The controls on Low and on a cold title screen come 0.2 to 0.5 s later than before (about
-1.6 s with 4 cores and no graphics card), and the scenery build is still the largest part of opening a street.
+display, settings, Explore, photo mode, sound, cars, people, trees, houses, roads and light, with the same drives.
+[Firefox 159 on Boat](docs/validation/street-start-2026-12-27/firefox.md) opened Kitsilano in rain and Montréal in dry weather.
+The sound still needs a listener, and the driving view needs time on a phone and in Safari on a Mac.
+In the 21 December comparison the controls on Low and on a cold title screen came 0.2 to 0.5 s later than before
+(about 1.6 s with 4 cores and no graphics card). Building the scenery took the largest share of the time to controls.
 Since 22 December [another drive on the same map](docs/render-performance.md#another-drive-on-the-open-street-2026-12-22)
 opens on the street already there: a retry takes hundredths of a second instead of a page load. Opening the first street
 is still the longest wait, though [workers now shape its cars, trees and people](docs/render-performance.md#less-work-before-the-controls-answer-2026-12-23)
@@ -47,7 +48,8 @@ The [12 December review](docs/validation/graphics-2026-12-12/README.md) pairs th
 cameras and records the school bus, six garage models, moving road users, photo exports,
 loading and the cost of drawing the scene. The [street review](docs/validation/graphics-2026-12-12/cities/README.md)
 covers two views in each of the 12 neighbourhoods, including new entrances in Montréal
-and masonry window surrounds in Winnipeg. The [renderer, interface and accessibility checks](docs/validation/graphics-2026-12-12/README.md#browser-and-device-checks)
+and masonry window surrounds in Winnipeg. On 27 December the
+[renderer, interface and accessibility checks](docs/validation/street-start-2026-12-27/README.md#browser-matrices)
 passed all twelve weather and quality combinations in Chromium.
 The independent [viewer check](docs/validation/graphics-2026-12-12/recognition/README.md)
 is still open. New viewers need to identify the crossing, the braking car and the
@@ -74,9 +76,28 @@ followed, with curb cuts at lot entrances, along with [natural lawns](docs/valid
 [Measured together](docs/validation/graphics-overhaul-2026-12-21/README.md), they add one draw by day and two or three
 at night, and 2 to 5 MiB of GPU memory, and the West 8th drive is the same. A street opens no later than before them:
 the back yards and home lights arrive just after the first frame, and the lawn field and most pictures are worked out in
-workers while the map downloads. Next are a shorter street build (the yards' plan is still its largest cost), Montréal's
-outside stairs and lot lines from the map. On real devices, a phone in rain and Safari's layers for the hood view's
-wipers are still to check.
+workers while the map downloads.
+
+On 27 December [Montréal's outside stairs](docs/validation/montreal-stairs-2026-12-27/README.md) gained a turn,
+a clear walk from the sidewalk and a door at the top. [Vancouver's lot lines](docs/validation/lot-lines-2026-12-27/README.md)
+now guide fences, planting and lawn colour in Kitsilano and Mount Pleasant. The
+[street build](docs/validation/street-start-2026-12-27/README.md) starts the yard plan earlier, reuses
+nearby shoreline searches and saves work on the driver and shaders. The yard worker holds
+more memory while the houses are being built. It releases the front pieces once packed,
+and the page can release [building buffers](docs/validation/street-start-2026-12-27/README.md#building-buffers)
+as soon as it finishes each material. In the
+[final Chromium comparison](docs/validation/street-start-2026-12-27/README.md#cold-starts-on-the-finished-streets)
+Victoria's controls were ready 643 ms sooner and the loading page began to leave 467 ms sooner.
+Kitsilano had a [lower memory peak](docs/validation/street-start-2026-12-27/README.md#the-complete-street-build)
+while opening. On Low in rain, controls were ready 126 ms sooner, but the loading page began
+to leave 173 ms later. These are median changes over seven paired cold starts per drive.
+
+The next check is a cold start and a drive on the target phone and Mac.
+[Drive timing](docs/render-performance.md#drive-timing) now separates the 15 parts of
+the street build and records JavaScript heap samples where the browser supplies them.
+Measure peak process memory in rain on the phone and check Safari's layers for the hood view's wipers.
+The [viewer check](docs/reference/graphics.md#viewer-check)
+still needs independent first viewings.
 
 In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
 submitted 62% fewer triangles in rain and 75% fewer in snow. The
@@ -94,7 +115,8 @@ Phones and tablets start on Low since 19 December 2026 (owner), ahead of any tim
 decision is how to tune Low and High on real devices. Open the
 [device check](docs/render-performance.md#device-check) on a phone and on a Mac on mains power, and attach
 both results. It drives the same streets on Low and High, then ten minutes on the setting that device is
-judged on. To time another drive or a cold start, use
+judged on. The [comparison script](scripts/device_check_report.mjs) checks that the two exports cover the
+same build and drive, then shows where each device missed its frame budget. To time another drive or a cold start, use
 [Drive timing](docs/render-performance.md#timing-on-the-device) with `?stats=1`. Compare both devices before
 tuning either setting further or revising the 6–10 week estimate. The [first Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
 missed the 20 ms p95 desktop goal on battery on both settings, and Low was no faster than High.

@@ -26,7 +26,8 @@ belongs to and the time in the clip. Write “unclear” wherever you had to gue
 | [G](G.mp4) | | | |
 | [H](H.mp4) | | | |
 
-After the first pass, match the two clips of each moment. Play each pair again.
+After the first pass, match the two clips of each moment. Set those observations and matches
+aside before opening the replays. Mark any clip that would not play. Play each pair again.
 Which version, if either, made the event easier to recognise? Give the first visual
 detail that helped. Record the device, browser and screen size alongside your answers.
 

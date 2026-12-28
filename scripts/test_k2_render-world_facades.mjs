@@ -66,6 +66,20 @@ function trimBand(shape, style) {
   return [wallH - (shape.kind === "block" ? B.corniceTall(style) : 0.05), wallH];
 }
 
+// A trim band in a window can move below or above it. Check both choices and
+// the tie at the midpoint, including a minimum height that rules out going down.
+for (const style of FACADE_STYLES.house) {
+  const [lo, hi] = B.windowRows("house", style)[0];
+  const depth = 0.05;
+  const above = hi + depth;
+  const halfway = (lo + above) / 2;
+  const top = (z, min = 0) => B.clearWallTop("house", style, z, depth, min);
+  assert.equal(top(halfway - 0.01), lo, style);
+  assert.equal(top(halfway), above, style);
+  assert.equal(top(halfway + 0.01), above, style);
+  assert.equal(top(halfway - 0.01, lo + 0.1), above, style);
+}
+
 // --- the sweep: every form, style and height ---
 let swept = 0,
   moved = 0,

@@ -21,6 +21,7 @@
 // works beside the page and not after it. What is hidden when a drive starts, or may join it later, comes after the
 // first frame, one program at a time (compileRest): the first picture does not wait for what it does not show.
 import * as THREE from "three";
+import { breathe } from "../slices.js";
 import { passMaterials, prepassRole } from "./post.js";
 
 // WebGLShadowMap's side for a material without a shadowSide of its own.
@@ -223,11 +224,23 @@ export class ProgramPrimer {
   // left to `update`. Whether all have answered, within `limitMs`.
   async all({ limitMs = 10_000, sliceMs = 8, drawn = () => false } = {}) {
     const until = performance.now() + limitMs;
+    let linked = null;
     while (!this.finished) {
       if (drawn() || performance.now() >= until) return false;
-      this.putFence();
-      this.update(sliceMs);
-      if (!this.finished) await new Promise((resolve) => setTimeout(resolve, 4));
+      // A passed fence covers the following slices too, until a draw or a program it didn't cover.
+      const { programs } = this.renderer.info;
+      if (linked && (linked.frame !== this.frame || programs.some((program) => !linked.after.has(program))))
+        linked = null;
+      if (!linked) this.putFence();
+      const pending = this.fence,
+        before = this.asked;
+      if (linked || this.caughtUp(programs)) {
+        linked ??= pending;
+        this.read(programs, sliceMs);
+      }
+      if (this.finished) break;
+      if (this.asked !== before) await breathe();
+      else await new Promise((resolve) => setTimeout(resolve, 4));
     }
     return true;
   }
@@ -236,7 +249,10 @@ export class ProgramPrimer {
   update(budgetMs = 2) {
     if (this.finished) return true;
     const { programs } = this.renderer.info;
-    if (!this.caughtUp(programs)) return false;
+    return this.caughtUp(programs) && this.read(programs, budgetMs);
+  }
+
+  read(programs, budgetMs) {
     const until = performance.now() + budgetMs;
     for (const program of programs) {
       if (this.done.has(program) || !program.isReady()) continue;

@@ -39,7 +39,7 @@ export function frameOn(x, y, nx, ny) {
     at,
     n: [nx, ny, 0],
     t: [tx, ty, 0],
-    P: (s, d, z) => [...at(s, d), z],
+    P: (s, d, z) => [x + tx * s + nx * d, y + ty * s + ny * d, z],
     // a box centred at (s, d), its half extents along the wall and out of it
     box(b, s, d, hs, hd, z0, z1, color, sides) {
       const [cx, cy] = at(s, d);
@@ -96,11 +96,26 @@ function lathe(b, F, s, d, rings, color, sides = 4) {
   }
 }
 
+// There are thousands of these slim bars on the outside stairs and balconies of a single
+// Montréal block. Three sides keep a profile from every direction. Both ends are inside a rail.
+const PLEX_RAIL = { iron: true, high: 1, slim: true };
+function ironBar(b, x, y, ux, uy, z0, z1) {
+  const P = (w, d) => [x + w * ux - d * uy, y + w * uy + d * ux];
+  const corners = [P(-0.009, -0.005), P(0.009, -0.005), P(0, 0.011)];
+  const low = corners.map(([x, y]) => [x, y, z0]),
+    high = corners.map(([x, y]) => [x, y, z1]);
+  for (let k = 0; k < 3; k++) {
+    const j = (k + 1) % 3;
+    b.quad(low[k], low[j], high[j], high[k], null, IRON);
+  }
+}
+
 // A railing from (s0, d0) to (s1, d1) on a floor at z0, which may climb to z1: a top and a bottom rail and
 // balusters between. `iron`: slim bars; else turned wood in the house's trim.
-function railing(b, F, [s0, d0, z0], [s1, d1, z1], color, { iron = false, high = 0.92 } = {}) {
+function railing(b, F, [s0, d0, z0], [s1, d1, z1], color, { iron = false, high = 0.92, slim = false } = {}) {
   const l = Math.hypot(s1 - s0, d1 - d0);
-  if (!(l > 0.12)) return;
+  const climbing = iron && z1 !== z0;
+  if (!(l > (climbing ? 0.01 : 0.12))) return;
   const [ax, ay] = F.at(s0, d0),
     [bx, by] = F.at(s1, d1);
   const ux = (bx - ax) / l,
@@ -131,13 +146,17 @@ function railing(b, F, [s0, d0, z0], [s1, d1, z1], color, { iron = false, high =
       ]);
   };
   rail(high, iron ? 0.02 : 0.045, iron ? 0.035 : 0.06);
-  rail(0.13, iron ? 0.012 : 0.03, iron ? 0.025 : 0.05);
+  // On a climbing iron rail the stair string itself holds the bars at the foot.
+  if (!climbing) rail(0.13, iron ? 0.012 : 0.03, iron ? 0.025 : 0.05);
   const n = Math.max(1, Math.round(l / (iron ? 0.14 : 0.155))),
     half = iron ? 0.008 : 0.019;
   for (let k = 1; k < n; k++) {
     const t = k / n,
       z = z0 + (z1 - z0) * t;
-    b.box(ax + (bx - ax) * t, ay + (by - ay) * t, ux, uy, half, half, z + 0.1, z + high - 0.04, color, { top: false });
+    const x = ax + (bx - ax) * t,
+      y = ay + (by - ay) * t;
+    if (slim) ironBar(b, x, y, ux, uy, z + (climbing ? 0 : 0.11), z + high - 0.03);
+    else b.box(x, y, ux, uy, half, half, z + 0.1, z + high - 0.04, color, { top: false });
   }
 }
 
@@ -366,7 +385,23 @@ export function porch(kit, boxes, wall) {
     half = deck.hw;
   const treads = stepsOf(boxes, deck, depth);
   if (kit.special) return balconyFront(kit, F, depth, half, treads);
-  if (kit.plex) return plexFront(kit, F, depth, half, treads);
+  if (kit.plex) {
+    F.fixed(detail, 0, depth / 2, half, depth / 2, 0, DECK_TOP, CONCRETE);
+    const open = steps(kit, F, treads, CONCRETE);
+    // Beside the flight, guard the open edge of the lower flat's porch down to its own walk.
+    const side = kit.plex.stairSide;
+    if (side)
+      near.push((b) => {
+        const end = -side * (half - 0.08),
+          start = -side * (open - 0.06),
+          front = depth - 0.06;
+        railing(b, F, [start, front, DECK_TOP], [end, front, DECK_TOP], IRON, { iron: true });
+        railing(b, F, [end, front, DECK_TOP], [end, 0.04, DECK_TOP], IRON, { iron: true });
+        for (const s of [start, end]) F.box(b, s, front, 0.026, 0.026, DECK_TOP, DECK_TOP + 0.92, IRON);
+        handrail(b, F, start, [front, DECK_TOP + 0.06], [treads.at(-1).to - 0.06, 0.1], IRON);
+      });
+    return kit.plex;
+  }
   if (deck.stoop) return stoop(kit, F, depth, half, treads, wall.eave ?? Infinity);
   const kind = wall.low ? "shed" : pick(look.porch, key, 270);
   const style = pick(look.posts, key, 272);
@@ -630,65 +665,87 @@ function slabOf(F, s, d, hs, hd, z) {
   return { cx, cy, ux: F.t[0], uy: F.t[1], hl: hs, hw: hd, z };
 }
 
-const FIRST_FLOOR = 3.02; // a plex's first-floor balcony
-// An outside stair along `route` ([s, d] points on the ground) from z0 up to z1: open iron treads between two
-// strings, with railings.
-function flight(kit, F, route, z0, z1, wide = 0.88) {
-  const { detail, near } = kit;
-  const legs = [];
-  let length = 0;
-  for (let k = 0; k + 1 < route.length; k++) {
-    const [a, b] = [route[k], route[k + 1]],
-      l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    legs.push({ a, b, l, from: length, s: (b[0] - a[0]) / l, d: (b[1] - a[1]) / l });
-    length += l;
-  }
-  const zAt = (m) => z0 + ((z1 - z0) * m) / length;
-  // both strings of a leg, mitred with the next by their offsets
-  const offset = (k, side) => {
-    const w = (side * wide) / 2;
-    const one = legs[Math.max(0, k - 1)],
-      two = legs[Math.min(legs.length - 1, k)];
-    const [s, d] = route[k];
-    const ns = -(one.d + two.d),
-      nd = one.s + two.s;
-    const g = Math.hypot(ns, nd) || 1,
-      m = w / Math.max(0.5, (ns * -two.d + nd * two.s) / g);
-    return [s + (ns / g) * m, d + (nd / g) * m];
+export const PLEX_FLOOR = 3.02; // the balcony and the foot of its door (buildings.js)
+const LANDING = 0.97; // the front rail stands 4 cm in, in line with the stair's inner string
+const PAD = 0.045;
+const HALF = 0.43;
+const CENTRE = LANDING - 0.04 - HALF; // metres from the wall at the top
+const TREADS = 14; // fifteen equal rises, the last onto the balcony
+
+// A quarter-turn up to a balcony. Sample BOTH edges of each tread along the same walking line.
+// The steps fan round the bend, so neither the outer gaps nor the overlapping inner ends of a
+// pair of straight flights survive it. The strings and handrails follow those very edges.
+function stairRun(outer, foot, reach) {
+  const radius = Math.min(0.9, outer - reach, foot - CENTRE);
+  const straight = foot - CENTRE - radius;
+  const bend = (Math.PI / 2) * radius;
+  const length = straight + bend + outer - reach - radius;
+  if (radius < 0.59 || length < 2.52) return null;
+  return { radius, straight, bend, length };
+}
+
+function flight({ detail, near, tread }, F, { side, outer, foot, run }) {
+  const { radius, straight, bend, length } = run;
+  const station = (k) => (k * length) / TREADS;
+  const edge = (m, offset) => {
+    if (m <= straight) return [side * (outer + offset), foot - m];
+    const turn = m - straight;
+    if (turn >= bend) return [side * (outer - radius - (turn - bend)), CENTRE - offset];
+    const angle = turn / radius;
+    return [
+      side * (outer - radius + (radius + offset) * Math.cos(angle)),
+      CENTRE + radius - (radius + offset) * Math.sin(angle),
+    ];
   };
-  for (let k = 0; k < legs.length; k++) {
-    const leg = legs[k],
-      za = zAt(leg.from),
-      zb = zAt(leg.from + leg.l);
-    for (const side of [-1, 1]) {
-      const [s0, d0] = offset(k, side),
-        [s1, d1] = offset(k + 1, side);
-      const out = [F.t[0] * -leg.d * side + F.n[0] * leg.s * side, F.t[1] * -leg.d * side + F.n[1] * leg.s * side, 0];
-      for (const face of [-1, 1])
-        detail.quad(
-          F.P(s0, d0, Math.max(0, za - 0.22)),
-          F.P(s1, d1, zb - 0.22),
-          F.P(s1, d1, zb + 0.03),
-          F.P(s0, d0, za + 0.03),
-          null,
-          IRON,
-          scaled(out, face),
-        );
-      near.push((b) => railing(b, F, [s0, d0, za], [s1, d1, zb], IRON, { iron: true, high: 0.9 }));
+  const rows = Array.from({ length: TREADS + 1 }, (_, k) => [edge(station(k), -HALF), edge(station(k), HALF)]);
+  const rise = (PLEX_FLOOR - PAD) / (TREADS + 1);
+  // The straight parts take a single face. The strings run just above the fronts of the treads.
+  const turns = [0];
+  for (let k = 1; k < TREADS; k++) if (station(k + 1) > straight && station(k - 1) < straight + bend) turns.push(k);
+  turns.push(TREADS);
+  const z = (k) => PAD + (k + 1) * rise;
+  // Only the outer faces make the silhouette down the block. Draw the inside with the treads.
+  const strings = (b, outside) => {
+    for (let j = 1; j < turns.length; j++) {
+      const a = turns[j - 1],
+        c = turns[j];
+      for (const edge of [0, 1]) {
+        const lower = rows[a][edge],
+          upper = rows[c][edge];
+        const p = F.P(...lower, Math.max(0, z(a) - 0.27)),
+          q = F.P(...upper, z(c) - 0.27),
+          r = F.P(...upper, z(c) + 0.015),
+          s = F.P(...lower, z(a) + 0.015);
+        const outward = edge === (side > 0 ? 1 : 0);
+        if (outside === outward) b.quad(p, q, r, s, null, IRON);
+        else b.quad(s, r, q, p, null, IRON);
+      }
     }
-  }
-  const risers = Math.max(3, Math.round((z1 - z0) / 0.2));
+  };
+  strings(detail, true);
+  F.box(detail, side * outer, foot - 0.09, 0.5, 0.2, 0, PAD, CONCRETE);
   near.push((b) => {
-    for (let k = 0; k < risers - 1; k++) {
-      const m = ((k + 0.5) * length) / (risers - 1);
-      const leg = legs.find((g) => m <= g.from + g.l) ?? legs.at(-1);
-      const s = leg.a[0] + leg.s * (m - leg.from),
-        d = leg.a[1] + leg.d * (m - leg.from);
-      const [cx, cy] = F.at(s, d);
-      const ux = F.t[0] * leg.s + F.n[0] * leg.d,
-        uy = F.t[1] * leg.s + F.n[1] * leg.d;
-      const z = z0 + ((k + 1) * (z1 - z0)) / risers;
-      b.box(cx, cy, ux, uy, length / risers / 2 + 0.03, wide / 2 - 0.015, z - 0.035, z, kit.tread, { bottom: true });
+    strings(b, false);
+    for (let k = 0; k < TREADS; k++) {
+      const [a, c] = rows[k].map((v) => F.P(...v, z(k)));
+      const [d, e] = rows[k + 1].map((v) => F.P(...v, z(k)));
+      const [p, q, r, s] = [a, c, d, e].map(([x, y, h]) => [x, y, h - 0.045]);
+      b.quad(a, c, e, d, null, tread, [0, 0, 1]);
+      b.quad(p, q, s, r, null, tread, [0, 0, -1]);
+      const out = [a[0] - d[0], a[1] - d[1], 0];
+      b.quad(p, q, c, a, null, tread, out);
+      b.quad(r, s, e, d, null, tread, scaled(out, -1));
+    }
+    for (const edge of [0, 1]) {
+      for (const [j, k] of turns.entries()) {
+        const at = rows[k][edge],
+          end = k === 0 || k === TREADS;
+        const h = end ? 0.027 : 0.012;
+        F.box(b, ...at, h, h, k ? z(k) - rise : PAD, z(k) + 1, IRON);
+        if (!j) continue;
+        const i = turns[j - 1];
+        railing(b, F, [...rows[i][edge], z(i)], [...at, z(k)], IRON, PLEX_RAIL);
+      }
     }
   });
 }
@@ -697,10 +754,9 @@ function ironBalcony(kit, F, s0, s1, deep, z, gap = null) {
   const { detail, near } = kit;
   F.fixed(detail, (s0 + s1) / 2, deep / 2, (s1 - s0) / 2, deep / 2, z - 0.12, z, kit.tread, { bottom: true });
   near.push((b) => {
-    if (s1 - s0 > 0.15) railing(b, F, [s0, deep - 0.04, z], [s1, deep - 0.04, z], IRON, { iron: true, high: 1 });
-    if (gap !== "left") railing(b, F, [s0 + 0.03, 0.02, z], [s0 + 0.03, deep - 0.04, z], IRON, { iron: true, high: 1 });
-    if (gap !== "right")
-      railing(b, F, [s1 - 0.03, 0.02, z], [s1 - 0.03, deep - 0.04, z], IRON, { iron: true, high: 1 });
+    if (s1 - s0 > 0.15) railing(b, F, [s0, deep - 0.04, z], [s1, deep - 0.04, z], IRON, PLEX_RAIL);
+    if (gap !== "left") railing(b, F, [s0 + 0.03, 0.02, z], [s0 + 0.03, deep - 0.04, z], IRON, PLEX_RAIL);
+    if (gap !== "right") railing(b, F, [s1 - 0.03, 0.02, z], [s1 - 0.03, deep - 0.04, z], IRON, PLEX_RAIL);
     // its brackets
     for (const s of [s0 + 0.1, s1 - 0.1])
       for (const face of [-1, 1])
@@ -720,70 +776,82 @@ function ironBalcony(kit, F, s0, s1, deep, z, gap = null) {
     deep: 0.08,
   });
 }
-// A plex with room for a porch: the ground floor's door on its own steps, a balcony before the first floor's, and
-// the stair from the yard turning up beside the one to the other.
-function plexFront(kit, F, depth, half, treads) {
-  const { detail, key } = kit;
-  F.fixed(detail, 0, depth / 2, half, depth / 2, 0, DECK_TOP, CONCRETE);
-  steps(kit, F, treads, CONCRETE);
-  if (kit.wallH < 5.6) {
-    const W = Math.min(half, 1.3);
-    F.box(detail, 0, 0.55, W, 0.55, CEILING, CEILING + 0.12, kit.trim, { bottom: true });
-    return { F, depth, half, top: CEILING + 0.12, W, D: 1.1, under: underside(F, 0, 0.55, W, 0.55, CEILING) };
+// Try the roomier end of a pair's wall first. A porch has its own steps in the middle, so its
+// flight stays on one side of them. Leave the balcony closed if neither end has a clear walk to
+// the sidewalk. A path starts just beyond any porch roof's box and keeps clear of the other
+// houses, driveways, trunks and poles (walkToSidewalk).
+function fitStair(kit, F, deck, room, walk, sites, roof) {
+  const reach = deck ? 0.68 : 1.36;
+  const depth = deck ? 2 * deck.hl : 0;
+  const start = deck ? depth + 0.46 : 0.01;
+  const first = deck ? (hash01(kit.key, 277) < 0.5 ? -1 : 1) : room[1] > room[0] ? 1 : -1;
+  for (const side of [first, -first]) {
+    const outer = Math.min(room[side > 0 ? 1 : 0] - 0.5, reach + 2.05);
+    if (outer < reach + 0.59) continue;
+    const [x, y] = F.at(side * outer, start);
+    const path = walk({ x, y, ux: F.n[0], uy: F.n[1] });
+    if (!path) continue;
+    // The pad ends 11 cm past the first riser. Leave room for it, even at a slant to the street.
+    const foot = Math.min(deck ? depth + 1.08 : 3.35, start + path.length - 0.36);
+    if (deck && foot < depth + 0.86) continue;
+    const run = stairRun(outer, foot, reach);
+    if (!run || ![-0.5, 0.5].every((s) => kit.clear(...F.at(side * outer + s, foot + 0.12)))) continue;
+    const from = deck ? outer - 0.5 : reach;
+    const hs = (outer + 0.5 - from) / 2,
+      hd = (foot + 0.12 - depth) / 2;
+    const s = side * (from + hs),
+      d = depth + hd;
+    // Check right back to the deck, including the strip under the old porch roof.
+    // Only the roof this balcony replaces may overlap it.
+    const [cx, cy] = F.at(s, d);
+    if (sites.overlaps({ cx, cy, ux: F.t[0], uy: F.t[1], hl: hs, hw: hd - 0.01 }, roof)) continue;
+    kit.reserve(F, s, d, hs, hd);
+    const [px, py] = F.at(side * outer, foot);
+    return { side, outer, foot, reach, run, path: { ...path, x: px, y: py, length: path.length - (foot - start) } };
   }
-  const side = hash01(key, 277) < 0.5 ? -1 : 1,
-    outer = half - 0.46;
-  // (narrow houses have the balcony alone)
-  const stair = outer > 1.25 && [-0.5, 0.5].every((s) => kit.clear(...F.at(side * outer + s, depth + 1)));
-  const reach = stair ? 0.4 : half;
-  const deep = 1.15;
-  const [from, to] = side > 0 ? [-half, reach] : [-reach, half];
-  ironBalcony(kit, F, from, to, deep, FIRST_FLOOR, stair ? (side > 0 ? "right" : "left") : null);
-  if (stair) {
-    const foot = [side * outer, depth + 0.85];
-    flight(kit, F, [foot, [side * outer, 0.56], [side * reach, 0.56]], 0.04, FIRST_FLOOR);
-    F.box(detail, side * outer, depth + 0.95, 0.5, 0.35, 0, 0.05, CONCRETE);
-    kit.reserve(F, side * outer, depth + 0.5, 0.52, 0.8);
-  }
-  if (kit.wallH > 8.6) ironBalcony(kit, F, from, to, 0.95, FIRST_FLOOR + 3);
-  const under = underside(F, (from + to) / 2, deep / 2, (to - from) / 2, deep / 2, FIRST_FLOOR - 0.12);
-  return { F, depth, half, top: FIRST_FLOOR, W: half, D: deep, balcony: true, stair, under };
-}
-// A plex on the sidewalk: over its paired doors a balcony, and in a yard deep enough a stair up to it. `yard`: from
-// the wall to the sidewalk; `room`: [from, to] of the wall on either side of the doors.
-export function plexOverDoors(kit, x, y, nx, ny, yard, room) {
-  if (kit.wallH < 5.6 || yard < 1.2) return false;
-  const F = frameOn(x, y, nx, ny);
-  const deep = Math.min(0.95, yard - 0.15);
-  const side = room[1] > -room[0] ? 1 : -1;
-  const wide = 1.5;
-  const foot = Math.min(yard - 0.2, 2.35);
-  const stair =
-    yard > 2.15 &&
-    Math.abs(side > 0 ? room[1] : room[0]) > wide + 2.15 &&
-    [1.15, 2.15].every((s) => kit.clear(...F.at(side * (wide + s), foot + 0.1)));
-  const from = Math.max(room[0] + 0.1, -wide),
-    to = Math.min(room[1] - 0.1, wide);
-  ironBalcony(kit, F, from, to, deep, FIRST_FLOOR, stair ? (side > 0 ? "right" : "left") : null);
-  if (stair) {
-    const out = side * (wide + 1.65);
-    flight(
-      kit,
-      F,
-      [
-        [out, foot],
-        [out, 0.52],
-        [side * wide, 0.52],
-      ],
-      0.04,
-      FIRST_FLOOR,
-    );
-    kit.reserve(F, side * (wide + 1), Math.min(yard, 2.5) / 2, 1.2, Math.min(yard, 2.5) / 2);
-  }
-  if (kit.wallH > 8.6) ironBalcony(kit, F, from, to, Math.min(deep, 0.8), FIRST_FLOOR + 3);
-  return stair;
+  return null;
 }
 
+// The same balcony, doors and stair on a plex with a porch or a pair of doors on the street.
+// A balcony doorway needs a real wall behind it. A box door in front of a jog in the outline
+// keeps its porch, without hanging an upper door in the air.
+export function plexEntry(kit, boxes, door, pair, walk, sites) {
+  const deck = boxes.find((b) => b.part === "porch");
+  if (!deck && (!pair?.entrance || pair.length - 0.14 < 1.2 || kit.wallH < 5.6)) return null;
+  let F, room;
+  if (deck) {
+    F = frameOfDeck(deck);
+    if (kit.wallH < 5.6) {
+      const W = Math.min(deck.hw, 1.3);
+      F.box(kit.detail, 0, 0.55, W, 0.55, CEILING, CEILING + 0.12, kit.trim, { bottom: true });
+      return { under: underside(F, 0, 0.55, W, 0.55, CEILING) };
+    }
+    room = [deck.hw, deck.hw];
+  } else {
+    const { wall: w, at } = pair.entrance;
+    F = frameOn(pair.x, pair.y, w.nx, w.ny);
+    // The entrance may span two edges of one straight wall, as its windows do.
+    room = [at + w.on[0], w.l - at + w.on[1]];
+  }
+  const half = deck ? deck.hw : 1.36;
+  const doors = (!deck || door?.on) && half >= 0.7;
+  const roof = deck && boxes.find((b) => b.part === "porch_roof");
+  const stair = doors ? fitStair(kit, F, deck, room, walk, sites, roof) : null;
+  const from = stair?.side < 0 ? -stair.reach : -half;
+  const to = stair?.side > 0 ? stair.reach : half;
+  const gap = stair ? (stair.side > 0 ? "right" : "left") : null;
+  ironBalcony(kit, F, from, to, LANDING, PLEX_FLOOR, gap);
+  if (stair) flight(kit, F, stair);
+  const levels = kit.wallH > 8.6 ? 2 : 1;
+  if (levels === 2) ironBalcony(kit, F, from, to, 0.8, PLEX_FLOOR + 3);
+  return {
+    balcony: true,
+    levels: doors ? levels : 0,
+    stairSide: stair?.side,
+    path: stair?.path,
+    under: underside(F, (from + to) / 2, LANDING / 2, (to - from) / 2, LANDING / 2, PLEX_FLOOR - 0.12),
+  };
+}
 // A bay standing over a porch, up the first floor: three faces with a window in each, under a small hipped
 // roof. `top`: the height its walls may reach.
 export function oriel(kit, over, centre, top) {

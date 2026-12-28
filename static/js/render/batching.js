@@ -502,14 +502,15 @@ function insertBatch(group, batch, at) {
 // instance, so the chunk is still the culling unit, but a material costs one draw per pass instead
 // of one per chunk in view. Only plain meshes qualify: one material, an identity transform that
 // never updates, no children and no per-object render hooks; anything else stays as it was. The
-// sources' geometry is copied into the batch and released. Returns the group.
+// sources' geometry is copied into the batch and released. A builder that owns temporary
+// buffers can retire them after each batch, before allocating the next. Returns the group.
 //
 // A chunk with parts too fine to see from afar (geometry.userData.near, see geo.js) or with a coarser index
 // of its own (userData.far, as BatchLOD.addObject takes it) also joins a BatchLOD of this `kind`, so a
 // lighter preset can thin it. Add the group with SceneView.addScenery to register that.
 //
 // Nothing may read or change what it is given after this: the page lets its copy go once it is drawn.
-export function batchStaticMeshes(group, kind = "trim") {
+export function batchStaticMeshes(group, kind = "trim", afterBatch) {
   const chunks = new BatchLOD([NEVER], { kind, fixed: true });
   const thin = (batch, id, geometry) => {
     const { near, far = near && farCorners(near) } = geometry.userData;
@@ -584,6 +585,7 @@ export function batchStaticMeshes(group, kind = "trim") {
     const kept = new Set(group.children.map((o) => o.geometry));
     for (const mesh of meshes) if (!kept.has(mesh.geometry)) mesh.geometry.dispose();
     insertBatch(group, batch, at);
+    afterBatch?.();
   }
   return register();
 }

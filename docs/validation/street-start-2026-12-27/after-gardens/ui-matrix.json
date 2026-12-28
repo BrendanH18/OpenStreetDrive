@@ -1,0 +1,43 @@
+{
+ "cases": [
+  {
+   "quality": "low",
+   "weather": "rain",
+   "failed": [],
+   "ok": true,
+   "effective_settings": [
+    [
+     "low",
+     "rain"
+    ],
+    [
+     "low",
+     "rain"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "high",
+   "weather": "dry",
+   "failed": [],
+   "ok": true,
+   "effective_settings": [
+    [
+     "high",
+     "dry"
+    ],
+    [
+     "high",
+     "dry"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  }
+ ],
+ "ok": true
+}

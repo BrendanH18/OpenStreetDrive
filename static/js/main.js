@@ -30,7 +30,7 @@ import {
 import { roadSteps } from "./render/roads.js";
 import { lawnFieldLater } from "./render/lawn.js";
 import { lampLights } from "./render/citylights.js";
-import { buildingSteps } from "./render/buildings.js";
+import { batchBuildings, buildingSteps } from "./render/buildings.js";
 import { farDetail } from "./render/far-detail.js";
 import { DriveStage } from "./render/drive-stage.js";
 import { chaseIndex } from "./render/street-fronts.js";
@@ -459,14 +459,17 @@ async function buildStreet(startYards) {
     return breathe();
   };
   const pause = (name) => {
+    startup?.endSceneryPart(name);
     progress(name);
     return breatheAndCompile();
   };
   view.roofAt = tallRoofs(map.pack.buildings); // (the overhead view climbs over towers)
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
   await pause("scene");
+  const buildingSlabs = new Set();
   const buildings = await inSlices(
     buildingSteps(map, {
+      slabs: buildingSlabs,
       houseColors: cityStyle?.houses,
       frontage: cityStyle?.frontage,
       trims: cityStyle?.trims,
@@ -490,7 +493,7 @@ async function buildStreet(startYards) {
   yardsAhead.send({ inputs: yardPlan });
   await pause("plans");
   // (one multi-draw per road surface and building material where the browser has multi-draw)
-  view.addScenery(batchStaticMeshes(buildings));
+  view.addScenery(batchBuildings(buildings, buildingSlabs));
   view.addScenery(buildings.userData.roofSnow);
   view.addScenery(buildings.userData.nearTrim);
   await pause("walls");
@@ -1002,10 +1005,22 @@ async function buildStreet(startYards) {
   });
   // Model availability belongs with the agents in Settings. Keep the map
   // attribution in view, with the dataset counts on the full map.
-  $("#map-credit").hidden = !!pack.synthetic;
+  const osmCredit = $("#map-credit");
+  osmCredit.hidden = !!pack.synthetic;
+  const mapCredits = pack.synthetic ? [] : [osmCredit.textContent];
   $("#map-note").textContent = pack.synthetic
     ? `Synthetic grid (map fetch failed: ${status.map.error})`
     : `ODbL · ${pack.edges.length} roads · ${pack.intersections.length} signals · ${pack.stops.length} stops`;
+  if (!pack.synthetic && pack.parcels?.parcels?.length) {
+    const lead = "Contains information licensed under the ";
+    const licence = "Open Government Licence – Vancouver";
+    const link = { href: "https://opendata.vancouver.ca/pages/licence/", target: "_blank", rel: "noopener" };
+    const shortLink = () => h("a", { ...link, class: "parcel-credit", title: licence }, "Vancouver (OGL)");
+    osmCredit.after(shortLink());
+    $("#compact-credit").append(" · ", shortLink());
+    $("#map-note").append(h("br"), lead, h("a", link, licence), ".");
+    mapCredits.push(`${lead}${licence}.`);
+  }
 
   function stopAutopilot({ clearCandidates = true } = {}) {
     if (!autopilot.enabled) return;
@@ -2032,6 +2047,7 @@ async function buildStreet(startYards) {
         overlays,
         perception,
         place: pack.synthetic ? "Practice grid" : status.map.label,
+        mapCredits,
         onExit: () => {
           studio = null;
           if (roads.streetLights.lights) roads.streetLights.lights.jumped = true;
@@ -2320,6 +2336,7 @@ async function buildStreet(startYards) {
   };
   check?.mount({
     app: window.__jev,
+    picture,
     readout: frameStats,
     context: timingContext,
     begin: (data) => installRoute(data, data.polyline.at(-1), "Device check"),

@@ -649,8 +649,8 @@ export function yardInputs({ id = null, buildings, furniture }) {
 // the lots, for the parked car batches, and its userData.entrances where their entrances cross the curbs, for
 // roadSteps. The side and back yards come later: userData.later(add, back) gives the steps that draw them, into this
 // group's batches where they can, handing `add` any new ground or the first pieces of a street with none yet. `back`
-// is the worker's plan of them; without it they are planned here. Once they are done the planner and its plan are let
-// go (some 50 to 100 MiB of grids and sheets), though a caller may still hold the steps.
+// is the worker's plan of them; without it they are planned here. The front pieces go once packed. Only the fallback
+// without multi-draw keeps ground sheets to rebuild shared squares. The planner goes when the back yards are drawn.
 export function* yardSteps(map, { id = null, buildings, furniture, inputs = null, atlas = null, front = null }) {
   const root = new THREE.Group();
   root.name = "Yards";

@@ -11,13 +11,13 @@ two earlier visits). Every visit starts a browser, one at a time, and the versio
 
   menu, ready    the title screen opens; the street is built and the controls work
   shown          the loading page goes, or the title's streets in the dark
-  linked         every shader made so far has been compiled, just before the first frame is drawn, which it then
-                 is not (--until linked): how soon a graphics card would have shown the street
+  linked         every shader made so far has been compiled, stopping before the first draw (--until linked)
   submitted      the street's first frame has been sent to be drawn, its shaders compiled
   picture        that frame has been drawn: a fence put after it has passed (--until picture; software drawing
                  takes some 20 s over it)
   settled        nothing is being built any more: the back yards and the home lights are in (--settle)
   frozen         the longest the page's thread did not answer, before the first frame was sent and after it
+  yard replies   milliseconds from sending the building shapes until each plan reaches the page (--yards)
   steps          how long each loading message stayed
   line off       how far the progress line was from the share of the time that had passed, at worst (0 to 1)
 
@@ -112,6 +112,23 @@ WATCH = """(() => {
   } });
 })()"""
 
+# The yard worker can start as soon as it gets the map. Time the remaining work from
+# the second message, which sends the buildings. A fallback on the page has no replies.
+WATCH_YARDS = """;(() => {
+  if (typeof Worker === "undefined") return;
+  const { marks } = window.__startup;
+  const post = Worker.prototype.postMessage;
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (message?.inputs?.shapes && marks.sent_inputs === undefined) {
+      marks.sent_inputs = performance.now();
+      this.addEventListener("message", ({data}) => {
+        if (["entrances", "front", "back"].includes(data?.part)) marks["got_" + data.part] ??= performance.now();
+      });
+    }
+    return post.call(this, message, ...rest);
+  };
+})()"""
+
 # The street can be seen, or the title screen is one that never says so (ab83993d's and older).
 SHOWN = """() => window.__startup.marks.shown ||
   document.querySelector('dialog.lab-dialog[open]:not([data-street])') !== null"""
@@ -183,7 +200,7 @@ def visit(playwright, url, case, options, profile_dir=None, profile=False, trace
         else:
             context = playwright.chromium.launch_persistent_context(str(profile_dir or fresh), args=FLAGS, **settings)
         try:
-            context.add_init_script(WATCH)
+            context.add_init_script(WATCH + (WATCH_YARDS if options.yards else ""))
             if options.until == "linked":
                 context.add_init_script("window.__untilLinked = true")
             address = f"{url}/?{urlencode(query)}"
@@ -245,7 +262,12 @@ def numbers(record):
         if marks.get(name)
     }
     sent = marks.get("linked") or marks.get("submitted") or marks["ready"]
+    if "sent_inputs" in marks:
+        for part in ("entrances", "front", "back"):
+            if f"got_{part}" in marks:
+                out[f"yard reply: {part}"] = marks[f"got_{part}"] - marks["sent_inputs"]
     before = [d for at, d in record["long"] if at < sent]
+    out["frozen before controls"] = max((d for at, d in record["long"] if at < marks["ready"]), default=0)
     out["frozen before"] = max(before, default=0)
     out["frozen after"] = max((d for at, d in record["long"] if at >= sent), default=0)
     out["blocked"] = sum(d - 50 for d in before)
@@ -417,6 +439,7 @@ def main():
         "--watch", type=float, default=0, help="seconds to go on watching, for 'frozen after' over the same time each"
     )
     parser.add_argument("--settle", action="store_true", help="also wait until nothing more is built (much slower)")
+    parser.add_argument("--yards", action="store_true", help="time each yard worker reply from sending the buildings")
     parser.add_argument("--profile", action="store_true", help="a CPU profile of one visit, from separate modules")
     parser.add_argument("--trace", action="store_true", help="a browser trace of one visit")
     options = parser.parse_args()

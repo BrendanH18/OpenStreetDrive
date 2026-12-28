@@ -178,6 +178,9 @@ and low cloud glows over the city on wet, foggy and snowy nights. [Lawns](docs/v
 vary from lot to lot without repeating, greener by curbs and hedges and worn by the walks, and
 [side and back yards](docs/validation/back-yards-2026-12-21/README.md) fill the lots behind the houses just after the
 first frame. The hood view looks out past [A-pillars, a dashboard and the cowl](docs/validation/driver-seat-2026-12-21/README.md).
+On 27 December [property outlines](docs/validation/lot-lines-2026-12-27/README.md) began to guide garden edges,
+shared fences and lawn colour in Kitsilano and Mount Pleasant. Where the street and property outlines
+disagree, the gardens keep the estimate between neighbours.
 
 - [x] **Set a material reference.** Compare asphalt, concrete, foliage, skin, glass and
   paint in direct sun and shade. Tune sky, fill and direct light together. Add restrained
@@ -255,6 +258,9 @@ foundations, gutters and painted front doors, for 1.8% more building buffers in 
 [Measured together](docs/validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) with the rest of the
 21 December work, a street opens no later than before it: pictures that need no map are painted in a worker while the
 map downloads, and the lawn field is worked out in another.
+On 27 December [Montréal's stairs](docs/validation/montreal-stairs-2026-12-27/README.md) began to turn up
+to a balcony door. The [startup measurements](docs/validation/street-start-2026-12-27/README.md) cover the
+earlier yard planning, waterfront search, seated driver and shader preparation in the same street build.
 Keep the hardware check open until the target devices have comparable runs.
 
 - [x] **Extend the generators.** Use [building](static/js/render/buildings.js) and
@@ -283,7 +289,7 @@ storage, measured with the same builder and accounting method on both revisions.
 
 ## Step 7. Verify the complete drive
 
-The [three browser matrices](docs/validation/graphics-2026-12-12/README.md#browser-and-device-checks)
+The [three browser matrices](docs/validation/street-start-2026-12-27/README.md#browser-matrices)
 passed all 12 conditions each in Chromium. The [driving and recovery checks](docs/validation/graphics-2026-12-12/README.md#the-driving-view)
 cover touch, text size, replay, photo export and graphics loss. The [two drives without multi-draw](docs/validation/graphics-2026-12-12/README.md#repeating-the-drive-without-multi-draw)
 match the standard path at every shared time in the recorded driving state. The
@@ -293,6 +299,8 @@ drive and played all seven recordings without requesting any external assets.
 The [Replay Studio review](docs/validation/replay-studio-2026-12-24/README.md) follows an eight-second cut
 of West 8th from Rewind to the decoded video. It also records the wheel camera's view of the road,
 the profile shot over the parked lane and the check for returning to the same instant of replay.
+The [Firefox check](docs/validation/street-start-2026-12-27/firefox.md) covers manual driving in rain
+and dry weather with the yard worker and the hood and chase cameras.
 
 The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
 covers Drive Lab, turn cues, the library and Settings at phone and desktop sizes.
@@ -312,8 +320,9 @@ in the browser and exports each viewer's answers for tabulation.
   memory and simulated seconds per wall second. Include WebKit on Mac and a physical phone.
   The [Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
   cover the Mac on battery. A mains-power repeat and a physical phone remain. Use the
-  [device check](docs/render-performance.md#device-check) for both: one tap drives the same streets on Low and
-  High, then ten minutes on the judged setting. Keep this open until a result from each is linked.
+  [device check](docs/render-performance.md#device-check) for both. One tap drives the same streets on Low and
+  High, then ten minutes on the judged setting. Compare the two exports with
+  [the offline report](scripts/device_check_report.mjs) and keep this open until a result from each is linked.
   Since those runs, the [loading, shader and frame-spike fixes](docs/validation/steady-frames-2026-12-14/README.md)
   have landed, so repeat the cold start as well. Exports now record the work in each slow frame.
   [Garbage collections are shorter](docs/validation/less-garbage-2026-12-19/README.md) too, which only the

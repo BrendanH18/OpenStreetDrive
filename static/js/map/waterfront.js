@@ -1,6 +1,6 @@
 // A map's quays, wharves and the paved waterfront between them, worked out from its coast layer (jev/osm/coast.py).
 // Numbers only, so a worker can ask what ground they take (render/yard-worker.js); render/harbour.js draws them.
-import { inside as insideRing, seaBodies, waterFinder, waterMask } from "./waters.js";
+import { seaBodies, waterFinder, waterMask } from "./waters.js";
 
 export const APRON_REACH_M = 150; // a waterfront apron lies within this of a quay or wharf...
 export const APRON_STREET_M = 160; // ...and between a street a quay lines and the water, this far apart
@@ -33,11 +33,15 @@ export function quayRows(quay) {
   return rows;
 }
 
-// Points within `reach` of a set of points or segments, on a grid.
+// Add all the segments before sampling. Many apron samples share a cell and search radius,
+// so collect their neighbours once, counting a segment that spans several cells only once.
 function nearIndex(cell) {
-  const grid = new Map();
-  const add = (seg) => {
-    const [ax, ay, bx, by] = seg;
+  const grid = new Map(),
+    neighbours = new Map();
+  const add = ([ax, ay, bx, by, half, capA, capB]) => {
+    const dx = bx - ax,
+      dy = by - ay;
+    const seg = { ax, ay, dx, dy, l2: dx * dx + dy * dy, half, capA, capB };
     for (let gx = Math.floor(Math.min(ax, bx) / cell); gx <= Math.floor(Math.max(ax, bx) / cell); gx++)
       for (let gy = Math.floor(Math.min(ay, by) / cell); gy <= Math.floor(Math.max(ay, by) / cell); gy++) {
         const k = `${gx},${gy}`;
@@ -45,46 +49,46 @@ function nearIndex(cell) {
         grid.get(k).push(seg);
       }
   };
-  // distance to the nearest segment within `reach` (Infinity beyond), less its half width
-  const distance = (x, y, reach) => {
-    let best = Infinity;
-    const r = Math.ceil(reach / cell);
+  const nearby = (x, y, reach) => {
     const gx = Math.floor(x / cell),
-      gy = Math.floor(y / cell);
+      gy = Math.floor(y / cell),
+      r = Math.ceil(reach / cell); // the shore's reach varies with the distance to the street
+    const key = `${gx},${gy},${r}`;
+    const known = neighbours.get(key);
+    if (known) return known;
+    const found = new Set();
     for (let i = gx - r; i <= gx + r; i++)
-      for (let j = gy - r; j <= gy + r; j++)
-        for (const [ax, ay, bx, by, half, capA, capB] of grid.get(`${i},${j}`) ?? []) {
-          const dx = bx - ax,
-            dy = by - ay,
-            l2 = dx * dx + dy * dy;
-          const u = l2 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
-          // (nothing past a capped end: where the map cut the street off)
-          if ((capA && u < 0) || (capB && u > 1)) continue;
-          const t = Math.max(0, Math.min(1, u));
-          best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t) - half);
-        }
-    return best <= reach ? best : Infinity;
+      for (let j = gy - r; j <= gy + r; j++) {
+        const list = grid.get(`${i},${j}`);
+        if (list) for (const seg of list) found.add(seg);
+      }
+    const segments = [...found];
+    neighbours.set(key, segments);
+    return segments;
   };
-  // is any segment within `reach`? (stops at the first)
-  const within = (x, y, reach) => {
-    const r = Math.ceil(reach / cell);
-    const gx = Math.floor(x / cell),
-      gy = Math.floor(y / cell);
-    for (let i = gx - r; i <= gx + r; i++)
-      for (let j = gy - r; j <= gy + r; j++)
-        for (const [ax, ay, bx, by, half = 0] of grid.get(`${i},${j}`) ?? []) {
-          const dx = bx - ax,
-            dy = by - ay,
-            l2 = dx * dx + dy * dy;
-          const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
-          if (Math.hypot(x - ax - dx * t, y - ay - dy * t) - half < reach) return true;
-        }
-    return false;
+  // Distance less half width, or Infinity beyond reach. A strict proximity test can stop at the first hit.
+  const distance = (x, y, reach, first = false) => {
+    let best = Infinity;
+    for (const { ax, ay, dx, dy, l2, half, capA, capB } of nearby(x, y, reach)) {
+      const rx = x - ax,
+        ry = y - ay;
+      const u = l2 ? (rx * dx + ry * dy) / l2 : 0;
+      // Nothing past an end where the map cut the street off.
+      if ((capA && u < 0) || (capB && u > 1)) continue;
+      const t = Math.max(0, Math.min(1, u));
+      const ex = rx - dx * t,
+        ey = ry - dy * t;
+      if (Math.max(Math.abs(ex), Math.abs(ey)) - half > Math.min(best, reach)) continue;
+      const d = Math.hypot(ex, ey) - half;
+      if (first && d < reach) return d;
+      best = Math.min(best, d);
+    }
+    return best <= reach ? best : Infinity;
   };
   return {
     add,
     distance,
-    within,
+    within: (x, y, reach) => distance(x, y, reach, true) < reach,
     get empty() {
       return !grid.size;
     },
@@ -211,7 +215,7 @@ export function harbourShore(map) {
   const coast = map?.coast;
   const piers = (coast?.piers ?? []).map((p) => p?.ring).filter((r) => Array.isArray(r) && r.length >= 3);
   const wet = waterMask(seaBodies(map), 3);
-  const onPier = (x, y) => piers.some((ring) => insideRing(ring, x, y));
+  const onPier = waterFinder(piers.map((outer) => ({ outer, holes: [] })));
   const quays = [];
   (coast?.quays ?? []).forEach((quay, q) => {
     const rows = quayRows(quay);
@@ -229,7 +233,7 @@ export function harbourShore(map) {
 // Ground clear of the harbour's dressing, for the filler city outside the map (surroundings.js): within
 // `pad` meters inland of a quay's edge, on the waterfront apron or on a wharf.
 export function harbourGround(map, pad = 10) {
-  const { quays, piers, apron } = harbourShore(map);
+  const { quays, piers, apron, onPier } = harbourShore(map);
   const cell = 20,
     grid = new Map();
   const square = (i, j) => i * 65536 + j;
@@ -245,7 +249,6 @@ export function harbourGround(map, pad = 10) {
     rows.get(run.y0).push(run);
   }
   if (!grid.size && !piers.length && !rows.size) return () => false;
-  const onPier = waterFinder(piers.map((ring) => ({ outer: ring, holes: [] })));
   return (x, y) => {
     const gx = Math.floor(x / cell),
       gy = Math.floor(y / cell);

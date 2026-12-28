@@ -6,8 +6,8 @@ import { ClipEditor } from "./clip-editor.js";
 import { clipSize, drawClipPicture } from "./clip-picture.js";
 
 export class ReplayStudio {
-  constructor({ lab, view, overlays, perception, place, onExit }) {
-    Object.assign(this, { lab, view, overlays, perception, onExit });
+  constructor({ lab, view, overlays, perception, place, mapCredits, onExit }) {
+    Object.assign(this, { lab, view, overlays, perception, mapCredits, onExit });
     lab.timeline.let();
     this.saved = {
       recording: lab.recorder.recordingId,
@@ -108,7 +108,10 @@ export class ReplayStudio {
         request.reject(error);
       }
     } else if (!this.job) {
-      drawClipPicture(editor.preview.getContext("2d", { alpha: false }), view.canvas, editor.edit);
+      drawClipPicture(editor.preview.getContext("2d", { alpha: false }), view.canvas, {
+        ...editor.edit,
+        mapCredits: this.mapCredits,
+      });
       this.drawn = editor.edit;
       this.time = editor.time;
     }
@@ -127,6 +130,7 @@ export class ReplayStudio {
         ...this.size(1280),
         aspect: editor.edit.aspect,
         caption: editor.edit.caption,
+        mapCredits: this.mapCredits,
         signal: job.signal,
         onProgress: (frame, canvas) => {
           if (frame.done === 0) this.viewport(frame);

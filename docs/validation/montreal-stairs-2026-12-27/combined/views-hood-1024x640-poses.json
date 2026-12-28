@@ -1,0 +1,170 @@
+[
+ {
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 312,
+   "triangles": 1986510,
+   "passes": {
+    "shadow": {
+     "draws": 85,
+     "triangles": 763440
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 211,
+     "triangles": 1223054
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 144343964,
+   "texture_bytes": 75576281,
+   "target_bytes": 60322475,
+   "shadow_bytes": 62914560,
+   "total_bytes": 343157280,
+   "geometries": 414,
+   "textures": 191
+  },
+  "eye": [
+   -99.30695722181358,
+   1.19,
+   -171.43979152876742
+  ],
+  "multi_draw": true,
+  "gl": 0,
+  "server": "after",
+  "map": "montreal",
+  "view": "at0",
+  "pose": {
+   "x": -101.322,
+   "y": 172.559,
+   "psi": -0.507
+  },
+  "file": "montreal-at0-hood-1024x640-poses-after.jpg",
+  "problems": []
+ },
+ {
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 293,
+   "triangles": 1954486,
+   "passes": {
+    "shadow": {
+     "draws": 81,
+     "triangles": 770997
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 196,
+     "triangles": 1183473
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 147026768,
+   "texture_bytes": 75855361,
+   "target_bytes": 60322475,
+   "shadow_bytes": 62914560,
+   "total_bytes": 346119164,
+   "geometries": 414,
+   "textures": 198
+  },
+  "eye": [
+   -30.063375757543092,
+   1.19,
+   -186.03219310205998
+  ],
+  "multi_draw": true,
+  "gl": 0,
+  "server": "after",
+  "map": "montreal",
+  "view": "at1",
+  "pose": {
+   "x": -29.017,
+   "y": 188.086,
+   "psi": -2.042
+  },
+  "file": "montreal-at1-hood-1024x640-poses-after.jpg",
+  "problems": []
+ },
+ {
+  "frame": {
+   "frame_id": 6,
+   "cascade_mask": 7,
+   "draw_calls": 256,
+   "triangles": 1793278,
+   "passes": {
+    "shadow": {
+     "draws": 85,
+     "triangles": 781179
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 155,
+     "triangles": 1012083
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 147026768,
+   "texture_bytes": 76120577,
+   "target_bytes": 60322475,
+   "shadow_bytes": 62914560,
+   "total_bytes": 346384380,
+   "geometries": 414,
+   "textures": 203
+  },
+  "eye": [
+   -35.855912105494184,
+   1.19,
+   -189.81617771385905
+  ],
+  "multi_draw": true,
+  "gl": 0,
+  "server": "after",
+  "map": "montreal",
+  "view": "at2",
+  "pose": {
+   "x": -34.082,
+   "y": 191.288,
+   "psi": -2.449
+  },
+  "file": "montreal-at2-hood-1024x640-poses-after.jpg",
+  "problems": []
+ }
+]

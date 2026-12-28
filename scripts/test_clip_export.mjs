@@ -41,6 +41,10 @@ function studio(fallback = false) {
     height: 1600,
     aspect: "wide",
     caption: "West 8th",
+    mapCredits: [
+      "© OpenStreetMap contributors",
+      "Contains information licensed under the Open Government Licence – Vancouver.",
+    ],
     signal: controller.signal,
     async render(t, paint) {
       assert.equal(times.length, calls.draws, "finish encoding before drawing again");
@@ -70,7 +74,8 @@ function studio(fallback = false) {
     },
     draw(context, source, picture) {
       same(context, ctx);
-      assert.deepEqual(picture, { aspect: options.aspect, caption: options.caption });
+      const { aspect, caption, mapCredits } = options;
+      assert.deepEqual(picture, { aspect, caption, mapCredits });
       calls.draws++;
       ctx.t = source.t;
     },

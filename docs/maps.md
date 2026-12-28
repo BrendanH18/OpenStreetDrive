@@ -325,9 +325,40 @@ Kitsilano and Mount Pleasant have sea but no quays. The other eight have no coas
 river stays in the parks layer. Only the renderer reads the layer (render/harbour.js). It is outside
 the map's fingerprint, so adding it changes no recording or benchmark.
 
+### Vancouver parcel outlines
+
+Kitsilano and Mount Pleasant have an optional `<key>.parcels.v1.json` beside the street pack.
+The [City of Vancouver’s property parcel polygons](https://opendata.vancouver.ca/explore/assets/property-parcel-polygons/)
+give the renderer a better place to divide gardens. They describe assessment parcels. The outlines
+are approximate and say nothing about whether a particular house has a fence.
+Contains information licensed under the [Open Government Licence – Vancouver](https://opendata.vancouver.ca/pages/licence/).
+
+To refresh the layer, save the GeoJSON exports for [Kitsilano](https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/property-parcel-polygons/exports/geojson?where=intersects%28geom%2C%20geom%27POLYGON%28%28-123.17%2049.26%2C%20-123.15%2049.26%2C%20-123.15%2049.27%2C%20-123.17%2049.27%2C%20-123.17%2049.26%29%29%27%29&select=geom)
+and [Mount Pleasant](https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/property-parcel-polygons/exports/geojson?where=intersects%28geom%2C%20geom%27POLYGON%28%28-123.112%2049.257%2C%20-123.094%2049.257%2C%20-123.094%2049.268%2C%20-123.112%2049.268%2C%20-123.112%2049.257%29%29%27%29&select=geom)
+as `kitsilano.geojson` and `mount_pleasant.geojson`. Each query selects only `geom` for parcels
+intersecting the preset box above. Keep the complete polygons at its edges. The importer runs offline.
+
+```sh
+sfw uv run --locked scripts/import_parcels.py kitsilano kitsilano.geojson
+sfw uv run --locked scripts/import_parcels.py mount_pleasant mount_pleasant.geojson
+sfw uv run --locked scripts/fetch_map.py --audit --all
+```
+
+The 27 December 2026 exports yielded 1,702 outlines in Kitsilano and 1,312 in Mount Pleasant.
+The importer projects longitude and latitude into the same metres as the street pack, rounds to
+centimetres and removes intermediate survey points within 12 cm of a straight line. It keeps
+nearly rectangular lots with sides of 4 to 60 m. Each record has four corners and an ID derived
+from those corners. No addresses, city identifiers or assessment values are shipped.
+
+The server and browser demo read the same file. There is no download during a drive or a street
+rebuild. A missing file leaves the existing estimates in place. The server logs a malformed
+file and skips it. The audit and demo build flag the error. The renderer uses the outlines
+only for the [yards](reference/graphics.md#yards-and-parking-lots) and lawn colour.
+Rebuilding them changes no route, collision, map fingerprint or recording.
+
 ### Traffic calming, scramble crossings and turn restrictions
 
-Three additional sidecar layers complete the thirteen committed layers beside each street pack
+Three additional sidecar layers complete the thirteen OpenStreetMap layers beside the street packs
 (`transit`, `crossings`, `zones`, `rail`, `calming`, `scrambles`, `buslanes`, `restrictions`,
 `contraflow`, `driveways`, `parks`, `bridges` and `coast`):
 

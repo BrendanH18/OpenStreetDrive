@@ -16,6 +16,7 @@ import {
   guessDevice,
   MAX_TEXT,
   pairProblems,
+  PROTOCOL,
   readiness,
   restoreState,
 } from "./viewer-check-data.js";
@@ -35,28 +36,37 @@ const FIELD_HINTS = {
   lights: "Any light change: its colour, the vehicle it belongs to and the time in the clip.",
 };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const video = $("#vc-video");
+const playsH264 = video.canPlayType(CODEC) !== "";
+const lockNote = $("#vc-lock-note").textContent;
 
+let lastSaved = null;
 let state = load();
 const loading = {};
 
 function load() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return restoreState(raw ? JSON.parse(raw) : null);
+    lastSaved = localStorage.getItem(STORAGE_KEY);
+    return restoreState(lastSaved ? JSON.parse(lastSaved) : null);
   } catch {
     return emptyState();
   }
 }
 
 function save() {
+  // A tab can write before this one receives its storage event.
+  if (followProgress()) return false;
   let storageWorks;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const raw = JSON.stringify(state);
+    localStorage.setItem(STORAGE_KEY, raw);
+    lastSaved = raw;
     storageWorks = true;
   } catch {
     storageWorks = false;
   }
   $("#vc-storage").hidden = storageWorks;
+  return true;
 }
 
 function say(message) {
@@ -64,7 +74,6 @@ function say(message) {
 }
 
 function detected() {
-  const video = document.createElement("video");
   return {
     user_agent: navigator.userAgent,
     language: navigator.language || "",
@@ -73,28 +82,49 @@ function detected() {
     device_pixel_ratio: devicePixelRatio,
     touch: navigator.maxTouchPoints > 0,
     reduced_motion: reducedMotion.matches,
-    plays_h264: video.canPlayType(CODEC) !== "",
+    plays_h264: playsH264,
     page: document.querySelector('meta[name="jev-demo"]') ? "demo" : "local",
   };
 }
 
 // The clip as a blob held in memory, so the single viewing never pauses to download (and plays where
 // the server does not answer byte ranges). A failed fetch falls back to the file's address.
-function clipSource(clip) {
-  loading[clip] ??= fetch(`${ASSETS}${clip}.mp4`)
+function clipSource(clip, refresh = false) {
+  if (refresh) {
+    loading[clip]?.then((url) => {
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+    });
+    delete loading[clip];
+  }
+  // A reload while fetching the replacement must still bypass the original HTTP cache entry.
+  const retry = state.clips[clip].playback === "error" && !state.clips[clip].watched;
+  loading[clip] ??= fetch(`${ASSETS}${clip}.mp4`, { cache: retry ? "reload" : "default" })
     .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
     .then((blob) => URL.createObjectURL(blob))
     .catch(() => `${ASSETS}${clip}.mp4`);
   return loading[clip];
 }
 
-function showStep(step, { focus = true } = {}) {
-  state.step = step;
+function showStep(step, { focus = true, persist = true } = {}) {
+  // Replays and the final checklist share the saved submit step. Save the lock before creating any video controls.
+  const repair = step === "pairing" && replayed();
+  state.step = step === "replays" || repair ? "submit" : step;
   say("");
-  save();
-  for (const name of ["intro", "viewing", "pairing", "submit", "done"]) $(`#vc-${name}`).hidden = name !== step;
+  if (persist && !save()) return;
+  $("#vc-earlier").hidden = state.protocol === PROTOCOL;
+  for (const name of ["intro", "viewing", "pairing", "replays", "submit", "done"])
+    $(`#vc-${name}`).hidden = name !== step;
   if (step === "viewing") renderClip();
-  if (step === "pairing") renderPairing();
+  else $("#vc-answers").replaceChildren();
+  if (step === "pairing") {
+    $("#vc-back-to-clips").hidden = repair;
+    $("#vc-lock-note").textContent = repair
+      ? "Your first answers are locked. Correct the incomplete matches to return to the replays."
+      : lockNote;
+    renderPairing();
+  } else $("#vc-pairs").replaceChildren();
+  if (step === "replays") renderReplays();
+  else $("#vc-compare").replaceChildren();
   if (step === "submit") renderChecklist();
   if (step === "done") renderDone();
   if (focus) {
@@ -118,8 +148,7 @@ function renderIntro() {
     innerHeight,
   });
   for (const field of ["device", "browser", "screen"]) $(`#vc-${field}`).value = env[field];
-  const playable = document.createElement("video").canPlayType(CODEC) !== "";
-  $("#vc-codec").hidden = playable;
+  $("#vc-codec").hidden = playsH264;
   $("#vc-motion").hidden = !reducedMotion.matches;
   const started = Boolean(state.started_at);
   $("#vc-start").textContent = started ? "Continue the viewing" : "Start the first viewing";
@@ -132,6 +161,7 @@ for (const field of ["device", "browser", "screen"])
   });
 
 $("#vc-start").addEventListener("click", () => {
+  if (state.step !== "intro") return;
   if (!state.started_at) {
     state.started_at = new Date().toISOString();
     const random = Math.random().toString(36).slice(2);
@@ -145,8 +175,7 @@ $("#vc-start").addEventListener("click", () => {
 
 // ---- First viewing: one clip at a time, once, at normal speed and without controls
 
-const video = $("#vc-video");
-let playing = null; // the clip on screen while it plays
+let playing = null; // the current attempt, from the tap until playback ends or fails
 
 function answerField(clip, field) {
   const answer = state.clips[clip];
@@ -173,7 +202,7 @@ function answerField(clip, field) {
   );
 }
 
-function renderClip() {
+function renderClip({ refresh = false, blocked = false } = {}) {
   const index = state.clip_index;
   const clip = CLIPS[index];
   const answer = state.clips[clip];
@@ -184,85 +213,162 @@ function renderClip() {
   playing = null;
   video.pause();
   video.hidden = true;
-  if (video.getAttribute("src")) {
+  // A refused gesture leaves the prepared source in place for the next tap.
+  if (!blocked && video.getAttribute("src")) {
     video.removeAttribute("src");
     video.load();
   }
   const cover = $("#vc-cover");
   cover.hidden = false;
   const play = $("#vc-play");
+  const proceed = $("#vc-continue");
   const note = $("#vc-video-note");
-  if (answer.watched) {
-    play.hidden = true;
-    note.textContent =
-      answer.playback === "error"
-        ? `Clip ${clip} could not play in this browser. Answer what you can, or mark the fields unclear.`
-        : `You have watched clip ${clip}. It plays again in the pairing step.`;
+  const failed = answer.playback === "error";
+  const showContinue = blocked || failed;
+  const preferContinue = showContinue && (answer.watched || !playsH264);
+  proceed.hidden = !showContinue;
+  proceed.classList.toggle("vc-primary", preferContinue);
+  play.classList.toggle("vc-primary", !preferContinue);
+  play.hidden = answer.watched;
+  play.disabled = !blocked;
+  if (showContinue) {
+    play.textContent = `Retry clip ${clip}`;
+    if (blocked) {
+      note.textContent = "Your browser blocked playback. Tap Retry or continue without a score for this pair.";
+    } else {
+      note.textContent = answer.watched
+        ? `Clip ${clip} could not play in this browser. Continue without a score for this pair.`
+        : `Loading a fresh copy of clip ${clip}. You can continue without a score for this pair.`;
+    }
+  } else if (answer.watched) {
+    note.textContent = `You have watched clip ${clip}. You can replay it after you lock your matches.`;
   } else {
-    play.hidden = false;
-    play.disabled = true;
     play.textContent = answer.interrupted ? `Resume clip ${clip}` : `Play clip ${clip}`;
-    note.textContent = "Plays once at normal speed: 3½ seconds, no sound, no controls.";
-    clipSource(clip).then((url) => {
-      if (CLIPS[state.clip_index] !== clip || state.step !== "viewing") return;
+    note.textContent = answer.interrupted
+      ? "Playback was interrupted. Resume to watch from the start."
+      : "Plays once at normal speed: 3½ seconds, no sound, no controls.";
+  }
+  if (!answer.watched && !blocked) {
+    // Prepare both sources before the tap. Some mobile browsers require play() in the tap handler itself.
+    clipSource(clip, refresh).then((url) => {
+      if (state.step !== "viewing" || state.clips[CLIPS[state.clip_index]] !== answer || answer.watched || playing)
+        return;
+      if (failed && !url.startsWith("blob:")) {
+        play.classList.remove("vc-primary");
+        proceed.classList.add("vc-primary");
+        note.textContent = `Could not download clip ${clip} again. Continue without a score for this pair.`;
+        say(note.textContent);
+        return;
+      }
       video.src = url;
       play.disabled = false;
+      if (failed) {
+        note.textContent = `A fresh copy of clip ${clip} is ready. Retry once or continue without a score for this pair.`;
+        say(note.textContent);
+      }
     });
   }
   const form = $("#vc-answers");
   form.replaceChildren();
-  form.hidden = !answer.watched;
-  if (answer.watched) form.append(...FIELDS.map((field) => answerField(clip, field)));
+  form.hidden = !answer.watched && !showContinue;
+  if (!form.hidden) form.append(...FIELDS.map((field) => answerField(clip, field)));
   $("#vc-prev").disabled = index === 0;
   const next = $("#vc-next");
-  next.disabled = !answer.watched;
+  next.disabled = form.hidden;
   next.textContent = index === CLIPS.length - 1 ? "Go to the pairs" : "Next clip";
 }
 
-function finishClip(clip, playback) {
+function finishClip(playback, error) {
+  const { clip, started, wasInterrupted } = playing;
   const answer = state.clips[clip];
-  answer.watched = true;
+  const retry = answer.playback === "error";
+  const partial = started || video.currentTime > 0;
+  // A gesture denied before the first frame leaves the current attempt available.
+  if (!partial && !video.error && error?.name === "NotAllowedError") {
+    renderClip({ blocked: true });
+    say($("#vc-video-note").textContent);
+    $("#vc-play").focus();
+    return;
+  }
+  const unsupported = !playsH264 && video.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
+  answer.watched = playback === "ended" || unsupported || retry;
+  answer.interrupted = wasInterrupted || (playback === "error" && partial);
   answer.playback = playback;
   playing = null;
-  save();
-  renderClip();
-  if (playback === "ended") say(`Clip ${clip} finished. Describe what you saw.`);
-  else say(`Clip ${clip} could not play in this browser.`);
-  $("#vc-answers textarea")?.focus();
+  if (!save()) return;
+  renderClip({ refresh: playback === "error" && !retry });
+  if (playback === "ended") {
+    say(`Clip ${clip} finished. Describe what you saw.`);
+    $("#vc-answers textarea")?.focus();
+  } else {
+    say($("#vc-video-note").textContent);
+    $("#vc-continue").focus();
+  }
 }
 
+function keepStageInView() {
+  if (playing && !video.hidden) $(".vc-stage").scrollIntoView({ block: "nearest", behavior: "instant" });
+}
+window.addEventListener("resize", keepStageInView);
+
 $("#vc-play").addEventListener("click", async () => {
+  if (followProgress()) return;
   const clip = CLIPS[state.clip_index];
-  if (!video.src) return;
-  playing = clip;
+  const answer = state.clips[clip];
+  if (state.step !== "viewing" || answer.watched || playing || !video.src || $("#vc-play").disabled) return;
+  const attempt = { clip, started: false, wasInterrupted: answer.interrupted };
+  playing = attempt;
+  $("#vc-prev").disabled = true;
+  $("#vc-next").disabled = true;
+  $("#vc-answers").hidden = true;
   video.hidden = false;
   $("#vc-cover").hidden = true;
-  video.playbackRate = 1;
-  // (an interrupted first viewing starts over: the clip is meant to be seen in one go)
-  video.currentTime = 0;
+  say(`Playing clip ${clip}.`);
+  keepStageInView();
   try {
+    video.playbackRate = 1;
+    // An interrupted first viewing starts over so the clip is seen in one go.
+    video.currentTime = 0;
     await video.play();
-    say(`Playing clip ${clip}.`);
-  } catch {
-    if (playing === clip) finishClip(clip, "error");
+  } catch (error) {
+    if (playing === attempt) finishClip("error", error);
   }
 });
 
+video.addEventListener("playing", () => {
+  if (!playing || playing.started) return;
+  playing.started = true;
+  const answer = state.clips[playing.clip];
+  // Checkpoint before a refresh or a closed tab can erase a partial view. A clean end restores the prior flag.
+  answer.interrupted = true;
+  if (answer.playback === "error") answer.watched = true;
+  save();
+});
 video.addEventListener("ended", () => {
-  if (playing) finishClip(playing, "ended");
+  if (!playing || video.hidden) return;
+  if (document.hidden) return interruptClip();
+  finishClip("ended");
 });
 video.addEventListener("error", () => {
-  if (playing) finishClip(playing, "error");
+  if (playing && !video.hidden) finishClip("error");
 });
-// A pause before the end (the browser hid the tab, a phone call) offers to play the clip again from the start.
-video.addEventListener("pause", () => {
-  // (the end of a clip pauses it too, just before `ended`)
-  if (!playing || video.ended) return;
-  const clip = playing;
+// A partial viewing can start over, except when the single retry has already been taken.
+function interruptClip() {
+  if (!playing || video.hidden) return;
+  const { clip } = playing;
+  if (video.error || state.clips[clip].playback === "error") return finishClip("error");
   state.clips[clip].interrupted = true;
-  save();
+  if (!save()) return;
   renderClip();
   say(`Clip ${clip} was interrupted. Play it again from the start.`);
+}
+video.addEventListener("pause", () => {
+  // A normal end fires pause just before ended.
+  if (!video.ended) interruptClip();
+});
+document.addEventListener("visibilitychange", () => {
+  // Muted video can keep playing in a background tab without a pause event.
+  if (document.hidden) interruptClip();
 });
 video.addEventListener("ratechange", () => {
   if (video.playbackRate !== 1) video.playbackRate = 1;
@@ -270,18 +376,25 @@ video.addEventListener("ratechange", () => {
 video.addEventListener("contextmenu", (event) => event.preventDefault());
 
 $("#vc-prev").addEventListener("click", () => {
-  if (state.clip_index === 0) return;
+  if (state.step !== "viewing" || playing || state.clip_index === 0) return;
   state.clip_index--;
   showStep("viewing");
 });
-$("#vc-next").addEventListener("click", () => {
-  if (!state.clips[CLIPS[state.clip_index]].watched) return;
+function nextClip() {
+  if (state.step !== "viewing" || $("#vc-next").disabled) return;
+  const answer = state.clips[CLIPS[state.clip_index]];
+  if (!answer.watched) {
+    answer.playback = "error";
+    answer.watched = true;
+  }
   if (state.clip_index === CLIPS.length - 1) return showStep("pairing");
   state.clip_index++;
   showStep("viewing");
-});
+}
+$("#vc-next").addEventListener("click", nextClip);
+$("#vc-continue").addEventListener("click", nextClip);
 
-// ---- Pairing: match the two clips of each moment, replay each pair, pick the easier version
+// ---- Match from memory. Allow corrections until the viewer explicitly opens the replays.
 
 function clipSelect(index, side) {
   const pair = state.pairs[index];
@@ -293,8 +406,7 @@ function clipSelect(index, side) {
     pair.clips[side] = select.value;
     pair.easier = "";
     pair.detail = "";
-    save();
-    renderComparisons();
+    if (save()) renderPairProblems();
   });
   return h("label", { for: id, class: "vc-select" }, side ? "and" : "Clip", select);
 }
@@ -310,9 +422,33 @@ function renderPairing() {
       ),
     ),
   );
-  $("#vc-notes").value = state.notes;
-  renderComparisons();
+  renderPairProblems();
 }
+
+function renderPairProblems() {
+  const problems = pairProblems(state.pairs);
+  // Show reminders about blank answers while the viewer can still correct them.
+  const reminders = replayed() ? [] : readiness(state).filter((item) => !item.blocking);
+  const list = $("#vc-pair-problems");
+  list.replaceChildren(
+    ...problems.map((problem) => h("li", {}, problem)),
+    ...reminders.map((item) => h("li", { class: "vc-reminder" }, item.text)),
+  );
+  list.hidden = !list.childElementCount;
+  $("#vc-lock").disabled = Boolean(problems.length) || CLIPS.some((clip) => !state.clips[clip].watched);
+}
+
+$("#vc-back-to-clips").addEventListener("click", () => {
+  if (state.step !== "pairing") return;
+  state.clip_index = CLIPS.length - 1;
+  showStep("viewing");
+});
+$("#vc-lock").addEventListener("click", () => {
+  if ($("#vc-pairing").hidden || $("#vc-lock").disabled) return;
+  showStep("replays");
+});
+
+// ---- Replay the fixed pairs and choose the easier version
 
 function comparison(pair, index) {
   const [first, second] = pair.clips;
@@ -380,45 +516,41 @@ function comparison(pair, index) {
   );
 }
 
-function renderComparisons() {
-  const problems = pairProblems(state.pairs);
-  const list = $("#vc-pair-problems");
-  list.replaceChildren(...problems.map((problem) => h("li", {}, problem)));
-  list.hidden = !problems.length;
-  const holder = $("#vc-compare");
-  // (only complete, consistent pairs get a replay, so no clip is compared in two places)
-  holder.replaceChildren(...(problems.length ? [] : state.pairs.map(comparison)));
-  $("#vc-compare-intro").hidden = Boolean(problems.length);
+function renderReplays() {
+  $("#vc-compare").replaceChildren(...state.pairs.map(comparison));
+  $("#vc-notes").value = state.notes;
 }
 
 $("#vc-notes").addEventListener("input", (event) => {
   state.notes = event.target.value;
   save();
 });
-$("#vc-back-to-clips").addEventListener("click", () => {
-  state.clip_index = CLIPS.length - 1;
-  showStep("viewing");
+$("#vc-review").addEventListener("click", () => {
+  if (state.step === "submit") showStep("submit");
 });
-$("#vc-review").addEventListener("click", () => showStep("submit"));
 
 // ---- Check and submit
 
 function renderChecklist() {
-  const items = readiness(state);
+  const items = readiness(state).filter((item) => item.blocking);
   const list = $("#vc-checklist");
   list.replaceChildren(
     ...(items.length
-      ? items.map((item) => h("li", { class: item.blocking ? "vc-blocking" : "vc-reminder" }, item.text))
-      : [h("li", { class: "vc-ready" }, "Every clip is watched and every pair is matched.")]),
+      ? items.map((item) => h("li", { class: "vc-blocking" }, item.text))
+      : [h("li", { class: "vc-ready" }, "You answered every comparison.")]),
   );
-  $("#vc-submit-answers").disabled = items.some((item) => item.blocking);
+  $("#vc-submit-answers").disabled = Boolean(items.length);
 }
 
-$("#vc-back-to-pairs").addEventListener("click", () => showStep("pairing"));
+$("#vc-back-to-pairs").addEventListener("click", () => {
+  if (state.step === "submit") showStep("replays");
+});
 $("#vc-submit-answers").addEventListener("click", () => {
+  if (state.step !== "submit") return;
   if (readiness(state).some((item) => item.blocking)) return renderChecklist();
   state.submitted_at = new Date().toISOString();
   showStep("done");
+  if (!state.submitted_at) return;
   say("Answers submitted. Download them or copy them to send.");
 });
 
@@ -456,6 +588,7 @@ $("#vc-copy").addEventListener("click", async () => {
 });
 
 $("#vc-reveal").addEventListener("click", async () => {
+  if (!state.submitted_at) return;
   const data = currentExport();
   const button = $("#vc-reveal");
   button.disabled = true;
@@ -472,6 +605,11 @@ $("#vc-reveal").addEventListener("click", async () => {
     if (exported !== data) return;
     const clips = score.momentClips(key);
     const result = score.scoreExport(data, key);
+    if (result.problems.length) throw new Error(result.problems.join(" "));
+    const failed = result.unplayed_clips;
+    const matches = result.pairs_total
+      ? `You matched ${result.pairs_correct} of ${result.pairs_total} ${result.pairs_total === 1 ? "pair" : "pairs"}.`
+      : "No pairs could be scored.";
     const rows = score.EVENTS.map((event) =>
       h(
         "tr",
@@ -486,7 +624,10 @@ $("#vc-reveal").addEventListener("click", async () => {
       h(
         "p",
         { class: "vc-score", tabindex: "-1" },
-        `You matched ${result.pairs_correct} of ${result.pairs.length} pairs. `,
+        `${matches} `,
+        failed
+          ? `${failed} ${failed === 1 ? "clip" : "clips"} could not play. Both clips must play for a pair to count. `
+          : "",
         "The table gives each moment's original and revised clip.",
       ),
       h(
@@ -510,7 +651,22 @@ $("#vc-reveal").addEventListener("click", async () => {
 });
 
 let confirmTimer = 0;
+function clearExport() {
+  clearTimeout(confirmTimer);
+  $("#vc-restart").classList.remove("confirming");
+  $("#vc-restart").textContent = "Start a new response";
+  exported = null;
+  $("#vc-copy-text").value = "";
+  $("#vc-copy-text").hidden = true;
+  $("#vc-copy-fallback").hidden = true;
+  $("#vc-notes").value = "";
+  for (const id of ["checklist", "submitted-at", "copy-status", "key"]) $(`#vc-${id}`).replaceChildren();
+  $("#vc-key").hidden = true;
+  $("#vc-reveal").disabled = false;
+}
+
 $("#vc-restart").addEventListener("click", () => {
+  if (followProgress() || !state.submitted_at) return;
   const button = $("#vc-restart");
   if (!button.classList.contains("confirming")) {
     button.classList.add("confirming");
@@ -521,21 +677,10 @@ $("#vc-restart").addEventListener("click", () => {
     }, 5000);
     return;
   }
-  clearTimeout(confirmTimer);
-  button.classList.remove("confirming");
-  button.textContent = "Start a new response";
+  clearExport();
   const environment = state.environment;
   state = emptyState();
   state.environment = environment;
-  exported = null;
-  $("#vc-copy-text").value = "";
-  $("#vc-copy-text").hidden = true;
-  $("#vc-copy-fallback").hidden = true;
-  $("#vc-notes").value = "";
-  for (const id of ["answers", "pairs", "compare", "checklist", "submitted-at", "copy-status", "key"])
-    $(`#vc-${id}`).replaceChildren();
-  $("#vc-key").hidden = true;
-  $("#vc-reveal").disabled = false;
   renderIntro();
   showStep("intro");
   say("Cleared. The next viewer can start.");
@@ -543,8 +688,59 @@ $("#vc-restart").addEventListener("click", () => {
 
 // ---- Start
 
+// Older versions allowed a viewer to go back and change the matches after a replay.
+function replayed() {
+  return (
+    state.step === "submit" ||
+    state.pairs.some((pair) => pair.easier || pair.detail) ||
+    (state.protocol !== PROTOCOL && pairProblems(state.pairs).length === 0)
+  );
+}
+
+function resumeStep() {
+  if (state.submitted_at) return "done";
+  const locked = replayed();
+  if (!locked && state.step !== "pairing") return state.step;
+  const missing = CLIPS.findIndex((clip) => !state.clips[clip].watched);
+  if (missing >= 0) {
+    state.clip_index = missing;
+    return "viewing";
+  }
+  if (!locked || pairProblems(state.pairs).length) return "pairing";
+  return readiness(state).some((item) => item.blocking) ? "replays" : "submit";
+}
+
+// Bring an older tab up to date without writing its view back to the other tab.
+function followProgress() {
+  let saved;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw || raw === lastSaved) return false;
+    saved = restoreState(JSON.parse(raw));
+    lastSaved = raw;
+  } catch {
+    return false;
+  }
+  // Reading over the observations in another tab need not close the matching form.
+  const matching = state.step === "pairing" && state.response_id === saved.response_id && saved.step === "viewing";
+  playing = null;
+  video.pause();
+  clearExport();
+  state = saved;
+  if (matching && CLIPS.every((clip) => state.clips[clip].watched)) state.step = "pairing";
+  if (state.step === "intro") renderIntro();
+  showStep(resumeStep(), { focus: false, persist: false });
+  return true;
+}
+window.addEventListener("storage", (event) => {
+  if (event.key === STORAGE_KEY) followProgress();
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) followProgress();
+});
+
 renderIntro();
-showStep(state.step, { focus: false });
+showStep(resumeStep(), { focus: false });
 // (start the downloads now, so the first clip is ready by the time the instructions are read)
 if (!state.submitted_at) for (const clip of CLIPS) clipSource(clip);
 document.querySelector("main").setAttribute("aria-busy", "false");

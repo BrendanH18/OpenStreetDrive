@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Montréal’s exterior stairs](docs/validation/montreal-stairs-2026-12-27/README.md) now turn up to balcony doors.
+  In Vancouver, gardens and fences follow [mapped lot lines](docs/validation/lot-lines-2026-12-27/README.md)
+  where the houses fit. The renderer also uses less [peak memory](docs/validation/street-start-2026-12-27/README.md#the-complete-street-build)
+  when opening Kitsilano.
 - Hard braking now slows a reversing car. Traffic stops again on a second visit to the same stop sign.
 - Benchmark results hide **Watch** when watching a model drive would make new paid calls.
 - **[Replay Studio](docs/reference/graphics.md#replay-studio).** Choose **Rewind → Make clip** to cut up to

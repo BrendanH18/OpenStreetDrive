@@ -169,6 +169,34 @@ for (const id of ["saskatoon", "ottawa", "toronto", "calgary", "edmonton", "winn
   checks += 1;
 }
 
+// A street cut off at both ends, with no asphalt widths or roadDistance. Moving east across
+// the first 50 m cell brings the shore three cells away into reach, starting at x = 43.25.
+{
+  const line = (x) => [
+    [x, -5],
+    [x, 5],
+  ];
+  const street = { id: "short", pts: line(100) };
+  const quay = { edge: street.id, pts: line(150) };
+  const ring = [
+    [70, 0],
+    [80, 0],
+    [80, 6],
+    [70, 6],
+  ];
+  const { apron } = harbourPlan({
+    extent: [99, -5, 101, 5],
+    edges: new Map([[street.id, street]]),
+    coast: { quays: [quay], shores: [quay], piers: [{ ring }] },
+  });
+  assert.deepEqual([...new Set(apron.map((r) => r.y0))], [-6, -4, -2, 0, 2, 4], "the apron stops at both cut ends");
+  const spans = (y0) => apron.filter((r) => r.y0 === y0).map((r) => [r.x0, r.x1]);
+  const east = [108.5, 206.75];
+  assert.deepEqual(spans(-6), [[43.25, 91.5], east], "exact street, shore and kerb limits");
+  assert.deepEqual(spans(4), [[43.25, 69.75], [80, 91.5], east], "a pier splits the western run at its edges");
+  checks += 1;
+}
+
 // --- a quay's rows: deduplicated, normals toward the water (right of travel) ---
 {
   const rows = quayRows({

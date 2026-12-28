@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -674,6 +675,64 @@ def check_drive_picker(browser, url):
         assert page.locator("#drive-lab").is_visible()
 
 
+def check_startup_sample(page):
+    """Keep the original load's timings for comparison with the export, even across a device check reload."""
+    sample = page.evaluate("window.__jev.view.frameStats.startup.timing")
+    phases, parts = sample["phases_ms"], sample["scenery_ms"]
+    keys = "scene buildings plans walls signs trees ground parks furniture surroundings shore sky roads yards finish"
+    assert isinstance(parts, dict) and parts.keys() == set(keys.split()), parts
+    assert phases.keys().isdisjoint(parts), phases
+    for times in (phases, parts):
+        assert all(type(ms) is int and ms >= 0 for ms in times.values()), times
+    assert sum(parts.values()) == phases["scenery"] > 0, (parts, phases)
+    assert sum(phases.values()) == sample["first_frame_ms"] > 0, phases
+
+    peak, at, frame = sample["heap_peak_bytes"], sample["heap_peak_at"], sample["heap_at_frame_bytes"]
+    if peak is None:
+        assert at is None and frame is None, (at, frame)
+    else:
+        assert type(peak) in (int, float) and math.isfinite(peak) and peak > 0, peak
+        assert isinstance(at, str) and (at in phases or at in parts), at
+        # A browser can stop reporting heap size before the last reading.
+        if frame is not None:
+            assert type(frame) in (int, float) and 0 < frame <= peak, (frame, peak)
+        if at == "frame_ui":
+            assert frame == peak, (frame, peak)
+    return sample
+
+
+def check_startup_panel(panel, sample):
+    def rows(selector, times):
+        labels = panel.locator(f"{selector} > dt:visible").all_inner_texts()
+        values = panel.locator(f"{selector} > dd:visible").all_inner_texts()
+        assert len(labels) == len(set(labels)) == len(values) == len(times), (selector, labels, values)
+        assert all(labels) and all(values), (selector, labels, values)
+        assert panel.locator(selector).evaluate("el => el.scrollWidth <= el.clientWidth + 1"), selector
+        return labels, values
+
+    summary = panel.locator(".timing-startup > summary")
+    assert "First frame submitted" in summary.inner_text()
+    summary.tap()
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    viewport = panel.page.viewport_size
+    panel.page.set_viewport_size({"width": 320, "height": 568})
+    scenery = panel.locator(".timing-scenery > summary")
+    assert "Scenery breakdown" in scenery.inner_text()
+    scenery.tap()
+    # Opening the breakdown must leave a single Build scenery row in the phase list.
+    phases, _ = rows(".timing-startup > dl", sample["phases_ms"])
+    parts, shares = rows(".timing-scenery > dl", sample["scenery_ms"])
+    assert phases.count("Build scenery") == 1 and set(phases).isdisjoint(parts), (phases, parts)
+    assert all("%" in value for value in shares), shares
+    details = panel.inner_text()
+    assert ("Sampled JS heap" in details) == (sample["heap_peak_bytes"] is not None), details
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    scenery.tap()
+    summary.tap()
+    panel.page.set_viewport_size(viewport)
+    return details
+
+
 def check_drive_timing(browser, url):
     """Draw the first frame, then exercise the drive controls with synthetic timestamps."""
     from jev.bundle import Bundler
@@ -743,25 +802,20 @@ def check_drive_timing(browser, url):
         }""")
         assert cadence == [[60, 30], [60, 5], [0, 1]], cadence
         settings()
-        summary = timing.locator("summary")
-        assert "First frame submitted" in summary.inner_text()
-        summary.tap()
-        details = timing.inner_text()
+        sample = check_startup_sample(page)
+        details = check_startup_panel(timing, sample)
         assert "Controls ready" in details and "stepped by hand" in details
         assert "Keep the screen awake in Driving" in details
-        assert timing.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-        summary.tap()
         timing.get_by_role("textbox").fill("Phone · battery · West 8th")
         initial = save_json()
         assert not initial["runs"]
         startup = initial["startup"]
         assert startup["viewport"]["width"] == 390 and startup["seed"] == 21
         assert startup["notes"] == "Phone · battery · West 8th"
-        sample = startup["timing"]
+        assert startup["timing"] == sample
         assert sample["frame_source"] == "manual" and not sample["paused"]
         assert sample["quality"]["quality"] == "low" and sample["weather"] == "dry"
         assert sample["first_frame_ms"] >= sample["controls_ready_ms"] > 0
-        assert sum(sample["phases_ms"].values()) == sample["first_frame_ms"]
         assert sample["buffers"]["upload_bytes"] > 0 and sample["programs_after_draw"] > 0
         before, after = sample["programs_before_draw"], sample["programs_after_draw"]
         assert f"{before} before the first draw, {after} after" in details
@@ -1189,6 +1243,21 @@ def check_limit_change(page):
     page.set_viewport_size({"width": 1440, "height": 900})
 
 
+def check_map_credits(page):
+    """The two Kitsilano credits fit and remain separate links, even on a rotated phone."""
+    credits = page.locator(".minimap-footer .note > a:visible, #compact-credit a:visible")
+    links = credits.evaluate_all("""links => links.map(a => {
+      const r = a.getBoundingClientRect();
+      const inside = r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return [a.textContent, a.href, inside && a.contains(hit)];
+    })""")
+    assert links == [
+        ["© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright", True],
+        ["Vancouver (OGL)", "https://opendata.vancouver.ca/pages/licence/", True],
+    ], (page.viewport_size, links)
+
+
 def check_covered_controls(page):
     """What Settings, the full map or Insights lies over can't take the focus; Rewind and Finish stay in reach."""
     hud = page.locator("#hud")
@@ -1209,12 +1278,17 @@ def check_covered_controls(page):
     for width, height in ((1440, 900), (1280, 720), (1024, 768), (900, 1000), (390, 844), (844, 390)):
         page.set_viewport_size({"width": width, "height": height})
         page.evaluate(FRAMES, 2)
+        check_map_credits(page)
         for toggle, panel, close in (
             ("#settings-toggle", "#settings", "#settings-close"),
             ("#map-view-toggle", '[data-map-view="overview"]', "#map-view-toggle"),
         ):
             page.evaluate("id => document.querySelector(id).click()", toggle)
             check_open(panel)
+            if toggle == "#map-view-toggle":
+                assert not page.locator(".minimap-footer .parcel-credit").is_visible()
+                credit = "Contains information licensed under the Open Government Licence – Vancouver."
+                assert page.locator("#map-note").inner_text().endswith(credit)
             if toggle == "#map-view-toggle" and width > 760 and height > 500:
                 assert page.evaluate(in_reach, ".replay-heading button"), (width, height)
                 if width != 1024:
@@ -1233,7 +1307,7 @@ def check_covered_controls(page):
         check_open("#insights-body")
         assert hud.get_attribute("data-insights") == "open" and hud.get_attribute("data-map") == "follow"
         if width == 390:  # The portrait sheet covers the map credit at the bottom of the screen.
-            assert page.locator("#compact-credit").evaluate("el => el.inert")
+            assert page.locator("#compact-credit a[inert]").count() == 2
         page.evaluate("window.__jev.insights.close()")
         page.evaluate(FRAMES, 3)
         assert not page.locator("#hud :is(button, a)[inert]").count(), (width, height)
@@ -1412,6 +1486,7 @@ def check_bus_view(browser, url, shots=None):
             # the notice. Geometry alone can reflect the previous dock.
             page.evaluate("new Promise(resolve => requestAnimationFrame(resolve))")
             result = page.evaluate(BUS_VIEW)
+            check_map_credits(page)
             if shots and width in (320, 390, 568, 844):
                 page.evaluate("window.__jev.view.render(0)")
                 page.screenshot(path=Path(shots) / f"school-bus-{width}-{size}.jpg", quality=90)
@@ -1498,14 +1573,32 @@ def check_bus_view(browser, url, shots=None):
         assert page.locator("#touch-controls").is_visible()
 
 
-# Short drives, a screen that stays on only at the second request, and a share sheet. A page that says it is
+# Short drives, a screen lock the browser can refuse or delay, and a share sheet. A page that says it is
 # hidden stands in for a locked screen. (Only a script like this one can shorten the check, and it says so.)
 DEVICE_CHECK = """{
   globalThis.__deviceCheckSeconds = { warm: 1, short: 3, long: 4 };
   const asked = (globalThis.__asked = { locks: 0, released: [], shared: [], refuseShare: true });
+  // As in MANUAL_FRAMES, hold only the app's first request. Here the real loop resumes on demand.
+  const raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = callback => {
+    if (!window.__jev?.advance) return raf.call(window, callback);
+    window.requestAnimationFrame = raf;
+    asked.draw = () => raf.call(window, callback);
+    return 0;
+  };
+  const store = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(key, value) {
+    if (key === 'jev-fsd-device-check') {
+      if (asked.crashed) return; // A killed tab gets no chance to save on its way out.
+      if (asked.full) throw new DOMException('Storage full', 'QuotaExceededError');
+      const saved = JSON.parse(value);
+      if (saved.running) asked.firstLeg ??= saved;
+    }
+    return store.call(this, key, value);
+  };
   const request = async () => {
     const id = asked.locks++;
-    if (id === 0) {
+    if (id === 0 && !asked.allow) {
       if (!asked.delay) throw new DOMException('Low battery', 'NotAllowedError');
       await new Promise(resolve => { asked.grant = resolve; });
     }
@@ -1530,10 +1623,11 @@ LOCK_SCREEN = """() => new Promise((resolve, reject) => {
     const title = document.querySelector('#device-check-title').textContent;
     if (performance.now() > giveUp) return reject(new Error(`No second drive to interrupt: ${title}`));
     if (!title.startsWith('2 of 3') || window.__jev.world.paused) return requestAnimationFrame(wait);
+    const at = new Date().toISOString();
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
     delete document.hidden;
-    resolve();
+    resolve(at);
   };
   wait();
 })"""
@@ -1550,6 +1644,7 @@ def check_device_check(browser, url):
 
     def ready():
         page.wait_for_selector(".device-check[open]", timeout=240_000)
+        page.evaluate("window.__asked.draw()")
         page.wait_for_function("!!window.__jev.view.frameStats.startup", polling=100, timeout=240_000)
         page.evaluate("() => { window.__jev.view.render = () => {}; }")
 
@@ -1563,6 +1658,7 @@ def check_device_check(browser, url):
     def save():
         with page.expect_download() as download:
             button("Save").tap()
+        assert "Download requested. Check that the file was saved." in check.inner_text()
         return Path(download.value.path())
 
     with checked_page(page):
@@ -1571,7 +1667,7 @@ def check_device_check(browser, url):
             url.rstrip("/") + "/?check=1&map=victoria&seed=9&traffic=0&weather=snow&quality=ultra&adaptive=1",
             wait_until="domcontentloaded",
         )
-        ready()
+        page.wait_for_selector(".device-check[open]", timeout=240_000)
         assert page.evaluate("""() => {
           const { world, fleet, view, autopilot } = window.__jev;
           return [document.querySelector('#current-city').textContent, Number(world.seed), world.weather,
@@ -1582,40 +1678,86 @@ def check_device_check(browser, url):
         assert page.evaluate("document.activeElement.id") == "device-check-title"
         page.keyboard.press("Tab")
         assert button("Start").evaluate("el => el === document.activeElement")
-        page.evaluate("window.__asked.delay = true")
+        # The gesture must request the screen lock immediately, but the drive waits for the first picture.
+        page.evaluate("window.__asked.allow = true")
         page.keyboard.press("Enter")
-        assert "would not keep the screen on" in state("refused")
-        assert check.get_by_role("alert").count() == 1 and page.evaluate("window.__jev.world.t") == 0
-        button("Ask again").tap()
+        assert check.get_attribute("data-state") == "starting"
+        assert page.evaluate("""() => {
+          const { world, view } = window.__jev;
+          return window.__asked.locks === 1 && !window.__asked.firstLeg && !view.frameStats.startup && world.paused;
+        }""")
+        ready()
+        sample = check_startup_sample(page)
+        assert sample["paused"] is True and sample["quality"]["quality"] == "low"
         assert "1 of 3" in state("driving") and not page.evaluate("window.__jev.view.frameStats.visible")
-        # The first grant arrives after timeout, while the second lock is in use.
-        page.evaluate("window.__asked.grant()")
+        first_leg = page.evaluate("window.__asked.firstLeg")
+        assert first_leg["running"] == "low" and first_leg["startup"]["timing"] == sample
+
+        hidden_at = page.evaluate(LOCK_SCREEN)
+        text = state("interrupted")
+        hidden_by = page.evaluate("new Date().toISOString()")
+        assert "screen locked" in text and "Kept: Low graphics" in text, text
+        assert page.evaluate("window.__jev.world.paused && window.__asked.locks === 1")
         assert page.evaluate("window.__asked.released") == [0]
 
-        page.evaluate(LOCK_SCREEN)
-        text = state("interrupted")
-        assert "screen locked" in text and "Kept: Low graphics" in text, text
-        assert page.evaluate("window.__jev.world.paused && window.__asked.locks === 2")
-        assert page.evaluate("window.__asked.released") == [0, 1]
+        # The disk fills up on the retry. A partial result must still be available before leaving this page.
+        page.evaluate("window.__asked.full = true")
         button("Try this drive again").tap()
+        assert "only on this page" in state("driving")
+        button("Stop").tap()
+        assert "only on this page" in state("interrupted")
+        assert button("Try this drive again").is_visible()
+        button("See the result so far").tap()
+        assert "only on this page" in state("result") and button("Copy").is_visible()
+        partial = json.loads(save().read_text())
+        assert [run["leg"] for run in partial["runs"]] == ["low"]
+        assert len(partial["check"]["interruptions"]) == 2
+
+        # Space is available again, but this time the tab closes in the middle of the drive.
+        page.evaluate("window.__asked.full = false")
+        button("Finish the missing drives").tap()
         page.wait_for_function("window.__jev.world.t > 0.5 && !window.__jev.world.paused", timeout=120_000)
+        page.evaluate("window.__asked.crashed = true")
         page.reload(wait_until="domcontentloaded")
         ready()
         text = state("interrupted")
+        reloaded, closed_by = page.evaluate(
+            "[new Date(performance.timeOrigin).toISOString(), new Date().toISOString()]"
+        )
         assert "High graphics" in text and "Kept: Low graphics" in text, text
+        page.evaluate("window.__asked.delay = true")
         button("Try this drive again").tap()
-        state("refused")
-        button("Start anyway").tap()
+        assert "would not keep the screen on" in state("refused")
+        assert check.get_by_role("alert").count() == 1 and page.evaluate("window.__jev.world.t") == 0
+        button("Ask again").tap()
+        assert "2 of 3" in state("driving")
+        # The first grant arrives after timeout, while the second lock is in use.
+        page.evaluate("window.__asked.grant()")
+        assert page.evaluate("window.__asked.released") == [0]
         text = state("result")
         assert text.startswith("Not valid evidence") and text.count("not valid evidence") == 3, text
         assert "shortened for a test" in text and "Nothing is uploaded" in text, text
+        assert "3 earlier interruptions" in text and "only on this page" not in text, text
+        check_startup_panel(check, sample)
         check.get_by_role("textbox").fill("Test phone, plugged in")
         saved = save()
         document = json.loads(saved.read_text())
         assert document["format"] == "openstreetdrive-timing/1" and document["summary"][0] == "Not valid evidence"
         about = document["check"]
         assert (about["device"], about["verdict"], about["page_loads"]) == ("mobile", "invalid", 2), about
-        assert document["startup"]["timing"]["first_frame_ms"] > 0
+        events = about["interruptions"]
+        causes = [(event["leg"], event["reason"]) for event in events]
+        assert causes == [("high", "hidden"), ("high", "stopped"), ("high", "closed")], events
+        assert events[:2] == partial["check"]["interruptions"], events
+        assert all(set(event) == {"leg", "reason", "at"} for event in events), events
+        assert page.evaluate(
+            """events => events.every(({at}) => typeof at === 'string' && Number.isFinite(Date.parse(at))
+              && new Date(at).toISOString() === at)""",
+            events,
+        ), events
+        assert hidden_at <= events[0]["at"] <= hidden_by <= events[1]["at"] <= reloaded, events
+        assert reloaded <= events[2]["at"] <= closed_by, events
+        assert document["startup"]["timing"] == sample
         runs = document["runs"]
         assert [run["timing"]["quality"]["quality"] for run in runs] == ["low", "high", "low"]
         assert all(run["shortened"] and run["notes"] == "Test phone, plugged in" for run in runs)
@@ -1634,10 +1776,34 @@ def check_device_check(browser, url):
         assert (name, kind) == ("openstreetdrive-device-check.txt", "text/plain") and json.loads(body) == document
 
         # A restored result describes the completed drive without requesting another lock.
-        assert about["screen_lock"] == "held" and page.evaluate("window.__asked.released") == [1]
+        assert about["screen_lock"] == "held" and page.evaluate("window.__asked.released") == [0, 1]
         page.reload(wait_until="domcontentloaded")
         ready()
         state("result")
-        restored = json.loads(save().read_text())["check"]
-        assert restored == about | {"page_loads": 3}, restored
+        restored = json.loads(save().read_text())
+        assert restored["check"] == about | {"page_loads": 3}, restored["check"]
+        assert restored["startup"]["timing"] == sample
         assert page.evaluate("window.__asked.locks") == 0
+
+        # Power and cache notes and the interruption history belong to the previous run.
+        button("Start over").tap()
+        state("start")
+        page.evaluate("window.__asked.full = true")
+        button("Start").tap()
+        state("refused")
+        button("Start anyway").tap()
+        text = state("result")
+        assert "only on this page" in text and "earlier interruptions" not in text, text
+        assert check.get_by_role("textbox").input_value() == ""
+        clean = json.loads(save().read_text())
+        assert clean["check"]["interruptions"] == [] and len(clean["runs"]) == 3
+
+        # Lost graphics require a reload, which cannot carry on a drive with storage still full.
+        button("Start over").tap()
+        state("start")
+        button("Start").tap()
+        assert "1 of 3" in state("driving")
+        page.evaluate("window.__jev.view.canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))")
+        text = state("interrupted")
+        assert "only on this page" in text and button("Reload and start over").is_visible(), text
+        assert not button("Reload and carry on").is_visible()

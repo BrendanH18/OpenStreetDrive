@@ -7,7 +7,7 @@ import { RibbonPath } from "../map/ribbon.js";
 
 export { RibbonPath };
 
-// The numbers of one vertex attribute in a buffer that grows fourfold when it fills: a street has millions,
+// The numbers of one vertex attribute in a growing buffer. A street has millions,
 // and pushing them onto arrays was the largest part of building one. They stay doubles until
 // toGeometry, as callers read back what they drew, unless the builder is told to keep `floats`: half the
 // memory, for the millions of numbers of a street's buildings. The buffer comes with the first number, as most
@@ -27,9 +27,11 @@ class Numbers {
     return at;
   }
   widen() {
+    // A room reuses intermediate sizes. Double there to keep less spare space per
+    // chunk until batching. Elsewhere grow fourfold to allocate fewer buffers.
     const { buffer, room } = this,
       Kind = buffer.constructor,
-      size = Math.max(this.length, FIRST, buffer.length * 4);
+      size = Math.max(this.length, FIRST, buffer.length * (room ? 2 : 4));
     this.buffer = room ? room.take(Kind, size) : new Kind(size);
     this.buffer.set(buffer);
     room?.give(buffer);
@@ -58,6 +60,9 @@ class Numbers {
 // builders whose geometry goes at the same time, as that of one material does (batching.js).
 const SLAB_BYTES = 2 ** 22;
 export class Room {
+  constructor(slabs = null) {
+    this.slabs = typeof ArrayBuffer.prototype.transfer === "function" ? slabs : null;
+  }
   spare = new Map(); // length -> buffers of 32-bit numbers given back
   slab = null;
   used = 0;
@@ -67,6 +72,7 @@ export class Room {
     const bytes = length * 4;
     if (!this.slab || this.used + bytes > this.slab.byteLength) {
       this.slab = new ArrayBuffer(Math.max(SLAB_BYTES, bytes));
+      this.slabs?.add(this.slab);
       this.used = 0;
     }
     this.used += bytes;
@@ -82,6 +88,7 @@ export class Room {
   letGo() {
     this.spare.clear();
     this.slab = null;
+    this.slabs = null;
   }
 }
 
@@ -482,13 +489,14 @@ export class GeoBuilder {
     for (const a of this.extras) geo.setAttribute(a.name, a.numbers.attribute(a.size, own));
     const { box, sphere } = boundsOf(geo.attributes.position.array);
     geo.boundingSphere = sphere;
-    if (own) geo.boundingBox = box; // (the batch wants it)
+    // On the single-mesh path this is the last chance to measure before releasing the uploaded positions.
+    geo.boundingBox = box;
     if (this.near.length) geo.userData.near = this.near;
     return geo;
   }
 
   // Let the numbers go once their geometry is made, for a builder that something still holds: a house's drawing
-  // functions hold the builders of its whole block (near-trim.js), about 230 MB of them on Kitsilano.
+  // functions hold the builders of its whole block (near-trim.js).
   release() {
     for (const numbers of [this.positions, this.normals, this.coordinates, this.colors]) numbers?.release();
     for (const { numbers } of this.extras) numbers.release();

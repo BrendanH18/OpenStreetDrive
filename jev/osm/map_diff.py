@@ -32,6 +32,7 @@ COLLECTION_KEYS = {
     "contraflow": {"edges": ("edge",)},
     "crossings": {"crossings": ("id",)},
     "driveways": {"driveways": ("id",)},
+    "parcels": {"parcels": ("id",)},
     "parks": {"areas": ("id",), "spans": ("edge",)},
     "rail": {"tracks": ("id",), "crossings": ("id",)},
     "restrictions": {"restrictions": ("id",), "red_turns": ("id",), "skipped": ("id", "reason")},
@@ -264,8 +265,11 @@ def mapped_geometry(kind, collection, record, edges):
         return "LineString", record["pts"]
     if scope == ("pack", "buildings"):
         return "Polygon", [_closed_ring(record["pts"])]
-    if scope in {("coast", "sea"), ("coast", "piers")}:
-        rings = [record["outer"], *record["holes"]] if collection == "sea" else [record["ring"]]
+    if scope in {("coast", "sea"), ("coast", "piers"), ("parcels", "parcels")}:
+        if collection == "sea":
+            rings = [record["outer"], *record["holes"]]
+        else:
+            rings = [record["ring" if collection == "piers" else "pts"]]
         polygon = []
         for i, points in enumerate(rings):
             ring = _closed_ring(points)
