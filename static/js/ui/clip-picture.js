@@ -1,6 +1,7 @@
 // The same picture goes to Replay Studio's preview and to the video encoder.
 export const CAPTION_MAX = 60;
-const CREDIT = "© OpenStreetMap contributors";
+const DEFAULT_CREDITS = ["© OpenStreetMap contributors"];
+const CREDIT_LINE_MAX = 40;
 const RATIOS = new Map([
   ["wide", 16 / 9],
   ["square", 1],
@@ -63,24 +64,50 @@ function fitCaption(ctx, text, room) {
   return shortened(low);
 }
 
-// The caption sits over the sky. The credit always gets its own corner, wrapping on narrow frames.
-function label(ctx, inset, size, caption) {
+// Keep each source together in the corner. At 40 characters the Vancouver licence
+// starts on its own line even on widescreen. Narrower frames wrap at word boundaries.
+function creditLines(credits, measure, room) {
+  const lines = [];
+  for (const credit of credits) {
+    if (credit.length <= CREDIT_LINE_MAX && measure(credit) <= room) {
+      lines.push(credit);
+      continue;
+    }
+    let line = "";
+    // Keep the words either side of a dash together, even on a narrow portrait frame.
+    for (const word of credit.match(/\S+(?: – \S+)?/g) ?? []) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && (next.length > CREDIT_LINE_MAX || measure(next) > room)) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+// The caption sits over the sky. The credits always get their own corner.
+function label(ctx, inset, size, caption, credits) {
   const { width, height } = ctx.canvas;
-  const pad = Math.round(size * 0.55);
-  const accent = caption ? pad : 0;
-  const room = width - 2 * (inset + pad) - accent;
   ctx.save();
-  ctx.font = `${caption ? 650 : 500} ${size}px system-ui, sans-serif`;
   const measure = (line) => ctx.measureText(line).width;
-  const lines = caption
-    ? [fitCaption(ctx, caption, room)]
-    : measure(CREDIT) <= room
-      ? [CREDIT]
-      : ["© OpenStreetMap", "contributors"];
-  const textWidth = Math.min(room, Math.ceil(Math.max(...lines.map(measure))));
-  const lineHeight = size * 1.2;
+  // Only tiny previews need a smaller font. Rewrap as more words fit on each line.
+  let pad, accent, room, lines, lineHeight, h, widest;
+  for (;;) {
+    pad = Math.round(size * 0.55);
+    accent = caption ? pad : 0;
+    room = width - 2 * (inset + pad) - accent;
+    ctx.font = `${caption ? 650 : 500} ${size}px system-ui, sans-serif`;
+    lines = caption ? [fitCaption(ctx, caption, room)] : creditLines(credits, measure, room);
+    widest = Math.ceil(Math.max(...lines.map(measure)));
+    lineHeight = size * 1.2;
+    h = Math.ceil(lineHeight * lines.length + size * 0.45);
+    if (caption || (widest <= room && h + inset <= height / 3) || size <= 1) break;
+    size *= 0.9;
+  }
+  const textWidth = Math.min(room, widest);
   const w = textWidth + pad * 2 + accent;
-  const h = Math.ceil(lineHeight * lines.length + size * 0.45);
   const x = caption ? inset : width - inset - w;
   const y = caption ? inset : height - inset - h;
   ctx.fillStyle = "rgba(12, 17, 25, 0.84)";
@@ -101,7 +128,7 @@ function label(ctx, inset, size, caption) {
   ctx.restore();
 }
 
-export function drawClipPicture(ctx, source, { aspect = "original", caption = "" } = {}) {
+export function drawClipPicture(ctx, source, { aspect = "original", caption = "", mapCredits = DEFAULT_CREDITS } = {}) {
   const { width, height } = ctx.canvas;
   const side = Math.min(width, height);
   if (!side) return;
@@ -125,6 +152,9 @@ export function drawClipPicture(ctx, source, { aspect = "original", caption = ""
     .replace(/\s+/g, " ")
     .trim();
   if (text) label(ctx, inset, Math.min(side / 8, Math.max(12, Math.round(side / 24))), text);
-  label(ctx, inset, Math.min(width / 11, height / 10, Math.max(10, Math.round(side / 48))));
+  if (mapCredits.length) {
+    const size = Math.min(width / 11, height / 10, Math.max(10, Math.round(side / 48)));
+    label(ctx, inset, size, "", mapCredits);
+  }
   ctx.restore();
 }

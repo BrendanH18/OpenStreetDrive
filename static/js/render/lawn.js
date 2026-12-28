@@ -1,6 +1,6 @@
 // Lawns that look kept by different people: the base ground, traffic islands and park lawns share one
 // grass drawn in world space, shaded from a small field baked per map from the street plan. All of it is
-// render-only: the field is worked out from map geometry and hashes of building indices, never from a
+// render-only: the field is worked out from map geometry and hashes of parcels and buildings, never from a
 // simulation random stream, and nothing here reaches the simulation.
 //
 // The field covers the map and the streets that run on past its extent, out to LAWN_MARGIN_M beyond it, and
@@ -10,7 +10,7 @@
 //   r: signed distance to the nearest carriageway with its curb (negative over the street)
 //   g: signed distance to the nearest sidewalk, curb-ramp landing, driveway apron or lot entrance
 //   b: signed distance to the nearest building, porch, step or hedge
-//   a: the lot the ground belongs to (a hash of the nearest building)
+//   a: the lot the ground belongs to (a hash of the mapped parcel, otherwise of the nearest building)
 // Distances run FIELD_NEAR to FIELD_FAR metres. Each channel holds one kind of edge, so between a curb and
 // its sidewalk each is a single straight edge's distance, which bilinear filtering rebuilds exactly even
 // though the boulevard is narrower than two texels.
@@ -32,9 +32,11 @@ import { analyzeStreets } from "../map/scenery.js";
 import { buildingShapes, boxPolygon } from "../map/building-scenery.js";
 import { junctionFills } from "../map/junctions.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
+import { sceneryHash } from "../map/scenery-hash.js";
 import { CHANNEL, FIELD_FAR, FIELD_NEAR, LOT_REACH_M, lawnGrid, lawnRasterSteps, lotHash } from "../map/lawn-field.js";
 import { atOnce, inSlices, shown } from "../slices.js";
 import { RibbonPath } from "./geo.js";
+import { parcelAt, parcelIndexSteps } from "./lot-lines.js";
 import { apronSites, streetOpenings } from "./street-space.js";
 import { lighting } from "./atmosphere.js";
 import { LAWN_TILE, dataTexture, lawnBladeTexture, macroTexture } from "./textures.js";
@@ -49,6 +51,7 @@ export const LAWN_REVEAL_MS = 1000; // how long a field that comes once the stre
 export const LAWN_WORKER_WAIT_MS = 5000;
 const FIELD_SPAN = FIELD_FAR - FIELD_NEAR;
 const SHOWN = new Set(["porch", "porch_step", "hedge"]);
+const lotValue = (hash) => 0.03 + 0.94 * hash;
 
 // What the field covers: the map's extent and a fade's width around it, and out to LAWN_MARGIN_M past it
 // wherever a street (with its walks) or a lot reaches, with a fade's width beyond those.
@@ -86,7 +89,8 @@ export function* lawnPlanSteps(map, roads = {}) {
     polys = [],
     polyEnds = [],
     polyChannel = [],
-    lots = [];
+    lots = [],
+    parcels = [];
   // a band from `lo` to `hi` metres right of a ribbon path, as capsules between its offset rows
   const band = (channel, path, lo, hi) => {
     const rows = path.rows;
@@ -140,10 +144,16 @@ export function* lawnPlanSteps(map, roads = {}) {
     rings.push(rb.x, rb.y, rb.island_r > 0.3 ? rb.island_r - 0.3 : 0, rb.outer_r + GUTTER + CURB);
   for (const site of apronSites(map)) boxes.push(CHANNEL.walk, site.cx, site.cy, site.ux, site.uy, site.hl, site.hw);
   yield;
+  const index = yield* parcelIndexSteps(map.pack?.parcels, (parcel) => {
+    for (const [x, y] of parcel.pts) parcels.push(x, y);
+    parcels.push(lotValue(sceneryHash(parcel.id)));
+  });
   for (const s of shapes) {
     polygon(CHANNEL.wall, s.pts);
     for (const b of s.boxes) if (SHOWN.has(b.part)) polygon(CHANNEL.wall, boxPolygon(b));
-    lots.push(s.cx, s.cy, 0.03 + 0.94 * lotHash(s.i));
+    // Carry the same colour across a strip of lawn between the lot and the sidewalk.
+    const parcel = index && parcelAt(index, s.cx, s.cy);
+    lots.push(s.cx, s.cy, lotValue(parcel ? sceneryHash(parcel.id) : lotHash(s.i)));
     if (++n % 256 === 0) yield;
   }
   return {
@@ -155,6 +165,7 @@ export function* lawnPlanSteps(map, roads = {}) {
     polyEnds: Uint32Array.from(polyEnds),
     polyChannel: Uint8Array.from(polyChannel),
     lots: Float64Array.from(lots),
+    parcels: Float64Array.from(parcels),
   };
 }
 

@@ -81,9 +81,9 @@ export function requestKey({ driver, model }, path, body) {
   return hashText(canonicalJson({ driver, model: model ?? null, path, body: seen }));
 }
 
-// Layers beside a pack that only the renderer reads (the coast: jev/osm/coast.py). They are left out of
+// Layers beside a pack that only the renderer reads (the coast and yard boundaries). They are left out of
 // the map's fingerprint, so adding or rebuilding one leaves every recording, benchmark and replay valid.
-export const RENDER_ONLY_LAYERS = Object.freeze(["coast"]);
+export const RENDER_ONLY_LAYERS = Object.freeze(["coast", "parcels"]);
 export function simulatedPack(pack) {
   if (!pack || typeof pack !== "object" || !RENDER_ONLY_LAYERS.some((k) => Object.hasOwn(pack, k))) return pack;
   return Object.fromEntries(Object.entries(pack).filter(([k]) => !RENDER_ONLY_LAYERS.includes(k)));

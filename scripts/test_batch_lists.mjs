@@ -1,6 +1,7 @@
 // Compare shared batch lists with the lists each batch computes for itself.
 import "./render_actor_test_support.mjs";
 import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import assert from "./safe_assert.mjs";
 import { testAsync as test } from "./named_checks.mjs";
 const THREE = await import("three");
@@ -242,6 +243,80 @@ await test("programs are read a few a frame once linked, each once, and none tha
   programs.push(program("e"));
   primer.update(50);
   assert.deepEqual(read, ["a", "c", "b", "d", "e"], "or one that takes a released one's place");
+});
+
+await test("one passed fence covers startup slices until a program is replaced or a frame is drawn", async () => {
+  let now = 1,
+    issued = 0,
+    passed = 0;
+  const busy = new Set([2]); // the replacement program's fence needs a second poll
+  const gl = {
+    TIMEOUT_EXPIRED: 1,
+    fenceSync: () => ++issued,
+    clientWaitSync: (sync) => (busy.delete(sync) ? 1 : 2),
+    deleteSync: (sync) => {
+      passed = sync;
+    },
+    flush() {},
+  };
+  const read = [];
+  const program = (id) => ({
+    isReady: () => true,
+    getUniforms() {
+      read.push([id, passed]);
+      now += 8; // one program per slice
+      // Between slices Three replaces a middle entry, leaving the length and last program alone.
+      if (id === "b") queueMicrotask(() => (programs[2] = program("x")));
+      if (id === "x") queueMicrotask(() => primer.sent());
+    },
+  });
+  const programs = ["a", "b", "c", "d", "e"].map(program);
+  const primer = new ProgramPrimer({ info: { programs }, extensions: { has: () => false }, getContext: () => gl });
+  const clock = mock.method(performance, "now", () => now);
+  const timer = mock.method(globalThis, "setTimeout");
+  try {
+    const ahead = primer.all();
+    assert.deepEqual(read, [["a", 1]], "the page gets a turn between slices");
+    assert.equal(await ahead, true);
+    assert.deepEqual(read, [
+      ["a", 1],
+      ["b", 1],
+      ["x", 2],
+      ["d", 3],
+      ["e", 3],
+    ]);
+    assert.equal(issued, 3);
+    assert.equal(timer.mock.callCount(), 1, "a polling delay only while the replacement is still linking");
+    programs.push(program("f"), program("g"));
+    assert.equal(
+      await primer.all({ drawn: () => read.at(-1)[0] === "f" }),
+      false,
+      "a manual draw stops the next slice",
+    );
+    assert.deepEqual(read.at(-1), ["f", 4]);
+    assert.equal(primer.update(50), false, "the next frame needs its own fence");
+    primer.sent();
+    assert.equal(primer.update(50), true);
+    assert.deepEqual(read.at(-1), ["g", 5]);
+  } finally {
+    timer.mock.restore();
+    clock.mock.restore();
+  }
+});
+
+await test("startup still waits for each program where the browser reports links individually", async () => {
+  let linked = false;
+  const read = [];
+  const programs = [
+    { isReady: () => linked, getUniforms: () => read.push("late") },
+    { isReady: () => true, getUniforms: () => read.push("ready") },
+  ];
+  const primer = new ProgramPrimer({ info: { programs }, extensions: { has: () => true } });
+  const ahead = primer.all({ sliceMs: Infinity });
+  assert.deepEqual(read, ["ready"]);
+  linked = true;
+  assert.equal(await ahead, true);
+  assert.deepEqual(read, ["ready", "late"]);
 });
 
 await test("a browser that cannot say whether a program has linked is asked once nothing it was sent is left", async () => {

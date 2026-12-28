@@ -1,0 +1,35 @@
+{
+ "cases": [
+  {
+   "quality": "low",
+   "weather": "rain",
+   "ok": true,
+   "assertions": 323,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "multi_draw": true,
+   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "draw_calls": 225,
+   "triangles": 1229744,
+   "gpu_memory_mb": 275
+  },
+  {
+   "quality": "high",
+   "weather": "dry",
+   "ok": true,
+   "assertions": 323,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "multi_draw": true,
+   "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "draw_calls": 222,
+   "triangles": 2159804,
+   "gpu_memory_mb": 429
+  }
+ ],
+ "ok": true
+}

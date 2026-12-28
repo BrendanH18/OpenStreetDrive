@@ -1,0 +1,674 @@
+[
+ {
+  "id": "saskatoon",
+  "before": {
+   "beds": 1022,
+   "open": 1247,
+   "backs": 913,
+   "panels": 21737,
+   "gates": 301,
+   "total": 72346,
+   "hits": 48,
+   "touching": 52,
+   "wideDeep": 52,
+   "deep": 48,
+   "sites": 27,
+   "first": [
+    [
+     "open:e615:-1:18.264506574720144:far1",
+     "chain",
+     24.2,
+     34.22
+    ],
+    [
+     "open:e193:-1:47.903840528801084:far2",
+     "mesh",
+     58.56,
+     -424.18
+    ],
+    [
+     "open:e148:-1:95:far2",
+     "mesh",
+     -431.89,
+     -536.13
+    ],
+    [
+     "open:e37:1:101:far2",
+     "board",
+     -161.33,
+     -604.7
+    ]
+   ]
+  },
+  "after": {
+   "beds": 997,
+   "open": 1220,
+   "backs": 913,
+   "panels": 21665,
+   "gates": 300,
+   "total": 72039,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "kitsilano",
+  "before": {
+   "beds": 736,
+   "open": 1024,
+   "backs": 1529,
+   "panels": 36083,
+   "gates": 560,
+   "total": 99083,
+   "hits": 59,
+   "touching": 71,
+   "wideDeep": 71,
+   "deep": 59,
+   "sites": 29,
+   "first": [
+    [
+     "open:e342:1:43:far2",
+     "board",
+     383.35,
+     492.64
+    ],
+    [
+     "open:e48:1:272:far2",
+     "box",
+     155.04,
+     571.69
+    ],
+    [
+     "open:e50:1:65:far2",
+     "mesh",
+     149.63,
+     482.15
+    ],
+    [
+     "open:e54:1:45:far0",
+     "board",
+     162.85,
+     304.49
+    ]
+   ]
+  },
+  "after": {
+   "beds": 725,
+   "open": 1008,
+   "backs": 1529,
+   "panels": 35991,
+   "gates": 560,
+   "total": 98824,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "mount_pleasant",
+  "before": {
+   "beds": 443,
+   "open": 605,
+   "backs": 689,
+   "panels": 20140,
+   "gates": 241,
+   "total": 56435,
+   "hits": 38,
+   "touching": 45,
+   "wideDeep": 45,
+   "deep": 38,
+   "sites": 21,
+   "first": [
+    [
+     "open:e443:-1:0:far0",
+     "box",
+     587.05,
+     489
+    ],
+    [
+     "open:e460:-1:45:far2",
+     "cedar",
+     -436.5,
+     399.66
+    ],
+    [
+     "open:e460:-1:45:far1",
+     "box",
+     -440.74,
+     399.78
+    ],
+    [
+     "open:e93:1:61:far0",
+     "board",
+     -538.77,
+     -116.81
+    ]
+   ]
+  },
+  "after": {
+   "beds": 440,
+   "open": 602,
+   "backs": 689,
+   "panels": 20076,
+   "gates": 241,
+   "total": 56330,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "victoria",
+  "before": {
+   "beds": 837,
+   "open": 1291,
+   "backs": 278,
+   "panels": 10861,
+   "gates": 158,
+   "total": 43211,
+   "hits": 12,
+   "touching": 15,
+   "wideDeep": 15,
+   "deep": 12,
+   "sites": 8,
+   "first": [
+    [
+     "open:e16:1:54:far0",
+     "chain",
+     639.91,
+     -551.37
+    ],
+    [
+     "open:e21:-1:141:far2",
+     "board",
+     260.67,
+     -259.3
+    ],
+    [
+     "open:e25:1:48:far1",
+     "mesh",
+     35.02,
+     -311.51
+    ],
+    [
+     "open:e397:-1:0:far2",
+     "board",
+     -87.79,
+     267.5
+    ]
+   ]
+  },
+  "after": {
+   "beds": 817,
+   "open": 1266,
+   "backs": 278,
+   "panels": 10832,
+   "gates": 158,
+   "total": 42997,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "montreal",
+  "before": {
+   "beds": 1072,
+   "open": 1716,
+   "backs": 1395,
+   "panels": 12723,
+   "gates": 65,
+   "total": 51678,
+   "hits": 73,
+   "touching": 80,
+   "wideDeep": 80,
+   "deep": 73,
+   "sites": 36,
+   "first": [
+    [
+     "open:e11:1:29:far0",
+     "board",
+     398.67,
+     -286.15
+    ],
+    [
+     "open:e11:1:29:far2",
+     "board",
+     407.4,
+     -291.74
+    ],
+    [
+     "open:e2:1:2:far1",
+     "board",
+     102.17,
+     398.4
+    ],
+    [
+     "open:e2:1:2:far2",
+     "mesh",
+     106.94,
+     405.7
+    ]
+   ]
+  },
+  "after": {
+   "beds": 1016,
+   "open": 1643,
+   "backs": 1395,
+   "panels": 12607,
+   "gates": 65,
+   "total": 51001,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "toronto",
+  "before": {
+   "beds": 596,
+   "open": 892,
+   "backs": 1307,
+   "panels": 26599,
+   "gates": 233,
+   "total": 65161,
+   "hits": 56,
+   "touching": 58,
+   "wideDeep": 58,
+   "deep": 56,
+   "sites": 27,
+   "first": [
+    [
+     "open:e23:1:33:far2",
+     "board",
+     47.23,
+     -16.44
+    ],
+    [
+     "open:e25:1:147.0370346866548:far2",
+     "board",
+     -715.87,
+     -382.59
+    ],
+    [
+     "open:e27:1:31:far1",
+     "board",
+     -639.74,
+     -353.44
+    ],
+    [
+     "open:e285:-1:36:far2",
+     "mesh",
+     -605.97,
+     -426.76
+    ]
+   ]
+  },
+  "after": {
+   "beds": 586,
+   "open": 878,
+   "backs": 1307,
+   "panels": 26520,
+   "gates": 233,
+   "total": 64950,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "ottawa",
+  "before": {
+   "beds": 1015,
+   "open": 1556,
+   "backs": 1855,
+   "panels": 38454,
+   "gates": 435,
+   "total": 94421,
+   "hits": 114,
+   "touching": 136,
+   "wideDeep": 136,
+   "deep": 114,
+   "sites": 55,
+   "first": [
+    [
+     "open:e3:1:190:far0",
+     "cedar",
+     -162.36,
+     -771.61
+    ],
+    [
+     "open:e3:1:190:far2",
+     "cedar",
+     -156,
+     -782.38
+    ],
+    [
+     "open:e3:-1:103:far2",
+     "cedar",
+     -260.47,
+     -772.58
+    ],
+    [
+     "open:e17:-1:63:far1",
+     "cedar",
+     -476.96,
+     -761.69
+    ]
+   ]
+  },
+  "after": {
+   "beds": 989,
+   "open": 1522,
+   "backs": 1855,
+   "panels": 38269,
+   "gates": 435,
+   "total": 93955,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "quebec_city",
+  "before": {
+   "beds": 1735,
+   "open": 2644,
+   "backs": 466,
+   "panels": 11730,
+   "gates": 108,
+   "total": 54749,
+   "hits": 46,
+   "touching": 56,
+   "wideDeep": 56,
+   "deep": 46,
+   "sites": 24,
+   "first": [
+    [
+     "open:e2:1:100:far0",
+     "box",
+     585.21,
+     144.67
+    ],
+    [
+     "open:e148:1:17:far1",
+     "cedar",
+     431.02,
+     113.78
+    ],
+    [
+     "open:e448:1:59.81194195523858:far2",
+     "board",
+     133.62,
+     43.63
+    ],
+    [
+     "open:e90:1:51:far1",
+     "board",
+     -283.73,
+     559.48
+    ]
+   ]
+  },
+  "after": {
+   "beds": 1549,
+   "open": 2420,
+   "backs": 466,
+   "panels": 11651,
+   "gates": 108,
+   "total": 53067,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "calgary",
+  "before": {
+   "beds": 893,
+   "open": 893,
+   "backs": 597,
+   "panels": 18408,
+   "gates": 246,
+   "total": 62775,
+   "hits": 30,
+   "touching": 33,
+   "wideDeep": 33,
+   "deep": 30,
+   "sites": 17,
+   "first": [
+    [
+     "open:e49:-1:39:far2",
+     "board",
+     -799.15,
+     -324.34
+    ],
+    [
+     "open:e53:1:252:far1",
+     "board",
+     -253.97,
+     -440.41
+    ],
+    [
+     "open:e53:1:252:far2",
+     "board",
+     -262.04,
+     -440.43
+    ],
+    [
+     "open:e82:1:51:far0",
+     "mesh",
+     789.79,
+     52.76
+    ]
+   ]
+  },
+  "after": {
+   "beds": 876,
+   "open": 876,
+   "backs": 597,
+   "panels": 18354,
+   "gates": 246,
+   "total": 62576,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "edmonton",
+  "before": {
+   "beds": 851,
+   "open": 1193,
+   "backs": 860,
+   "panels": 20259,
+   "gates": 264,
+   "total": 66220,
+   "hits": 39,
+   "touching": 42,
+   "wideDeep": 42,
+   "deep": 39,
+   "sites": 21,
+   "first": [
+    [
+     "open:e35:-1:49:far2",
+     "slat",
+     -587.82,
+     166.33
+    ],
+    [
+     "open:e29:1:27:far2",
+     "board",
+     -729.09,
+     466.51
+    ],
+    [
+     "open:e63:-1:55:far0",
+     "mesh",
+     227.37,
+     344.7
+    ],
+    [
+     "open:e158:1:24:far0",
+     "box",
+     -10.95,
+     533.6
+    ]
+   ]
+  },
+  "after": {
+   "beds": 835,
+   "open": 1170,
+   "backs": 860,
+   "panels": 20204,
+   "gates": 264,
+   "total": 65964,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "winnipeg",
+  "before": {
+   "beds": 919,
+   "open": 1006,
+   "backs": 358,
+   "panels": 11098,
+   "gates": 126,
+   "total": 46042,
+   "hits": 32,
+   "touching": 35,
+   "wideDeep": 35,
+   "deep": 32,
+   "sites": 16,
+   "first": [
+    [
+     "open:e0:-1:50:far1",
+     "slat",
+     -516.13,
+     -25.23
+    ],
+    [
+     "open:e531:-1:33:far1",
+     "board",
+     -298.31,
+     419.2
+    ],
+    [
+     "open:e161:1:29:far2",
+     "mesh",
+     -286.11,
+     505.55
+    ],
+    [
+     "open:e55:1:67.55034065432847:far2",
+     "cedar",
+     496.61,
+     520.2
+    ]
+   ]
+  },
+  "after": {
+   "beds": 886,
+   "open": 971,
+   "backs": 358,
+   "panels": 11048,
+   "gates": 126,
+   "total": 45723,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ },
+ {
+  "id": "halifax",
+  "before": {
+   "beds": 965,
+   "open": 1204,
+   "backs": 486,
+   "panels": 11864,
+   "gates": 134,
+   "total": 48917,
+   "hits": 41,
+   "touching": 48,
+   "wideDeep": 48,
+   "deep": 41,
+   "sites": 22,
+   "first": [
+    [
+     "open:e3:-1:72:far2",
+     "chain",
+     -254.95,
+     412.29
+    ],
+    [
+     "open:e27:-1:81.68944391608238:far0",
+     "board",
+     -212.52,
+     503.25
+    ],
+    [
+     "open:e67:1:57.531068900600076:far0",
+     "cedar",
+     -473.17,
+     647.49
+    ],
+    [
+     "open:e426:1:30:far0",
+     "box",
+     -868.24,
+     -362.7
+    ]
+   ]
+  },
+  "after": {
+   "beds": 945,
+   "open": 1182,
+   "backs": 486,
+   "panels": 11807,
+   "gates": 134,
+   "total": 48670,
+   "hits": 0,
+   "touching": 0,
+   "wideDeep": 0,
+   "deep": 0,
+   "sites": 0,
+   "first": []
+  }
+ }
+]

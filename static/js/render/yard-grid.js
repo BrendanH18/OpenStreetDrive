@@ -8,15 +8,19 @@ export const STOP = 8; // a park, a rail line or water: not a yard
 export const USED = 16; // a yard laid out already
 export const SIM = 32; // a building the simulation sees, which hides what is behind it
 export const WALK = 64; // a garden walk or the paving before a shop
+export const DRIVE = 128; // also marked KEEP, but may lead into a parking lot
 export const BLOCKED = PAVED | BUILT | KEEP | STOP | USED | WALK;
 
 const SIZE = 128; // cells a side of a tile
 const tileKey = (tx, ty) => (tx + 4096) * 8192 + ty + 4096;
-const crossings = []; // (of the row being filled)
+// Sort the crossings of a tile's worth of rows at a time, reusing the space between polygons.
+const crossings = Array.from({ length: SIZE }, () => []);
+const counts = new Uint32Array(SIZE);
 
 export class GroundGrid {
   constructor(cell = 0.5, Tile = Uint8Array) {
     this.cell = cell;
+    this.scale = 1 / cell; // cells per metre (the grids use half, one or two metre cells)
     this.Tile = Tile;
     this.tiles = new Map();
     // the tile asked for last: neighbouring cells nearly always share one
@@ -33,7 +37,7 @@ export class GroundGrid {
   }
 
   at(x, y) {
-    return this.get(Math.floor(x / this.cell), Math.floor(y / this.cell));
+    return this.get(Math.floor(x * this.scale), Math.floor(y * this.scale));
   }
 
   get(i, j) {
@@ -42,8 +46,8 @@ export class GroundGrid {
   }
 
   mark(x, y, flag) {
-    const i = Math.floor(x / this.cell);
-    this.span(Math.floor(y / this.cell), i, i, flag);
+    const i = Math.floor(x * this.scale);
+    this.span(Math.floor(y * this.scale), i, i, flag);
   }
 
   // Cells `from` to `to` of row j.
@@ -76,21 +80,32 @@ export class GroundGrid {
       if (y > high) high = y;
     }
     if (!Number.isFinite(low + high)) return;
-    for (let j = Math.ceil(low / cell - 0.5); (j + 0.5) * cell <= high; j++) {
-      const y = (j + 0.5) * cell;
-      let count = 0;
+    // Visit only the rows an edge actually crosses. A vertex on a row belongs to the edge
+    // above it, so a shared end contributes just once unless it is a local extremum.
+    const end = Math.ceil(high / cell - 0.5);
+    for (let first = Math.ceil(low / cell - 0.5); first < end; first += SIZE) {
+      const stop = Math.min(end, first + SIZE);
       for (let k = 0, p = n - 1; k < n; p = k++) {
         const a = pts[p],
           b = pts[k];
-        if (a[1] > y === b[1] > y) continue;
-        const x = a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]);
-        // (kept in order as they come: there are nearly always two)
-        let at = count++;
-        for (; at > 0 && crossings[at - 1] > x; at--) crossings[at] = crossings[at - 1];
-        crossings[at] = x;
+        const from = Math.max(first, Math.ceil(Math.min(a[1], b[1]) / cell - 0.5)),
+          to = Math.min(stop, Math.ceil(Math.max(a[1], b[1]) / cell - 0.5));
+        for (let j = from; j < to; j++) {
+          const row = j - first,
+            line = crossings[row];
+          const x = a[0] + (((j + 0.5) * cell - a[1]) * (b[0] - a[0])) / (b[1] - a[1]);
+          let at = counts[row]++;
+          for (; at > 0 && line[at - 1] > x; at--) line[at] = line[at - 1];
+          line[at] = x;
+        }
       }
-      for (let k = 0; k + 1 < count; k += 2)
-        this.span(j, Math.ceil(crossings[k] / cell - 0.5), Math.floor(crossings[k + 1] / cell - 0.5), flag);
+      for (let j = first; j < stop; j++) {
+        const row = j - first,
+          line = crossings[row];
+        for (let k = 0; k + 1 < counts[row]; k += 2)
+          this.span(j, Math.ceil(line[k] / cell - 0.5), Math.floor(line[k + 1] / cell - 0.5), flag);
+        counts[row] = 0;
+      }
     }
     if (margin > 0)
       for (let k = 0, p = n - 1; k < n; p = k++) this.stroke(pts[p][0], pts[p][1], pts[k][0], pts[k][1], margin, flag);
@@ -129,6 +144,18 @@ export class GroundGrid {
 
   disc(x, y, r, flag) {
     this.stroke(x, y, x, y, r, flag);
+  }
+
+  // An axis-aligned square touches every cell between its corners. Fence lines ask this
+  // every quarter metre, so walk those cells directly instead of sampling an oriented box.
+  hitsSquare(x, y, r, flags) {
+    const { scale } = this;
+    const left = Math.floor((x - r) * scale),
+      right = Math.floor((x + r) * scale),
+      top = Math.floor((y + r) * scale);
+    for (let j = Math.floor((y - r) * scale); j <= top; j++)
+      for (let i = left; i <= right; i++) if (this.get(i, j) & flags) return true;
+    return false;
   }
 
   // Whether any sampled cell of an oriented box has one of `flags`. Samples lie at most a cell apart and
@@ -201,6 +228,15 @@ export class Nearby {
 
   at(x, y) {
     return this.squares.get(tileKey(Math.floor(x / this.size), Math.floor(y / this.size))) ?? NOTHING;
+  }
+
+  // Like at(), over every square touched by a rectangle. An item can be in several squares.
+  someIn([x0, y0, x1, y1], test) {
+    const { size, squares } = this;
+    for (let i = Math.floor(x0 / size); i <= Math.floor(x1 / size); i++)
+      for (let j = Math.floor(y0 / size); j <= Math.floor(y1 / size); j++)
+        if (squares.get(tileKey(i, j))?.some(test)) return true;
+    return false;
   }
 }
 const NOTHING = Object.freeze([]);

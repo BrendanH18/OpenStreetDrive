@@ -1,0 +1,71 @@
+{
+ "cases": [
+  {
+   "quality": "low",
+   "weather": "rain",
+   "assertions": 135,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "low",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "low",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "low",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "high",
+   "weather": "dry",
+   "assertions": 135,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "high",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "high",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "high",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "ok": true
+}

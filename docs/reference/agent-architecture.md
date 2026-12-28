@@ -8,9 +8,18 @@ stays concise.
 
 **Map pack pipeline** (`jev/osm/`): fetch → parse → project to meters → road graph (directed edges, two-way lanes right of the centerline, one-way lanes centred around it, parking lanes widen `asphalt`, roundabout rings pushed out to a drivable radius) → controls (signal and junction stop lines set back for the crosswalk, mid-block stops at the mapped sign, roundabout yield lines outside the ring) → buildings → `data/maps/<key>.v<PACK_VERSION>.pack.json`. Packs are cached and committed. If the pipeline output changes: bump `PACK_VERSION` in `jev/osm/pack.py` and the version assertion in `tests/test_osm.py`; replace the old packs for every bundled map, including Kitsilano. Update tests and scripts that load a versioned filename. Restart the server to clear its in-memory cache.
 
-**Layers beside a pack** (`<key>.<layer>.v1.json`) come from the raw OSM download (`scripts/fetch_map.py` rebuilds scrambles with `--calming` and turn restrictions with `--restrictions`), leave the pack as it was and are committed: transit, crossings, zones, rail, calming, scrambles, buslanes, restrictions, contraflow, driveways, parks, bridges. Load crossings `v2` when present (Toronto and Ottawa have Ontario pedestrian crossovers), falling back to `v1`; never bump the street pack for a crossing-layer change. `server.py`, `scripts/build_demo.py` and any Node test that loads a pack for the challenges must load every layer. The coast layer (`coast.py`, the sea and its harbour edges) is the exception
-that proves the rule: it has its own download of a wider box (`fetch_map.py --coast`), only the
-renderer reads it, and `RENDER_ONLY_LAYERS` in `brain/recording.js` keeps it out of the map's
+**Layers beside a pack** (`<key>.<layer>.v1.json`) leave the street pack unchanged. The raw OSM
+download supplies transit, crossings, zones, rail, calming, scrambles, buslanes, restrictions,
+contraflow, driveways, parks and bridges. `scripts/fetch_map.py` rebuilds scrambles with
+`--calming` and turn restrictions with `--restrictions`. Load crossings `v2` when present (Toronto
+and Ottawa have Ontario pedestrian crossovers), falling back to `v1`. Never bump the street pack for
+a crossing-layer change. `server.py`, `scripts/build_demo.py` and the Node tests that load a pack for
+the challenges must load every one of these layers.
+
+**Scenery layers.** The coast layer (`coast.py`, the sea and its harbour edges) has its own download
+of a wider box (`fetch_map.py --coast`). The optional
+[Vancouver parcel outlines](../maps.md#vancouver-parcel-outlines) come from a City of Vancouver export.
+Only the renderer reads those two layers. `RENDER_ONLY_LAYERS` in `brain/recording.js` keeps them out of the map's
 fingerprint and the run manifest's components. Add a layer there only if nothing in the simulation,
 sensing, routing or benchmarks reads it.
 

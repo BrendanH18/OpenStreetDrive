@@ -26,6 +26,11 @@ class BrowserDemoBuildTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             build_demo.build(output)
         self.assertIn('name="jev-demo"', (output / "index.html").read_text())
+        self.assertIn(
+            "Contains information licensed under the Open Government Licence – Vancouver. "
+            "https://opendata.vancouver.ca/pages/licence/",
+            (output / "ATTRIBUTION.txt").read_text(encoding="utf-8"),
+        )
         maps = json.loads((output / "demo-data/catalog.json").read_text())
         self.assertEqual(len(maps), 12)
         kits = None
@@ -36,6 +41,7 @@ class BrowserDemoBuildTests(unittest.TestCase):
             self.assertIn("crossings", pack)
             self.assertIn("transit", pack)
             self.assertIn("zones", pack)
+            self.assertEqual("parcels" in pack, "parcels" in item["layers"])
             if item["id"] == "kitsilano":
                 kits = pack
         self.assertIsNotNone(kits)

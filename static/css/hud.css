@@ -378,20 +378,32 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
 #drive-sound[aria-pressed="true"] [data-icon="sound-off"], #drive-sound[aria-pressed="false"] [data-icon="sound"] { display: none; }
 .minimap-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .minimap-footer .note { margin: 0 0 0 auto; font-size: 10px; line-height: 1.4; color: var(--text-soft); overflow-wrap: anywhere; }
-#map-credit { color: inherit; text-decoration: none; }
-#map-credit:is(:hover, :focus-visible) { text-decoration: underline; }
+.minimap-footer .note > a { color: inherit; text-decoration: none; }
+.minimap-footer .note > a:is(:hover, :focus-visible) { text-decoration: underline; }
 #map-note { display: block; }
+#map-note a { color: var(--accent); }
 /* (the credit lies on the map's corner, across from the scale) */
 [data-map-view="follow"] .minimap-footer { position: absolute; inset: auto 0 0; align-items: flex-end; pointer-events: none; }
 [data-map-view="follow"] .minimap-footer > * { pointer-events: auto; }
 [data-map-view="follow"] .minimap-footer .note { padding: 1px 6px; border-top-left-radius: var(--radius-sm); color: var(--map-text); background: var(--map-chip); }
+/* Keep both links under the zoom tools. The shorter second line leaves the scale bar clear. */
+[data-map-view="follow"] .minimap-footer .note:has(.parcel-credit) { padding: 0; background: none; line-height: 1.1; }
+[data-map-view="follow"] .note:has(.parcel-credit) > a {
+  display: block; width: fit-content; max-width: 100%; margin-left: auto; padding-inline: 5px;
+  border-top-left-radius: var(--radius-sm); background: var(--map-chip);
+}
+@media (max-height: 620px), (max-width: 1080px) {
+  [data-map-view="follow"] .note:has(.parcel-credit) > a { font-size: 9px; }
+}
 [data-map-view="follow"] #clear-route { position: absolute; left: 6px; bottom: 28px; min-height: 26px; padding: 2px 9px; color: var(--map-text); background: var(--map-chip); }
-[data-map-view="follow"] #map-credit:not([hidden]) + #map-note,
+[data-map-view="follow"] #map-credit:not([hidden]) ~ #map-note,
+[data-map-view="overview"] .parcel-credit,
 [data-map-view="follow"] :is(.map-places, #clear-route[hidden]),
 [data-map-view="overview"] :is(.map-zoom, #map-collapse),
 [data-map-hidden="true"] :is(.minimap-picker, #clear-route) { display: none; }
 [data-map-view="follow"][data-map-hidden="true"] .minimap-footer { position: static; padding: 0 4px 6px; }
 [data-map-view="follow"][data-map-hidden="true"] .minimap-footer .note { margin: 0; background: none; color: var(--muted); }
+[data-map-view="follow"][data-map-hidden="true"] .note > a { margin-left: 0; background: none; }
 .hud-top-right #route-status { padding: 0 10px 8px; }
 /* The full map: the neighbourhood's own shape, one line under it, then the saved places. The instruments, Rewind
    and Finish stay in reach under it: the Insights card stands beside the instruments, and the open drawer beside
@@ -479,6 +491,10 @@ body.ui-scaled #hud { --zoomed: var(--hud-text); }
 .timing-startup dl { display: grid; grid-template-columns: auto minmax(8ch, 1fr); gap: 3px 12px; margin: 0 0 8px; }
 .timing-startup dd { --share: 0%; display: grid; grid-template-columns: 1fr minmax(7ch, max-content); align-items: center; gap: 1ch; margin: 0; text-align: right; white-space: nowrap; color: var(--text); }
 .timing-startup dd::before { content: ""; height: 4px; border-radius: var(--radius-pill); background: linear-gradient(to right, var(--accent) var(--share), var(--border) var(--share)); }
+.timing-scenery { margin-bottom: 8px; border-block: 1px solid var(--border); }
+.timing-scenery dl { grid-template-columns: auto minmax(17ch, 1fr); column-gap: 8px; align-items: center; }
+.timing-scenery dd { grid-template-columns: 1fr minmax(7ch, max-content) 4.5ch; }
+.timing-scenery dd span { color: var(--text-soft); }
 @container settings (max-width: 260px) {
   .timing-startup dl { grid-template-columns: 1fr; }
   .timing-startup dd + dt { margin-top: 4px; }
@@ -570,8 +586,9 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   .dock-bottom > *, .dock-bottom > .cluster { grid-column: 1 / -1; }
   .dock-bottom #compact-credit {
     display: block; order: 1; justify-self: center; color: var(--text-soft); font-size: 10px;
-    padding: 3px 8px; border-radius: var(--radius-sm); background: var(--panel);
+    padding: 3px 8px; border-radius: var(--radius-sm); background: var(--panel); text-align: center;
   }
+  #compact-credit a { color: inherit; white-space: nowrap; }
   .dock-bottom .cluster { display: flex; justify-self: center; max-width: 100%; gap: 8px; padding: 6px 10px; border-radius: var(--radius); }
   .cluster .indicator svg { width: 14px; height: 14px; }
   .cluster .dial { display: none; }

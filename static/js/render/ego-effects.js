@@ -6,7 +6,7 @@
 
 import * as THREE from "three";
 import { animationTime, onMotionReset } from "./actor-motion.js";
-import { carriedOf, createPersonMesh, poseDriver } from "./people.js";
+import { createDriverMesh } from "./people.js";
 import { glowTexture, rearSpillTexture } from "./textures.js";
 import { addBeaconSpill } from "./actor-details.js";
 import { skipInMirror } from "./reflection.js";
@@ -284,12 +284,8 @@ export function addEgoEffects(mesh) {
   const effects = { blur: [], driver: null };
   // the driver, seated, hands on the wheel, behind the driven car's clear glass
   if (u.seat) {
-    // (someone with nothing in their hands)
-    let look = 0;
-    while (Object.values(carriedOf(`driver-${look}`)).some(Boolean)) look++;
-    const driver = createPersonMesh(`driver-${look}`);
+    const driver = createDriverMesh(u.seat);
     driver.name = "driver";
-    poseDriver(driver, u.seat);
     // (on the suspension with the body, but not one of the body's parts, which traffic batches draw)
     driver.position.add(u.body.position);
     (u.pivot ?? u.body).add(driver);

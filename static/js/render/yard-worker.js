@@ -7,15 +7,16 @@ import { MapData } from "../map/mapdata.js";
 import { atOnce } from "../slices.js";
 import { YardWork, buffersOf } from "./yard-pack.js";
 
-let map = null;
+let work = null;
 
 addEventListener("message", ({ data }) => {
   try {
     if (data.pack) {
-      map = new MapData(data.pack);
+      work = new YardWork(new MapData(data.pack));
+      atOnce(work.planner.prepareMap());
       return;
     }
-    const work = new YardWork(map, data.inputs);
+    work.setInputs(data.inputs);
     const front = atOnce(work.front((entrances) => postMessage({ part: "entrances", plan: entrances })));
     postMessage({ part: "front", plan: front }, buffersOf(front));
     const back = atOnce(work.back());
@@ -23,4 +24,5 @@ addEventListener("message", ({ data }) => {
   } catch (error) {
     postMessage({ error: String(error?.message || error) });
   }
+  work = null;
 });

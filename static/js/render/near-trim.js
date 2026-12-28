@@ -104,7 +104,6 @@ export class NearTrim extends THREE.Object3D {
         mesh.visible = !cell.builder.empty;
         if (mesh.visible) {
           mesh.geometry = cell.builder.toGeometry();
-          mesh.geometry.computeBoundingBox(); // (which the scene inspection measures)
           letGoOnceSent(mesh.geometry);
         }
         cell.builder = null;

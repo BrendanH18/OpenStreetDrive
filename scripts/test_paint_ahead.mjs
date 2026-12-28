@@ -1,8 +1,9 @@
 // A delayed worker and the synchronous path must produce identical textures.
 import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import assert from "./safe_assert.mjs";
-import "./k2_render_world_env.mjs";
+import { THREE } from "./k2_render_world_env.mjs";
 
 // (the canvas stand-in keeps the pixels a texture puts on its canvas, to read back)
 const make = document.createElement;
@@ -282,7 +283,7 @@ const { makeShape, order } = await import("../static/js/render/shape-makers.js")
 const { carsAhead, carShapes, parkedShapes, wheelShape } = await import("../static/js/render/car-geometry.js");
 const { treeLevels, treesAhead } = await import("../static/js/render/tree-geometry.js");
 const { createPersonMesh, peopleAhead } = await import("../static/js/render/people.js");
-const { createBikeMesh, ridersAhead } = await import("../static/js/render/cars.js");
+const { addHeadlights, createBikeMesh, createCarMesh, ridersAhead } = await import("../static/js/render/cars.js");
 const { STREET_CARS, wheelRadius } = await import("../static/js/render/car-body.js");
 const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
 const [model] = VEHICLE_MODELS;
@@ -296,6 +297,10 @@ worker = standIn();
 A.paintAhead({ start: () => worker });
 treesAhead(false);
 carsAhead(model.id);
+const occupants = worker.posted.at(-1).filter(({ maker }) => maker === "person");
+assert.equal(occupants.length, 1, "the driver is ordered with the car, before the crowd is known");
+const [driverLook, , season, wear] = occupants[0].args;
+assert.ok(wear.seated && season === "dry", "only the seated driver, dry inside the cabin");
 const crowd = [
   { look: 3 },
   { look: 11, child: true },
@@ -391,6 +396,22 @@ createBikeMesh(0, "bike_1").traverse((o) => {
 assert.equal(riders.length, 1);
 checkPerson(riders[0], "bike_1");
 
+// Even if the worker can't help, the car must never build and discard a standing figure.
+function driverGeometry() {
+  const car = createCarMesh(undefined, "ego", model.id);
+  const attributes = mock.method(THREE.BufferGeometry.prototype, "setAttribute").mock;
+  try {
+    addHeadlights(car);
+  } finally {
+    attributes.restore();
+  }
+  const skins = attributes.calls.filter((call) => call.arguments[0] === "skinWeight");
+  assert.equal(skins.length, 1, "one skinned geometry for the driver");
+  return car.userData.egoEffects.driver.geometry;
+}
+const seated = driverGeometry();
+checkPerson(seated, driverLook);
+
 // Shapes still to come when the street has all it needs are let go, and the worker with them; whoever comes later is
 // shaped here, and the same.
 function localPerson(look) {
@@ -405,6 +426,10 @@ peopleAhead([{ look: 77 }], "dry");
 A.shapesDone();
 assert.ok(worker.terminated, "the worker goes with the last of the shapes");
 localPerson(77);
+const fallback = driverGeometry();
+assert.ok(fallback.index.array !== seated.index.array, "without a worker the page makes the driver");
+const skin = (g) => [g.index, ...Object.values(g.attributes)].map((a) => a.array);
+assert.ok(same(skin(seated), skin(fallback)), "the seated driver's index and attributes match byte for byte");
 
 // A worker that has made all it was asked for before the world is known ends, and a fresh one waits for the people.
 worker = standIn();

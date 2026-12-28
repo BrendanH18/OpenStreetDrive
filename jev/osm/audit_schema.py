@@ -277,6 +277,7 @@ def restriction(kinds):
 
 
 OUTLINE = Array(POINT, 3)
+PARCEL_POINT = Array(Rule(lambda v: finite(v) and v == round(v, 2), "a coordinate rounded to centimetres"), 2, 2)
 COAST = Object(
     {
         "sea": Array(Object({"id": ID, "outer": OUTLINE, "holes": Array(OUTLINE)})),
@@ -326,6 +327,7 @@ LAYER_SCHEMAS = {
     ),
     "crossings": Object({"crossings": Array(CROSSING)}),
     "driveways": Object({"driveways": Array(DRIVEWAY)}),
+    "parcels": Object({"parcels": Array(Object({"id": ID, "pts": Array(PARCEL_POINT, 4, 4)}))}),
     "parks": Object({"areas": Array(AREA), "spans": Array(PARK_SPAN)}),
     "rail": Object({"tracks": Array(TRACK), "crossings": Array(RAIL_CROSSING)}),
     "restrictions": Object(

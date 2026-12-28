@@ -1,6 +1,7 @@
 // Compare the baked field with street geometry beyond the map bounds, where clamping can mask a
 // mismatch.
 import assert from "node:assert/strict";
+import { names } from "./drive_lab_maps.mjs";
 import { KITSILANO, SASKATOON, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 
 const { atOnce } = await import("../static/js/slices.js");
@@ -14,6 +15,9 @@ const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const { streetOpenings } = await import("../static/js/render/street-space.js");
 const { lawnBladeData, LAWN_TILE } = await import("../static/js/render/textures.js");
 const { bakeLawnField } = await import("../static/js/map/lawn-field.js");
+const { bounds } = await import("../static/js/map/polygon.js");
+const { inside: inParcel } = await import("../static/js/map/waters.js");
+const { sceneryHash } = await import("../static/js/map/scenery-hash.js");
 
 // Each step of a builder, timed: { value, steps, longest, ms }.
 function timed(steps) {
@@ -178,8 +182,77 @@ assert.ok(
 );
 assert.ok(edgeErrors.length > 500 && quantile(0.05) > -0.1 && quantile(0.95) < 0.45, "beside a walk, near enough");
 
-// Houses: inside their walls the wall distance is negative; each has a lot of its own, which differs from
-// its neighbour's, and ground far from every building has none.
+// Compare the survey with the old nearest-building estimate. Check every texel centre against
+// the actual outlines independently of the scanlines, including slivers where two lots overlap.
+function checkParcels(city, map, plan = atOnce(L.lawnPlanSteps(map)), mapped = bakeLawnField(plan)) {
+  const blank = loadMap(names[city]);
+  delete blank.pack.parcels;
+  const estimated = atOnce(L.lawnFieldSteps(blank));
+  const fringe = bakeLawnField({ ...plan, parcels: undefined });
+  const { x0, y0, cell, width, height, data } = mapped;
+  const expected = new Uint8Array(width * height);
+  const parcels = map.pack.parcels.parcels;
+  // A building that belongs to just one parcel should carry its shade to the
+  // unsurveyed grass beside it. Check independently of the planner's spatial index.
+  let matched = 0;
+  for (let i = 0; i < plan.lots.length; i += 3) {
+    const x = plan.lots[i],
+      y = plan.lots[i + 1];
+    const owners = parcels.filter(({ pts }) => inParcel(pts, x, y));
+    if (owners.length !== 1) continue;
+    assert.equal(plan.lots[i + 2], 0.03 + 0.94 * sceneryHash(owners[0].id));
+    matched++;
+  }
+  assert.ok(matched > 500, `${city} extends its lawn colour to the sidewalk`);
+  let split = 0;
+  for (const { id, pts } of parcels) {
+    const [x1, y1, x2, y2] = bounds(pts);
+    const shade = Math.round(Math.fround(0.03 + 0.94 * sceneryHash(id)) * 255);
+    const previous = new Set();
+    for (let j = Math.max(1, Math.floor((y1 - y0) / cell)); j < height - 1 && y0 + j * cell <= y2; j++) {
+      for (let i = Math.max(1, Math.floor((x1 - x0) / cell)); i < width - 1 && x0 + i * cell <= x2; i++) {
+        if (!inParcel(pts, x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell)) continue;
+        const k = j * width + i;
+        previous.add(estimated.data[k * 4 + 3]);
+        expected[k] = Math.max(expected[k], shade);
+      }
+    }
+    if (previous.size > 1) split++;
+  }
+  let changed = 0;
+  for (let k = 0; k < expected.length; k++) {
+    const o = k * 4;
+    for (let c = 0; c < 3; c++) assert.equal(data[o + c], estimated.data[o + c], "a lot never moves an edge");
+    assert.equal(data[o + 3], expected[k] || fringe.data[o + 3], "a mapped lot reaches its boundary");
+    if (data[o + 3] !== estimated.data[o + 3]) changed++;
+  }
+  console.log(`${city}: ${parcels.length} lots, ${split} split between shades before, ${changed} changed texels`);
+  assert.ok(split > 500 && changed > 100000, `${city} uses its surveyed boundaries`);
+  return estimated;
+}
+const estimatedAt = sampler(checkParcels("kitsilano", kits, planned.value, field));
+checkParcels("mount_pleasant", loadMap(names.mount_pleasant));
+
+// A parcel across the edge stops at the neutral border. Winding and input order do not
+// matter. Missing, closed, crossed or degenerate outlines leave the field alone.
+const small = (parcels, parcels_version = "1") =>
+  atOnce(L.lawnFieldSteps({ extent: [-4, -4, 4, 4], pack: { parcels: { parcels_version, parcels } } }));
+const a = [-40, -10],
+  b = [-17, -10],
+  c = [-17, 10],
+  d = [-40, 10];
+const west = { id: "west", pts: [a, b, c, d] };
+const east = { id: "east", pts: west.pts.map(([x, y]) => [x + 21, y]) };
+const both = small([west, east]);
+assert.ok(same(both, small([east, { ...west, pts: west.pts.toReversed() }])), "stable even across an overlap");
+assert.equal(sampler(both)(-35, 1).lot, 128 / 255, "survey leaves the border neutral");
+assert.notEqual(sampler(both)(-33, 1).lot, 128 / 255, "the next texel belongs to the lot");
+const invalid = [null, [a, b, c], [a, b, c, d, a], [a, b, d, c], [a, b, c, a], [a, b, c, [NaN, 0]]];
+assert.ok(same(small(invalid.map((pts) => ({ id: "bad", pts }))), small([])), "skip invalid quads");
+assert.ok(same(small([west], "2"), small([])), "ignore unknown parcel formats");
+
+// House centres lie inside their walls. Without a survey each house has its own estimated
+// lot. With a survey, several buildings can belong to one property.
 const shapes = buildingShapes(kits).filter((s) => s.kind === "house");
 let inside = 0;
 const lotBytes = new Set();
@@ -197,7 +270,7 @@ for (let k = 1; k < shapes.length; k++) {
     b = shapes[k];
   if (Math.hypot(a.cx - b.cx, a.cy - b.cy) > 25) continue;
   pairs++;
-  if (Math.abs(sample(a.cx, a.cy).lot - sample(b.cx, b.cy).lot) > 0.05) differ++;
+  if (Math.abs(estimatedAt(a.cx, a.cy).lot - estimatedAt(b.cx, b.cy).lot) > 0.05) differ++;
 }
 assert.ok(pairs > 100 && differ / pairs > 0.85, `neighbouring lawns differ: ${differ} of ${pairs}`);
 

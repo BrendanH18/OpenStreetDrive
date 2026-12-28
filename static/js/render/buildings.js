@@ -14,7 +14,7 @@
 import * as THREE from "three";
 import { segmentHitsBox } from "../sim/crosswalk.js";
 import { atOnce } from "../slices.js";
-import { multiDrawAvailable } from "./batching.js";
+import { batchStaticMeshes, multiDrawAvailable } from "./batching.js";
 import { shaderNoise } from "./shader-noise.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
@@ -41,12 +41,12 @@ import {
   solarTexture,
 } from "./textures.js";
 import { masonryWindows, pairedEntrance, streetDoor } from "./frontage.js";
-import { chimney, dormers, frameOn, frontColors, oriel, plexOverDoors, porch } from "./house-fronts.js";
+import { PLEX_FLOOR, chimney, dormers, frameOn, frontColors, oriel, plexEntry, porch } from "./house-fronts.js";
 import { chance, lookOf, pick } from "./house-looks.js";
 import { NearTrim } from "./near-trim.js";
 import { dressShop, drawMarket, lobbyFront, shopFront, shopSign, shopTexture } from "./storefronts.js";
 import { bounds } from "../map/polygon.js";
-import { area, buildingShapes, minRect } from "../map/building-scenery.js";
+import { area, boxPolygon, buildingShapes, minRect } from "../map/building-scenery.js";
 import { outskirtsOf } from "./surroundings.js";
 import {
   streetHouses,
@@ -221,8 +221,10 @@ export const DOOR_FRONT = 3;
 // aDoor, a house wall's door: its centre along the wall (as aWall counts from the start; DOOR_SLACK
 // before the start at most) for a door the shader draws, DOOR_STEP more for a door the wall only keeps
 // its windows clear of (a box door standing on or in front of it, or one beside it in the same plane),
-// twice that for a paired entrance, DOOR_NONE for none (FACADE_ROOMS facadeDoor).
+// twice that for a paired entrance, DOOR_NONE for none (FACADE_ROOMS facadeDoor). Each balcony
+// entrance directly above adds another three steps, so it carries no new vertex attribute.
 export const DOOR_STEP = 5000;
+export const BALCONY_STEP = 3 * DOOR_STEP;
 export const DOOR_SLACK = 250;
 export const DOOR_NONE = -10000;
 // A house's door paint (one of the city's `doors`, else DOOR_COLORS) and the door itself: four raised
@@ -398,7 +400,7 @@ export const FACADE_ROOMS = `
         // in its plane, 2 a paired entrance) and its centre, as fromStart counts along the wall
         vec2 facadeDoor( float v ) {
           float kind = v < ${gf(DOOR_NONE / 2)} ? -1.0 : floor( ( v + ${gf(DOOR_SLACK)} ) / ${gf(DOOR_STEP)} );
-          return vec2( kind, v - kind * ${gf(DOOR_STEP)} );
+          return vec2( kind < 3.0 ? kind : mod( kind, 3.0 ), v - kind * ${gf(DOOR_STEP)} );
         }
         // 1 where the window win (x0, y0, x1, y1 in the tile; none where x1 <= x0) of the bay at tileX is
         // left out: its glass would come within CORNER_CLEAR of a corner of the wall, or, on the ground
@@ -560,24 +562,37 @@ const DOOR_PARS = `
           shade = min( shade, mix( 1.0, 0.55 + 0.45 * smoothstep( 0.0, 0.01, m ), fine ) );
           return 1.0;
         }`;
-const DOOR_CUT = `
+const DOOR_CUT = (plex) => `
         // the wall's door (aDoor), and where along the wall from its centre this point lies
         vec2 door = facadeDoor( vDoor );
+        float doorZ = wallZ, flatIndex = 0.0;
+        ${
+          plex
+            ? `// Above a porch or a pair, reuse the same door at the balcony's height.
+        float level = floor( wallZ / 3.0 );
+        bool landing = level >= 1.0 && vDoor >= level * ${gf(BALCONY_STEP)} - ${gf(DOOR_SLACK)};
+        if ( landing ) {
+          door.x = 0.0;
+          flatIndex = level;
+          doorZ -= ( level - 1.0 ) * 3.0 + ${gf(PLEX_FLOOR - DOOR.foot)};
+        }`
+            : ""
+        }
         float doorKind = door.x, doorX = fromStart - door.y;`;
 const DOOR_DRAW = `
         // a door the shader draws (doorX: along the wall from its centre), as far out as the pixel's
         // footprint on the wall (half its breadth and height, doorPx) reaches its edge
         vec2 doorPx = 0.5 * max( vec2( uPerPx, zPerPx ), vec2( 1e-4 ) );
-        if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < 0.9 + doorPx.x && wallZ > ${gf(DOOR.foot - 0.1)} - doorPx.y && wallZ < ${gf(DOOR.top + 0.3)} + doorPx.y ) {
-          vec2 dq = vec2( doorX, wallZ );
+        if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < 0.9 + doorPx.x && doorZ > ${gf(DOOR.foot - 0.1)} - doorPx.y && doorZ < ${gf(DOOR.top + 0.3)} + doorPx.y ) {
+          vec2 dq = vec2( doorX, doorZ );
           vec4 opening = vec4( ${gf(-DOOR.half)}, ${gf(DOOR_LEAF_FOOT)}, ${gf(DOOR.half)}, ${gf(DOOR.top)} );
           vec4 casing = vec4( ${gf(-DOOR.half - DOOR.case)}, ${gf(DOOR.foot)}, ${gf(DOOR.half + DOOR.case)}, ${gf(DOOR.top + DOOR.case)} );
           vec4 cap = vec4( ${gf(-DOOR.half - DOOR.case - 0.035)}, ${gf(DOOR.top + DOOR.case)}, ${gf(DOOR.half + DOOR.case + 0.035)}, ${gf(DOOR.top + DOOR.case + 0.045)} );
           vec4 sill = vec4( ${gf(-DOOR.half - 0.06)}, ${gf(DOOR.foot)}, ${gf(DOOR.half + 0.06)}, ${gf(DOOR_LEAF_FOOT)} );
           const float capOut = 0.035, sillOut = ${gf(DOOR.sill)};
           float trimN = floor( facadeSeed * ${TRIMS.toFixed(1)} ), wearN = floor( houseWear * 64.0 );
-          vec3 paint = uDoor[ int( mod( trimN + floor( wearN / 4.0 ), ${DOOR_COLORS.length.toFixed(1)} ) ) ];
-          float style = mod( floor( wearN / 16.0 ) + trimN, ${DOOR_STYLES.length.toFixed(1)} );
+          vec3 paint = uDoor[ int( mod( trimN + floor( wearN / 4.0 ) + flatIndex, ${DOOR_COLORS.length.toFixed(1)} ) ) ];
+          float style = mod( floor( wearN / 16.0 ) + trimN + flatIndex, ${DOOR_STYLES.length.toFixed(1)} );
           vec3 stone = vec3( 0.6, 0.58, 0.54 ), glassCol = mix( vec3( 0.05, 0.06, 0.07 ), vec3( 0.36, 0.34, 0.31 ), 0.22 );
           // the lite: one tall, or three small over the two tall panels (in the leaf's own frame)
           vec4 lite = style == 1.0 ? vec4( -0.36, 0.98, 0.36, 1.9 ) : vec4( -0.36, 1.5, 0.36, 1.9 );
@@ -678,7 +693,7 @@ const DOOR_DRAW = `
             if ( doorSolid > 0.5 ) onFoot = 0.0;
           }
         }`;
-function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = null) {
+function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = null, plex = false) {
   const { map, mask, normalMap, detailMap, columns, columnOf } = facadeTextures(kind, used);
   const finishes = FACADE_STYLES[kind].length;
   // the tile's height (in tiles) for a height z up the wall
@@ -848,9 +863,9 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = n
         vec2 tileM = vec2( fract( wallUv.x ), facadeTileV( wallUv ) ) * ${FACADE_TILE.toFixed(1)};
         ivec2 bay = ivec2( clamp( floor( tileM / 3.0 ), 0.0, 3.0 ) );
         vec4 win = FACADE_WINDOWS[ facadeStyle * 16 + bay.y * 4 + bay.x ];
-        ${block ? "vec2 door = vec2( -1.0, 0.0 );" : DOOR_CUT}
+        ${block ? "vec2 door = vec2( -1.0, 0.0 );" : DOOR_CUT(plex)}
         // (a window a corner of the wall would cut, or one by a door, shows plain wall)
-        facadePlain = max( gablePlain, facadeCut( win, tileM.x, fromStart, toEnd, door, bay.y == 0 ) );
+        facadePlain = max( gablePlain, facadeCut( win, tileM.x, fromStart, toEnd, door, bay.y == 0${plex ? " || landing" : ""} ) );
         bool hasWindow = win.z > win.x && facadePlain < 0.5;
         // metres of wall a pixel covers, up it and along it
         float zPerPx = length( vec2( dFdx( wallZ ), dFdy( wallZ ) ) );
@@ -1105,7 +1120,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = n
       );
   };
   // (the shader holds this city's own table of wall styles)
-  mat.customProgramCacheKey = () => `facade-atlas-v3-${columnOf.join(".")}-${kind}`;
+  mat.customProgramCacheKey = () => `facade-atlas-v3-${columnOf.join(".")}${plex ? "-plex" : ""}-${kind}`;
   return facadeReliefMaterial(facadeLit(mat));
 }
 
@@ -1395,7 +1410,6 @@ function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, 
     dormerCol: gable?.color ?? wallCol,
     dormerFinish: gable || isMasonry(style) ? "shakes" : style,
     special: form.special,
-    plex: form.row && !!look.stairs,
     ...frontColors(look, i, { style, wallCol, trim }),
     masonry(F, s, d, hs, hd, z0, z1, colour, finish) {
       plainly(finish, () => F.box(b, s, d, hs, hd, z0, z1, colour, { top: false }));
@@ -1897,7 +1911,7 @@ function eaves(detail, r, P, zE, hip, key, { trim, gutter, front, spout }) {
   const { at: inset, half: w, off, deep, bend, kick } = DOWNSPOUT;
   const t0 = e * (r.hl - inset);
   // (in the wall's section: d out from the centre line, z up)
-  const A = (t, d, z) => P(t, s * d, z);
+  const A = (t, [d, z]) => P(t, s * d, z);
   const pipe = (d0, z0, d1, z1, upper) => {
     // the face toward the street and the eye (under the bend, over the kick-out), and the two sides
     const k = Math.hypot(d1 - d0, z1 - z0) || 1,
@@ -1912,10 +1926,10 @@ function eaves(detail, r, P, zE, hip, key, { trim, gutter, front, spout }) {
       hi0 = [d0 + md * h, z0 + mz * h],
       hi1 = [d1 + md * h, z1 + mz * h];
     const face = [-s * r.uy * md, s * r.ux * md, mz];
-    detail.quad(A(t0 - w, ...hi0), A(t0 + w, ...hi0), A(t0 + w, ...hi1), A(t0 - w, ...hi1), null, spout, face);
+    detail.quad(A(t0 - w, hi0), A(t0 + w, hi0), A(t0 + w, hi1), A(t0 - w, hi1), null, spout, face);
     for (const side of [-1, 1]) {
       const t = t0 + side * w;
-      detail.quad(A(t, ...lo0), A(t, ...hi0), A(t, ...hi1), A(t, ...lo1), null, spout, [side * r.ux, side * r.uy, 0]);
+      detail.quad(A(t, lo0), A(t, hi0), A(t, hi1), A(t, lo1), null, spout, [side * r.ux, side * r.uy, 0]);
     }
   };
   const wall = r.hw + off + deep / 2,
@@ -2017,15 +2031,20 @@ export function crossesWindow(kind, style, z0, z1) {
 // window rows: trim never crosses an opening and no window is cut off by the roof. Ties go up.
 export function clearWallTop(kind, style, top, depth, min = 0) {
   if (!crossesWindow(kind, style, top - depth, top)) return top;
-  let best = null;
+  let best = top,
+    distance = Infinity;
   for (const [lo, hi] of drawnRows(kind, style, top - 6, top + 6))
     for (const z of [hi + depth, lo]) {
-      if (z < min || crossesWindow(kind, style, z - depth, z)) continue;
+      if (z < min) continue;
+      // Checking the opening is the expensive part. Only check a candidate that can win.
       const d = Math.abs(z - top);
-      if (best === null || d < Math.abs(best - top) - 1e-9 || (Math.abs(d - Math.abs(best - top)) <= 1e-9 && z > best))
+      if (d < distance - 1e-9 || (Math.abs(d - distance) <= 1e-9 && z > best)) {
+        if (crossesWindow(kind, style, z - depth, z)) continue;
         best = z;
+        distance = d;
+      }
     }
-  return best ?? top;
+  return best;
 }
 
 // How far each kind of roof's trim hangs below the top of the walls: a pitched roof's fascia
@@ -2236,13 +2255,13 @@ function beltBoard(detail, [x0, y0], [x1, y1], z, trim) {
   const nx = (y1 - y0) / l,
     ny = -(x1 - x0) / l,
     d = 0.03;
-  const a = [x0 + nx * d, y0 + ny * d],
-    b = [x1 + nx * d, y1 + ny * d];
+  const a = [x0 + nx * d, y0 + ny * d, z],
+    b = [x1 + nx * d, y1 + ny * d, z];
   const { thin } = detail;
   detail.thin = 0; // (it parts two finishes, so it stays as far off as they do)
-  detail.quad([...a, z - BELT], [...b, z - BELT], [...b, z], [...a, z], null, trim, [nx, ny, 0]);
+  detail.quad([a[0], a[1], z - BELT], [b[0], b[1], z - BELT], b, a, null, trim, [nx, ny, 0]);
   detail.thin = thin;
-  detail.quad([x0, y0, z], [x1, y1, z], [...b, z], [...a, z], null, trim, [0, 0, 1]);
+  detail.quad([x0, y0, z], [x1, y1, z], b, a, null, trim, [0, 0, 1]);
 }
 
 // The fine woodwork of a gable end: the knee braces that carry the overhang and a louvred vent under the peak.
@@ -2771,6 +2790,31 @@ function awning(detail, a, col, striped = false) {
 
 export const buildBuildings = (map, options) => atOnce(buildingSteps(map, options));
 
+// The street can give buildingSteps an empty set for this build's slabs. Return
+// scratch space before the first batch, then each material's slabs as it finishes.
+// A mesh left on its own can still draw from one. Keep the whole slab for that view.
+export function batchBuildings(group, slabs) {
+  if (!slabs.size) return batchStaticMeshes(group);
+  const release = () => {
+    if (!slabs.size) return;
+    const live = new Set();
+    group.traverse(({ geometry }) => {
+      if (!geometry) return;
+      for (const attr of Object.values(geometry.attributes)) live.add(attr.array.buffer);
+      if (geometry.index) live.add(geometry.index.array.buffer);
+    });
+    for (const slab of slabs) {
+      if (live.has(slab)) continue;
+      slab.transfer(0);
+      slabs.delete(slab);
+    }
+  };
+  release();
+  batchStaticMeshes(group, "trim", release);
+  slabs.clear();
+  return group;
+}
+
 // The same buildings a few at a time (slices.js): a step is one building, or the geometry of one block.
 export function* buildingSteps(
   map,
@@ -2782,6 +2826,7 @@ export function* buildingSteps(
     doors: doorPaint = DOOR_COLORS,
     look: lookName = null,
     smallChunks = false,
+    slabs = null,
   } = {},
 ) {
   const look = lookOf(lookName);
@@ -2790,7 +2835,7 @@ export function* buildingSteps(
     corners = new Map(); // the houses' walls and the trim of each, in small chunks
   const retail = ["arcade", "shop-row", "market"].includes(frontage);
   const small = smallChunks && multiDrawAvailable();
-  const rooms = Object.fromEntries(ROOMS.map((name) => [name, new Room()]));
+  const rooms = Object.fromEntries(ROOMS.map((name) => [name, new Room(slabs)]));
   const cell = (cells, wide, cx, cy, whole) => {
     const key = `${Math.floor(cx / wide)},${Math.floor(cy / wide)}`;
     if (!cells.has(key)) cells.set(key, new Chunk(rooms, whole));
@@ -2960,18 +3005,34 @@ export function* buildingSteps(
       ? houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim: trim.trim, gable, clear })
       : null;
     const near = house ? kit.near : [];
+    if (form.row && look.stairs) {
+      kit.plex = plexEntry(kit, boxes, frontDoors[0], paired ? path : null, pathFrom(0.5), sites);
+      if (kit.plex?.levels) for (const [k, at] of doorOf) doorOf.set(k, at + kit.plex.levels * BALCONY_STEP);
+      if (kit.plex?.path) {
+        // Two fronts facing into the same corner must not claim the same yard.
+        sites.add(kit.ground.map(boxPolygon));
+        counts.stairs++;
+      }
+    }
     // (the window spill lays its light by the same walls: userData.facadeWalls)
     const faces = facadeWalls(shape, doorOf, edges);
-    if (path) {
+    const pave = (walk) => {
       counts.gardenWalks++;
-      const { x, y, ux, uy, length, width } = path;
+      const { x, y, ux, uy, length, width } = walk;
+      // A later flight around a corner must leave this entrance and its approach clear.
+      if (look.stairs) {
+        const hl = length / 2;
+        sites.add([boxPolygon({ cx: x + ux * hl, cy: y + uy * hl, ux, uy, hl, hw: width / 2 })]);
+      }
       const n = Math.ceil(length / 1.6);
       for (let p = 0; p < n; p++) {
         const mid = ((p + 0.5) * length) / n;
         const stone = new THREE.Color(0xc6bfb2).multiplyScalar(0.92 + hash01(i, p + 182) * 0.14);
         paths.rect(x + ux * mid, y + uy * mid, Math.atan2(uy, ux), length / n - 0.018, width, 0, stone, 1.5);
       }
-    }
+    };
+    if (path) pave(path);
+    if (kit?.plex?.path) pave(kit.plex.path);
     const band = house ? wallBand(look, form, i, style, wallH, wallCol) : null;
     // (a gable end has no eave over its wall)
     const slope = pitched ? (section.top - section.zE) / (r.hw + EAVE) : 0;
@@ -2999,16 +3060,8 @@ export function* buildingSteps(
         pitched && !gabled
           ? { eave: section.zE, slope, top: wallH, low: section.zE < 3.3 }
           : { eave: pitched ? null : top };
-      const { over: front, bay } = houseFront(chunk, kit, over, boxes, frontDoors, doorColors, bayAt);
+      const { bay } = houseFront(chunk, kit, over, boxes, frontDoors, doorColors, bayAt);
       if (bay) counts.bays++;
-      if (path?.entrance && kit.plex && paired) {
-        const { wall: w, at } = path.entrance;
-        const stairs = plexOverDoors(kit, w.p[0] + w.tx * at, w.p[1] + w.ty * at, w.nx, w.ny, path.length - 0.14, [
-          -at,
-          w.l - at,
-        ]);
-        if (stairs) counts.stairs++;
-      } else if (front?.stair) counts.stairs++;
       if (form.row) counts.rows++;
       if (form.special) counts.specials++;
       if (pitched) {
@@ -3145,7 +3198,7 @@ export function* buildingSteps(
   for (const market of markets) drawMarket(chunkAt(market.cx, market.cy), paths, market);
 
   const makeMaterial = {
-    house: () => wallMaterial("house", trimColors, doorList, Object.keys(look.styles)),
+    house: () => wallMaterial("house", trimColors, doorList, Object.keys(look.styles), look.stairs),
     block: () => wallMaterial("block"),
     roof: () => {
       if (look.cover === "metal") return metalRoof();
@@ -3228,6 +3281,11 @@ export function* buildingSteps(
         yield;
       }
   for (const room of Object.values(rooms)) room.letGo(); // (the houses' drawing functions hold them too: near-trim.js)
+  // Without multi-draw toGeometry copied every attribute out of its builder.
+  if (slabs && !multiDrawAvailable()) {
+    for (const slab of slabs) slab.transfer(0);
+    slabs.clear();
+  }
   if (!paths.empty) {
     const material = snowable(
       new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.92, vertexColors: true }),
@@ -3292,14 +3350,14 @@ export class FootprintIndex {
 
   // An edge can cross a long walk without covering a single corner.
   // If there is no edge crossing, test for a walk wholly inside the footprint.
-  overlaps({ cx, cy, ux, uy, hl, hw }) {
+  overlaps({ cx, cy, ux, uy, hl, hw }, except = null) {
     const box = { center: [cx, cy], heading: Math.atan2(uy, ux), halfLength: hl, halfWidth: hw };
-    return this.some(
-      cx,
-      cy,
-      Math.hypot(hl, hw),
-      (pts) => insideOrNear(pts, cx, cy, 0) || pts.some((p, i) => segmentHitsBox(p, pts[(i + 1) % pts.length], box)),
-    );
+    // buildingSites indexes a box by these same four corners, in this order.
+    const skip = except && boxPolygon(except);
+    return this.some(cx, cy, Math.hypot(hl, hw), (pts) => {
+      if (skip && pts.length === 4 && pts.every(([x, y], i) => x === skip[i][0] && y === skip[i][1])) return false;
+      return insideOrNear(pts, cx, cy, 0) || pts.some((p, i) => segmentHitsBox(p, pts[(i + 1) % pts.length], box));
+    });
   }
 
   some(x, y, margin, matches) {

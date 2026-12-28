@@ -14,8 +14,9 @@ draws them here, while every buffer, texture and shader is still made and sent. 
   objects, buffers   the two parts of it
   canvases the pixels of the canvases still alive (outside the JavaScript heap)
   process  the resident memory of the page's whole process: its script, styles, workers and canvases too
-  peak     the most it reached on the way there. For the JavaScript heap that is with garbage still uncollected,
-           looked at every 10 ms, so a spike inside one long task is missed; the process's peak misses nothing
+  peak     the highest reading so far. The JavaScript heap is sampled every 10 ms with garbage still
+           uncollected and can miss a spike inside a long task. The renderer uses Linux's high-water mark
+           and the resident sizes measured at both checkpoints.
 
 --snapshots saves a heap snapshot of each version's last visit at both moments, for scripts/heap_owners.mjs, which says
 who holds what. --fail-above fails the run (exit 1) when the last version holds more than that after the drive.
@@ -107,6 +108,7 @@ def status(pid, *names):
 
 class Visit:
     def __init__(self, playwright, url, query):
+        self.process_peak = 0
         self.browser = playwright.chromium.launch(args=FLAGS)
         self.page = self.browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
         self.page.add_init_script(SPY)
@@ -154,14 +156,17 @@ class Visit:
             self.cdp.send("HeapProfiler.collectGarbage")
             self.page.wait_for_timeout(100)
         usage = self.cdp.send("Runtime.getHeapUsage")
+        [resident] = status(pid, "VmRSS")
+        # A later VmHWM reading can be slightly lower. Keep the largest value this visit observed.
+        self.process_peak = max(self.process_peak, highest, resident)
         numbers = {
             "held": usage["usedSize"] + usage["backingStorageSize"],
             "objects": usage["usedSize"],
             "buffers": usage["backingStorageSize"],
             "canvases": self.page.evaluate(CANVASES),
-            "process": status(pid, "VmRSS")[0],
+            "process": resident,
             "peak heap": heap,
-            "peak process": highest,
+            "peak process": self.process_peak,
         }
         return {f"{moment}: {name}": value / MB for name, value in numbers.items()}
 

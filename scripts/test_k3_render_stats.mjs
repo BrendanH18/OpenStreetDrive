@@ -9,6 +9,104 @@ const memory = await import("../static/js/render/gpu-memory.js");
 const census = await import("../static/js/render/scene-census.js");
 const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
+test("startup splits scenery at rounded boundaries and samples the heap once at each", (t) => {
+  const parts =
+    "scene buildings plans walls signs trees ground parks furniture surroundings shore sky roads yards".split(" ");
+  let now = 1,
+    reads = 0,
+    heap = 100;
+  const clock = {
+    now: () => now,
+    get memory() {
+      reads++;
+      return { usedJSHeapSize: heap };
+    },
+  };
+  t.mock.getter(globalThis, "performance", () => clock);
+  const startup = new stats.StartupStats(new EventTarget());
+  now = 2.25;
+  startup.endPhase("graphics");
+  // Half-millisecond steps alternate between one and zero after rounding their endpoints.
+  for (const part of parts) {
+    now += 0.5;
+    heap = part === "walls" ? 900 : 200;
+    startup.endSceneryPart(part);
+  }
+  now = 11.75;
+  startup.endPhase("scenery");
+  heap = 1000;
+  startup.endSceneryPart("world"); // The simulation reuses the same pause callback.
+  now = 15;
+  heap = 300;
+  startup.endPhase("simulation");
+  const ready = startup.endPhase("controls");
+  now = 17;
+  heap = 400;
+  const sample = startup.finish({ ready });
+  assert.deepEqual(sample.phases_ms, { page: 1, graphics: 1, scenery: 10, simulation: 3, controls: 0, frame_ui: 2 });
+  assertFields(sample, { controls_ready_ms: 15, first_frame_ms: 17 });
+  assert.deepEqual(Object.keys(sample.scenery_ms), [...parts, "finish"]);
+  const times = Object.values(sample.scenery_ms);
+  assert.deepEqual(times, [...parts.map((_, i) => (i + 1) % 2), 3]);
+  assert.equal(
+    times.reduce((sum, ms) => sum + ms, 0),
+    sample.phases_ms.scenery,
+  );
+  assert.equal(reads, Object.keys(sample.phases_ms).length + parts.length);
+  assertFields(sample, { heap_peak_bytes: 900, heap_peak_at: "walls", heap_at_frame_bytes: 400 });
+});
+
+test("startup leaves missing or invalid heap readings unavailable", (t) => {
+  const clock = { now: () => 0 };
+  t.mock.getter(globalThis, "performance", () => clock);
+  const unavailable = { heap_peak_bytes: null, heap_peak_at: null, heap_at_frame_bytes: null };
+  const check = () => assertFields(new stats.StartupStats(new EventTarget()).finish({}), unavailable);
+  check();
+  for (const usedJSHeapSize of [0, -1, NaN, Infinity, "123"]) {
+    clock.memory = { usedJSHeapSize };
+    check();
+  }
+  clock.memory = {
+    get usedJSHeapSize() {
+      throw new Error("blocked size");
+    },
+  };
+  check();
+  Object.defineProperty(clock, "memory", {
+    get() {
+      throw new Error("blocked memory");
+    },
+  });
+  check();
+  const { frame } = readout({ view: { scene: new THREE.Scene() } });
+  assert.equal(frame.sampleMemory(0).heap_bytes, null);
+});
+
+test("a valid heap sample at either end of startup stands on its own", (t) => {
+  const clock = { now: () => 0, memory: { usedJSHeapSize: 123 } };
+  t.mock.getter(globalThis, "performance", () => clock);
+  const early = new stats.StartupStats(new EventTarget());
+  clock.memory = undefined;
+  assertFields(early.finish({}), { heap_peak_bytes: 123, heap_peak_at: "page", heap_at_frame_bytes: null });
+  const late = new stats.StartupStats(new EventTarget());
+  clock.memory = { usedJSHeapSize: 456 };
+  assertFields(late.finish({}), { heap_peak_bytes: 456, heap_peak_at: "frame_ui", heap_at_frame_bytes: 456 });
+});
+
+test("the scenery phase and its last part share a single reading, even with a coarse clock", (t) => {
+  const clock = { now: () => 0, memory: { usedJSHeapSize: 10 } };
+  t.mock.getter(globalThis, "performance", () => clock);
+  const startup = new stats.StartupStats(new EventTarget());
+  startup.endPhase("graphics");
+  startup.endSceneryPart("yards");
+  clock.memory.usedJSHeapSize = 20;
+  startup.endPhase("scenery");
+  startup.endSceneryPart("world");
+  const sample = startup.finish({});
+  assert.deepEqual(sample.scenery_ms, { yards: 0, finish: 0 });
+  assertFields(sample, { heap_peak_bytes: 20, heap_peak_at: "finish", heap_at_frame_bytes: 20 });
+});
+
 test("startup totals include deferred programs and only the bytes actually sent from each buffer range", () => {
   const page = Object.assign(new EventTarget(), { hidden: false });
   const startup = new stats.StartupStats(page);

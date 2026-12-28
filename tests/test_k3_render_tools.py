@@ -19,8 +19,10 @@ from test_k2_render_pipeline_profile import record
 # The commands import their siblings from scripts/ when run by filename.
 with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
     import audio_render
+    import page_memory
     import render_looks as rl
     import render_profile as rp
+    import startup_times
 
 profile_record = partial(record, pose="spawn", total_bytes=200 * 1024 * 1024)
 
@@ -56,6 +58,49 @@ def browser_pages(*pages):
     api = SimpleNamespace(Error=RuntimeError, sync_playwright=lambda: nullcontext(playwright))
     with patch.dict(sys.modules, {"playwright.sync_api": api}), patch.object(sys, "path", sys.path.copy()):
         yield playwright.chromium.launch
+
+
+class PageMemory(unittest.TestCase):
+    def test_each_visit_keeps_its_highest_renderer_reading(self):
+        for opening, later, resident, expected in [(946, 945, 620, 946), (805, 860, 630, 860), (712, 720, 723, 723)]:
+            with self.subTest(opening=opening), patch.object(page_memory.Visit, "pid", 4):
+                browser = Mock()
+                page = script_page({}, default=0)
+                browser.chromium.launch.return_value.new_page.return_value = page
+                page.context.new_cdp_session.return_value.send.return_value = dict(usedSize=0, backingStorageSize=0)
+                visit = page_memory.Visit(browser, "http://localhost", {})
+                readings = [[v * page_memory.MB] for v in (opening, 600, later, resident)]
+                with patch.object(page_memory, "status", side_effect=readings):
+                    self.assertEqual(visit.measure("open")["open: peak process"], opening)
+                    driven = visit.measure("driven")
+                self.assertEqual(driven["driven: peak process"], expected)
+                self.assertEqual(driven["driven: process"], resident)
+
+
+class StartupTimes(unittest.TestCase):
+    def test_worker_replies_and_stalls_use_different_start_and_stop_times(self):
+        marks = dict(ready=1000, submitted=2100)
+        visit = dict(
+            marks=marks,
+            long=[[200, 80], [1100, 250], [2300, 100]],
+            steps=[],
+            line=[],
+            sent=0,
+            requests=0,
+            heap=None,
+            programs=[],
+        )
+        without_worker = startup_times.numbers(visit)
+        self.assertFalse(any(key.startswith("yard reply") for key in without_worker))
+        self.assertEqual(without_worker["frozen before controls"], 80)
+        self.assertEqual(without_worker["frozen before"], 250)
+        self.assertEqual(without_worker["frozen after"], 100)
+
+        marks.update(sent_inputs=250, got_entrances=500, got_front=650)
+        waiting_for_back = startup_times.numbers(visit)
+        self.assertEqual(waiting_for_back["yard reply: entrances"], 250)
+        self.assertEqual(waiting_for_back["yard reply: front"], 400)
+        self.assertNotIn("yard reply: back", waiting_for_back)
 
 
 class RenderLooks(unittest.TestCase):

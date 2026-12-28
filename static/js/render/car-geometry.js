@@ -7,6 +7,7 @@ import { getVehicleModel } from "../sim/vehicle-models.js";
 import { shareActorResources } from "./actor-resources.js";
 import { carPlaces, hullSolids, rimOf, STREET_CARS, wheelRadius } from "./car-body.js";
 import { makeAhead, painted } from "./paint-ahead.js";
+import { driverOrder } from "./people.js";
 import { makeShape, order, shapeName } from "./shape-makers.js";
 import { geometryOf } from "./solid-geometry.js";
 
@@ -48,12 +49,13 @@ export const wheelShape = (style, rim, level = "near") =>
 export const hullShapes = ({ style, rim, rack = "" }) =>
   keep(`hull ${style} ${rim} ${rack === "box"}`, () => geometriesOf(hullSolids({ style, rim, rack })));
 
-// Have a worker make the shapes of the car to be driven (sim/vehicle-models.js) and then every street car's.
+// Have a worker make the car to be driven (sim/vehicle-models.js) and its driver, then every street car.
 export function carsAhead(modelId) {
   const { style, spec } = getVehicleModel(modelId);
   const orders = [
     order("car", style, spec, { driver: true, cabin: true, rack: "" }),
     order("wheel", rimOf(style, 0), wheelRadius(style), "near"),
+    driverOrder(),
   ];
   for (const { style, rims, racks } of STREET_CARS) {
     for (const rack of racks)

@@ -9,6 +9,7 @@ const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildingSteps } = await import("../static/js/render/buildings.js");
 const { streetFurniture } = await import("../static/js/render/furniture.js");
 const { YardWork, packPieces } = await import("../static/js/render/yard-pack.js");
+const { YardPlanner } = await import("../static/js/render/yard-plan.js");
 const { YardsAhead } = await import("../static/js/render/yards-ahead.js");
 const { yardInputs, yardSteps } = await import("../static/js/render/yards.js");
 const { atOnce } = await import("../static/js/slices.js");
@@ -31,11 +32,11 @@ function hashOf(value) {
   return hash.digest("hex");
 }
 
-const id = "saskatoon";
-const map = loadMap(MAPS[id]);
-const pack = structuredClone(map.pack);
-const buildings = atOnce(buildingSteps(map, {}));
-const furniture = streetFurniture(map);
+function fixture(id) {
+  const map = loadMap(MAPS[id]);
+  const pack = structuredClone(map.pack);
+  return { id, map, pack, buildings: atOnce(buildingSteps(map, {})), furniture: streetFurniture(map) };
+}
 
 // --- the worker itself, on copies, as postMessage hands them over ---
 const listeners = {},
@@ -57,21 +58,34 @@ globalThis.postMessage = (data, transfer = []) => {
 };
 await import("../static/js/render/yard-worker.js");
 const { random } = Math;
-const plans = new Map();
-for (const multiDraw of [true, false]) {
+function checkWorker({ id, map, pack, buildings, furniture }, multiDraw) {
   setMultiDraw(multiDraw);
-  const how = multiDraw ? "with multi-draw" : "without multi-draw";
+  const how = `${id} ${multiDraw ? "with" : "without"} multi-draw`;
   const inputs = yardInputs({ id, buildings, furniture });
   assert.equal(inputs.multiDraw, multiDraw);
   const page = new YardWork(map, inputs);
   const front = atOnce(page.front());
+  assert.equal(page.planner.pieces.length, 0, "no front pieces held after packing");
+  assert.equal(page.planner.ground.length, 0, "the planner lets the packed ground go");
+  assert.equal(page.planner.fronts.size, 0, "the front fence index releases its panels");
+  if (!multiDraw) assert.ok(page.sheets.size > 0, "the fallback can still rebuild shared ground squares");
+  if (pack.parcels) {
+    assert.ok(page.planner.parcels, "Kitsilano includes its mapped lots");
+    const matched = page.planner.sides.flatMap((s) => s.fronts.filter((f) => f.lot));
+    assert.ok(matched.length > 400, `only ${matched.length} frontages on surveyed lots`);
+  } else assert.equal(page.planner.parcels, null, "no parcel index on an unsurveyed street");
   const back = atOnce(page.back());
   posted.length = 0;
+  const sight = mock.method(YardPlanner.prototype, "sightSteps");
   try {
     Math.random = () => assert.fail("a plan must not draw random numbers");
     listeners.message({ data: structuredClone({ pack }) });
+    assert.equal(sight.mock.callCount(), 1, "the map alone is enough to trace sight lines");
+    assert.equal(posted.length, 0, "the parking lots still need the buildings");
     listeners.message({ data: structuredClone({ inputs }) });
+    assert.equal(sight.mock.callCount(), 1, "the worker uses the sight lines it already traced");
   } finally {
+    sight.mock.restore();
     Math.random = random;
   }
   assert.equal(posted.map(({ part, error }) => part ?? error).join(), "entrances,front,back", how);
@@ -81,11 +95,23 @@ for (const multiDraw of [true, false]) {
   assert.equal(hashOf(posted[2].plan), hashOf(back), `${how}: and the back yards`);
   assert.ok(posted[1].plan.cars.length > 20);
   checkLotCars(how, posted[1].plan);
-  plans.set(
-    multiDraw,
-    posted.map(({ plan }) => plan),
-  );
+  return posted.map(({ plan }) => plan);
 }
+{
+  // The same street can load again without its optional survey. Keep the cached
+  // buildings and street furniture so only the parcel layer changes.
+  const kits = fixture("kitsilano");
+  assert.ok(kits.pack.parcels, "the first load has a survey");
+  const [cuts, mapped] = checkWorker(kits, true);
+  delete kits.pack.parcels;
+  delete kits.map.pack.parcels;
+  const [again, estimated] = checkWorker(kits, true);
+  assert.equal(hashOf(again), hashOf(cuts), "the same parking entrances without the survey");
+  assert.notEqual(hashOf(estimated.pieces), hashOf(mapped.pieces), "no cached fences from the last survey");
+}
+const plain = fixture("saskatoon");
+const { id, map, buildings, furniture } = plain;
+const plans = new Map([true, false].map((multiDraw) => [multiDraw, checkWorker(plain, multiDraw)]));
 posted.length = 0;
 listeners.message({ data: { inputs: null } });
 assert.ok(posted.length === 1 && typeof posted[0].error === "string", "it says why when it cannot");
@@ -142,6 +168,15 @@ const standIn = () => {
   return worker;
 };
 {
+  // A failed street build is cleared even if the worker was still answering.
+  const old = standIn();
+  const cancelled = new YardsAhead({ start: () => old });
+  old.onmessage({ data: { part: "entrances", plan: "old cuts" } });
+  const pending = Promise.all([cancelled.part("front"), cancelled.part("back")]);
+  cancelled.clear();
+  assert.deepEqual(await pending, [null, null], "both waiters are released");
+  assert.equal(cancelled.now("entrances"), null, "the cancelled street drops its earlier reply");
+
   const worker = standIn();
   const ahead = new YardsAhead({ start: () => worker });
   ahead.send({ pack: 1 });
@@ -151,6 +186,11 @@ const standIn = () => {
   const waiting = ahead.part("entrances");
   worker.onmessage({ data: { part: "entrances", plan: "cuts" } });
   assert.equal(await waiting, "cuts");
+  old.onmessage({ data: { part: "front", plan: "late" } });
+  old.onmessageerror();
+  assert.equal(old.ended, 1, "a queued event cannot terminate the worker twice");
+  assert.equal(cancelled.now("front"), null, "a late plan stays discarded");
+  assert.equal(ahead.now("front"), undefined, "the new street is still waiting");
   worker.onmessage({ data: { part: "front", plan: "front" } });
   assert.equal(await ahead.part("front"), "front");
   assert.equal(worker.ended, 0);
@@ -220,4 +260,13 @@ assert.equal(
   0,
   `tints that differ from THREE.Color: ${off.map(({ tint: hex }) => hex.toString(16)).join()}`,
 );
+
+// Variants are local to a kind, with one entry per look across all squares.
+const sample = { ...tints[0], kind: "iron", v: 3, tint: null };
+const packed = atOnce(
+  packPieces([sample, { ...sample, x: 30 }, { ...sample, kind: "slat", tint: [0.5, 1, 0.25] }, { ...sample, v: 0 }]),
+);
+assert.deepEqual([...packed.look], [0, 1, 2, 0]);
+assert.deepEqual([...packed.starts], [0, 3, 4]);
+assert.deepEqual([...packed.tint.slice(0, 6)], [1, 1, 1, 0.5, 1, 0.25]);
 process.exit(0);

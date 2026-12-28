@@ -42,7 +42,7 @@ for (const [w, h] of [
 // Record the image and the labels in canvas pixels. Count every code point in the test font so
 // a fit that slices into a multi-code-point character is easy to spot.
 const credit = "© OpenStreetMap contributors";
-function picture(width, height, caption, aspect = "original", source = { width, height }) {
+function picture(width, height, caption, aspect = "original", source = { width, height }, mapCredits) {
   const boxes = [],
     words = [],
     images = [];
@@ -89,15 +89,49 @@ function picture(width, height, caption, aspect = "original", source = { width, 
       words.push(text);
     },
   };
-  drawClipPicture(ctx, source, { aspect, caption });
+  drawClipPicture(ctx, source, { aspect, caption, mapCredits });
   assert.equal(depth, 0);
   assert.equal(images.length, 1);
   assert.deepEqual(images[0].slice(4), [0, 0, width, height]);
-  const last = boxes.at(-1);
-  assert.ok(last.x + last.w >= width * 0.95 && last.y + last.h >= height * 0.95);
-  assert.equal(words.slice(boxes.length - 1).join(" "), credit);
-  return { image: images[0], title: boxes.length === 2 ? words[0] : "" };
+  const credits = mapCredits ?? [credit];
+  if (credits.length) {
+    const last = boxes.at(-1);
+    assert.ok(last.x + last.w >= width * 0.95 && last.y + last.h >= height * 0.95);
+  }
+  const title = caption.trim() ? words.shift() : "";
+  assert.equal(words.join(" "), credits.join(" "));
+  return { image: images[0], title, lines: words, corner: boxes.at(-1) };
 }
+
+// A standalone clip keeps the full licence sentence even on the smallest preview.
+const vancouver = [credit, "Contains information licensed under the Open Government Licence – Vancouver."];
+const credited = (w, h, credits) => picture(w, h, "West 8th", "original", undefined, credits);
+for (const [w, h] of [
+  [1280, 720],
+  [720, 720],
+  [406, 720],
+  [390, 844],
+  [220, 390],
+  [96, 170],
+  [96, 320],
+  [96, 96],
+  [160, 90],
+  [128, 72],
+]) {
+  const { title, lines, corner } = credited(w, h, vancouver);
+  assert.equal(title, "West 8th");
+  assert.ok(lines.at(-1).endsWith("Licence – Vancouver."));
+  if (w >= 390) {
+    assert.deepEqual(lines, [
+      credit,
+      "Contains information licensed under the",
+      "Open Government Licence – Vancouver.",
+    ]);
+    assert.ok(corner.w * corner.h < w * h * 0.05, "the credit stays in one corner");
+  }
+}
+assert.deepEqual(credited(390, 844, [credit]).lines, [credit]);
+assert.deepEqual(credited(390, 844, []).lines, [], "the practice grid has no map credits");
 
 // Keep a changed source in proportion. An already rounded preview needs no further resampling.
 assert.deepEqual(picture(844, 474, "", "wide").image, [0, 0, 844, 474, 0, 0, 844, 474]);

@@ -82,6 +82,7 @@ from jev.osm.calming import build_calming
 from jev.osm.contraflow import build_contraflow
 from jev.osm.crossings import build_crossings
 from jev.osm.driveways import build_driveways
+from jev.osm.parcels import load_parcels
 from jev.osm.parks import build_parks
 from jev.osm.coast import build_coast
 from jev.osm.bridges import build_bridges
@@ -408,8 +409,8 @@ def _cached_map(key: str, refresh: bool):
 
 
 def map_layers() -> tuple:
-    """Every layer beside a pack, with its builder, in the order the map assembles them (AGENTS.md:
-    load every layer). Looked up on each call, so a patched builder is the one used."""
+    """Every layer beside a pack, with its builder or loader, in the order the map assembles them.
+    Looked up on each call, so a patched builder is the one used."""
     return (
         ("transit", build_transit),
         ("crossings", build_crossings),
@@ -424,6 +425,7 @@ def map_layers() -> tuple:
         ("parks", build_parks),
         ("bridges", build_bridges),
         ("coast", build_coast),
+        ("parcels", load_parcels),
     )
 
 
@@ -433,7 +435,7 @@ def _build_map(bbox: tuple) -> dict:
     extract = None
 
     # A map opened for the first time is built from its OpenStreetMap extract. Reading one takes a third of a
-    # second or more, so the pack and every layer share what was read; none of them changes it.
+    # second or more, so the pack and the layers derived from that extract share what was read.
     def fetched():
         nonlocal extract
         _, extract = fetch.fetch_osm(bbox, MAPS_DIR, log=log)
@@ -460,10 +462,14 @@ def _build_map(bbox: tuple) -> dict:
         pack = dict(
             build_pack(bbox, MAPS_DIR, force=retry, log=log, load_osm=fetched, before_publish=start_replacement)
         )
-        for name, build_layer in map_layers():
-            # (the coast has a download of its own: jev/osm/coast.py)
-            shared = {} if name == "coast" else {"load_osm": saved}
-            layer = build_layer(bbox, MAPS_DIR, pack, force=rebuilt, log=log, **shared)
+        for name, load_layer in map_layers():
+            if name == "parcels":
+                # Independently projected geometry survives a street pack rebuild.
+                layer = load_layer(bbox, MAPS_DIR, log=log)
+            else:
+                # The coast has a download of its own (jev/osm/coast.py).
+                shared = {} if name == "coast" else {"load_osm": saved}
+                layer = load_layer(bbox, MAPS_DIR, pack, force=rebuilt, log=log, **shared)
             if layer:
                 pack[name] = layer
         if rebuilt:

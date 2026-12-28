@@ -36,12 +36,13 @@ const ids = only.includes("all") ? Object.keys(MAPS) : only.length ? only : ["ki
 
 v8.setFlagsFromString("--expose_gc");
 const gc = vm.runInNewContext("gc");
-// (the last planner to plan the side and back yards, and the ground of its front yards, held weakly)
+// Follow the actual objects handed to the packer. The planner starts new lists for the back yards.
 let held = null;
-const { laterSteps } = YardPlanner.prototype;
-YardPlanner.prototype.laterSteps = function () {
-  held = { planner: new WeakRef(this), ground: new WeakRef(this.ground) };
-  return laterSteps.call(this);
+const { steps } = YardPlanner.prototype;
+YardPlanner.prototype.steps = function* (...args) {
+  const plan = yield* steps.apply(this, args);
+  held = { planner: new WeakRef(this), ground: new WeakRef(plan.ground[0]), piece: new WeakRef(plan.pieces[0]) };
+  return plan;
 };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -67,6 +68,13 @@ for (const id of ids) {
       const work = worker ? new YardWork(map, inputs) : null;
       const front = work && atOnce(work.front());
       const root = atOnce(yardSteps(map, { id, inputs, front }));
+      if (!run) {
+        await settle();
+        gc();
+        assert.ok(held.piece.deref() === undefined, `${what}: the original pieces go once packed`);
+        // Without multi-draw the back yards can still rebuild a shared ground square.
+        if (multiDraw) assert.ok(held.ground.deref() === undefined, `${what}: the packed ground goes too`);
+      }
       const later = root.userData.later(undefined, work && atOnce(work.back()));
       const taken = [];
       const before = yardstick();
@@ -87,7 +95,7 @@ for (const id of ids) {
       await settle();
       gc();
       assert.ok(held.planner.deref() === undefined, `${what}: the planner is freed once the back yards are drawn`);
-      assert.ok(held.ground.deref() === undefined, `${what}: the front yards' plan is freed with it`);
+      assert.ok(held.ground.deref() === undefined, `${what}: even the shared ground sheets are freed`);
       assert.ok(later.next().done && root.children.length > 0, `${what}: the yards are still there`);
     }
     const total = shortest.reduce((sum, ms) => sum + ms, 0);

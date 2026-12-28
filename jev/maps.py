@@ -332,6 +332,7 @@ LAYER_FILES = (
     ("parks", ("1",)),
     ("bridges", ("1",)),
     ("coast", ("1",)),
+    ("parcels", ("1",)),
 )
 EARTH_RADIUS_KM = 6371.0088
 

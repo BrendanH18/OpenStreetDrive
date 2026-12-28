@@ -65,7 +65,10 @@ class DeviceCheck {
     this.legs = checkLegs(kind, this.shortened ?? {});
     this.records = {};
     this.reasons = {};
+    this.interruptions = [];
+    this.memoryOnly = false;
     this.skipped = new Set();
+    this.starting = null;
     this.run = null; // the drive under way
     this.startup = null;
     this.startedAt = null;
@@ -77,19 +80,19 @@ class DeviceCheck {
     this.dialog = h("dialog", { class: "device-check", "aria-labelledby": "device-check-title" });
     this.dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
-      if (this.run) this.interrupt("stopped");
+      this.interrupt("stopped");
     });
     // (a browser lets a second Escape close any dialog: the check is all this page is for)
     this.dialog.addEventListener("close", () => {
-      if (this.run) this.interrupt("stopped");
+      this.interrupt("stopped");
       if (!this.dialog.open) this.dialog.showModal();
     });
   }
 
   // `app`: the running app (window.__jev). `begin` and `extend` give the driver its first route and the next;
   // `rewind` restores a recorder's first frame and leaves the world paused (main.js).
-  mount({ app, readout, context, begin, extend, rewind }) {
-    Object.assign(this, { app, readout, context, extend, rewind });
+  mount({ app, picture, readout, context, begin, extend, rewind }) {
+    Object.assign(this, { app, picture, readout, context, extend, rewind });
     const { world, view, map } = app;
     world.paused = true;
     readout.setVisible(false);
@@ -114,7 +117,7 @@ class DeviceCheck {
     document.addEventListener("visibilitychange", () => document.hidden && this.interrupt("hidden"));
     canvas.addEventListener("webglcontextlost", () => {
       this.graphicsLost = true;
-      if (this.run) this.interrupt("graphics");
+      this.interrupt("graphics");
     });
     addEventListener("resize", () => {
       const run = this.run;
@@ -136,6 +139,7 @@ class DeviceCheck {
   }
 
   interrupt(reason) {
+    if (this.starting) return this.starting.cancel(reason);
     if (!this.run || this.run.reason) return;
     this.run.reason = reason;
     this.app.world.paused = true;
@@ -144,20 +148,48 @@ class DeviceCheck {
 
   // Only a reload brings these back.
   get broken() {
-    return this.graphicsLost || !!this.app.simulationError;
+    if (this.graphicsLost) return "graphics";
+    if (this.app.simulationError) return "drive";
+    return this.firstFrameFailed ? "frames" : null;
   }
 
   nextLeg() {
     return this.legs.find(({ id }) => !this.records[id] && !this.skipped.has(id));
   }
 
-  async drive() {
+  async drive({ anyway = false } = {}) {
+    if (this.starting || this.run) return;
+    // Ask on the tap, even if the paused picture on the judged setting is still being drawn.
+    // Only the wake lock request has a timeout. The first picture can take much longer.
+    const stopped = new Promise((cancel) => {
+      this.starting = { cancel, anyway };
+    });
+    const ready = this.keepAwake().then(async (awake) => {
+      if (awake || anyway) await this.picture;
+    });
+    this.show(
+      "starting",
+      "Preparing the drive…",
+      h("p", {}, "Leave this page open."),
+      h(
+        "div",
+        { class: "check-actions" },
+        actionButton("Stop", () => this.interrupt("stopped")),
+      ),
+    );
+    if (this.broken || document.hidden) this.interrupt(this.broken || "hidden");
+    const interrupted = await Promise.race([stopped, ready]);
+    this.starting = null;
+    if (!interrupted && !anyway && (!this.lock || this.lock.released)) {
+      this.releaseLock();
+      return this.showRefused();
+    }
+    if (!interrupted && !this.readout.startup) this.firstFrameFailed = true;
     this.startedAt ??= new Date().toISOString();
     for (let leg = this.nextLeg(); leg; leg = this.nextLeg()) {
-      const reason = await this.driveLeg(leg);
+      const reason = interrupted || this.broken || (document.hidden && "hidden") || (await this.driveLeg(leg));
       if (reason) {
-        this.reasons[leg.id] = reason;
-        this.save();
+        this.recordInterruption(leg.id, reason);
         this.releaseLock();
         this.showInterrupted(leg);
         return;
@@ -224,14 +256,14 @@ class DeviceCheck {
 
   // A screen that locks ends the check, so ask first and say so if the answer is no.
   async keepAwake() {
-    const asking = navigator.wakeLock?.request("screen");
-    if (!asking) {
-      this.lockState = "unsupported";
-      return false;
-    }
-    this.lockRequest = asking;
-    let timer;
+    let asking, timer;
     try {
+      asking = navigator.wakeLock?.request("screen");
+      if (!asking) {
+        this.lockState = "unsupported";
+        return false;
+      }
+      this.lockRequest = asking;
       const granted = asking.then((lock) => {
         if (this.lockRequest !== asking) {
           lock.release().catch(() => {}); // (the request timed out or the drive ended)
@@ -240,9 +272,13 @@ class DeviceCheck {
         this.lock = lock;
         this.lockState = "held";
         lock.addEventListener("release", () => {
-          if (this.lock !== lock || !this.run || document.hidden) return;
-          this.lockState = "lost"; // (low battery, say: ask once more, and go on either way)
-          this.keepAwake();
+          if (this.lock !== lock) return;
+          this.lock = null;
+          this.lockState = "lost";
+          if (document.hidden) this.interrupt("hidden");
+          else if (this.run)
+            this.keepAwake(); // (mid-drive, ask once more and go on either way)
+          else if (this.starting && !this.starting.anyway) this.starting.cancel(); // (warn before driving)
         });
         return true;
       });
@@ -251,7 +287,7 @@ class DeviceCheck {
       });
       return await Promise.race([granted, timeout]);
     } catch {
-      if (this.lockRequest === asking) this.lockState = "refused";
+      if (!asking || this.lockRequest === asking) this.lockState = "refused";
       return false;
     } finally {
       clearTimeout(timer);
@@ -266,24 +302,22 @@ class DeviceCheck {
     lock?.release().catch(() => {});
   }
 
-  async go({ anyway = false } = {}) {
-    if (this.starting) return;
-    this.starting = true;
-    const awake = await this.keepAwake();
-    this.starting = false;
-    if (!awake && !anyway) this.showRefused();
-    else this.drive();
-  }
-
   // ---- what is kept for a reload ----
 
+  recordInterruption(leg, reason) {
+    this.reasons[leg] = reason;
+    (this.interruptions ??= []).push({ leg, reason, at: new Date().toISOString() });
+    this.save();
+  }
+
   save(running = null) {
-    const { records, reasons, startedAt, loads, notes, lockState } = this;
+    const { records, reasons, interruptions, startedAt, loads, notes, lockState } = this;
     const skipped = [...this.skipped];
     const state = { at: Date.now(), build: meta("jev-commit"), kind: this.kind, shortened: this.shortened };
     Object.assign(state, {
       records,
       reasons,
+      interruptions,
       skipped,
       startedAt,
       loads,
@@ -294,8 +328,9 @@ class DeviceCheck {
     });
     try {
       localStorage.setItem(SAVED_KEY, JSON.stringify(state));
+      this.memoryOnly = false;
     } catch {
-      // (private window or full storage: the check goes on, and a reload starts it over)
+      this.memoryOnly = true;
     }
   }
 
@@ -306,6 +341,9 @@ class DeviceCheck {
       // (blocked storage kept nothing)
     }
     Object.assign(this, { records: {}, reasons: {}, startedAt: null, loads: 1, startup: null, lockState: "not asked" });
+    this.interruptions = [];
+    this.memoryOnly = false;
+    this.notes = "";
     this.skipped.clear();
   }
 
@@ -329,11 +367,19 @@ class DeviceCheck {
       Number.isFinite(saved.at) &&
       Date.now() - saved.at < SAVED_FOR_MS;
     if (!same) return this.showStart();
-    const { records, reasons, startedAt, notes, startup, lockState = "not asked" } = saved;
+    const { records, reasons, interruptions, startedAt, notes, startup, lockState = "not asked" } = saved;
     // Check the whole snapshot before keeping any of it. A missing distance or elapsed time can
     // bypass the movement check, and an incomplete timing would prevent the dialog from opening.
     const legFor = (id) => this.legs.find((leg) => leg.id === id);
     const pending = (id) => legFor(id) && !records[id];
+    const knownReason = (why) => typeof why === "string" && Object.hasOwn(REASONS, why);
+    const interruption = (entry) =>
+      object(entry) &&
+      legFor(entry.leg) &&
+      knownReason(entry.reason) &&
+      typeof entry.at === "string" &&
+      Number.isFinite(Date.parse(entry.at)) &&
+      new Date(entry.at).toISOString() === entry.at;
     const measured = (value) => Number.isFinite(value) && value >= 0;
     const measurements = (values) => object(values) && Object.values(values).every(measured);
     const first = startup?.timing;
@@ -376,9 +422,8 @@ class DeviceCheck {
     };
     if (
       !object(reasons) ||
-      !Object.entries(reasons).every(
-        ([id, why]) => pending(id) && typeof why === "string" && Object.hasOwn(REASONS, why),
-      ) ||
+      !Object.entries(reasons).every(([id, why]) => pending(id) && knownReason(why)) ||
+      (interruptions !== undefined && (!Array.isArray(interruptions) || !interruptions.every(interruption))) ||
       !Array.isArray(saved.skipped) ||
       !saved.skipped.every(pending) ||
       (saved.running != null && !pending(saved.running)) ||
@@ -389,8 +434,9 @@ class DeviceCheck {
     )
       return this.showStart();
     Object.assign(this, { records, reasons, startedAt, notes, startup, lockState, loads: saved.loads + 1 });
+    this.interruptions = interruptions?.map(({ leg, reason, at }) => ({ leg, reason, at }));
     this.skipped = new Set(saved.skipped);
-    if (saved.running) this.reasons[saved.running] = "closed";
+    if (saved.running) this.recordInterruption(saved.running, "closed");
     const next = this.nextLeg();
     if (next && this.reasons[next.id]) this.showInterrupted(next);
     else if (Object.keys(records).length) this.showResult();
@@ -438,7 +484,7 @@ class DeviceCheck {
       h(
         "div",
         { class: "check-actions" },
-        actionButton("Start", () => this.go(), "check-primary"),
+        actionButton("Start", () => this.drive(), "check-primary"),
         this.leaveLink("Not now"),
       ),
       h("p", { class: "muted" }, "Nothing is uploaded."),
@@ -472,8 +518,8 @@ class DeviceCheck {
       h(
         "div",
         { class: "check-actions" },
-        actionButton("Ask again", () => this.go(), "check-primary"),
-        actionButton("Start anyway", () => this.go({ anyway: true })),
+        actionButton("Ask again", () => this.drive(), "check-primary"),
+        actionButton("Start anyway", () => this.drive({ anyway: true })),
       ),
     );
   }
@@ -489,7 +535,7 @@ class DeviceCheck {
     const total = h("span", {});
     const bar = h("i", {});
     const update = () => {
-      if (this.broken) return this.interrupt(this.graphicsLost ? "graphics" : "drive");
+      if (this.broken) return this.interrupt(this.broken);
       // (a slow device takes longer over the warm-up: its last minute does not start until the timing does)
       const gone = (from) => (performance.now() - from) / 1000;
       const left = run.timedFrom ? leg.seconds - gone(run.timedFrom) : Math.max(leg.seconds, whole - gone(since));
@@ -508,39 +554,61 @@ class DeviceCheck {
         actionButton("Stop", () => this.interrupt("stopped")),
       ),
       h("div", { class: "check-bar", "aria-hidden": "true" }, bar),
-      h("p", {}, "Leave this page open."),
+      h("p", {}, this.memoryOnly ? "Results are only on this page. Leave it open." : "Leave this page open."),
     );
     update();
     run.clock = setInterval(update, PROGRESS_MS);
+  }
+
+  startOver() {
+    this.forget();
+    if (this.broken) location.reload();
+    else this.showStart();
   }
 
   showInterrupted(leg) {
     const reason = this.reasons[leg.id];
     const done = this.legs.filter(({ id }) => this.records[id]);
     const kept = done.length ? `Kept: ${done.map(legName).join("; ")}.` : "Nothing was finished before it.";
-    const lost = this.broken;
-    const again = lost
-      ? actionButton("Reload and carry on", () => location.reload(), "check-primary")
-      : actionButton("Try this drive again", () => this.go(), "check-primary");
+    const restart = this.broken && this.memoryOnly;
+    const canExport = done.length > 0 || restart; // (even the first drive can leave startup and interruptions to save)
+    const again = restart
+      ? actionButton("Reload and start over", () => this.startOver())
+      : this.broken
+        ? actionButton("Reload and carry on", () => location.reload(), "check-primary")
+        : actionButton("Try this drive again", () => this.drive(), "check-primary");
     const later = this.legs.some((next) => next !== leg && !this.records[next.id] && !this.skipped.has(next.id));
     const skip = () => {
       this.skipped.add(leg.id);
       this.save();
-      if (lost) location.reload();
-      else this.go();
+      if (!this.broken) this.drive();
+      else if (!this.memoryOnly) location.reload();
+      else {
+        this.skipped.delete(leg.id);
+        this.showInterrupted(leg);
+      }
     };
     this.show(
       "interrupted",
       "That drive was interrupted",
       h("p", { role: "alert" }, `${legName(leg)}: ${REASONS[reason]}`),
       reason === "resized" && h("p", {}, "Put it back the way it was, so every drive is drawn at the same size."),
-      h("p", {}, kept),
+      this.memoryOnly
+        ? h(
+            "p",
+            { class: "check-warning" },
+            canExport
+              ? "Results are only on this page. Choose “See the result so far” to save or copy them before reloading."
+              : "Progress is only on this page. Reloading starts the check over.",
+          )
+        : h("p", {}, kept),
       h(
         "div",
         { class: "check-actions" },
         again,
-        later && actionButton("Skip this drive", skip),
-        done.length > 0 && actionButton("See the result so far", () => this.showResult()),
+        later && !restart && actionButton("Skip this drive", skip),
+        canExport &&
+          actionButton("See the result so far", () => this.showResult(), restart ? "check-primary" : "chip-button"),
         !done.length && this.leaveLink("Leave"),
       ),
     );
@@ -559,6 +627,7 @@ class DeviceCheck {
       started_at: this.startedAt,
       page_loads: this.loads,
       screen_lock: this.lockState,
+      interruptions: this.interruptions,
     };
     return checkExport({ ...this.outcome(), startup: this.startupRecord(), notes: this.notes, about });
   }
@@ -566,26 +635,45 @@ class DeviceCheck {
   showResult() {
     const { legs, records } = this;
     const result = readResult(this.outcome());
+    const count = this.interruptions?.length ?? 0;
     const status = h("p", { role: "status" });
+    const warning = h("p", { class: "check-warning", role: "alert" });
     const notes = h("input", {
       type: "text",
       maxlength: 240,
       autocomplete: "off",
       value: this.notes,
-      placeholder: "iPhone 17, plugged in",
+      placeholder: "iPhone 17, plugged in, normal power, cold cache",
     });
     notes.addEventListener("input", () => (this.notes = notes.value.trim()));
-    notes.addEventListener("change", () => this.save());
     const text = () => `${JSON.stringify(this.exported(), null, 2)}\n`;
     const save = () => {
-      downloadBlob("openstreetdrive-device-check.json", new Blob([text()], { type: "application/json" }));
-      status.textContent = "Saved to your downloads.";
+      try {
+        downloadBlob("openstreetdrive-device-check.json", new Blob([text()], { type: "application/json" }));
+        status.textContent = "Download requested. Check that the file was saved.";
+      } catch {
+        status.textContent = "This browser blocked the download. Use Copy.";
+      }
     };
     const copy = async () => {
       status.textContent = (await copyText(text())) ? "Copied." : "This browser blocked copying. Use Save.";
     };
     const startup = this.startupRecord()?.timing;
     const open = this.nextLeg() ?? legs.find(({ id }) => this.skipped.has(id) && !records[id]);
+    const finish =
+      open &&
+      actionButton("Finish the missing drives", () => {
+        this.skipped.clear();
+        persist();
+        if (!this.broken) this.drive();
+        else if (!this.memoryOnly) location.reload();
+      });
+    const persist = () => {
+      this.save();
+      warning.textContent = this.memoryOnly ? "Results are only on this page. Use Save or Copy before reloading." : "";
+      if (finish) finish.hidden = this.memoryOnly && !!this.broken;
+    };
+    notes.addEventListener("change", persist);
     this.show(
       "result",
       result.headline,
@@ -603,9 +691,15 @@ class DeviceCheck {
           ),
         ),
       ),
+      count > 0 && h("p", { class: "muted" }, `${count} earlier ${count === 1 ? "interruption" : "interruptions"}.`),
       result.notes.map((line) => h("p", { class: "check-warning" }, line)),
       startup && describeStartup(startup),
-      h("label", { class: "check-notes" }, "Which device, and was it plugged in? (optional)", notes),
+      h(
+        "label",
+        { class: "check-notes" },
+        "Device model, power source and mode, and whether the cache was cold",
+        notes,
+      ),
       h(
         "div",
         { class: "check-actions" },
@@ -614,30 +708,17 @@ class DeviceCheck {
         actionButton("Copy", copy),
       ),
       status,
-      h(
-        "p",
-        { class: "muted" },
-        "Nothing is uploaded. The result stays in this browser until you share, save or copy it.",
-      ),
+      warning,
+      h("p", { class: "muted" }, "Nothing is uploaded."),
       h(
         "div",
         { class: "check-actions" },
-        open &&
-          actionButton("Finish the missing drives", () => {
-            this.skipped.clear();
-            this.save();
-            if (this.broken) location.reload();
-            else this.go();
-          }),
-        actionButton("Start over", () => {
-          this.forget();
-          if (this.broken) location.reload();
-          else this.showStart();
-        }),
+        finish,
+        actionButton(this.broken ? "Reload and start over" : "Start over", () => this.startOver()),
         this.leaveLink("Open the simulator"),
       ),
     );
-    this.save();
+    persist();
   }
 
   // Chromium shares text files but refuses .json (chrome/browser/webshare), so it gets the same text as .txt.

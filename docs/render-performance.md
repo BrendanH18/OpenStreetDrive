@@ -788,10 +788,15 @@ timings.
 
 Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times.py), which says when the controls work
 (`ready`), when every shader made so far has compiled (`linked`) and how long the page stopped answering (`frozen`).
+Use `--yards` to time each worker reply from the page sending the buildings. A missing reply, including
+one still outstanding when the visit ends, has no time recorded. The longest stall up to the controls
+is reported separately so it can be compared across visits that stop at different points.
 
 - **A worker plans the yards.** Planning the gardens and parking lots took about a second of the page's thread.
-  [`yard-worker.js`](../static/js/render/yard-worker.js) runs the same `YardPlanner` on the map the page sends it and
-  answers in three parts: the lots' entrances for the roads, the front yards, then the side and back yards
+  [`yard-worker.js`](../static/js/render/yard-worker.js) runs the same `YardPlanner` on the map the page sends it.
+  It now marks streets and crossings and traces sight lines while the page builds the houses.
+  Once it has the porches, paths, doors and street furniture, it places the yards and sends three
+  replies, the lots' entrances for the roads, the front yards, then the side and back yards
   ([`yards-ahead.js`](../static/js/render/yards-ahead.js)). While it works, the page builds what needs none of them.
   The plan comes back as numbers in transferred arrays ([`yard-pack.js`](../static/js/render/yard-pack.js)).
   `scripts/test_yards_ahead.mjs` checks that it matches the page's own, and that a worker that fails, never answers
@@ -808,6 +813,7 @@ Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times
   looks up its uniforms, and the answer waits for everything the GPU process was sent before. In the middle of the first
   frame that was all of the frame's drawing so far. `ProgramPrimer.all` asks in 8 ms slices once the programs
   have linked, and only then is the first frame drawn. What compiles later is asked about after the picture is up.
+  Slices of the same frame can reuse a completed fence while it still covers every program being queried.
   No other frame is sent until then, since each would only queue behind the first.
   A drive that opens with its route compiles the ribbon, ring and pin before that too. A tab opened in the background,
   whose timers are slowed, asks what is left when it is looked at.
@@ -1006,8 +1012,8 @@ first frame (28,610 to 21,295 million, 8 visits each), 17% fewer cycles and a fi
 - The longest single freeze is no shorter: +5 ms on Victoria High and −72 on Calgary Low, both within the noise. With
   only two cores it is longer, by 94 ms (794 to 974, longer in 9 of 10 pairs), probably
   since a worker is using one of them.
-- The driver's figure is still shaped on the page (about 20 ms): it is wanted before the second worker is asked for
-  anyone.
+- At the time of this test the page still shaped the driver, taking about 20 ms. As of
+  [27 December](validation/street-start-2026-12-27/driver.md) the worker prepares the seated driver with the car.
 
 **Memory** (`scripts/page_memory.py`, 12 visits each, two at a time, and a 15 s drive), in MB, median (range):
 
@@ -1066,7 +1072,8 @@ own work and no driver's.
   that one once the first actors are drawn; whoever comes later is shaped on the page. If opening a street fails before
   that, the second worker stays until the next `shapesDone`.
 - Give a `Room` only to builders whose geometries are let go together, and `letGo` it if something still holds the
-  builders. A slab goes only when nothing holds any part of it.
+  builders. Give each street build its own empty set for the building slabs. Only the
+  building chunks can share them. `batchBuildings` keeps a slab if any mesh still uses part of it.
 - The sidewalk's concrete and the asphalt's relief are filtered at 8× (`STREET_ANISOTROPY`), whatever the graphics card
   can do. They always were, by accident: the railway made them before the card had been asked. The number keeps the
   pictures as they were; raising it is a change to the look, to be judged as one.
@@ -1075,6 +1082,34 @@ own work and no driver's.
 - To compare processor work on Boat, count the page thread's instructions (`perf stat -t`): they repeat within 1% where
   times vary by 30% with the host's other guests. Instructions are not time: a worker busy at the same time slows the
   page a little.
+
+## Starting the yards with the map (2026-12-27)
+
+The [street build measurements](validation/street-start-2026-12-27/README.md) separate the
+cost of the ground grid, earlier yard planning, shoreline searches, the seated driver and the
+first shader lookups from the time the driver waits for the whole street. In the
+[final four-drive test](validation/street-start-2026-12-27/README.md#the-complete-street-build),
+the entrances and front yards arrived sooner in all 28 pairs. Victoria saved 657 ms
+to controls within pairs. In Kitsilano there was usually other work left when the yards
+arrived, so the change to controls was small. The yard worker holds more memory while the
+houses are being built. It can release the front pieces as soon as they are packed.
+
+Two comparisons on Low measured the first frame as well. The browser
+submitted it 773 ms sooner in Victoria and 128 ms later in rainy Kitsilano
+in the first comparison. In the [repeat on the finished streets](validation/street-start-2026-12-27/README.md#cold-starts-on-the-finished-streets)
+the first frame went to the renderer 492 ms sooner in Victoria and 58 ms
+later in Kitsilano. The loading page began to leave 467 ms sooner in Victoria
+and 173 ms later in Kitsilano. Each figure is the median change across seven
+pairs of cold starts.
+
+The [first memory check](validation/street-start-2026-12-27/README.md#what-stays-in-memory)
+found a higher peak despite little change after collection. The
+[building buffers](validation/street-start-2026-12-27/README.md#building-buffers)
+now grow in smaller steps and the page discards unused slabs as each material finishes.
+Low can add a shape that skips some triangles without copying the vertices. In the final
+comparison the renderer's median peak in Kitsilano fell by 60 MB on Low in rain and
+174 MB on High in dry weather. These tests used software WebGL. Measure the whole start
+on the target phone and computer before changing the quality defaults.
 
 ## Another drive on the open street (2026-12-22)
 
@@ -1854,7 +1889,11 @@ a parking space and no arrival report opens. Closed roads are off, because one w
 block. Every other street feature of a free drive is on.
 
 **If a drive is interrupted** by a locked screen, another app, a call or a turned phone, the page says
-what happened and offers that drive again. Finished drives are kept, also after a reload, for a day.
+what happened and offers that drive again. If the browser can save the results, finished drives
+survive a reload for a day. If it cannot, save or copy the result so far before reloading.
+The export's `check.interruptions` lists each interrupted attempt, including those you later
+retried successfully. Its `at` time is when the page noticed the interruption. For a closed
+page that can be when it next opened. Check for breaks before interpreting the ten-minute run.
 
 **What does not count.** The result reads "Not valid evidence" when the browser draws without a graphics
 chip or the car hardly moved. Safari hides the name of the graphics chip, so the first of these cannot be
@@ -1869,10 +1908,32 @@ The drives run in one page. Reloading between them would start each the same way
 keeps the screen on only after a tap on the page that asks, so an iPhone would lock during the second drive.
 [What was checked](validation/device-check-2026-12-19/README.md), and what only a real device can show.
 
+**Compare a Mac and a phone.** Open the [published check](https://brendanh18.github.io/OpenStreetDrive/?check=1)
+on both devices at the same revision. Use Safari on the Mac on mains power and a physical phone.
+Start with a fresh cache on each. In the result notes, record the model, power mode and whether
+the cache was cold. Save both files, review the notes before sharing and run this offline, Mac first.
+
+```sh
+node --experimental-default-type=module scripts/device_check_report.mjs mac.json phone.txt > comparison.md
+```
+
+Both `.json` and shared `.txt` files work. The Markdown separates paused startup from the two
+one-minute drives and the ten-minute drive. It includes a breakdown of the street build and
+the highest sampled JavaScript heap reading where available. A dash means unavailable. You can turn the phone
+before pressing Start. The report shows the startup and drive sizes separately. It skips a difference
+if either drive was missing or invalid, the two drives used different sizes, browsers or renderers,
+or either ran slower than 0.95 simulated seconds per second. A bad startup leaves valid drives
+available for comparison. **Start over** clears the notes about power and cache as well as the drives.
+Exit 1 flags gaps or incompatible evidence. Missing notes or a missing build on a local server
+leave the measurements visible with a warning.
+Exit 2 means a file or argument could not be used. A missed performance goal alone still exits 0.
+Verify the devices, power and cache by hand before drawing conclusions.
+
 ##### Drive timing
 
 Use this to time a drive of your own. With `?stats=1` in the address, open **Settings → Graphics → Drive timing**. On a
 phone, tap **Menu** first. Expand **Startup** to see what took time on this load.
+Open **Scenery breakdown** to see which parts of the street took longest.
 You can **Save JSON** or **Copy JSON** as soon as the app submits its first frame,
 before timing a drive. If graphics are lost before the first draw or the draw
 fails, the panel marks startup timing unavailable. Reload the page to try again.
@@ -1927,6 +1988,20 @@ traffic's multi-draw batches, which it builds (four in Kitsilano where
 `WEBGL_multi_draw` exists). Compare
 `programs_before_draw` with `programs_after_draw`. These counts cannot tell you
 how long compilation took.
+
+The 15 parts of `scenery_ms` add up to `phases_ms.scenery`. Each interval ends
+when the page finishes that part of the street. A long interval can include a
+wait for a worker, a chance to handle input or shader work started after the
+previous part. For example, the roads wait for the parking entrances. Counting
+the worker time again would overstate the wait.
+
+Where the browser reports JavaScript heap use, the page samples it at the end
+of each startup phase and scenery part. `heap_peak_bytes` and `heap_peak_at`
+give the highest reading and the first point that reached it. `heap_at_frame_bytes`
+is the reading when the page finishes submitting the first frame. Missing values
+are `null`. The browser may round or reuse a reading, and a peak between samples
+can be missed. To measure the whole browser process or GPU memory on a phone,
+use the device's profiler as well.
 
 `buffers` measures WebGL buffer calls during that draw. `upload_bytes` counts
 source data, including repeated writes. Buffer allocations without source data

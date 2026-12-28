@@ -166,7 +166,7 @@ export function* packPieces(pieces, size = GROUP_M) {
     keys = new Float64Array(squares.size),
     middles = new Float64Array(squares.size * 2);
   const looks = [],
-    known = new Map();
+    known = Object.create(null);
   const box = [Infinity, Infinity, -Infinity, -Infinity];
   let k = 0,
     s = 0;
@@ -174,15 +174,25 @@ export function* packPieces(pieces, size = GROUP_M) {
     let x = 0,
       z = 0;
     for (const piece of list) {
-      const id = `${piece.kind}:${piece.v}`;
-      let at = known.get(id);
-      if (at === undefined) {
-        known.set(id, (at = looks.length));
+      // Each kind has a handful of numbered variants. Write straight to the tables so packing a
+      // neighbourhood needs no string key or temporary array for each of its tens of thousands of pieces.
+      const variants = (known[piece.kind] ??= []);
+      if (variants[piece.v] === undefined) {
+        variants[piece.v] = looks.length;
         looks.push({ kind: piece.kind, v: piece.v });
       }
-      look[k] = at;
-      place.set([piece.x, piece.y, piece.h, piece.sx, piece.size], k * 5);
-      tint.set(lightOf(piece.tint), k * 3);
+      look[k] = variants[piece.v];
+      place[k * 5] = piece.x;
+      place[k * 5 + 1] = piece.y;
+      place[k * 5 + 2] = piece.h;
+      place[k * 5 + 3] = piece.sx;
+      place[k * 5 + 4] = piece.size;
+      const color = piece.tint;
+      if (typeof color === "number") {
+        tint[k * 3] = LIGHT[(color >> 16) & 255];
+        tint[k * 3 + 1] = LIGHT[(color >> 8) & 255];
+        tint[k * 3 + 2] = LIGHT[color & 255];
+      } else tint.set(color ?? WHITE, k * 3);
       x += piece.x / list.length;
       z -= piece.y / list.length;
       box[0] = Math.min(box[0], piece.x);
@@ -192,25 +202,27 @@ export function* packPieces(pieces, size = GROUP_M) {
       if (++k % PIECE_STEP === 0) yield;
     }
     keys[s] = key;
-    middles.set([x, z], s * 2);
+    middles[s * 2] = x;
+    middles[s * 2 + 1] = z;
     starts[++s] = k;
   }
   return { count: n, size, looks, look, place, tint, starts, keys, middles, box };
 }
 
 const WHITE = [1, 1, 1];
-function lightOf(tint) {
-  if (tint === null || tint === undefined) return WHITE;
-  if (Array.isArray(tint)) return tint;
-  return [LIGHT[(tint >> 16) & 255], LIGHT[(tint >> 8) & 255], LIGHT[tint & 255]];
-}
 
-// Plans and packs one map's yards. `given`: the city's `id`, the buildings' `shapes` and `doors` and the walks
-// drawn with them (`keep`), the street `furniture`, and whether the browser has `multiDraw`.
+// Plans and packs one map's yards. The page has the inputs at the start. A worker gets them after it has
+// prepared the streets and sight lines, while the page was drawing the buildings.
 export class YardWork {
-  constructor(map, { multiDraw, ...given }) {
+  constructor(map, inputs = null) {
+    this.planner = new YardPlanner(map);
+    this.water = outskirtsOf(map).water;
+    if (inputs) this.setInputs(inputs);
+  }
+
+  setInputs({ multiDraw, ...given }) {
     this.multiDraw = multiDraw;
-    this.planner = new YardPlanner(map, { ...given, water: outskirtsOf(map).water });
+    this.planner.setInputs({ ...given, water: this.water });
     this.sheets = multiDraw ? null : new Map();
   }
 

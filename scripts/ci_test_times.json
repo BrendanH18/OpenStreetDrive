@@ -337,13 +337,14 @@
     "test_lane_closures.mjs": 22.74,
     "test_lane_side_route_start.mjs": 0.14,
     "test_large_vehicle_detail.mjs": 3.93,
-    "test_lawn.mjs": 3.1,
+    "test_lawn.mjs": 4.86,
     "test_left_on_red.mjs": 5.0,
     "test_left_turn.mjs": 63.94,
     "test_level_crossings.mjs": 29.35,
     "test_licence.mjs": 0.26,
     "test_light.mjs": 0.13,
     "test_llm_agent.mjs": 1.03,
+    "test_lot_lines.mjs": 0.33,
     "test_map_helpers.mjs": 0.02,
     "test_merge_practice_backups.mjs": 0.56,
     "test_merge_recordings.mjs": 9.08,
@@ -466,7 +467,7 @@
     "test_van_standoff.mjs": 1.55,
     "test_vehicle_models.mjs": 0.29,
     "test_vendor_uuid.mjs": 0.05,
-    "test_viewer_check.mjs": 0.14,
+    "test_viewer_check.mjs": 0.95,
     "test_warm_up.mjs": 0.47,
     "test_winter_scenery.mjs": 5.47,
     "test_work_zones.mjs": 14.5,
@@ -474,6 +475,6 @@
     "test_yard_plan.mjs": 39.73,
     "test_yard_plan_east.mjs": 31.89,
     "test_yards.mjs": 24.97,
-    "test_yards_ahead.mjs": 16.08
+    "test_yards_ahead.mjs": 25.68
   }
 }

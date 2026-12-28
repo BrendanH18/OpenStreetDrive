@@ -1,5 +1,6 @@
 import assert, { assertFields } from "./safe_assert.mjs";
 import { DriveAudio } from "../static/js/ui/drive-audio.js";
+import { describeStartup } from "../static/js/ui/drive-timing.js";
 import { describe, Hud } from "../static/js/ui/hud.js";
 import { shellQuote } from "../static/js/ui/panel.js";
 import { photoFilename } from "../static/js/ui/photo-mode.js";
@@ -122,3 +123,59 @@ const audio = new DriveAudio(audioNode);
 await audio.toggle();
 assertFields(audioNode, { textContent: "Retry sound", disabled: false });
 assert.equal(audio.context, null);
+
+// Drive timing and the device check share the startup readout, including on older saved checks.
+await import("./k3_you-vs-models_dom.mjs");
+const startup = {
+  first_frame_ms: 2000,
+  controls_ready_ms: 1800,
+  phases_ms: { page: 800, scenery: 1000, frame_render: 200 },
+  programs_before_draw: 8,
+  programs_after_draw: 9,
+};
+const old = describeStartup(startup);
+assert.equal(old.all((node) => node.tag === "details").length, 1);
+assert.doesNotMatch(old.textContent, /heap|undefined|NaN/);
+const unsupported = describeStartup({
+  ...startup,
+  scenery_ms: {},
+  heap_peak_bytes: null,
+  heap_peak_at: null,
+  heap_at_frame_bytes: null,
+});
+assert.equal(unsupported.textContent, old.textContent);
+const measured = describeStartup({
+  ...startup,
+  scenery_ms: { roads: 249, buildings: 750, finish: 0, signs: 1 },
+  heap_peak_bytes: 96 * 1048576,
+  heap_peak_at: "buildings",
+  heap_at_frame_bytes: 72 * 1048576,
+});
+const phases = measured.children.find((node) => node.tag === "dl");
+assert.equal(phases.textContent, old.find((node) => node.tag === "dl").textContent);
+assert.equal(phases.all((node) => node.tag === "dd")[1].style["--share"], "50%");
+const scenery = measured.one("timing-scenery");
+assert.equal(scenery.tag, "details");
+assert.equal(scenery.children[0].tag, "summary");
+const rows = (tag) => scenery.all((node) => node.tag === tag);
+assert.deepEqual(
+  rows("dt").map((node) => node.textContent),
+  ["Buildings", "Roads", "Street signs", "Finish scenery"],
+);
+assert.equal(rows("dd")[0].style["--share"], "75%");
+assert.deepEqual(
+  rows("dd").map((node) => node.textContent),
+  ["750 ms 75%", "249 ms 25%", "1 ms <1%", "0 ms 0%"],
+);
+assert.match(measured.textContent, /Sampled JS heap .*96\.0\sMiB \(Buildings\).*72\.0\sMiB at frame submission/);
+const partial = describeStartup({
+  ...startup,
+  heap_peak_bytes: 1048576,
+  heap_peak_at: "shaders",
+  heap_at_frame_bytes: null,
+});
+assert.match(partial.textContent, /1\.0\sMiB \(Prepare shaders\)/);
+assert.doesNotMatch(partial.textContent, /at frame submission|NaN/);
+const frameOnly = describeStartup({ ...startup, heap_peak_bytes: null, heap_at_frame_bytes: 1048576 });
+assert.match(frameOnly.textContent, /Sampled JS heap .*1\.0\sMiB at frame submission/);
+assert.doesNotMatch(frameOnly.textContent, /Highest reading/);

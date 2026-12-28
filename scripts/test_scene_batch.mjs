@@ -51,6 +51,43 @@ const drawOrder = (batch) => {
 };
 const drawn = (batch) => drawOrder(batch).sort((a, b) => a - b);
 
+// A far chunk can draw a subset of an existing shape. Grow its index without
+// copying the vertices, both at startup and after switching presets.
+for (const capacity of [128, 65536]) {
+  const batch = new SceneBatch(2, capacity, 72, new THREE.MeshBasicMaterial());
+  const shape = box.clone();
+  shape.setAttribute("normal", new THREE.Int8BufferAttribute(new Int8Array(24 * 4).fill(64), 4, true));
+  const a = batch.addGeometry(shape);
+  const b = batch.addGeometry(shape);
+  batch.addInstance(a);
+  batch.addInstance(b);
+  const old = batch.geometry;
+  const initial = [...old.index.array];
+  let disposed = 0;
+  old.addEventListener("dispose", () => disposed++);
+  const [first, second] = batch.addShapes([
+    { shape: a, corners: [2, 1, 0] },
+    { shape: b, corners: [0, 1, 2] },
+  ]);
+  assert.equal(disposed, 1, "the previous GPU bindings are retired");
+  const { attributes, index } = batch.geometry;
+  for (const [name, attr] of Object.entries(old.attributes)) {
+    assert.ok(attributes[name] !== attr, "upload state belongs to the new geometry");
+    assert.ok(attributes[name].array === attr.array, `${name} keeps the original vertex array`);
+    assert.equal(attributes[name].itemSize, attr.itemSize);
+    assert.equal(attributes[name].normalized, attr.normalized);
+  }
+  assert.equal(index.array.BYTES_PER_ELEMENT, capacity > 65535 ? 4 : 2);
+  assert.deepEqual([...index.array], [...initial, 2, 1, 0, 24, 25, 26]);
+  assert.equal(batch._geometryInfo[first].start, 72);
+  assert.equal(batch._geometryInfo[second].start, 75);
+  // A later addition can still grow both buffers through Three.
+  const [next] = batch.addShapes([shape]);
+  assert.equal(batch._geometryInfo[next].start, 78);
+  assert.ok(batch.geometry.attributes.position.array !== attributes.position.array);
+  assert.deepEqual([...batch.geometry.index.array.slice(0, 78)], [...index.array]);
+}
+
 // 2. One entry for each shape in view, whatever the number of instances.
 {
   const { batch } = build([box, ball, tall]);

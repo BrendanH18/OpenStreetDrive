@@ -1,0 +1,170 @@
+[
+ {
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 1391,
+   "triangles": 2557685,
+   "passes": {
+    "shadow": {
+     "draws": 469,
+     "triangles": 1501677
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 922,
+     "triangles": 1056008
+    },
+    "post": {
+     "draws": 0,
+     "triangles": 0
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 139126018,
+   "texture_bytes": 67537196,
+   "target_bytes": 1125035,
+   "shadow_bytes": 20971520,
+   "total_bytes": 228759769,
+   "geometries": 1743,
+   "textures": 66
+  },
+  "eye": [
+   -99.30695722181358,
+   1.19,
+   -171.43979152876742
+  ],
+  "multi_draw": false,
+  "gl": 0,
+  "server": "after",
+  "map": "montreal",
+  "view": "at0",
+  "pose": {
+   "x": -101.322,
+   "y": 172.559,
+   "psi": -0.507
+  },
+  "file": "montreal-at0-snow-night-low-hood-fallback-1024x640-poses-after.jpg",
+  "problems": []
+ },
+ {
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 1359,
+   "triangles": 2630314,
+   "passes": {
+    "shadow": {
+     "draws": 458,
+     "triangles": 1556180
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 901,
+     "triangles": 1074134
+    },
+    "post": {
+     "draws": 0,
+     "triangles": 0
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 139227808,
+   "texture_bytes": 67540268,
+   "target_bytes": 1125035,
+   "shadow_bytes": 20971520,
+   "total_bytes": 228864631,
+   "geometries": 1744,
+   "textures": 69
+  },
+  "eye": [
+   -30.063375757543092,
+   1.19,
+   -186.03219310205998
+  ],
+  "multi_draw": false,
+  "gl": 0,
+  "server": "after",
+  "map": "montreal",
+  "view": "at1",
+  "pose": {
+   "x": -29.017,
+   "y": 188.086,
+   "psi": -2.042
+  },
+  "file": "montreal-at1-snow-night-low-hood-fallback-1024x640-poses-after.jpg",
+  "problems": []
+ },
+ {
+  "frame": {
+   "frame_id": 6,
+   "cascade_mask": 7,
+   "draw_calls": 1235,
+   "triangles": 2519127,
+   "passes": {
+    "shadow": {
+     "draws": 443,
+     "triangles": 1526989
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 792,
+     "triangles": 992138
+    },
+    "post": {
+     "draws": 0,
+     "triangles": 0
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 139369048,
+   "texture_bytes": 67543340,
+   "target_bytes": 1125035,
+   "shadow_bytes": 20971520,
+   "total_bytes": 229008943,
+   "geometries": 1745,
+   "textures": 72
+  },
+  "eye": [
+   -35.855912105494184,
+   1.19,
+   -189.81617771385905
+  ],
+  "multi_draw": false,
+  "gl": 0,
+  "server": "after",
+  "map": "montreal",
+  "view": "at2",
+  "pose": {
+   "x": -34.082,
+   "y": 191.288,
+   "psi": -2.449
+  },
+  "file": "montreal-at2-snow-night-low-hood-fallback-1024x640-poses-after.jpg",
+  "problems": []
+ }
+]

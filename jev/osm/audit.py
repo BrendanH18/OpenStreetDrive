@@ -13,12 +13,13 @@ from .cache import decode_json
 from .fetch import cache_key
 from .pack import PACK_VERSION, pack_path
 from .graph import DRIVABLE
+from .parcels import parcel_issues
 from .parks import is_water
 from .. import geometry as g
 
 
 LAYER_VERSIONS = {name: ("2", "1") if name == "crossings" else ("1",) for name in LAYER_SCHEMAS}
-OPTIONAL_LAYERS = {"rail", "coast"}
+OPTIONAL_LAYERS = {"rail", "coast", "parcels"}
 EDGE_LENGTH_TOLERANCE = 0.051  # layer stations use decimetres and pack lengths use centimetres
 # A stored length and the length of the stored (centimetre-rounded) points may differ by rounding:
 # at most about 1.5 cm per segment, plus the length's own rounding.
@@ -490,6 +491,9 @@ def check_layer(artifact, layer, refs):
             if refs is not None:
                 edge = checks.station(refs, item, path)
                 _near_station(checks, edge, item, _position(item), CROSSWALK_POSITION_M, path, "crosswalk")
+    elif kind == "parcels":
+        for issue in parcel_issues(layer):
+            checks.require(False, issue.path, issue.message)
     elif refs is not None:
         LAYER_LINKS[kind](checks, layer, refs)
 

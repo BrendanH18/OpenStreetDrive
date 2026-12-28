@@ -13,6 +13,7 @@ from jev.osm.coast import coast_path
 from jev.osm.fetch import cache_key
 from jev.osm.map_diff import collection_changes, fields_between, mapped_geometry
 from jev.osm.pack import pack_path
+from jev.osm.parcels import parcels_path
 from jev.osm.parks import parks_path
 from jev.osm.project import Projection
 from jev.osm.zones import zones_path
@@ -156,6 +157,22 @@ class MapDiffTests(unittest.TestCase):
         self.assertEqual(change["type"], "artifact")
         self.assertEqual(change["after"]["status"], "missing")
         self.assertEqual(data["counts"], {"artifact": 1})
+
+    def test_parcels_compare_by_id_and_export_closed_counterclockwise_rings(self):
+        reference = helpers.temp_dir(self)
+        write_json(pack_path(reference, BBOX), self.pack)
+        for folder, width in ((reference, 5), (self.current, 6)):
+            lot = {"id": "lot", "pts": [[0, 0], [0, 10], [width, 10], [width, 0]]}
+            write_json(parcels_path(folder, BBOX), {"parcels_version": "1", "name": KEY, "parcels": [lot]})
+        data = self.compare("--collection", "parcels.parcels", reference=reference, format="geojson")
+        self.assertEqual([f["properties"]["side"] for f in data["features"]], ["before", "after"])
+        for feature in data["features"]:
+            self.assertEqual(feature["properties"]["type"], "modified")
+            self.assertEqual(feature["properties"]["key"], {"id": "lot"})
+            self.assertEqual(feature["geometry"]["type"], "Polygon")
+            ring = feature["geometry"]["coordinates"][0]
+            self.assertEqual(ring[0], ring[-1])
+            self.assertGreater(ring[1][0], ring[0][0])
 
     def test_optional_layer_omission_is_a_valid_state_change(self):
         data = self.compare("--layer", "rail")

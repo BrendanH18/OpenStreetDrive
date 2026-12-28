@@ -140,10 +140,9 @@ export class RoofSnow extends THREE.Object3D {
       snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "roof"),
     );
     const options = { name: this.name, castShadow: false, receiveShadow: true };
-    const batch = multiDrawAvailable() ? new BatchBuilder(material, options) : null;
+    const batch = multiDrawAvailable() ? new BatchBuilder(material, { ...options, measured: true }) : null;
     for (const builder of builders.values()) {
       const geometry = builder.toGeometry();
-      geometry.computeBoundingSphere();
       const { center, radius } = geometry.boundingSphere;
       const cell = { center, radius, shown: true };
       if (batch) cell.id = batch.add(geometry, new THREE.Matrix4());

@@ -58,11 +58,24 @@ function traceBuffers(gl, draw) {
   }
 }
 
+function readHeapBytes() {
+  try {
+    const bytes = globalThis.performance?.memory?.usedJSHeapSize;
+    return Number.isFinite(bytes) ? bytes : null;
+  } catch {
+    // A browser can expose the property but deny access to it.
+    return null;
+  }
+}
+
 // Milliseconds since navigation, including the page and modules loaded before
 // boot(). A phase ends at the call site. Round boundaries so the parts add up.
 export class StartupStats {
   constructor(page = document) {
     this.phases = {};
+    this.scenery = {};
+    this.heapPeak = null;
+    this.heapPeakAt = null;
     this.last = 0;
     this.endPhase("page");
     this.backgrounded = !!page.hidden;
@@ -71,8 +84,31 @@ export class StartupStats {
     this.stopWatching = () => page.removeEventListener("visibilitychange", onVisibility);
   }
 
-  endPhase(name) {
+  // Sample once per boundary. A missing reading at the first frame must
+  // leave the earlier peak intact without substituting it for that reading.
+  mark(name) {
     const now = Math.round(performance.now());
+    const heap = readHeapBytes();
+    this.lastHeap = heap > 0 ? heap : null;
+    if (heap > (this.heapPeak ?? 0)) {
+      this.heapPeak = heap;
+      this.heapPeakAt = name;
+    }
+    return now;
+  }
+
+  endSceneryPart(name) {
+    // The simulation also uses pause() after the street has been built.
+    if (Object.hasOwn(this.phases, "scenery")) return;
+    const now = this.mark(name);
+    this.scenery[name] = now - (this.lastPart ?? this.last);
+    this.lastPart = now;
+    return now;
+  }
+
+  endPhase(name) {
+    // The last scenery part and the phase end at the same instant.
+    const now = name === "scenery" ? this.endSceneryPart("finish") : this.mark(name);
     this.phases[name] = now - this.last;
     this.last = now;
     return now;
@@ -93,10 +129,15 @@ export class StartupStats {
   }
 
   finish({ ready, precompiled, manual, paused }) {
+    const firstFrame = this.endPhase("frame_ui");
     return {
-      first_frame_ms: this.endPhase("frame_ui"),
+      first_frame_ms: firstFrame,
       controls_ready_ms: ready,
       phases_ms: this.phases,
+      scenery_ms: this.scenery,
+      heap_peak_bytes: this.heapPeak,
+      heap_peak_at: this.heapPeakAt,
+      heap_at_frame_bytes: this.lastHeap,
       frame_source: manual ? "manual" : "animation",
       backgrounded: this.backgrounded,
       paused,
@@ -434,11 +475,10 @@ export class FrameStats {
     if (!this.view || (!force && (this.measurement || now - this.memoryAt < this.memoryEvery))) return this.memory;
     this.memoryAt = now;
     const estimate = estimateGPUMemory(this.view.scene, { view: this.view });
-    const heap = globalThis.performance?.memory?.usedJSHeapSize;
     this.memory = {
       ...estimate,
       renderer: { ...this.info.memory, programs: this.info.programs?.length ?? 0 },
-      heap_bytes: Number.isFinite(heap) ? heap : null,
+      heap_bytes: readHeapBytes(),
     };
     return this.memory;
   }

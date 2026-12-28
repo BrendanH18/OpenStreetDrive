@@ -6,6 +6,7 @@ import { KITSILANO, loadMap, patched, THREE } from "./k2_render_world_env.mjs";
 import { test } from "./named_checks.mjs";
 
 const B = await import("../static/js/render/buildings.js");
+const { PLEX_FLOOR } = await import("../static/js/render/house-fronts.js");
 const H = await import("../static/js/render/home-lights.js");
 const N = await import("../static/js/render/night-lights.js");
 const { lighting, updateNightMaterials } = await import("../static/js/render/atmosphere.js");
@@ -230,7 +231,7 @@ const GLSL = {
   vec2: (x, y) => ({ x, y }),
   vec3: (...a) => a,
 };
-const declarations = (glsl) => glsl.replace(/\b(?:float|int|ivec2|vec2|vec3|vec4)\s+(?=\w+\s*=)/g, "var ");
+const declarations = (glsl) => glsl.replace(/\b(?:bool|float|int|ivec2|vec2|vec3|vec4)\s+(?=\w+\s*=)/g, "var ");
 // Run `glsl` (statements) with `scope`, returning the values of `out`.
 function runGlsl(glsl, scope, out) {
   const names = [...Object.keys(GLSL), ...Object.keys(scope)];
@@ -247,6 +248,57 @@ Object.assign(
   GLSL,
   runGlsl(functions, {}, ["facadeWear", "facadeBayFirst", "facadeWallU", "facadeDoor", "facadeCut", "facadeRoomLight"]),
 );
+
+test("balcony doors leave the ground entrance and its window spill in place", () => {
+  for (const kind of [0, 1, 2])
+    for (const levels of [1, 2]) {
+      const code = kind * B.DOOR_STEP + levels * B.BALCONY_STEP;
+      const door = GLSL.facadeDoor(f(code + 4.5));
+      assert.deepEqual(door, { x: kind, y: 4.5 });
+      assert.deepEqual(GLSL.facadeDoor(f(code - 1.5)), { x: kind, y: -1.5 });
+      // This window clears a single door and overlaps the lintel above a pair.
+      const cut = GLSL.facadeCut({ x: 1.3, z: 2.5 }, 1.5, 6, 6, door, true);
+      assert.equal(cut, kind === 2 ? 1 : 0);
+    }
+});
+
+test("only the floors with a landing replace a window with a door at the balcony height", () => {
+  const pts = [
+    [0, 0],
+    [9, 0],
+    [9, 9],
+    [0, 9],
+  ];
+  const plex = B.buildBuildings({ pack: { buildings: [{ h: 10, pts }] } }, { look: "plex" });
+  const house = plex.children.find((mesh) => mesh.geometry?.hasAttribute("aDoor"));
+  const shader = patched(house.material).fragmentShader;
+  const lines = shader.match(/vec2\s+door\s*=\s*facadeDoor\s*\(\s*vDoor\s*\);[\s\S]*?float\s+doorKind\s*=[^;]+;/)[0];
+  assert.ok(
+    squash(shader).includes(squash("facadeCut( win, tileM.x, fromStart, toEnd, door, bay.y == 0 || landing )")),
+  );
+  for (const kind of [0, 1, 2])
+    for (const levels of [0, 1, 2]) {
+      const fromStart = 1019.5;
+      const vDoor = f(fromStart + kind * B.DOOR_STEP + levels * B.BALCONY_STEP);
+      for (const z of [0, 2.999, 3, PLEX_FLOOR, 5.999, 6, PLEX_FLOOR + 3, 8.999, 9]) {
+        const level = z < 3 ? 0 : z < 6 ? 1 : z < 9 ? 2 : 3;
+        const on = level > 0 && level <= levels;
+        const result = runGlsl(lines, { vDoor, fromStart, wallZ: z }, [
+          "landing",
+          "doorX",
+          "doorKind",
+          "doorZ",
+          "flatIndex",
+        ]);
+        assert.equal(result.landing, on);
+        assert.equal(result.doorX, 0);
+        assert.equal(result.doorKind, on ? 0 : kind);
+        assert.equal(result.flatIndex, on ? level : 0);
+        const foot = level === 1 ? PLEX_FLOOR : PLEX_FLOOR + 3;
+        assert.ok(Math.abs(result.doorZ - (on ? z - foot + B.DOOR.foot : z)) < 1e-6);
+      }
+    }
+});
 
 // The statement of a shader that declares `name` (its type to its semicolon).
 function declaring(shader, name) {

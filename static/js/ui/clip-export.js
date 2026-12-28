@@ -9,7 +9,7 @@ const EPS = 1e-9; // seconds, as for a cut between shots
 const newCanvas = () => document.createElement("canvas");
 
 export async function exportClip(
-  { edit, width, height, aspect, caption, render, onProgress, signal },
+  { edit, width, height, aspect, caption, mapCredits, render, onProgress, signal },
   { webm = createWebM, webp = createWebP, makeCanvas = newCanvas, draw = drawClipPicture } = {},
 ) {
   signal?.throwIfAborted();
@@ -73,7 +73,7 @@ export async function exportClip(
       await render(from + (index * rate) / fps, (source) => {
         // Copy the WebGL buffer during the draw, before the browser can clear it.
         if (signal?.aborted || painted) return;
-        draw(ctx, source, { aspect, caption });
+        draw(ctx, source, { aspect, caption, mapCredits });
         painted = true;
       });
       signal?.throwIfAborted();

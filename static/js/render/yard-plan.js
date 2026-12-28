@@ -2,18 +2,34 @@
 // knows nothing of them, so every piece stays off the pavement and low enough not to hide what the driver is
 // judged on (see TALL_M and sightSteps). The same map gives the same plan: every choice hashes a street or
 // building id. yards.js draws the plan.
-import { boxPolygon } from "../map/building-scenery.js";
+import { boxPolygon, buildingShapes } from "../map/building-scenery.js";
 import { junctionFills } from "../map/junctions.js";
 import { headingAt, pointAt, projectPoint } from "../map/mapdata.js";
+import { bounds } from "../map/polygon.js";
 import { sceneryFor, trimAt } from "../map/scenery.js";
 import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
 import { inside } from "../map/waters.js";
+import { obbPolygonOverlap } from "../sim/collision.js";
 import { CAR } from "../sim/vehicle.js";
 import { RibbonPath } from "../map/ribbon.js";
 import { sceneryHash as hash01 } from "../map/scenery-hash.js";
 import { apronSites, streetOpenings } from "./street-space.js";
-import { BLOCKED, BUILT, GroundGrid, KEEP, Nearby, OwnerGrid, PAVED, SIM, STOP, USED, WALK } from "./yard-grid.js";
+import {
+  BLOCKED,
+  BUILT,
+  DRIVE,
+  GroundGrid,
+  KEEP,
+  Nearby,
+  OwnerGrid,
+  PAVED,
+  SIM,
+  STOP,
+  USED,
+  WALK,
+} from "./yard-grid.js";
 import { LOW_EDGE, yardStyle } from "./yard-styles.js";
+import { LotLines, matchLots, parcelIndexSteps } from "./lot-lines.js";
 
 // Half length along the street, half width and height of each piece, in metres.
 export const PIECES = {
@@ -75,6 +91,7 @@ const VERGE_SHARE = 0.4;
 const VERGE_GAP_M = 0.8;
 const VERGE_TOP_M = 0.42; // beds between the curb and the sidewalk
 const CORNER_M = 0.4; // a side fence starts where the front one ends
+const BED_GAP_M = 0.2; // grass between the stone edging and a hedge, including on the half-metre grid
 const TWIN_M = 0.6; // fences and walls this close side by side would be one
 const EVEN_TWIN_M = 1; // and an even line's (behind the houses), past the end of the other by up to EVEN_PAST_M
 const EVEN_PAST_M = 0.5;
@@ -105,6 +122,7 @@ const REACH_M = 40; // how far behind a sidewalk a yard is measured
 const FRINGE_M = 180; // streets running on past the buildings are planted this far
 const ARTERIAL_FRINGE_M = 620;
 const LOT_STALL_M = 2.7;
+const BLOCK_LAWN_M = 12; // reserve only this much lawn in front of a large building set well back
 const LOT_CAR_COLORS = [0xd9dbdd, 0x2a2d31, 0x8d9299, 0x3b4a63, 0x7d2a2a, 0xf0f0ec, 0x5c6a58, 0xb7a88f, 0x1d2126];
 const SIGHT_M = 80; // how far the car sees (sim/visibility.js)
 // How closely sightSteps looks, in metres: eyes near a corner and farther back, targets, points on a line.
@@ -210,22 +228,12 @@ class Side {
 }
 
 export class YardPlanner {
-  // `shapes`: every building drawn (buildings.js), `doors`: the shop fronts and lobby doors among them,
-  // `keep`: polygons of the walks and paving already drawn, `water(x, y)`: wet or harbour ground, `furniture`:
-  // streetFurniture(map) (furniture.js), which draws too, and this has to load without Three.js.
-  constructor(map, { id = null, shapes, doors = [], keep = [], water = () => false, furniture }) {
-    if (!Array.isArray(furniture)) throw new TypeError("The yards' plan needs the street furniture.");
+  constructor(map, inputs = null) {
     this.map = map;
-    this.style = yardStyle(id);
-    this.shapes = shapes;
-    this.doors = doors;
-    this.keep = keep;
-    this.water = water;
-    this.furniture = furniture;
+    this.prepared = false;
     this.grid = new GroundGrid();
     this.owner = new OwnerGrid(1);
     this.low = new GroundGrid(this.grid.cell * LOW_CELLS); // low pieces only, including across sight lines
-    this.drives = new GroundGrid();
     this.front = new GroundGrid(); // the ground before the front line (backsAlong)
     this.slabs = new Map(); // the stretches of each street's pavement, by the ids of its edges
     this.streets = new Nearby();
@@ -242,9 +250,23 @@ export class YardPlanner {
     this.counts = { yards: 0, lots: 0, open: 0, forecourts: 0, verges: 0, backs: 0 };
     this.entrances = new Map(); // where a lot's entrance crosses the curb, by edge and side (roads.js drops it)
     this.sides = [];
-    this.shops = new Set(doors.filter((d) => d.shop).map((d) => d.i));
     this.roads = sceneryFor(map).roads;
     this.spans = bridgeSpans(map, this.roads.streets);
+    if (inputs) this.setInputs(inputs);
+  }
+
+  // `shapes`: every building drawn (buildings.js), `doors`: the shop fronts and lobby doors among them,
+  // `keep`: polygons of the walks and paving already drawn, `water(x, y)`: wet or harbour ground, `furniture`:
+  // streetFurniture(map) (furniture.js), which draws too, and this has to load without Three.js.
+  setInputs({ id = null, shapes, doors = [], keep = [], water = () => false, furniture }) {
+    if (!Array.isArray(furniture)) throw new TypeError("The yards' plan needs the street furniture.");
+    this.style = yardStyle(id);
+    this.shapes = shapes;
+    this.doors = doors;
+    this.keep = keep;
+    this.water = water;
+    this.furniture = furniture;
+    this.shops = new Set(doors.filter((d) => d.shop).map((d) => d.i));
   }
 
   // Whether there is no ground at (s, d) beside a street: a bridge carries the street there, or it is water.
@@ -257,8 +279,8 @@ export class YardPlanner {
 
   // `lotsPlanned(entrances)` is called once the parking lots are laid out, about halfway: no entrance is added after.
   *steps(lotsPlanned = () => {}) {
-    yield* this.paint();
-    yield* this.sightSteps();
+    if (!this.prepared) yield* this.prepareMap(this.shapes);
+    yield* this.paintBuildings();
     yield* this.measure();
     if (this.style.lots)
       for (const side of this.sides) {
@@ -266,39 +288,40 @@ export class YardPlanner {
         yield;
       }
     lotsPlanned(this.entrances);
+    const lines = this.parcels && new LotLines(PIECES.cedar.hw + BED_GAP_M);
     for (const side of this.sides) {
-      this.frontsAlong(side);
+      this.frontsAlong(side, lines);
       yield;
     }
     for (const side of this.sides) {
-      this.openAlong(side);
+      this.openAlong(side, lines);
       yield;
     }
     yield* this.sweep();
     // Verge beds check each plant themselves before adding it.
     if (this.style.verge) yield* this.verges();
     const { pieces, ground, cars, lots, counts, entrances } = this;
+    // Hand these lists to the caller. Once packed, the individual pieces and
+    // quads can go even if the back yards wait until after the first draw.
+    this.pieces = [];
+    this.ground = [];
+    this.fronts.clear();
     return { pieces, ground, cars, lots, counts, entrances };
   }
 
   // The side and back yards, after the rest (yards.js draws them once the street is ready): only what they add.
-  // Nothing they read changes in the sweep, so the plan is the same as with them planned before it.
   *laterSteps() {
-    // (into new lists: the plan steps() returned stays as it was)
-    this.pieces = this.pieces.slice();
-    this.ground = this.ground.slice();
-    const pieces = this.pieces.length,
-      ground = this.ground.length;
     if (this.style.backs) yield* this.backs();
     // The median rear depth can leave one end of a yard over water.
-    yield* this.sweep(pieces, this.water);
-    return { pieces: this.pieces.slice(pieces), ground: this.ground.slice(ground), counts: this.counts };
+    yield* this.sweep(this.water);
+    return { pieces: this.pieces, ground: this.ground, counts: this.counts };
   }
 
   // --- what is already there ---
 
-  *paint() {
+  *prepareMap(shapes = buildingShapes(this.map)) {
     const { map, grid } = this;
+    this.parcels = yield* parcelIndexSteps(map.pack?.parcels);
     for (const { edge: e, twin } of this.roads.streets) {
       const rows = ribbonOf(e);
       const slabs = [];
@@ -329,44 +352,30 @@ export class YardPlanner {
     for (const { poly } of junctionFills(map)) grid.polygon(poly, PAVED, 0.3);
     for (const rb of map.roundabouts?.values?.() ?? []) grid.disc(rb.x, rb.y, rb.outer_r + GUTTER + 2.5, PAVED);
     yield;
-    for (const [k, b] of this.shapes.entries()) {
-      // (houses and shops past the building survey are drawn but unknown to the simulation)
-      grid.polygon(b.pts, BUILT | (typeof b.i === "number" ? SIM : 0));
-      this.owner.polygon(b.pts, k + 1);
-      this.addWall(b.pts);
-      for (const box of b.boxes ?? []) {
-        if (!["porch", "porch_step", "hedge"].includes(box.part)) continue;
-        const outline = boxPolygon(box);
-        grid.polygon(outline, KEEP, 0.3);
-        this.boxes.add(box, outline, 1.5);
-      }
-      if (k % 64 === 63) yield;
+    // The simulation sees just the mapped buildings. Their walls are known before the page draws the
+    // porches, walks and extra houses, so a worker can already trace the sight lines.
+    let walls = 0;
+    for (const b of shapes) {
+      if (typeof b.i !== "number") continue;
+      grid.polygon(b.pts, BUILT | SIM);
+      if (++walls % 64 === 0) yield;
     }
     // (and as they were surveyed: a wall is drawn a little inside its outline)
     for (const { pts } of map.pack?.buildings ?? []) {
       if (!pts?.length) continue;
       grid.polygon(pts, BUILT | SIM);
       this.addWall(pts);
+      if (++walls % 64 === 0) yield;
     }
-    for (const { x, y, nx, ny, half, shop } of this.doors) {
-      const deep = shop ? 0.9 : 2.4;
-      grid.polygon(
-        boxPolygon({ cx: x + nx * deep, cy: y + ny * deep, ux: nx, uy: ny, hl: deep, hw: half + 0.2 }),
-        KEEP,
-      );
-    }
-    for (const poly of this.keep) grid.polygon(poly, WALK, 0.3);
     yield;
     for (const area of map.parks ?? []) if (area.closed) for (const ring of area.rings ?? []) grid.polygon(ring, STOP);
     for (const { pts = [] } of map.rail?.tracks ?? [])
       for (let k = 1; k < pts.length; k++) grid.stroke(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], 4.5, STOP);
     for (const site of apronSites(map)) {
-      grid.polygon(boxPolygon(site), KEEP, 0.5);
-      this.drives.polygon(boxPolygon(site), 1, 0.5);
+      grid.polygon(boxPolygon(site), KEEP | DRIVE, 0.5);
       // (the sidewalk end of the driveway too, which the car's own rectangle stops short of)
       const reach = { ...site, cx: site.cx - site.ux * 1, cy: site.cy - site.uy * 1 };
-      grid.polygon(boxPolygon(reach), KEEP, 0.5);
-      this.drives.polygon(boxPolygon(reach), 1, 0.5);
+      grid.polygon(boxPolygon(reach), KEEP | DRIVE, 0.5);
       const along = { cx: site.cx, cy: site.cy, ux: -site.uy, uy: site.ux, hl: 11, hw: 3.6 };
       this.low.polygon(boxPolygon(along), 1, 1);
     }
@@ -385,6 +394,40 @@ export class YardPlanner {
         this.low.disc(p[0], p[1], 8, 1);
       }
     }
+    yield* this.sightSteps();
+    this.slabs.clear(); // (only the sight lines use these)
+    this.prepared = true;
+  }
+
+  // The rest needs the buildings as drawn, in their drawing order for the owner of each cell.
+  *paintBuildings() {
+    const { grid } = this;
+    for (const [k, b] of this.shapes.entries()) {
+      if (typeof b.i !== "number") grid.polygon(b.pts, BUILT);
+      this.owner.polygon(b.pts, k + 1);
+      this.addWall(b.pts);
+      for (const box of b.boxes ?? []) {
+        if (!["porch", "porch_step", "hedge"].includes(box.part)) continue;
+        const outline = boxPolygon(box);
+        grid.polygon(outline, KEEP, 0.3);
+        this.boxes.add(box, outline, 1.5);
+      }
+      if (k % 64 === 63) yield;
+    }
+    let paths = 0;
+    for (const { x, y, nx, ny, half, shop } of this.doors) {
+      const deep = shop ? 0.9 : 2.4;
+      grid.polygon(
+        boxPolygon({ cx: x + nx * deep, cy: y + ny * deep, ux: nx, uy: ny, hl: deep, hw: half + 0.2 }),
+        KEEP,
+      );
+      if (++paths % 256 === 0) yield;
+    }
+    for (const poly of this.keep) {
+      grid.polygon(poly, WALK, 0.3);
+      if (++paths % 256 === 0) yield;
+    }
+    yield;
   }
 
   // The ground a driver looks across into a side street: every line from a lane within SIGHT_M of a
@@ -540,7 +583,7 @@ export class YardPlanner {
             const x = x0 + ux * d,
               y = y0 + uy * d;
             flags = grid.at(x, y);
-            if (!open && flags & BLOCKED && !this.drives.at(x, y)) open = d;
+            if (!open && flags & BLOCKED && !(flags & DRIVE)) open = d;
             if (flags & (BUILT | STOP)) break;
             if (flags & PAVED) {
               paved = true;
@@ -571,8 +614,12 @@ export class YardPlanner {
 
   // How far from a sidewalk the ground goes on before any water, or Infinity when there is none within `far`.
   dry(side, s, far) {
-    for (let d = SOUND_M; d < far + SOUND_M; d += SOUND_M)
-      if (this.afloat(side, s, Math.min(d, far))) return d - SOUND_M;
+    // measure already excluded bridges here. Every sample out from this station shares one street frame.
+    const { x, y, nx, ny } = side.frame(s);
+    for (let d = SOUND_M; d < far + SOUND_M; d += SOUND_M) {
+      const lat = side.base + side.sign * Math.min(d, far);
+      if (this.water(x + nx * lat, y + ny * lat)) return d - SOUND_M;
+    }
     return Infinity;
   }
 
@@ -624,13 +671,14 @@ export class YardPlanner {
     const l = Math.max(0, hl - 0.1),
       w = Math.max(0, hw - 0.1);
     const near = this.grid.under(x, y, ux, uy, hl + 0.4, hw + 0.4);
-    for (let a = -1; a <= 1; a++)
-      for (let b = -1; b <= 1; b++) {
-        const px = x + ux * a * hl - uy * b * hw,
-          py = y + uy * a * hl + ux * b * hw;
-        if (water?.(px, py) || (near & PAVED && b && this.across(px, py) >= SIDEWALK)) return false;
-        if (near & BUILT && this.inWall(x + ux * a * l - uy * b * w, y + uy * a * l + ux * b * w)) return false;
-      }
+    if (water || near & (PAVED | BUILT))
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) {
+          const px = x + ux * a * hl - uy * b * hw,
+            py = y + uy * a * hl + ux * b * hw;
+          if (water?.(px, py) || (near & PAVED && b && this.across(px, py) >= SIDEWALK)) return false;
+          if (near & BUILT && this.inWall(x + ux * a * l - uy * b * w, y + uy * a * l + ux * b * w)) return false;
+        }
     for (const post of this.posts.at(x, y)) {
       const dx = post.x - x,
         dy = post.y - y;
@@ -641,8 +689,8 @@ export class YardPlanner {
     return !(near & KEEP) || !this.boxes.at(x, y).some((box) => overlaps(box, x, y, ux, uy, hl, hw));
   }
 
-  // A last look at every piece from `from` on. A panel goes with its post.
-  *sweep(from = 0, water = null) {
+  // A last look at this part of the plan. A panel goes with its post.
+  *sweep(water = null) {
     const { pieces, fronts } = this;
     // (and a fence or hedge behind the houses with the rest of it, where what is left would be a stub)
     const standing = new Map(),
@@ -670,9 +718,9 @@ export class YardPlanner {
     }
     this.runs = null;
     yield;
-    const kept = pieces.slice(0, from),
+    const kept = [],
       gone = new Set();
-    for (let k = from; k < pieces.length; k++) {
+    for (let k = 0; k < pieces.length; k++) {
       const piece = pieces[k];
       if (
         !gone.has(fronts.get(piece)) &&
@@ -776,23 +824,22 @@ export class YardPlanner {
         y = point[1];
       if (this.grid.at(x, y) & BLOCKED) return false;
       // (an even one keeps a little off the ways in and the paving, which the cells only nearly cover)
-      if (even && (this.grid.hits(x, y, 1, 0, EVEN_OFF_M, EVEN_OFF_M, KEEP | PAVED | STOP) || this.water(x, y)))
-        return false;
+      if (even && (this.grid.hitsSquare(x, y, EVEN_OFF_M, KEEP | PAVED | STOP) || this.water(x, y))) return false;
       if (high && this.front.at(x, y)) {
         why |= FRONT_WHY;
         return false;
       }
-      if (tall && this.low.hits(x, y, 1, 0, BESIDE_M, BESIDE_M, 1)) {
+      if (tall && this.low.hitsSquare(x, y, BESIDE_M, 1)) {
         why |= SIGHT_WHY;
         return false;
       }
-      if (thick && this.grid.hits(x, y, 1, 0, thick, thick, KEEP | USED)) {
+      if (thick && this.grid.hitsSquare(x, y, thick, KEEP | USED)) {
         why |= THICK_WHY;
         return false;
       }
       if (even ? this.fenced(x, y, () => at(t + 0.1), EVEN_TWIN_M, EVEN_PAST_M) : this.fenced(x, y, () => at(t + 0.1)))
         return false;
-      if (!this.grid.hits(x, y, 1, 0, 0.5, 0.5, BUILT)) return true;
+      if (!this.grid.hitsSquare(x, y, 0.5, BUILT)) return true;
       for (const dx of BRUSH) for (const dy of BRUSH) if (this.inWall(x + dx, y + dy)) return false;
       return true;
     };
@@ -821,7 +868,14 @@ export class YardPlanner {
           sx: long / 2,
           size: 1,
         });
-        laid.push({ x: (p[0] + q[0]) / 2, y: (p[1] + q[1]) / 2, ux: Math.cos(h), uy: Math.sin(h), hl: long / 2 });
+        laid.push({
+          x: (p[0] + q[0]) / 2,
+          y: (p[1] + q[1]) / 2,
+          ux: Math.cos(h),
+          uy: Math.sin(h),
+          hl: long / 2,
+          hw: spec.hw,
+        });
         // (each panel brings the post at its own start)
         if (k === (turn ? 1 : n) && postOf(kind)) {
           const [x, y] = turn ? p : q;
@@ -905,7 +959,7 @@ export class YardPlanner {
   }
 
   // An island bed: a rounded, slightly uneven outline with a stone or turf edge.
-  island(side, s, d, along, deep, key, surface = "mulch", color = MULCH) {
+  island(side, s, d, along, deep, key, lines, surface = "mulch", color = MULCH) {
     const n = 14;
     const ring = (grow) => {
       const pts = [];
@@ -920,8 +974,19 @@ export class YardPlanner {
       const middle = corner(side, s, d);
       return pts.map((p, k) => [middle, p, pts[(k + 1) % n], pts[(k + 1) % n]]);
     };
-    this.sheet("stone", this.style.stone, fan(ring(0.12)));
+    const rim = ring(0.12);
+    if (lines?.crosses(rim)) return null;
+    // A gravel bed can span the gap right up to a neighbour's fence.
+    if (
+      surface === "gravel" &&
+      this.fences.someIn(bounds(rim), ({ x, y, ux, uy, hl, hw }) =>
+        obbPolygonOverlap({ center: [x, y], heading: Math.atan2(uy, ux), halfLength: hl, halfWidth: hw }, rim),
+      )
+    )
+      return null;
+    this.sheet("stone", this.style.stone, fan(rim));
     this.sheet(surface, color, fan(ring(0)));
+    return rim;
   }
 
   clearArea(side, s0, s1, d0, d1) {
@@ -945,7 +1010,7 @@ export class YardPlanner {
 
   // --- yards in front of buildings ---
 
-  frontsAlong(side) {
+  frontsAlong(side, lines) {
     const { who, wall, n } = side;
     const fronts = [];
     for (let k = 0; k < n; k++) {
@@ -969,6 +1034,7 @@ export class YardPlanner {
       f.before = before;
       f.after = after;
     }
+    if (this.parcels) matchLots(this.parcels, side, real, this.shapes, lines);
     for (const f of real) {
       const b = this.shapes[f.b];
       const depths = [];
@@ -1015,21 +1081,26 @@ export class YardPlanner {
     return shadeHex(MULCH, k);
   }
 
-  house(side, f, b, next) {
+  house(street, f, b, next) {
     const r = this.recipe(b);
     const { s0, s1 } = f;
-    const key = `${r.key}:${side.id}`;
+    const key = `${r.key}:${street.id}`;
     const { style } = this;
     this.counts.yards++;
-    if (f.depth < 2.1) {
-      this.tight(side, f, key);
-      this.use(side, f.k0, f.k1, () => f.depth);
+    // Leave the strip between sidewalk and parcel public. The soil, planting and fence
+    // start together, even when the property begins several metres behind the walk.
+    const side = f.lot ?? street;
+    const start = f.lot ? Math.max(f.lot.front, f.lot.skew) : 0;
+    const room = f.lot ? f.near - start : f.depth;
+    if (room < 2.1) {
+      if (room > 0) this.tight(side, f, key, start, room);
+      this.use(street, f.k0, f.k1, () => f.depth);
       return;
     }
-    const low = this.low.hits(...mid(side, (s0 + s1) / 2, 1.4), (s1 - s0) / 2, 1.2, 1);
+    const low = this.low.hits(...mid(side, (s0 + s1) / 2, start + 1.4), (s1 - s0) / 2, 1.2, 1);
     const edge = low ? (LOW_EDGE[r.edge] ?? r.edge) : r.edge;
     const back = (s) => (s < f.k0 || s > f.k1 ? Math.min(f.depth, f.wall(s)) : f.wall(s)) - 0.03;
-    const deep = Math.min(f.depth, 9);
+    const deep = Math.min(room, 9);
 
     if (r.cover !== "lawn") {
       const surface = r.cover === "garden" ? "mulch" : r.cover;
@@ -1040,8 +1111,8 @@ export class YardPlanner {
         style.stone,
         s0 + 0.12,
         s1 - 0.12,
-        () => 0.05,
-        (s) => Math.min(back(s), 9.1),
+        () => start + 0.05,
+        (s) => Math.min(back(s), start + 9.1),
         1.5,
       );
       this.strip(
@@ -1050,17 +1121,17 @@ export class YardPlanner {
         color,
         s0 + 0.24,
         s1 - 0.24,
-        () => 0.18,
-        (s) => Math.min(back(s), 8.98),
+        () => start + 0.18,
+        (s) => Math.min(back(s), start + 8.98),
         1.5,
       );
     }
-    this.frontEdge(side, f, r, edge, key, low);
+    this.frontEdge(side, f, r, edge, key, low, start);
 
     // beds against the house, either side of the steps and the walk
-    if (f.depth > 2.6) {
+    if (room > 2.6) {
       // (room for flowers before the shrubs, and a household that keeps some)
-      const front = f.depth > 4.2 && hash01(key, 24) < 0.42;
+      const front = room > 4.2 && hash01(key, 24) < 0.42;
       const wide = (s) => (front ? 1.75 : 1.05) + 0.2 * Math.sin(s * 1.1 + hash01(key, 21) * 6);
       if (r.cover === "lawn") {
         for (const [a, c] of this.gaps(side, f.k0, f.k1, (s) => back(s) - 0.55)) {
@@ -1109,7 +1180,7 @@ export class YardPlanner {
                 : roll < 0.5
                   ? "border"
                   : "low";
-          this.plant(kind, side, s, 1.7 + j * 1.15, id, { shrink: true });
+          this.plant(kind, side, s, start + 1.7 + j * 1.15, id, { shrink: true });
         }
     } else {
       if (r.cover === "ivy")
@@ -1120,12 +1191,12 @@ export class YardPlanner {
             s < s1 - 0.8;
             s += 1.7 + 2.2 * hash01(`${key}:${d}:${s}`, 35)
           )
-            this.plant("low", side, s, d, `${key}:c${Math.round(d * 10)}:${Math.round(s * 4)}`);
-      if (f.depth > 4.4) this.lawnFeature(side, f, r, key);
+            this.plant("low", side, s, start + d, `${key}:c${Math.round(d * 10)}:${Math.round(s * 4)}`);
+      if (room > 4.4) this.lawnFeature(side, f, r, key, start + Math.min(room * 0.48, 4.6));
     }
-    this.gate(side, f, next, key);
+    this.gate(street, f, next, key);
     // (not quite to the line it shares with the yard next door, which may start with a fence)
-    this.use(side, s0 + 0.35, s1 - 0.35, (s) => Math.min(back(s), f.depth));
+    this.use(street, s0 + 0.35, s1 - 0.35, (s) => Math.min(back(s), f.depth));
   }
 
   // Runs of the lines d(s) between two stations with nothing in the way of any of them.
@@ -1148,7 +1219,7 @@ export class YardPlanner {
     return out;
   }
 
-  frontEdge(side, f, r, edge, key, low) {
+  frontEdge(side, f, r, edge, key, low, start) {
     const { style } = this;
     // (on a line two yards share, the first of them to have a side fence builds it on the line itself)
     const from = f.s0 + (f.before?.s1 === f.s0 && !f.before.turned ? 0.12 : 0),
@@ -1178,11 +1249,11 @@ export class YardPlanner {
       }
     };
     if (edge === "none") return;
-    if (edge === "border") return bed(0.16, 1.02, ["border", "low"], 0.2);
+    if (edge === "border") return bed(start + 0.16, start + 1.02, ["border", "low"], 0.2);
     if (edge === "rocks") {
-      bed(0.2, 1.3, ["low", "wild"], 0.4);
+      bed(start + 0.2, start + 1.3, ["low", "wild"], 0.4);
       for (let s = from + 0.6 + hash01(key, 44); s < to - 0.5; s += 1.6 + 1.8 * hash01(`${key}:${s}`, 45))
-        this.plant("rock", side, s, 0.62 + 0.6 * hash01(`${key}:${s}`, 46), `${key}:r${Math.round(s * 2)}`);
+        this.plant("rock", side, s, start + 0.62 + 0.6 * hash01(`${key}:${s}`, 46), `${key}:r${Math.round(s * 2)}`);
       return;
     }
     const tint =
@@ -1199,7 +1270,8 @@ export class YardPlanner {
                 : edge === "iron"
                   ? style.paint[0]
                   : r.paint;
-    const setback = edge === "box" ? 0.42 : edge === "granite" ? 0.34 : 0.28;
+    const clearance = edge === "box" ? 0.42 : edge === "granite" ? 0.34 : 0.28;
+    const setback = Math.max(start, clearance + (f.lot?.skew ?? 0));
     const turn = side.sign > 0 ? 0 : Math.PI;
     const built = this.line(edge, (s) => side.at(s, setback), from, to, { tint, key, turn });
     if (!built.length) return;
@@ -1207,7 +1279,7 @@ export class YardPlanner {
       for (const s of [from, to]) this.place("pier", ...side.at(s, setback), side.heading(s), { tint });
     // A fence or wall that reaches the corner turns it and runs back to the house line.
     if (edge !== "box") {
-      const back = edge in FENCES ? f.depth : Math.min(f.depth, 2.4);
+      const back = edge in FENCES ? f.depth : Math.min(f.depth, start + 2.4);
       for (const s of [from, to]) {
         const front = built.find(({ a, b }) => Math.abs((s === from ? a : b) - s) < CORNER_M);
         if (!front) continue;
@@ -1226,8 +1298,7 @@ export class YardPlanner {
   }
 
   // Something in the middle of a lawn: raised vegetable beds, or an island of shrubs and flowers.
-  lawnFeature(side, f, r, key) {
-    const middle = Math.min(f.depth * 0.48, 4.6);
+  lawnFeature(side, f, r, key, middle) {
     if (r.veg) {
       const n = 1 + Math.floor(hash01(key, 51) * 3);
       for (let k = 0, s = f.s0 + 1.8 + hash01(key, 52) * 1.5; k < n && s < f.s1 - 1.4; k++, s += 3)
@@ -1237,8 +1308,11 @@ export class YardPlanner {
     if (!r.feature) return;
     const span = f.s1 - f.s0;
     const cell = 7.5;
-    for (let k = 0; k < Math.max(1, Math.round(span / cell)); k++)
-      this.lawnBed(side, f.s0 + k * cell, Math.min(span, cell), middle, `${key}:i${k}`);
+    for (let k = 0; k < Math.max(1, Math.round(span / cell)); k++) {
+      // A surveyed side can cut the last stretch short. Keep the whole bed inside it.
+      const room = f.lot || f.after?.lot ? span - k * cell : span;
+      this.lawnBed(side, f.s0 + k * cell, Math.min(room, cell), middle, `${key}:i${k}`);
+    }
   }
 
   // One island bed somewhere in a stretch of lawn, smaller where a walk or a porch leaves less room.
@@ -1257,8 +1331,9 @@ export class YardPlanner {
     }
   }
 
-  islandBed(side, s, d, along, deep, id) {
-    this.island(side, s, d, along, deep, id);
+  islandBed(side, s, d, along, deep, id, lines) {
+    const rim = this.island(side, s, d, along, deep, id, lines);
+    if (!rim) return null;
     const roll = hash01(id, 56);
     this.plant(roll < 0.5 ? "bush" : roll < 0.75 ? "grass" : "ball", side, s, d, `${id}:c`, { shrink: true });
     for (const t of [-1, 1]) {
@@ -1268,6 +1343,7 @@ export class YardPlanner {
       for (const u of along > 1.7 ? [0.22, 0.62] : [0.3])
         this.plant("low", side, s + t * along * u, d - deep * 0.56, `${id}:l${t}:${u}`, { size: 0.75 });
     }
+    return rim;
   }
 
   // A fence across the side yard from one house to the next, level with their fronts.
@@ -1292,9 +1368,9 @@ export class YardPlanner {
   }
 
   // The strip between a sidewalk and a wall too close for a garden.
-  tight(side, f, key) {
+  tight(side, f, key, start = 0, room = f.depth) {
     const { style } = this;
-    const cover = f.depth < 0.7 ? "paver" : style.tight;
+    const cover = room < 0.7 ? "paver" : style.tight;
     const back = (s) => f.wall(s) - 0.02;
     this.strip(
       side,
@@ -1302,18 +1378,18 @@ export class YardPlanner {
       this.coverColor(cover, key),
       f.k0,
       f.k1,
-      () => 0.02,
+      () => start + 0.02,
       back,
       2,
     );
-    if (f.depth < 1 || cover === "paver") return;
-    if (style.edges.iron > 30 && f.depth > 1.35 && hash01(key, 64) < 0.6)
-      this.line("iron", (s) => side.at(s, 0.2), f.k0 + 0.1, f.k1 - 0.1, { tint: style.paint[0], key });
+    if (room < 1 || cover === "paver") return;
+    if (style.edges.iron > 30 && room > 1.35 && hash01(key, 64) < 0.6)
+      this.line("iron", (s) => side.at(s, start + 0.2), f.k0 + 0.1, f.k1 - 0.1, { tint: style.paint[0], key });
     for (let s = f.k0 + 0.8, n = 0; s < f.k1 - 0.6; s += 1.35, n++) {
       const id = `${key}:t${n}`;
       if (hash01(id, 65) < 0.2) continue;
-      const small = f.depth < 1.5;
-      this.plant(small || hash01(id, 66) < 0.4 ? "low" : "border", side, s, Math.max(0.5, back(s) - 0.5), id, {
+      const small = room < 1.5;
+      this.plant(small || hash01(id, 66) < 0.4 ? "low" : "border", side, s, Math.max(start + 0.5, back(s) - 0.5), id, {
         size: small ? 0.85 : 1,
       });
     }
@@ -1351,7 +1427,7 @@ export class YardPlanner {
     const clipped = hash01(key, 6) < 0.6;
     const band = 1.5;
     for (const [a, c] of this.gaps(side, f.k0, f.k1, (s) => back(s) - 0.7)) {
-      this.strip(side, "stone", style.stone, a, c, (s) => back(s) - band - 0.1, back, 2);
+      const rim = this.strip(side, "stone", style.stone, a, c, (s) => back(s) - band - 0.1, back, 2);
       this.strip(side, "mulch", MULCH, a, c, (s) => back(s) - band, back, 2);
       if (clipped) this.line("box", (s) => side.at(s, back(s) - band + 0.3), a, c, { tint: this.shade(key, 0.2), key });
       for (let s = a + 0.8, n = 0; s < c - 0.6; n++) {
@@ -1361,6 +1437,8 @@ export class YardPlanner {
         this.plant(kind, side, s, back(s) - 0.62, id, { shrink: true });
         s += clipped ? 2.1 : 1.25;
       }
+      // A hedge against the wall can be well beyond the lawn reserved below.
+      if (clipped) for (const quad of rim) if (quad.some((p) => p[3] > BLOCK_LAWN_M)) this.grid.polygon(quad, KEEP);
     }
     // and on the lawn before them, either long clipped beds by the sidewalk or islands
     if (f.depth > 6.8 && hash01(key, 15) < 0.6)
@@ -1394,7 +1472,7 @@ export class YardPlanner {
           this.islandBed(side, s, d, along, deep, id);
         s += 8.5 + 5 * hash01(id, 11);
       }
-    this.use(side, f.k0, f.k1, (s) => Math.min(back(s), 12));
+    this.use(side, f.k0, f.k1, (s) => Math.min(back(s), BLOCK_LAWN_M));
   }
 
   // Whether a building's shop doors are on this side of it.
@@ -1568,7 +1646,7 @@ export class YardPlanner {
     const h = side.heading(s);
     const at = [x, y, Math.cos(h), Math.sin(h)];
     const reach = [along + 0.3, half + 0.2];
-    if (keep.hits(...at, ...reach, 1) || this.drives.hits(...at, along + 3, half, 1)) return false;
+    if (keep.hits(...at, ...reach, 1) || this.grid.hits(...at, along + 3, half, DRIVE)) return false;
     if (this.grid.hits(...at, ...reach, STOP | BUILT)) return false;
     // (where another street runs close by, the grass is not this bed's alone)
     for (let a = -1; a <= 1; a += 0.25)
@@ -1614,19 +1692,25 @@ export class YardPlanner {
   *backs() {
     this.runs = [];
     yield* this.frontLines();
-    // (each house once, from the street it faces)
+    // A corner house's porch can face the cross street. Use the surveyed lot
+    // first, then the porch or distance to break ties between frontages.
     const facing = new Map();
     for (const side of this.sides) {
       for (const f of side.fronts ?? []) {
         const b = this.shapes[f.b];
-        if (b.kind !== "house" || f.near < 0.3 || f.depth > 16) continue;
-        const score = facingScore(side, f, b);
+        if (b.kind !== "house") continue;
+        const surveyed = !!f.lot;
+        const eligible = f.near >= 0.3 && f.depth <= 16;
+        // An unsuitable mapped side still rules out guessing a yard across its property line.
+        if (!eligible && !surveyed) continue;
+        const score = eligible ? facingScore(side, f, b) : -Infinity;
         const best = facing.get(f.b);
-        if (!best || score > best.score) facing.set(f.b, { side, f, score });
+        if (!best || (surveyed !== best.surveyed ? surveyed : score > best.score))
+          facing.set(f.b, { f, score, surveyed });
       }
       yield;
     }
-    const chosen = new Set([...facing.values()].map(({ f }) => f));
+    const chosen = new Set([...facing.values()].filter(({ score }) => score > -Infinity).map(({ f }) => f));
     yield;
     for (const side of this.sides) {
       if (side.fronts?.some((f) => chosen.has(f))) this.backsAlong(side, chosen);
@@ -1786,7 +1870,7 @@ export class YardPlanner {
     if (!(rear > f.near && rear < f.depth + 30)) return null;
     const reach = [f.s0 + 1, (f.s0 + f.s1) / 2, f.s1 - 1].map((s) => this.backReach(side, s, rear, f.b));
     reach.sort((a, c) => a - c);
-    const back = Math.min(rear + 22, reach[1]);
+    const back = Math.min(rear + 22, reach[1], f.lot?.back ?? Infinity);
     if (back - rear < 3) return null;
     return { f, b, rear, back, key: `back:${b.i}:${side.id}` };
   }
@@ -1816,8 +1900,9 @@ export class YardPlanner {
     return rear + 14;
   }
 
-  backYard(side, p, last, next) {
+  backYard(street, p, last, next) {
     const { f, rear, back, key } = p;
+    const side = f.lot ?? street;
     const look = this.style.backs;
     const turn = side.sign > 0 ? 0 : Math.PI;
     this.counts.backs++;
@@ -1836,8 +1921,12 @@ export class YardPlanner {
     // each side passage: a gate a little behind the front of the house, unless the front yard has one (gate),
     // and a fence or hedge on the lot line from there to the back
     const sides = [];
-    if (f.s1 - f.k1 > 0.5) {
-      const front = Math.max(f.wall(f.k1), next ? side.wall[next.f.k0] : 0);
+    // The first plan owns the divider. Most of the passage can be on the side
+    // of a house that has no room behind it for a back yard.
+    const before = f.before?.s1 === f.s0 ? f.before : null;
+    const after = f.after?.s0 === f.s1 ? f.after : null;
+    if (f.s1 - f.k1 > 0.5 || (after && after.k0 - f.s1 > 0.5)) {
+      const front = Math.max(f.wall(f.k1), next ? street.wall[next.f.k0] : 0);
       sides.push({
         s: f.s1,
         wall: f.k1,
@@ -1847,31 +1936,50 @@ export class YardPlanner {
         low: f.gate,
       });
     }
-    if (!last && f.k0 - f.s0 > 0.5) {
-      const low = f.before?.s1 === f.s0 ? f.before.gate : undefined;
-      sides.push({ s: f.s0, wall: f.k0, from: f.s0 - 0.1, to: f.k0 + 0.6, front: f.wall(f.k0), low });
+    if (!last && (f.k0 - f.s0 > 0.5 || (before && f.s0 - before.k1 > 0.5))) {
+      sides.push({ s: f.s0, wall: f.k0, from: f.s0 - 0.1, to: f.k0 + 0.6, front: f.wall(f.k0), low: before?.gate });
     }
+    const leftLot = before?.lot;
+    const rightLot = after?.lot;
     for (const lane of sides) {
       const { s, from, to } = lane;
       lane.gate = lane.low === undefined ? lane.front + 0.9 + 1.4 * hash01(key, 4) : lane.low + 0.3;
       if (lane.low === undefined && to - from < 9.5 && hash01(`${key}:${s}`, 5) < look.gates)
-        this.backLine("gate", (t) => side.at(t, lane.gate), from, to, {
+        this.backLine("gate", (t) => street.at(t, lane.gate), from, to, {
           ...tall,
           tint: shadeHex(wood, 0.85),
           min: 0.6,
           step: 0.25,
           turn,
         });
-      this.backLine(fence, (d) => side.at(s, d), lane.gate, Math.max(back, s === f.s1 ? (next?.back ?? 0) : 0), tall);
+      // One fence serves both yards. Follow the longer mapped edge even when only
+      // one house had room behind it for a back-yard plan.
+      const right = s === f.s1;
+      const shared = right ? rightLot : leftLot;
+      const lot = shared && (!f.lot || shared.back > f.lot.back) ? shared : f.lot;
+      const end = Math.max(f.lot?.back ?? back, shared?.back ?? (right && next ? next.back : 0));
+      this.backLine(fence, (d) => (lot ?? street).at(s, d), lane.gate, end, tall);
     }
-    this.backLine(fence, (s) => side.at(s, back), f.s0, f.s1, { ...tall, turn });
+    // The furniture needs open ground behind the house. Its fence can run behind a garage.
+    // An estimated back joins the actual side boundaries of neighbouring lots.
+    // Otherwise a sloping divider can miss it at the corner.
+    let across = (s) => side.at(s, f.lot?.back ?? back);
+    if (!f.lot && (leftLot || rightLot)) {
+      const a = (leftLot ?? street).at(f.s0, back);
+      const b = (rightLot ?? street).at(f.s1, back);
+      across = (s) => {
+        const t = (s - f.s0) / (f.s1 - f.s0);
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      };
+    }
+    this.backLine(fence, across, f.s0, f.s1, { ...tall, turn });
     // the bins beside the house, before the gate
     // (against the side wall, which is somewhere in the metre past the house's last station)
     if (hash01(key, 6) < look.binShare)
       placing: for (const { s, wall, gate } of sides)
         for (const off of [0.85, 1.15, 1.45]) {
+          if (Math.abs(s - wall) - off < 0.4) break;
           const along = wall + Math.sign(s - wall) * off;
-          if (Math.abs(s - along) < 0.4) break;
           const [x, y] = side.at(along, gate - 1.15);
           if (this.place("bins", x, y, side.heading(along) + Math.PI / 2, { v: Math.floor(hash01(key, 7) * 3) }))
             break placing;
@@ -2014,20 +2122,18 @@ export class YardPlanner {
     // (a cell at a time, so that nothing already there slips between two samples; but first every fourth,
     // which finds most of what is in the way sooner)
     const { cell } = this.grid;
-    const blocked = (u, v) => {
-      const x = A[0] + ux * u + vx * v,
-        y = A[1] + uy * u + vy * v;
-      return (this.grid.at(x, y) & BLOCKED) !== 0 && !this.drives.at(x, y);
-    };
+    const flagsAt = (u, v) => this.grid.at(A[0] + ux * u + vx * v, A[1] + uy * u + vy * v);
     for (let u = -cell; u <= W + cell; u += 4 * cell)
-      for (let v = 2 * cell; v <= back + cell; v += 4 * cell) if (blocked(u, v)) return false;
+      for (let v = 2 * cell; v <= back + cell; v += 4 * cell) {
+        const flags = flagsAt(u, v);
+        if (flags & BLOCKED && !(flags & DRIVE)) return false;
+      }
     for (let u = -cell; u <= W + cell; u += cell)
       for (let v = 2 * cell; v <= back + cell; v += cell) {
-        const x = A[0] + ux * u + vx * v,
-          y = A[1] + uy * u + vy * v;
-        if (this.drives.at(x, y)) {
+        const flags = flagsAt(u, v);
+        if (flags & DRIVE) {
           if (v < 2) drive = drive ? [drive[0], u] : [u, u];
-        } else if (this.grid.at(x, y) & BLOCKED) return false;
+        } else if (flags & BLOCKED) return false;
       }
     const surveyed = drive !== null;
     if (surveyed && drive[1] - drive[0] > 6.5) return false; // (two driveways: they are somebody's)
@@ -2084,7 +2190,7 @@ export class YardPlanner {
         if (blockedRow(u) || blockedRow(u - 1.35) || blockedRow(u + 1.35)) continue;
         const id = `${key}:${dir}:${k}`;
         const [sx, sy] = P(u, v - dir * 0.5);
-        if (this.drives.hits(...P(u, v - dir * 2.6).slice(0, 2), ux, uy, 1.2, 2.6, 1)) continue; // (somebody's driveway)
+        if (this.grid.hits(...P(u, v - dir * 2.6).slice(0, 2), ux, uy, 1.2, 2.6, DRIVE)) continue; // (somebody's driveway)
         this.pieces.push({ kind: "stop", x: sx, y: sy, h: heading, v: 0, tint: null, sx: 1, size: 1 });
         if (hash01(id, 6) > share) continue;
         // nose in, or backed in
@@ -2205,7 +2311,7 @@ export class YardPlanner {
 
   // --- open ground ---
 
-  openAlong(side) {
+  openAlong(side, lines) {
     const { who, wall, open, n } = side;
     let from = null;
     for (let k = 0; k <= n; k++) {
@@ -2215,7 +2321,7 @@ export class YardPlanner {
         for (let a = from; k - 1 - a >= 7; ) {
           const key = `open:${side.id}:${a}`;
           const len = Math.min(k - 1 - a, 13 + 8 * hash01(key, 1));
-          this.openGround(side, a + 0.5, a + len - 0.5, key);
+          this.openGround(side, a + 0.5, a + len - 0.5, key, lines);
           a += len;
         }
         if (k - from < 8) this.pocket(side, from, k);
@@ -2234,7 +2340,7 @@ export class YardPlanner {
     this.use(side, from, to - 1, () => 3);
   }
 
-  openGround(side, s0, s1, key) {
+  openGround(side, s0, s1, key, lines) {
     const { style } = this;
     const room = Math.min(...[s0, (s0 + s1) / 2, s1].map((s) => side.open[Math.round(s)] ?? 0));
     const picked = pick(style.open, hash01(key, 2));
@@ -2277,8 +2383,18 @@ export class YardPlanner {
     } else if (kind === "rocks") {
       const deep = Math.min(room - 1, 2.4);
       const s = (s0 + s1) / 2;
-      this.island(side, s, 0.7 + deep / 2, (s1 - s0) / 2 - 1, deep / 2, key, "gravel", this.coverColor("gravel", key));
-      for (let a = s0 + 1.8, n = 0; a < s1 - 1.5; a += 1.2 + 0.8 * hash01(`${key}:${n}`, 11), n++) {
+      const placed = this.island(
+        side,
+        s,
+        0.7 + deep / 2,
+        (s1 - s0) / 2 - 1,
+        deep / 2,
+        key,
+        lines,
+        "gravel",
+        this.coverColor("gravel", key),
+      );
+      for (let a = s0 + 1.8, n = 0; placed && a < s1 - 1.5; a += 1.2 + 0.8 * hash01(`${key}:${n}`, 11), n++) {
         const id = `${key}:${n}`;
         const roll = hash01(id, 12);
         this.plant(
@@ -2327,7 +2443,7 @@ export class YardPlanner {
         d > (border ? 2.7 : 1.8) &&
         this.clearArea(side, s - along - 0.3, s + along + 0.3, d - deep - 0.3, d + deep + 0.3)
       )
-        this.islandBed(side, s, d, along, deep, key);
+        this.islandBed(side, s, d, along, deep, key, lines);
     }
     // and further back, shrubs in groups
     for (let d = 9, row = 0; d < Math.min(room - 2, 24); d += 6.5, row++) {
@@ -2336,8 +2452,12 @@ export class YardPlanner {
       const along = Math.min(2.5, (s1 - s0) / 2 - 1.2),
         at = (s0 + s1) / 2 + (hash01(id, 20) - 0.5) * 4,
         away = d + (hash01(id, 21) - 0.5) * 2;
-      if (along > 1.2 && this.clearArea(side, at - along - 0.3, at + along + 0.3, away - 1.5, away + 1.5))
-        this.islandBed(side, at, away, along, 1.15, id);
+      if (along > 1.2 && this.clearArea(side, at - along - 0.3, at + along + 0.3, away - 1.5, away + 1.5)) {
+        const rim = this.islandBed(side, at, away, along, 1.15, id, lines);
+        // These beds reach beyond the six metres reserved below. Let their own
+        // shrubs in first, then mark the stone edge for later fences and patios.
+        if (rim) this.grid.polygon(rim, KEEP, BED_GAP_M);
+      }
     }
     this.use(side, s0, s1, () => Math.min(room, 6));
   }
@@ -2490,5 +2610,10 @@ export function* yardPlanSteps(map, options) {
   const planner = new YardPlanner(map, options);
   const plan = yield* planner.steps();
   const later = yield* planner.laterSteps();
-  return { ...plan, pieces: planner.pieces, ground: planner.ground, later: later.pieces };
+  return {
+    ...plan,
+    pieces: plan.pieces.concat(later.pieces),
+    ground: plan.ground.concat(later.ground),
+    later: later.pieces,
+  };
 }

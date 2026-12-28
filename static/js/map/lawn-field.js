@@ -10,6 +10,7 @@
 //   polys     Float64Array of x, y; polyEnds (Uint32Array) where each polygon's points end; polyChannel
 //             (Uint8Array) its channel
 //   lots      Float64Array, 3 a building: cx, cy, value (its lot, 0 to 1)
+//   parcels   Float64Array, 9 a surveyed lot: x, y of each of four corners, value
 // Channels: CHANNEL.curb, .walk and .wall. Each texel keeps the nearest of its channel's shapes, so the order of the
 // shapes changes nothing but which of two equally near buildings owns a lot (the first).
 
@@ -17,7 +18,7 @@ export const LAWN_CELL_M = 2;
 export const LAWN_MAX_TEXELS = 700;
 export const FIELD_NEAR = -2;
 export const FIELD_FAR = 8;
-export const LOT_REACH_M = 32; // ground further than this from every building belongs to no lot (a = 0.5)
+export const LOT_REACH_M = 32; // how far a building's lot reaches where no parcel is mapped
 export const CHANNEL = { curb: 0, walk: 1, wall: 2 };
 const FIELD_SPAN = FIELD_FAR - FIELD_NEAR;
 // Texels (times polygon sides) worked out between yields: about a millisecond and a half in Node, so a
@@ -187,6 +188,45 @@ function lot(g, nearest, lots, cx, cy, value) {
   return texelsOf(at);
 }
 
+// A surveyed lot replaces the nearest-building estimate. Fill between crossings of each row's
+// centre line, left inclusive and right exclusive so neighbours agree on their shared edge.
+function parcel(g, nearest, lots, xy, p) {
+  const a = xy[p + 1],
+    b = xy[p + 3],
+    c = xy[p + 5],
+    d = xy[p + 7];
+  const j0 = Math.max(1, Math.ceil((Math.min(a, b, c, d) - g.y0) / g.cell - 0.5)),
+    j1 = Math.min(g.height - 1, Math.ceil((Math.max(a, b, c, d) - g.y0) / g.cell - 0.5));
+  const cuts = [];
+  let work = 0;
+  for (let j = j0; j < j1; j++) {
+    const y = g.y0 + (j + 0.5) * g.cell;
+    cuts.length = 0;
+    for (let i = p, k = p + 6; i < p + 8; k = i, i += 2) {
+      const yi = xy[i + 1],
+        yk = xy[k + 1];
+      if (yi > y !== yk > y) {
+        const x = xy[i] + ((xy[k] - xy[i]) * (y - yi)) / (yk - yi);
+        cuts.push(Math.ceil((x - g.x0) / g.cell - 0.5));
+      }
+    }
+    if (cuts.length > 2) cuts.sort((x, y) => x - y); // concave lot
+    for (let i = 0; i + 1 < cuts.length; i += 2) {
+      const left = Math.max(1, Math.min(cuts[i], cuts[i + 1])),
+        right = Math.min(g.width - 1, Math.max(cuts[i], cuts[i + 1]));
+      if (left >= right) continue;
+      // A negative distance marks a surveyed texel. Where two surveys overlap slightly,
+      // keep the higher hash so the order of the parcels makes no difference.
+      for (let k = j * g.width + left; k < j * g.width + right; k++) {
+        if (nearest[k] >= 0 || lots[k] < xy[p + 8]) lots[k] = xy[p + 8];
+        nearest[k] = -1;
+      }
+      work += right - left;
+    }
+  }
+  return work;
+}
+
 // The field of a plan, a few thousand texels at a time (a generator for slices.js): { cell, width,
 // height, x0, y0, data } with four bytes a texel (render/lawn.js says what each holds).
 export function* lawnRasterSteps(plan) {
@@ -220,6 +260,8 @@ export function* lawnRasterSteps(plan) {
   const owners = plan.lots;
   for (let c = 0; c < owners.length; c += 3)
     if (done(lot(g, nearest, lots, owners[c], owners[c + 1], owners[c + 2]))) yield;
+  const parcels = plan.parcels ?? [];
+  for (let p = 0; p < parcels.length; p += 9) if (done(parcel(g, nearest, lots, parcels, p))) yield;
   const data = new Uint8Array(texels * 4);
   const byte = (d) => Math.round((Math.max(FIELD_NEAR, Math.min(FIELD_FAR, d)) - FIELD_NEAR) * (255 / FIELD_SPAN));
   const [curb, walk, wall] = channels;

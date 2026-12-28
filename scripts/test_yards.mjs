@@ -14,8 +14,9 @@ const { streetFurniture } = await import("../static/js/render/furniture.js");
 const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { buildSurroundings, outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { inWater, waterBodies, waterFinder } = await import("../static/js/render/water.js");
-const { Nearby } = await import("../static/js/render/yard-grid.js");
+const { BUILT, DRIVE, GroundGrid, KEEP, Nearby } = await import("../static/js/render/yard-grid.js");
 const { KIT_KINDS, YardKit, shaderEdits, yardMaterialSteps } = await import("../static/js/render/yard-kit.js");
+const { GROUND_M, packPieces } = await import("../static/js/render/yard-pack.js");
 const { BACK_KINDS, BACK_TOP_M, PIECES, SURFACES, YARD_TOP_M, yardPlanSteps } = await import(
   "../static/js/render/yard-plan.js"
 );
@@ -26,6 +27,44 @@ const { atOnce } = await import("../static/js/slices.js");
 
 const matrix = new THREE.Matrix4(),
   p = new THREE.Vector3();
+
+// A concave outline spans three batches of scanlines. Horizontal edges land on cell centres.
+// A driveway crosses its notch and overlaps the building without erasing its flags.
+for (const cell of [0.5, 1, 2]) {
+  const grid = new GroundGrid(cell);
+  const ring = (points) => points.map(([x, y]) => [x * cell, y * cell]);
+  const wall = ring([
+    [-4, -131.5],
+    [6, -131.5],
+    [7.3, 130.5],
+    [3, 130.5],
+    [3, -2.5],
+    [-1, -2.5],
+    [-1, 130.5],
+    [-4, 130.5],
+  ]);
+  const drive = ring([
+    [-2, -3],
+    [1, -3],
+    [1, 4],
+    [-2, 4],
+  ]);
+  grid.polygon(wall, BUILT);
+  grid.polygon(drive, KEEP | DRIVE);
+  for (let j = -133; j <= 131; j++)
+    for (let i = -5; i <= 8; i++) {
+      const x = (i + 0.5) * cell,
+        y = (j + 0.5) * cell;
+      const flags = inWater([{ outer: wall, holes: [] }], x, y) ? BUILT : 0;
+      const apron = inWater([{ outer: drive, holes: [] }], x, y) ? KEEP | DRIVE : 0;
+      assert.equal(grid.at(x, y), flags | apron, `yard grid at ${x}, ${y}`);
+    }
+  for (const x of [-2, -0.5, 0, 0.25, 1, 5])
+    for (const y of [-128 * cell, -1.5, 0, 1, 130 * cell])
+      for (const r of [0.24, 0.3, 0.4, 0.5, 1])
+        for (const mask of [DRIVE, BUILT])
+          assert.equal(grid.hitsSquare(x, y, r, mask), grid.hits(x, y, 1, 0, r, r, mask), "fence clearance");
+}
 
 // --- the shapes ---
 // (snow lies on top of a piece in winter, a hand deep at most: vertices marked SNOW in yard-kit.js)
@@ -597,9 +636,13 @@ wide.update(camera(cx, 2, -cy));
 for (const one of [wide, squares]) one.update(camera(cx, 2, -cy), true);
 assert.equal(wide.children.filter((mesh) => mesh.visible).length, tiles, "a photo on Low has them all");
 // The side and back yards join the squares of pieces and of ground: one merged already is merged again, a
-// square a frame, and holds its old shapes until then.
+// square a frame, and holds its old shapes until then. Park at a square that gets both batches.
+const joinKey = atOnce(packPieces(plan.later, GROUND_M)).keys.find((key) => squares.squares.has(key));
+const joining = squares.squares.get(joinKey);
+assert.ok(joining !== undefined, "a front square also gets back-yard pieces");
+const parkedView = camera(joining.x, 2, joining.z);
 set("high", wide, squares);
-for (const one of [wide, squares]) one.update(camera(cx, 2, -cy));
+for (const one of [wide, squares]) one.update(parkedView);
 const [ownSquares, ownGround] = [squares.children.length, wide.children.length];
 const drawn = new Map(filled().map((mesh) => [mesh, mesh.geometry]));
 const groundVertices = (mesh) => mesh.geometry.getAttribute("position").count;
@@ -620,9 +663,9 @@ assert.ok(
 );
 const original = squares.cells.filter(({ mesh }) => drawn.has(mesh));
 const stale = original.filter((cell) => cell.stale);
-assert.ok(stale.length > 0, "the squares near the car have new pieces");
+assert.ok(stale.includes(joining), "the square under the car has new pieces");
 for (let k = 0; k <= stale.length; k++) {
-  if (k) squares.update(camera(cx, 2, -cy));
+  if (k) squares.update(parkedView);
   for (const cell of original) {
     const { mesh } = cell;
     assert.ok(mesh.visible && groundVertices(mesh) > 0, `no gap at frame ${k}`);

@@ -106,6 +106,19 @@ export const goalText = (kind) => {
   return `The goal for a ${name} is ${fps} frames a second on ${capital(quality)}, with 95 of every 100 frames within ${p95_ms} ms.`;
 };
 
+// These comparisons concern the drives themselves. The phone may have turned before Start.
+export const slowerThanRealTime = (r) => r.timing.sim_per_wall < 0.95;
+export function sameDriveSize(a, b) {
+  return (
+    a.timing.width === b.timing.width &&
+    a.timing.height === b.timing.height &&
+    a.timing.quality.pixel_ratio === b.timing.quality.pixel_ratio &&
+    a.viewport?.width === b.viewport?.width &&
+    a.viewport?.height === b.viewport?.height &&
+    a.viewport?.pixel_ratio === b.viewport?.pixel_ratio
+  );
+}
+
 // The whole result. `records`: leg id to its finished run; `reasons`: leg id to why it has none.
 export function readResult({ kind, legs, records, reasons = {}, software = false }) {
   const goal = DEVICES[kind];
@@ -126,9 +139,9 @@ export function readResult({ kind, legs, records, reasons = {}, software = false
   else [verdict, headline] = ["met", `Met ${on}`];
   const notes = [];
   const done = legs.map((leg) => records[leg.id]).filter(Boolean);
-  if (new Set(done.map((r) => `${r.timing.width}x${r.timing.height}/${r.timing.quality.pixel_ratio}`)).size > 1)
+  if (done.some((r) => !sameDriveSize(r, done[0])))
     notes.push("The drives were drawn at different sizes, so compare them with care.");
-  if (done.some((r) => r.timing.sim_per_wall < 0.95))
+  if (done.some(slowerThanRealTime))
     notes.push("The car drove slower than real time, because the device could not keep up.");
   return { verdict, headline, goal: goalText(kind), legs: read, notes };
 }
