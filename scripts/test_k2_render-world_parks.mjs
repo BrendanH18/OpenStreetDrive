@@ -109,6 +109,7 @@ assert.match(lawn.fragmentShader, /cameraPosition - vLawnW/, "the sheen depends 
 assert.match(lawn.vertexShader, /attribute vec4 aStripe/);
 const garden = patched(gardenMaterial());
 assert.match(garden.fragmentShader, /bedHash/);
+assert.equal(gardenMaterial().map, null, "the beds work out their own greens and keep no picture in memory");
 
 // --- water ---
 const bodies = waterBodies(saskatoon);

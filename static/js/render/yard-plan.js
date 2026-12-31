@@ -10,6 +10,7 @@ import { sceneryFor, trimAt } from "../map/scenery.js";
 import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
 import { inside } from "../map/waters.js";
 import { obbPolygonOverlap } from "../sim/collision.js";
+import { ParkedCars } from "../sim/parking.js";
 import { CAR } from "../sim/vehicle.js";
 import { RibbonPath } from "../map/ribbon.js";
 import { sceneryHash as hash01 } from "../map/scenery-hash.js";
@@ -143,6 +144,14 @@ const SHORE_M = 26; // water farther back than this is past the last shrubs
 const SOUND_M = 3;
 const ENTRY_M = 3.2; // half the flat of a lot's lowered curb
 const CURB_TAPER_M = 0.8; // and the slope at either end (roads.js)
+const GATE_M = 3.4; // from the middle of a lot's entrance to the end of the lot, at least
+const GATE_STEP = 0.5; // how finely another place for an entrance is looked for
+// How near the middle of a curb parking space has its car over an entrance's flat: half the entrance, half a car
+// and what a car may stand off the middle of its space (sim/parking.js).
+const BAY_REACH_M = ENTRY_M + CAR.length / 2 + 0.6;
+const JOIN_M = 0.005; // a gap this wide between a lot's entrance and the sidewalk is closed
+const PAVED_FROM_M = 5; // how far behind the sidewalk the lawn's field takes a lot's paving from
+const NO_BAYS = Object.freeze([]);
 const COMMERCIAL = new Set(["primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"]);
 
 const pick = (weights, r) => {
@@ -249,6 +258,7 @@ export class YardPlanner {
     this.anchor = { x: 0, y: 0 };
     this.counts = { yards: 0, lots: 0, open: 0, forecourts: 0, verges: 0, backs: 0 };
     this.entrances = new Map(); // where a lot's entrance crosses the curb, by edge and side (roads.js drops it)
+    this.bays = new Map(); // the stations of the curb parking spaces, by side of a street (curbBays)
     this.sides = [];
     this.roads = sceneryFor(map).roads;
     this.spans = bridgeSpans(map, this.roads.streets);
@@ -394,6 +404,8 @@ export class YardPlanner {
         this.low.disc(p[0], p[1], 8, 1);
       }
     }
+    this.bays = curbBays(map, this.roads.streets);
+    yield;
     yield* this.sightSteps();
     this.slabs.clear(); // (only the sight lines use these)
     this.prepared = true;
@@ -2139,8 +2151,8 @@ export class YardPlanner {
     if (surveyed && drive[1] - drive[0] > 6.5) return false; // (two driveways: they are somebody's)
     let gate = surveyed ? (drive[0] + drive[1]) / 2 : hash01(key, 4) < 0.5 ? 4.4 : W - 4.4;
     const opens = (at) =>
-      at >= 3.4 &&
-      at <= W - 3.4 &&
+      at >= GATE_M &&
+      at <= W - GATE_M &&
       [at - 3, at, at + 3].every((u) => this.across(...P(u, -0.5).slice(0, 2)) === SIDEWALK);
     // An entrance the map has no driveway for crosses the curb where nothing stands in the grass, at the other
     // end of the lot if need be, and roads.js lowers the curb there.
@@ -2155,6 +2167,17 @@ export class YardPlanner {
         entrance = cut(gate);
         if (!entrance) return false;
       }
+      // Where the drives park cars across it, it moves along the lot to where the fewest can stand, and of those
+      // places the nearest.
+      let over = this.baysOver(side, entrance.s);
+      const first = gate;
+      for (let k = 1; over && k * GATE_STEP < W; k++)
+        for (const at of [first - k * GATE_STEP, first + k * GATE_STEP]) {
+          if (at < GATE_M || at > W - GATE_M) continue;
+          const fewer = this.baysOver(side, this.stationOf(side, at, s0, s1, W));
+          const moved = fewer < over ? cut(at) : null;
+          if (moved) [gate, entrance, over] = [at, moved, fewer];
+        }
     }
     const { style } = this;
     this.stand(side, (s0 + s1) / 2);
@@ -2166,11 +2189,13 @@ export class YardPlanner {
       [gate + 3.6, W],
     ].filter(([a, b]) => b - a > 1);
     for (const [a, b] of beds) this.sheet("mulch", MULCH, [rect(a, 0.12, b, front - 0.15)]);
-    this.sheet("stone", 0xb9b6ae, [
-      rect(-0.15, front - 0.15, W + 0.15, back + 0.15),
-      rect(gate - 3.25, 0, gate + 3.25, front),
-    ]);
-    this.sheet("asphalt", asphalt, [rect(0, front, W, back), rect(gate - 3.1, -0.03, gate + 3.1, front + 0.02)]);
+    // (the lot's front is straight: on the inside of a bend its entrance runs on to the sidewalk, which curves away)
+    const mouth = (half, v, to) => {
+      const quads = this.toWalk(side, P, gate - half, gate + half, v, s0, s1, W);
+      return [rect(gate - half, v, gate + half, to), ...quads];
+    };
+    this.sheet("stone", 0xb9b6ae, [rect(-0.15, front - 0.15, W + 0.15, back + 0.15), ...mouth(3.25, 0, front)]);
+    this.sheet("asphalt", asphalt, [rect(0, front, W, back), ...mouth(3.1, -0.03, front + 0.02)]);
     const stalls = Math.floor((W - 0.6) / LOT_STALL_M);
     const margin = (W - stalls * LOT_STALL_M) / 2;
     const paint = [];
@@ -2247,13 +2272,59 @@ export class YardPlanner {
     this.lots.push(record);
     this.counts.lots++;
     this.grid.polygon([P(-0.4, 0.1), P(W + 0.4, 0.1), P(W + 0.4, back + 0.5), P(-0.4, back + 0.5)], USED);
+    const { id } = side.edge;
+    if (!this.entrances.has(id)) this.entrances.set(id, { 1: [], [-1]: [], paving: [] });
+    const street = this.entrances.get(id);
     if (entrance) {
-      const { id } = side.edge;
-      if (!this.entrances.has(id)) this.entrances.set(id, { 1: [], [-1]: [] });
-      this.entrances.get(id)[side.sign].push(entrance);
+      street[side.sign].push(entrance);
       record.entrance = entrance.s;
     }
+    // (for the lawn, which wears along it. It starts well behind the sidewalk: between two edges nearer than two of
+    // the field's texels the grass would read as worn from side to side)
+    const v0 = Math.max(front - 0.15, PAVED_FROM_M);
+    const [cx, cy] = P(W / 2, (v0 + back + 0.15) / 2);
+    street.paving.push({ cx, cy, ux, uy, hl: W / 2 + 0.15, hw: (back + 0.15 - v0) / 2 });
     return true;
+  }
+
+  // The ground between a lot's straight front, `v` along it from `u0` to `u1`, and the sidewalk where that curves
+  // away from it: strips as wide as the walk's own steps along the street, or none where the two already meet.
+  toWalk(side, P, u0, u1, v, s0, s1, W) {
+    const [ox, oy] = P(0, 0),
+      [ex, ey] = P(1, 0);
+    const [ux, uy] = [ex - ox, ey - oy];
+    const strips = [];
+    let last = null,
+      apart = false;
+    const n = Math.ceil((u1 - u0) / GATE_STEP);
+    for (let k = 0; k <= n; k++) {
+      const u = u0 + ((u1 - u0) * k) / n;
+      // (straight out from the front, to a hand's breadth under the walk, which is drawn over it)
+      let s = this.stationOf(side, u, s0, s1, W),
+        x,
+        y,
+        along;
+      for (let tries = 0; tries < 6; tries++) {
+        [x, y] = side.at(s, -0.1);
+        along = (x - ox) * ux + (y - oy) * uy;
+        if (Math.abs(u - along) < 1e-3) break;
+        s += side.sign * (u - along);
+      }
+      const off = (x - ox) * uy - (y - oy) * ux;
+      const here = [P(u, v), [x, y, along, off]];
+      apart ||= off < v - 0.1 - JOIN_M;
+      if (last) strips.push([last[1], here[1], here[0], last[0]]);
+      last = here;
+    }
+    return apart ? strips : [];
+  }
+
+  // How many of the curb parking spaces the drives use could have a car across an entrance at station `s`. The
+  // spaces come from the map (sim/parking.js), the same for every drive: which of them are taken does not.
+  baysOver(side, s) {
+    let near = 0;
+    for (const at of this.bays.get(side.id) ?? NO_BAYS) if (Math.abs(at - s) < BAY_REACH_M) near++;
+    return near;
   }
 
   // The stretch of curb before a lot's entrance `u` metres along it, if the curb can be lowered there: clear of
@@ -2546,6 +2617,29 @@ function overlaps(box, x, y, ux, uy, hl, hw) {
     Math.abs(dx * box.ux + dy * box.uy) < box.hl + hl * c + hw * s &&
     Math.abs(dy * box.ux - dx * box.uy) < box.hw + hl * s + hw * c
   );
+}
+
+// Every curb parking space of a map, as the stations of their middles by the side of the street they are on. A drive
+// makes these same spaces and fills some (nearly none here), leaving out those at its bus stops.
+function curbBays(map, streets) {
+  const sides = new Map();
+  const { slots } = new ParkedCars(map, { density: Number.MIN_VALUE });
+  const back = CAR.length / 2 - CAR.rearOverhang; // (a space is kept as its car's rear axle)
+  const owner = new Map();
+  for (const { edge, twin } of streets) {
+    owner.set(edge.id, { edge, sign: 1 });
+    if (twin) owner.set(twin.id, { edge, sign: -1 });
+  }
+  for (const { edge: id, curb, x, y, psi } of slots) {
+    const street = owner.get(id);
+    if (!street) continue;
+    const { edge } = street;
+    const at = projectPoint(edge.pts, edge.cum, [x + Math.cos(psi) * back, y + Math.sin(psi) * back]);
+    const key = `${edge.id}:${curb === "right" ? street.sign : -street.sign}`;
+    if (!sides.has(key)) sides.set(key, []);
+    sides.get(key).push(at.s);
+  }
+  return sides;
 }
 
 // The arguments GroundGrid.hits takes for a box centred at (s, d) along a side.

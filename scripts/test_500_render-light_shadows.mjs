@@ -16,6 +16,7 @@ const {
   EXPOSURE_ADAPT_S,
   FAINT_KEY,
   FOG_PATCHED,
+  LIGHT_LOOPS_PATCHED,
   SceneView,
   SUN_CASCADES,
   skyMaterial,
@@ -40,6 +41,79 @@ test("the directional-light and fog chunks are patched once, with Three's own co
   assert.equal(chunks.lights_pars_begin.startsWith("#define FOG_LIT"), true);
   assert.match(chunks.fog_vertex, /vFogRay = /);
   assert.match(chunks.fog_pars_fragment, /varying vec3 vFogRay;/);
+});
+
+// What Three makes of the lighting for a scene's lights (WebGLProgram replaceLightNums and unrollLoops), and of that
+// what its #if lines leave.
+function lightingFor({ point = 0, pointShadows = 0, spot = 0, spotShadows = 0, spotMaps = 0 }) {
+  const numbers = {
+    NUM_POINT_LIGHT_SHADOWS: pointShadows,
+    NUM_POINT_LIGHTS: point,
+    NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS: 0,
+    NUM_SPOT_LIGHT_SHADOWS: spotShadows,
+    NUM_SPOT_LIGHT_MAPS: spotMaps,
+    NUM_SPOT_LIGHTS: spot,
+  };
+  let text = chunks.lights_fragment_begin.replace(/\bNUM_\w+/g, (name) => numbers[name] ?? 0);
+  text = text.replace(
+    /#pragma unroll_loop_start\s+for\s*\(\s*int\s+i\s*=\s*(\d+)\s*;\s*i\s*<\s*(\d+)\s*;\s*i\s*\+\+\s*\)\s*\{([\s\S]+?)\}\s+#pragma unroll_loop_end/g,
+    (_all, from, to, body) =>
+      Array.from({ length: to - from }, (_, n) =>
+        body.replace(/\[\s*i\s*\]/g, `[ ${n} ]`).replace(/UNROLLED_LOOP_INDEX/g, String(n)),
+      ).join(""),
+  );
+  const names = ["RE_Direct", "USE_SHADOWMAP", "SHADOWMAP_TYPE_PCF"];
+  const open = [];
+  const kept = [];
+  const holds = (test) =>
+    Function(
+      `return ${test.replace(/defined\s*\(\s*(\w+)\s*\)/g, (_all, name) => names.includes(name)).replace(/\b[A-Z]\w+/g, "0")};`,
+    )();
+  for (const line of text.split("\n")) {
+    const [, word, rest] = line.match(/^\s*#(if|ifdef|ifndef|elif|else|endif)\b(.*)$/) ?? [];
+    if (word === "if") open.push({ on: !!holds(rest) });
+    else if (word === "ifdef") open.push({ on: names.includes(rest.trim()) });
+    else if (word === "ifndef") open.push({ on: !names.includes(rest.trim()) });
+    else if (word === "elif" || word === "else") {
+      const at = open.at(-1);
+      at.done ||= at.on;
+      at.on = !at.done && (word === "else" || !!holds(rest));
+    } else if (word === "endif") open.pop();
+    else if (open.every(({ on }) => on)) kept.push(line);
+  }
+  assert.equal(open.length, 0, "every #if is closed");
+  return kept.join("\n");
+}
+const count = (text, pattern) => text.match(pattern)?.length ?? 0;
+
+test("the street lamps and headlamps are lit in a loop, one copy of the lighting for each kind", () => {
+  assert.equal(LIGHT_LOOPS_PATCHED, true);
+  // Kitsilano in rain: six lamps, and two headlamps of which the first has a shadow
+  const wet = lightingFor({ point: 6, spot: 2, spotShadows: 1 });
+  assert.equal(count(wet, /RE_Direct\(/g), 2);
+  assert.match(wet, /for \( int i = 0; i < 6; i \+\+ \) \{\s*getPointLightInfo\( pointLights\[ i \]/);
+  assert.match(wet, /for \( int i = 0; i < 2; i \+\+ \) \{\s*getSpotLightInfo\( spotLights\[ i \]/);
+  assert.equal(count(wet, /if \( ! directLight\.visible \) continue;/g), 2, "a light that adds nothing is passed over");
+  // the shadow is the first headlamp's, and picked by a constant
+  assert.match(
+    wet,
+    /if \( i == 0 && receiveShadow \) \{[^}]*getShadow\( spotShadowMap\[ 0 \][^}]*vSpotLightCoord\[ 0 \] \);\s*\}/,
+  );
+  assert.doesNotMatch(wet, /ShadowMap\[ i \]/);
+  // without shadows there is none to look up
+  assert.doesNotMatch(lightingFor({ point: 6, spot: 2 }), /getShadow\(/);
+});
+
+test("lights that need a texture each keep Three's written-out loop", () => {
+  const points = lightingFor({ point: 3, pointShadows: 1 });
+  assert.equal(count(points, /RE_Direct\(/g), 3);
+  assert.match(points, /pointShadowMap\[ 0 \]/);
+  const spots = lightingFor({ spot: 2, spotShadows: 2 });
+  assert.equal(count(spots, /RE_Direct\(/g), 2);
+  assert.match(spots, /spotShadowMap\[ 1 \]/);
+  const pictures = lightingFor({ spot: 2, spotMaps: 2 });
+  assert.equal(count(pictures, /RE_Direct\(/g), 2);
+  assert.match(pictures, /vSpotLightCoord\[ 1 \]/);
 });
 
 test("the cascade shader blends each cascade into the next and fades the last one out", () => {

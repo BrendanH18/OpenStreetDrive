@@ -77,7 +77,8 @@ export function lawnBounds(extent, streets, shapes) {
 
 // The shapes the field is drawn from (map/lawn-field.js says how a plan holds them), a few streets at a time
 // (a generator for slices.js; atOnce gives the result). `roads` may pass the streets and openings roads.js
-// already worked out, and the yards' lot `entrances` (by edge id and side, as roadSteps takes them).
+// already worked out, and the yards' lot `entrances` (by edge id and side, with the lots' `paving`, as roadSteps
+// takes them).
 export function* lawnPlanSteps(map, roads = {}) {
   const streets = roads.streets ?? analyzeStreets(map).streets;
   const openings = roads.openings ?? streetOpenings(map, streets);
@@ -136,6 +137,9 @@ export function* lawnPlanSteps(map, roads = {}) {
         boxes.push(CHANNEL.walk, p[0] + uy * lat, p[1] - ux * lat, ux, uy, half, blvd / 2);
       }
     }
+    // (and the paving of the lots along the street, so the lawn wears at its edge too)
+    for (const lot of roads.entrances?.get(e.id)?.paving ?? [])
+      boxes.push(CHANNEL.walk, lot.cx, lot.cy, lot.ux, lot.uy, lot.hl, lot.hw);
     if (++n % 64 === 0) yield;
   }
   yield;

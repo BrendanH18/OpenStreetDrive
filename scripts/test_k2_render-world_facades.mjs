@@ -3,6 +3,7 @@ import { loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 import { names } from "./drive_lab_maps.mjs";
 
 const B = await import("../static/js/render/buildings.js");
+const { decodeDoor } = await import("./facade_layout.mjs");
 const { FACADE_STYLES, FACADE_TILE, facadeLayout, facadeRepeat, headBoard } = await import(
   "../static/js/render/textures.js"
 );
@@ -239,6 +240,12 @@ for (let span = 0.6; span < 25; span += 0.137) {
   assert.ok(n >= 1 && Math.abs(span - 2 * m - n * B.BAY) < 1e-9, `whole bays centred on a ${span.toFixed(3)} m wall`);
   assert.ok(m > -B.BAY / 2 - 1e-9 && m < B.BAY / 2, `less than a bay to spare at each end of ${span.toFixed(3)} m`);
 }
+// (a run one bay long takes a bay of the tile with a window on each of its three lowest storeys)
+FACADE_STYLES.house.forEach((style, i) => {
+  assert.equal(new Set(B.ONE_BAYS[i]).size, 2);
+  for (const at of B.ONE_BAYS[i])
+    assert.equal(facadeLayout("house", style).filter((w) => w.bay * B.BAY === at && w.floor < 3).length, 3, style);
+});
 {
   // a rectangular house: each gable end lays its bays as the end wall under it, from its two corners
   const pts = [
@@ -251,13 +258,15 @@ for (let span = 0.6; span < 25; span += 0.137) {
   const edges = B.wallEdges(pts);
   for (const s of [-1, 1]) {
     const wall = B.gableWall(edges, r, s);
-    assert.ok(wall && wall.s0 === 0 && wall.s1 === 0, "the end wall stands under the gable, corner to corner");
+    assert.ok(!wall.own && wall.boards.every(Boolean), "the end wall stands under the gable, corner to corner");
     const c = s * (r.cy * r.ux - r.cx * r.uy);
     assert.ok(Math.abs(wall.xp - (c - r.hw)) < 1e-9 && Math.abs(wall.xq - (c + r.hw)) < 1e-9);
     for (const key of [3, 17, "w9"])
-      assert.ok(Math.abs(B.gableOrigin(wall, key) - (wall.xp + B.bayMargin(7) - B.bayPhase(key))) < 1e-9);
+      assert.ok(
+        Math.abs(B.gableOrigin(wall, key, "siding") - (wall.xp + B.bayMargin(7) - B.bayPhase(key, "siding", 7))) < 1e-9,
+      );
   }
-  // an L: the roof rectangle's end has no wall along its whole foot, and its gable keeps the world's tile
+  // an L: the roof rectangle's end has no wall along its whole foot, and its gable sets a bay under its ridge
   const ell = [
     [0, 0],
     [10, 0],
@@ -266,8 +275,41 @@ for (let span = 0.6; span < 25; span += 0.137) {
     [6, 7],
     [0, 7],
   ];
-  assert.equal(B.gableWall(B.wallEdges(ell), r, 1), null);
-  assert.equal(B.gableOrigin(null, 3), 0);
+  // (so does one over a wall that bends, by 5 degrees here, which is two runs)
+  const bent = [
+    [0, 0],
+    [10, 0],
+    [9.96, 3.5],
+    [9.62, 7],
+    [0, 7],
+  ];
+  for (const outline of [ell, bent]) {
+    const wall = B.gableWall(B.wallEdges(outline), r, 1);
+    assert.ok(wall.own && wall.boards.every((board) => !board), "a gable over no single run");
+    assert.ok(Math.abs(wall.xp + 1.5) < 1e-9 && Math.abs(wall.xq - 8.5) < 1e-9 && wall.plane === 20);
+    const from = B.gableOrigin(wall, 3, "siding") + B.bayPhase(3, "siding", wall.l);
+    assert.ok(Math.abs(from + 1) < 1e-9, "three bays, the middle one from 2 to 5 m along the 7 m foot");
+  }
+  // where a blank bay of the tile falls under the ridge, another column that has a window takes its place, and the
+  // bays stay where they were
+  let moved = 0;
+  for (const style of FACADE_STYLES.house)
+    for (let key = 0; key < 64; key++) {
+      const wall = B.gableWall(B.wallEdges(ell), r, 1);
+      const [wallH, top] = [3, 8];
+      const windows = (origin) => B.gableWindows(style, 3.5, r.hw, wallH, top, origin);
+      const any = [0, 1, 2, 3].some((k) => windows(k * B.BAY - 1).length);
+      const lay = B.gableLay(B.wallEdges(ell), r, 1, key, style, wallH, top);
+      assert.equal(lay.windows > 0, any, `${style} ${key}: a gable with room for a window has one`);
+      const steps = (wall.xp - lay.wall.xp) / B.BAY;
+      assert.ok(Number.isInteger(steps) && Math.abs(lay.wall.xq - wall.xq - steps * B.BAY) < 1e-9);
+      assert.equal(lay.wall.plane, wall.plane);
+      if (steps) {
+        moved++;
+        assert.equal(windows(B.gableOrigin(wall, key, style)).length, 0, "only a bare gable moves");
+      }
+    }
+  assert.ok(moved > 0, "some gables had a blank bay under the ridge");
   // a point where the outline runs straight on (a neighbour's footprint added it) splits the end wall:
   // its two walls are one run, laid from the run's corners and seeded by one plane, and the gable over
   // them lays its bays as over the whole run
@@ -283,11 +325,11 @@ for (let span = 0.6; span < 25; span += 0.137) {
   assert.ok(parts[1].s0 === 0 && Math.abs(parts[2].s0 - parts[1].l) < 1e-9 && parts[2].s1 === 0);
   assert.ok(Math.abs(parts[1].s1 - parts[2].l) < 1e-9, "each piece counts to the run's far corner");
   const under = B.gableWall(parts, r, 1);
-  assert.ok(under && under.s0 === 0 && under.s1 === 0 && Math.abs(under.l - parts[1].l - parts[2].l) < 1e-9);
+  assert.ok(!under.own && Math.abs(under.l - parts[1].l - parts[2].l) < 1e-9);
   assert.equal(B.gableWall(parts, r, 1).plane, parts[1].plane);
   // (a run's bays run on across its points: each piece's bay boundaries continue the one before's)
-  // (straight on at B, C and F; corners at A, D, H and I; bends of about 4 degrees at E and G, so the
-  // run E-F-G has no corner and lays its tile on from its start)
+  // (straight on at B, C and F; corners at A, D, H and I; bends of about 4 degrees at E and G, where the
+  // run E-F-G ends with no corner board)
   const outline = [
     [0, 0],
     [6, 0],
@@ -311,9 +353,43 @@ for (let span = 0.6; span < 25; span += 0.137) {
   assert.equal(joins, 3, "the outline's straight points");
   assert.ok(runs[0].s0 === 0 && runs[2].s1 === 0 && Math.abs(runs[2].s0 - runs[0].l - runs[1].l) < 1e-9);
   assert.ok(
-    [runs[4], runs[5]].every((e) => e.s0 > B.NOT_A_CORNER - 1 && e.s1 > B.NOT_A_CORNER - 1),
-    "a run between two bends has no corner",
+    runs[4].s0 === 0 && runs[5].s1 === 0 && runs[4].boards.every((board) => !board),
+    "a run between two bends lays its bays from them, with no board",
   );
+  assert.deepEqual(
+    [runs[0], runs[3], runs[6]].flatMap((e) => e.boards),
+    [true, true, true, false, false, true],
+  );
+  // a jog's three walls are three runs, each with its own bays: no window runs round it
+  const jog = B.wallEdges([
+    [0, 0],
+    [5, 0],
+    [5, 0.4],
+    [10, 0.4],
+    [10, 8],
+    [0, 8],
+  ]);
+  assert.ok(jog.every((e) => e.s0 === 0 && e.s1 === 0) && new Set(jog.map((e) => e.run)).size === 6);
+  assert.deepEqual(
+    jog.slice(0, 3).map((e) => e.boards),
+    [
+      [true, false],
+      [false, false],
+      [false, true],
+    ],
+  );
+  // (the shader reads the plane and the boards back from one whole number, of either sign)
+  for (const plane of [-4001, -1, 0, 7, 4000])
+    for (const boards of [
+      [true, true],
+      [false, true],
+      [true, false],
+      [false, false],
+    ]) {
+      const code = Math.fround(B.wallCode(plane, boards)),
+        none = ((code % 4) + 4) % 4;
+      assert.deepEqual([Math.floor(code / 4), none % 2 === 0, none < 2], [plane, ...boards]);
+    }
 }
 
 // --- the review view: Rue de la Tourelle, Québec City ---
@@ -351,7 +427,8 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     if (section && !section.hip) {
       const { r, kind, i } = shape;
       const edges = kind === "house" ? B.wallEdges(shape.pts) : [];
-      for (const s of [-1, 1])
+      for (const s of [-1, 1]) {
+        const lay = B.gableLay(edges, r, s, i, style, wallH, section.top);
         for (const { pts } of B.gablePieces(
           kind,
           style,
@@ -359,9 +436,10 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
           r.hw,
           wallH,
           section.top,
-          B.gableOrigin(B.gableWall(edges, r, s), i),
+          lay.origin,
         ))
-          for (const [, z] of pts) tops.add(z.toFixed(3));
+          for (const [, z] of pts) tops.add(Math.fround(z).toFixed(3));
+      }
     }
   }
   let facades = 0,
@@ -372,7 +450,8 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     if (!g?.getAttribute("aFacade")) continue;
     const z = g.getAttribute("position"),
       house = g.hasAttribute("aDoor"),
-      wall = g.getAttribute("aWall");
+      wall = g.getAttribute("aWall"),
+      door = g.getAttribute("aDoor");
     // (Three's y is up)
     for (let k = 0; k < z.count; k++) {
       const y = z.getY(k);
@@ -381,6 +460,8 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
         standing++;
         continue;
       }
+      // (an entry stops under its porch's ceiling)
+      if (house && wall.getX(k) < -0.5 && decodeDoor(door.getX(k)).kind === 0) continue;
       if (y !== 0 && !tops.has(y.toFixed(3))) {
         strays++;
       }
@@ -388,7 +469,7 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     facades++;
   }
   assert.ok(facades > 0);
-  assert.ok(standing > 1000, `dormers, chimneys and gables with no wall under them: ${standing} corners`);
+  assert.ok(standing > 1000, `dormers, chimneys and piers: ${standing} corners`);
   assert.equal(strays, 0, "every facade corner is on the ground, a wall top or a gable's apex");
   // the plain pieces of gable ends keep the wall's own texture coordinates (the shader moves only
   // their window texture to the pier), so the finish runs on across them
@@ -404,7 +485,7 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     const count = index ? index.count : plain.count;
     for (let t = 0; t < count; t += 3) {
       const v = [0, 1, 2].map((j) => (index ? index.getX(t + j) : t + j));
-      // (a plain piece's vertices carry a negative distance to the wall's start: B.NOT_A_CORNER)
+      // (a plain piece's vertices carry a negative distance to the wall's start)
       const flags = v.map((k) => (plain.getX(k) < -0.5 ? 1 : 0));
       if (flags.every((x) => x === 0)) continue;
       if (!flags.every((x) => x === 1)) {

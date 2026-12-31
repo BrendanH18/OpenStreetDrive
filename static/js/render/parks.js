@@ -19,7 +19,7 @@ import { curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
 import { GeoBuilder, RibbonPath, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { circleGrid } from "./spatial.js";
-import { concreteTexture, grassTexture, withMacroVariation } from "./textures.js";
+import { concreteTexture, withMacroVariation } from "./textures.js";
 import { naturalLawn } from "./lawn.js";
 import { addLanterns, lighting } from "./atmosphere.js";
 import { snowable } from "./weather.js";
@@ -134,12 +134,10 @@ export function lawnMaterial() {
 }
 
 // Planted beds: dark mulch, clumps of foliage and patches of late-summer flowers, laid out in
-// world space so beds of any shape share one material.
+// world space so beds of any shape share one material. The leaves' greens are worked out here too, leaf by leaf
+// and from bed to bed, so a garden needs no picture.
 export function gardenMaterial() {
-  const material = snowable(
-    new THREE.MeshStandardMaterial({ map: grassTexture(), color: 0xffffff, roughness: 0.9 }),
-    "grass",
-  );
+  const material = snowable(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), "grass");
   extendShader(material, "garden-beds", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vBedXZ;")
@@ -164,7 +162,11 @@ export function gardenMaterial() {
           vec3 mulch = vec3( 0.22, 0.15, 0.10 ) * ( 0.8 + 0.4 * bedHash( floor( vBedXZ / 0.06 ) ) );
           vec3 bloom = h < 0.2 ? vec3( 0.78, 0.18, 0.22 ) : h < 0.34 ? vec3( 0.92, 0.72, 0.2 ) : h < 0.44 ? vec3( 0.62, 0.38, 0.72 ) : h < 0.5 ? vec3( 0.95, 0.93, 0.88 ) : vec3( 0.0 );
           float flower = step( 0.0001, bloom.r ) * step( 0.55, bedHash( floor( vBedXZ / 0.09 ) ) );
-          vec3 leaves = diffuseColor.rgb * vec3( 0.75, 0.95, 0.7 );
+          // (each plant its own green, from bluish to yellow, and each leaf lighter or darker)
+          vec2 leafPx = fwidth( vBedXZ / 0.045 );
+          float leaf = mix( bedHash( floor( vBedXZ / 0.045 ) + 17.0 ), 0.5, smoothstep( 0.3, 1.0, max( leafPx.x, leafPx.y ) ) );
+          float kind = bedHash( cell + 13.0 );
+          vec3 leaves = mix( vec3( 0.048, 0.148, 0.038 ), vec3( 0.098, 0.196, 0.030 ), kind ) * ( 0.62 + 0.76 * leaf );
           diffuseColor.rgb = mix( mulch, mix( leaves, bloom, flower ), plant );
         }`,
       );

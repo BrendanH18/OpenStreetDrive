@@ -1,0 +1,1188 @@
+{
+ "about": "Cold starts in headless Chromium 159 with software WebGL on Boat xlarge sandboxes, 1440x900, scripts/startup_times.py. before is 76206f4e, after is this change. Milliseconds from navigation. The two take turns; a pair has the same place in both lists.",
+ "runs": [
+  {
+   "case": "kitsilano:low:drive:cold:rain",
+   "sandbox": "a",
+   "until": "submitted",
+   "before": [
+    {
+     "ready": 3324.4,
+     "submitted": 6772.7,
+     "picture": 15957.6,
+     "shown": 16139.2,
+     "frozen before controls": 479,
+     "programs ready": 104
+    },
+    {
+     "ready": 3029.8,
+     "submitted": 7216.5,
+     "picture": 16523.7,
+     "shown": 16674.8,
+     "frozen before controls": 379,
+     "programs ready": 104
+    },
+    {
+     "ready": 3056.7,
+     "submitted": 7574.9,
+     "picture": 17225.2,
+     "shown": 17419.3,
+     "frozen before controls": 384,
+     "programs ready": 104
+    },
+    {
+     "ready": 2978.6,
+     "submitted": 7531.5,
+     "picture": 16171.7,
+     "shown": 16358.7,
+     "frozen before controls": 357,
+     "programs ready": 104
+    },
+    {
+     "ready": 3026.2,
+     "submitted": 6912.1,
+     "picture": 16555,
+     "shown": 16725.3,
+     "frozen before controls": 392,
+     "programs ready": 104
+    },
+    {
+     "ready": 2928.2,
+     "submitted": 7456.9,
+     "picture": 16570.6,
+     "shown": 16700,
+     "frozen before controls": 402,
+     "programs ready": 104
+    },
+    {
+     "ready": 2719.7,
+     "submitted": 7243.5,
+     "picture": 16320,
+     "shown": 16518.5,
+     "frozen before controls": 368,
+     "programs ready": 104
+    },
+    {
+     "ready": 3342.8,
+     "submitted": 7305.1,
+     "picture": 16170.5,
+     "shown": 16315.6,
+     "frozen before controls": 398,
+     "programs ready": 104
+    },
+    {
+     "ready": 3009.5,
+     "submitted": 6460.1,
+     "picture": 15661.8,
+     "shown": 15798,
+     "frozen before controls": 387,
+     "programs ready": 104
+    },
+    {
+     "ready": 3144.1,
+     "submitted": 6955.5,
+     "picture": 15992.4,
+     "shown": 16169.1,
+     "frozen before controls": 406,
+     "programs ready": 104
+    }
+   ],
+   "after": [
+    {
+     "ready": 2987.1,
+     "submitted": 6227.6,
+     "picture": 15108.2,
+     "shown": 15289.1,
+     "frozen before controls": 402,
+     "programs ready": 104
+    },
+    {
+     "ready": 2819.1,
+     "submitted": 6094,
+     "picture": 15320.1,
+     "shown": 15505.8,
+     "frozen before controls": 383,
+     "programs ready": 104
+    },
+    {
+     "ready": 3054.9,
+     "submitted": 6631.3,
+     "picture": 15590.2,
+     "shown": 15740.8,
+     "frozen before controls": 379,
+     "programs ready": 104
+    },
+    {
+     "ready": 2955.9,
+     "submitted": 5693.5,
+     "picture": 14414.4,
+     "shown": 14568.8,
+     "frozen before controls": 356,
+     "programs ready": 104
+    },
+    {
+     "ready": 3066.4,
+     "submitted": 6215.2,
+     "picture": 14870.1,
+     "shown": 15016.3,
+     "frozen before controls": 399,
+     "programs ready": 104
+    },
+    {
+     "ready": 2759.5,
+     "submitted": 6158.6,
+     "picture": 14971,
+     "shown": 15157.9,
+     "frozen before controls": 351,
+     "programs ready": 104
+    },
+    {
+     "ready": 3144.9,
+     "submitted": 6648.9,
+     "picture": 16290.4,
+     "shown": 16450.2,
+     "frozen before controls": 419,
+     "programs ready": 104
+    },
+    {
+     "ready": 3285.3,
+     "submitted": 6117,
+     "picture": 16991.2,
+     "shown": 17214.3,
+     "frozen before controls": 452,
+     "programs ready": 104
+    },
+    {
+     "ready": 2745.8,
+     "submitted": 6344.2,
+     "picture": 15236.3,
+     "shown": 15370.1,
+     "frozen before controls": 356,
+     "programs ready": 104
+    },
+    {
+     "ready": 3108.4,
+     "submitted": 5892.2,
+     "picture": 14785.9,
+     "shown": 14925.4,
+     "frozen before controls": 406,
+     "programs ready": 104
+    }
+   ]
+  },
+  {
+   "case": "victoria:low:drive:cold",
+   "sandbox": "a",
+   "until": "submitted",
+   "before": [
+    {
+     "ready": 2416.9,
+     "submitted": 6063.5,
+     "picture": 13600.4,
+     "shown": 13777.4,
+     "frozen before controls": 339,
+     "programs ready": 106
+    },
+    {
+     "ready": 3017.1,
+     "submitted": 5656.9,
+     "picture": 13607.8,
+     "shown": 13784.6,
+     "frozen before controls": 388,
+     "programs ready": 106
+    },
+    {
+     "ready": 2962,
+     "submitted": 5964.4,
+     "picture": 13741.7,
+     "shown": 13944.6,
+     "frozen before controls": 397,
+     "programs ready": 106
+    },
+    {
+     "ready": 2392.7,
+     "submitted": 5991.6,
+     "picture": 13237.5,
+     "shown": 13418.2,
+     "frozen before controls": 326,
+     "programs ready": 106
+    },
+    {
+     "ready": 2407.8,
+     "submitted": 6090,
+     "picture": 13515.3,
+     "shown": 13712.5,
+     "frozen before controls": 337,
+     "programs ready": 106
+    },
+    {
+     "ready": 2548.8,
+     "submitted": 5557.9,
+     "picture": 13365.6,
+     "shown": 13569.6,
+     "frozen before controls": 314,
+     "programs ready": 106
+    },
+    {
+     "ready": 3298,
+     "submitted": 6328.3,
+     "picture": 15615.4,
+     "shown": 15823.9,
+     "frozen before controls": 438,
+     "programs ready": 106
+    },
+    {
+     "ready": 2884.6,
+     "submitted": 5490.3,
+     "picture": 13347.8,
+     "shown": 13536.1,
+     "frozen before controls": 327,
+     "programs ready": 106
+    },
+    {
+     "ready": 2857,
+     "submitted": 5344,
+     "picture": 14293.8,
+     "shown": 14553.6,
+     "frozen before controls": 361,
+     "programs ready": 106
+    },
+    {
+     "ready": 3311.6,
+     "submitted": 6275.7,
+     "picture": 15613.6,
+     "shown": 15856.1,
+     "frozen before controls": 379,
+     "programs ready": 106
+    }
+   ],
+   "after": [
+    {
+     "ready": 2465.7,
+     "submitted": 5556.2,
+     "picture": 14802.8,
+     "shown": 15030,
+     "frozen before controls": 326,
+     "programs ready": 106
+    },
+    {
+     "ready": 3109.6,
+     "submitted": 5441.3,
+     "picture": 13802.1,
+     "shown": 13986.8,
+     "frozen before controls": 404,
+     "programs ready": 106
+    },
+    {
+     "ready": 2723.9,
+     "submitted": 5304.9,
+     "picture": 12895.4,
+     "shown": 13087.6,
+     "frozen before controls": 347,
+     "programs ready": 106
+    },
+    {
+     "ready": 2543.4,
+     "submitted": 5175.5,
+     "picture": 12329.9,
+     "shown": 12513.2,
+     "frozen before controls": 309,
+     "programs ready": 106
+    },
+    {
+     "ready": 2479.7,
+     "submitted": 5432.6,
+     "picture": 13016.1,
+     "shown": 13220.3,
+     "frozen before controls": 360,
+     "programs ready": 106
+    },
+    {
+     "ready": 2830.4,
+     "submitted": 5272.3,
+     "picture": 12927.9,
+     "shown": 13116.6,
+     "frozen before controls": 356,
+     "programs ready": 106
+    },
+    {
+     "ready": 2866.9,
+     "submitted": 5018,
+     "picture": 13955.7,
+     "shown": 14159.3,
+     "frozen before controls": 374,
+     "programs ready": 106
+    },
+    {
+     "ready": 3135.6,
+     "submitted": 5409.2,
+     "picture": 13764.1,
+     "shown": 13982.9,
+     "frozen before controls": 393,
+     "programs ready": 106
+    },
+    {
+     "ready": 3208.7,
+     "submitted": 5143.1,
+     "picture": 14493.4,
+     "shown": 14747.5,
+     "frozen before controls": 411,
+     "programs ready": 106
+    },
+    {
+     "ready": 3004.5,
+     "submitted": 5286.8,
+     "picture": 14037.6,
+     "shown": 14277.7,
+     "frozen before controls": 380,
+     "programs ready": 106
+    }
+   ]
+  },
+  {
+   "case": "kitsilano:high:drive:cold",
+   "sandbox": "b",
+   "until": "submitted",
+   "before": [
+    {
+     "ready": 4227.3,
+     "submitted": 7178.7,
+     "picture": 22384.9,
+     "shown": 22752,
+     "frozen before controls": 544,
+     "programs ready": 111
+    },
+    {
+     "ready": 3275.2,
+     "submitted": 5708.5,
+     "picture": 20175.2,
+     "shown": 20351.3,
+     "frozen before controls": 484,
+     "programs ready": 111
+    },
+    {
+     "ready": 3980.4,
+     "submitted": 6441.4,
+     "picture": 20085.2,
+     "shown": 20407.1,
+     "frozen before controls": 518,
+     "programs ready": 111
+    },
+    {
+     "ready": 3616.6,
+     "submitted": 5753.9,
+     "picture": 19035.4,
+     "shown": 19230.2,
+     "frozen before controls": 573,
+     "programs ready": 111
+    },
+    {
+     "ready": 3416.2,
+     "submitted": 5815.7,
+     "picture": 16613.8,
+     "shown": 16784.3,
+     "frozen before controls": 471,
+     "programs ready": 111
+    },
+    {
+     "ready": 3255.6,
+     "submitted": 5428.8,
+     "picture": 17068.7,
+     "shown": 17230,
+     "frozen before controls": 452,
+     "programs ready": 111
+    },
+    {
+     "ready": 3405.1,
+     "submitted": 5537.3,
+     "picture": 16870.4,
+     "shown": 17188.8,
+     "frozen before controls": 402,
+     "programs ready": 111
+    },
+    {
+     "ready": 3183.7,
+     "submitted": 5231.3,
+     "picture": 15173.8,
+     "shown": 15336.1,
+     "frozen before controls": 425,
+     "programs ready": 111
+    },
+    {
+     "ready": 2984.5,
+     "submitted": 4966.8,
+     "picture": 14859,
+     "shown": 15150.6,
+     "frozen before controls": 399,
+     "programs ready": 111
+    },
+    {
+     "ready": 3115.9,
+     "submitted": 5202.4,
+     "picture": 16205,
+     "shown": 16367.9,
+     "frozen before controls": 391,
+     "programs ready": 111
+    }
+   ],
+   "after": [
+    {
+     "ready": 3642.4,
+     "submitted": 6157.6,
+     "picture": 23220.3,
+     "shown": 23604.2,
+     "frozen before controls": 520,
+     "programs ready": 111
+    },
+    {
+     "ready": 4517,
+     "submitted": 6842.7,
+     "picture": 19873.3,
+     "shown": 20062.2,
+     "frozen before controls": 624,
+     "programs ready": 111
+    },
+    {
+     "ready": 4150.8,
+     "submitted": 6444.5,
+     "picture": 22776,
+     "shown": 23110.4,
+     "frozen before controls": 608,
+     "programs ready": 111
+    },
+    {
+     "ready": 3656.9,
+     "submitted": 5658.9,
+     "picture": 17845.4,
+     "shown": 18043,
+     "frozen before controls": 520,
+     "programs ready": 111
+    },
+    {
+     "ready": 3399.6,
+     "submitted": 5283.9,
+     "picture": 16457.3,
+     "shown": 16728.4,
+     "frozen before controls": 445,
+     "programs ready": 111
+    },
+    {
+     "ready": 3679.9,
+     "submitted": 5848.2,
+     "picture": 17008,
+     "shown": 17341.3,
+     "frozen before controls": 437,
+     "programs ready": 111
+    },
+    {
+     "ready": 3183.4,
+     "submitted": 4963.6,
+     "picture": 16033.7,
+     "shown": 16176.4,
+     "frozen before controls": 441,
+     "programs ready": 111
+    },
+    {
+     "ready": 3093.5,
+     "submitted": 5229.8,
+     "picture": 15704.9,
+     "shown": 15872.9,
+     "frozen before controls": 448,
+     "programs ready": 111
+    },
+    {
+     "ready": 3420.6,
+     "submitted": 5637.4,
+     "picture": 17158.4,
+     "shown": 17450.7,
+     "frozen before controls": 410,
+     "programs ready": 111
+    },
+    {
+     "ready": 3325.6,
+     "submitted": 5164.5,
+     "picture": 15986.6,
+     "shown": 16261.6,
+     "frozen before controls": 453,
+     "programs ready": 111
+    }
+   ]
+  },
+  {
+   "case": "kitsilano:high:drive:cold",
+   "sandbox": "b",
+   "until": "submitted",
+   "before": [
+    {
+     "ready": 3745.7,
+     "submitted": 6334.8,
+     "picture": 19530.9,
+     "shown": 19722.3,
+     "frozen before controls": 464,
+     "programs ready": 111
+    },
+    {
+     "ready": 4473.7,
+     "submitted": 7134.3,
+     "picture": 21461.6,
+     "shown": 21627.8,
+     "frozen before controls": 533,
+     "programs ready": 111
+    },
+    {
+     "ready": 3844.6,
+     "submitted": 6370.7,
+     "picture": 21168.8,
+     "shown": 21333.1,
+     "frozen before controls": 511,
+     "programs ready": 111
+    },
+    {
+     "ready": 3263.7,
+     "submitted": 5684.9,
+     "picture": 16925.6,
+     "shown": 17109.3,
+     "frozen before controls": 420,
+     "programs ready": 111
+    },
+    {
+     "ready": 3241.1,
+     "submitted": 5562.5,
+     "picture": 16535.6,
+     "shown": 16679.7,
+     "frozen before controls": 426,
+     "programs ready": 111
+    },
+    {
+     "ready": 4199.3,
+     "submitted": 7238.7,
+     "picture": 22856.7,
+     "shown": 23015.8,
+     "frozen before controls": 529,
+     "programs ready": 111
+    },
+    {
+     "ready": 3136.8,
+     "submitted": 5564.7,
+     "picture": 16075.8,
+     "shown": 16258.1,
+     "frozen before controls": 444,
+     "programs ready": 111
+    },
+    {
+     "ready": 3274.5,
+     "submitted": 5343,
+     "picture": 15356.8,
+     "shown": 15611.3,
+     "frozen before controls": 405,
+     "programs ready": 111
+    },
+    {
+     "ready": 2838.8,
+     "submitted": 5002,
+     "picture": 15352.3,
+     "shown": 15516.4,
+     "frozen before controls": 382,
+     "programs ready": 111
+    },
+    {
+     "ready": 2967.6,
+     "submitted": 5033.6,
+     "picture": 15248,
+     "shown": 15416.5,
+     "frozen before controls": 386,
+     "programs ready": 111
+    }
+   ],
+   "after": [
+    {
+     "ready": 3302.3,
+     "submitted": 5132.9,
+     "picture": 17029.3,
+     "shown": 17409.4,
+     "frozen before controls": 436,
+     "programs ready": 111
+    },
+    {
+     "ready": 3816.1,
+     "submitted": 6307.1,
+     "picture": 19402,
+     "shown": 19647.3,
+     "frozen before controls": 555,
+     "programs ready": 111
+    },
+    {
+     "ready": 3555.9,
+     "submitted": 6380.5,
+     "picture": 18262.8,
+     "shown": 18624.8,
+     "frozen before controls": 498,
+     "programs ready": 111
+    },
+    {
+     "ready": 4010.1,
+     "submitted": 6071.3,
+     "picture": 17952.1,
+     "shown": 18079.8,
+     "frozen before controls": 492,
+     "programs ready": 111
+    },
+    {
+     "ready": 3415.8,
+     "submitted": 5522,
+     "picture": 15691.3,
+     "shown": 15985.7,
+     "frozen before controls": 418,
+     "programs ready": 111
+    },
+    {
+     "ready": 3128.3,
+     "submitted": 5134.1,
+     "picture": 18599,
+     "shown": 19005.1,
+     "frozen before controls": 397,
+     "programs ready": 111
+    },
+    {
+     "ready": 3206.8,
+     "submitted": 4952.1,
+     "picture": 15109.8,
+     "shown": 15282.5,
+     "frozen before controls": 453,
+     "programs ready": 111
+    },
+    {
+     "ready": 3183.2,
+     "submitted": 5110.5,
+     "picture": 15169.2,
+     "shown": 15343.8,
+     "frozen before controls": 413,
+     "programs ready": 111
+    },
+    {
+     "ready": 3096.7,
+     "submitted": 4781.8,
+     "picture": 14778.2,
+     "shown": 15053.5,
+     "frozen before controls": 462,
+     "programs ready": 111
+    },
+    {
+     "ready": 3284.1,
+     "submitted": 4986.7,
+     "picture": 16343.7,
+     "shown": 16544,
+     "frozen before controls": 419,
+     "programs ready": 111
+    }
+   ]
+  },
+  {
+   "case": "kitsilano:low:drive:cold:rain",
+   "sandbox": "a",
+   "until": "ready",
+   "before": [
+    {
+     "ready": 3248.6,
+     "frozen before controls": 428
+    },
+    {
+     "ready": 3212.1,
+     "frozen before controls": 418
+    },
+    {
+     "ready": 3219.9,
+     "frozen before controls": 379
+    },
+    {
+     "ready": 3770.5,
+     "frozen before controls": 385
+    },
+    {
+     "ready": 3017.6,
+     "frozen before controls": 394
+    },
+    {
+     "ready": 3251.7,
+     "frozen before controls": 394
+    },
+    {
+     "ready": 3193.9,
+     "frozen before controls": 382
+    },
+    {
+     "ready": 3237.5,
+     "frozen before controls": 378
+    },
+    {
+     "ready": 3223.8,
+     "frozen before controls": 436
+    },
+    {
+     "ready": 3325.5,
+     "frozen before controls": 398
+    },
+    {
+     "ready": 3499.3,
+     "frozen before controls": 446
+    },
+    {
+     "ready": 3093.1,
+     "frozen before controls": 381
+    },
+    {
+     "ready": 3006.2,
+     "frozen before controls": 395
+    },
+    {
+     "ready": 3375.4,
+     "frozen before controls": 472
+    },
+    {
+     "ready": 3140.7,
+     "frozen before controls": 377
+    },
+    {
+     "ready": 3206.2,
+     "frozen before controls": 382
+    },
+    {
+     "ready": 3224.9,
+     "frozen before controls": 399
+    },
+    {
+     "ready": 3667.6,
+     "frozen before controls": 401
+    },
+    {
+     "ready": 3473.5,
+     "frozen before controls": 477
+    },
+    {
+     "ready": 3643.3,
+     "frozen before controls": 469
+    }
+   ],
+   "after": [
+    {
+     "ready": 3083.4,
+     "frozen before controls": 381
+    },
+    {
+     "ready": 3082.4,
+     "frozen before controls": 386
+    },
+    {
+     "ready": 3016.5,
+     "frozen before controls": 376
+    },
+    {
+     "ready": 3118.4,
+     "frozen before controls": 395
+    },
+    {
+     "ready": 3148.8,
+     "frozen before controls": 428
+    },
+    {
+     "ready": 3398.2,
+     "frozen before controls": 370
+    },
+    {
+     "ready": 3107.4,
+     "frozen before controls": 357
+    },
+    {
+     "ready": 3264,
+     "frozen before controls": 392
+    },
+    {
+     "ready": 3117.9,
+     "frozen before controls": 405
+    },
+    {
+     "ready": 3369.9,
+     "frozen before controls": 398
+    },
+    {
+     "ready": 3122.5,
+     "frozen before controls": 446
+    },
+    {
+     "ready": 3031.3,
+     "frozen before controls": 389
+    },
+    {
+     "ready": 2990.6,
+     "frozen before controls": 407
+    },
+    {
+     "ready": 3097.3,
+     "frozen before controls": 376
+    },
+    {
+     "ready": 3286.7,
+     "frozen before controls": 428
+    },
+    {
+     "ready": 3151.7,
+     "frozen before controls": 391
+    },
+    {
+     "ready": 3334,
+     "frozen before controls": 392
+    },
+    {
+     "ready": 3378.7,
+     "frozen before controls": 457
+    },
+    {
+     "ready": 4072.6,
+     "frozen before controls": 535
+    },
+    {
+     "ready": 3615.2,
+     "frozen before controls": 490
+    }
+   ]
+  },
+  {
+   "case": "victoria:low:drive:cold",
+   "sandbox": "a",
+   "until": "ready",
+   "before": [
+    {
+     "ready": 3223.2,
+     "frozen before controls": 408
+    },
+    {
+     "ready": 3228.2,
+     "frozen before controls": 407
+    },
+    {
+     "ready": 3210.1,
+     "frozen before controls": 384
+    },
+    {
+     "ready": 3096.1,
+     "frozen before controls": 406
+    },
+    {
+     "ready": 2817.8,
+     "frozen before controls": 385
+    },
+    {
+     "ready": 3051.4,
+     "frozen before controls": 351
+    },
+    {
+     "ready": 2894.4,
+     "frozen before controls": 364
+    },
+    {
+     "ready": 3054.7,
+     "frozen before controls": 363
+    },
+    {
+     "ready": 2986.5,
+     "frozen before controls": 477
+    },
+    {
+     "ready": 3066,
+     "frozen before controls": 368
+    },
+    {
+     "ready": 3018.5,
+     "frozen before controls": 369
+    },
+    {
+     "ready": 2662.9,
+     "frozen before controls": 418
+    },
+    {
+     "ready": 3077,
+     "frozen before controls": 365
+    },
+    {
+     "ready": 3005.3,
+     "frozen before controls": 373
+    },
+    {
+     "ready": 2949.4,
+     "frozen before controls": 388
+    },
+    {
+     "ready": 2928.9,
+     "frozen before controls": 373
+    },
+    {
+     "ready": 2802.7,
+     "frozen before controls": 392
+    },
+    {
+     "ready": 2753.7,
+     "frozen before controls": 343
+    },
+    {
+     "ready": 2842.4,
+     "frozen before controls": 371
+    },
+    {
+     "ready": 2764.4,
+     "frozen before controls": 400
+    }
+   ],
+   "after": [
+    {
+     "ready": 3257.4,
+     "frozen before controls": 390
+    },
+    {
+     "ready": 3033.7,
+     "frozen before controls": 405
+    },
+    {
+     "ready": 3072.9,
+     "frozen before controls": 391
+    },
+    {
+     "ready": 3065.2,
+     "frozen before controls": 360
+    },
+    {
+     "ready": 2901.5,
+     "frozen before controls": 354
+    },
+    {
+     "ready": 2872.4,
+     "frozen before controls": 359
+    },
+    {
+     "ready": 2803.6,
+     "frozen before controls": 359
+    },
+    {
+     "ready": 2854.9,
+     "frozen before controls": 375
+    },
+    {
+     "ready": 2818.3,
+     "frozen before controls": 360
+    },
+    {
+     "ready": 2840.1,
+     "frozen before controls": 354
+    },
+    {
+     "ready": 2965.6,
+     "frozen before controls": 384
+    },
+    {
+     "ready": 2811.5,
+     "frozen before controls": 362
+    },
+    {
+     "ready": 2719.2,
+     "frozen before controls": 326
+    },
+    {
+     "ready": 3046.6,
+     "frozen before controls": 401
+    },
+    {
+     "ready": 2945.3,
+     "frozen before controls": 364
+    },
+    {
+     "ready": 2825.6,
+     "frozen before controls": 360
+    },
+    {
+     "ready": 2862.4,
+     "frozen before controls": 352
+    },
+    {
+     "ready": 2941.1,
+     "frozen before controls": 369
+    },
+    {
+     "ready": 2801.5,
+     "frozen before controls": 370
+    },
+    {
+     "ready": 2734.5,
+     "frozen before controls": 331
+    }
+   ]
+  },
+  {
+   "case": "kitsilano:high:drive:cold",
+   "sandbox": "b",
+   "until": "ready",
+   "before": [
+    {
+     "ready": 2888.2,
+     "frozen before controls": 386
+    },
+    {
+     "ready": 3166,
+     "frozen before controls": 480
+    },
+    {
+     "ready": 2851.2,
+     "frozen before controls": 365
+    },
+    {
+     "ready": 2915.8,
+     "frozen before controls": 411
+    },
+    {
+     "ready": 3093.3,
+     "frozen before controls": 400
+    },
+    {
+     "ready": 2892.5,
+     "frozen before controls": 399
+    },
+    {
+     "ready": 3021.6,
+     "frozen before controls": 404
+    },
+    {
+     "ready": 2950.6,
+     "frozen before controls": 374
+    },
+    {
+     "ready": 2914.8,
+     "frozen before controls": 394
+    },
+    {
+     "ready": 3148.3,
+     "frozen before controls": 401
+    },
+    {
+     "ready": 3049.7,
+     "frozen before controls": 399
+    },
+    {
+     "ready": 2925.9,
+     "frozen before controls": 396
+    },
+    {
+     "ready": 2928,
+     "frozen before controls": 398
+    },
+    {
+     "ready": 3142.9,
+     "frozen before controls": 395
+    },
+    {
+     "ready": 3172,
+     "frozen before controls": 434
+    },
+    {
+     "ready": 3047.1,
+     "frozen before controls": 417
+    },
+    {
+     "ready": 2995,
+     "frozen before controls": 385
+    },
+    {
+     "ready": 2987.2,
+     "frozen before controls": 394
+    },
+    {
+     "ready": 2901.8,
+     "frozen before controls": 386
+    },
+    {
+     "ready": 2964.2,
+     "frozen before controls": 391
+    }
+   ],
+   "after": [
+    {
+     "ready": 3100.2,
+     "frozen before controls": 391
+    },
+    {
+     "ready": 2855.9,
+     "frozen before controls": 378
+    },
+    {
+     "ready": 3024.5,
+     "frozen before controls": 408
+    },
+    {
+     "ready": 3085.5,
+     "frozen before controls": 378
+    },
+    {
+     "ready": 2858.6,
+     "frozen before controls": 372
+    },
+    {
+     "ready": 3108.1,
+     "frozen before controls": 396
+    },
+    {
+     "ready": 2893.2,
+     "frozen before controls": 418
+    },
+    {
+     "ready": 3102.1,
+     "frozen before controls": 392
+    },
+    {
+     "ready": 2845.5,
+     "frozen before controls": 391
+    },
+    {
+     "ready": 2834,
+     "frozen before controls": 381
+    },
+    {
+     "ready": 3004.5,
+     "frozen before controls": 417
+    },
+    {
+     "ready": 3034.6,
+     "frozen before controls": 401
+    },
+    {
+     "ready": 3168.3,
+     "frozen before controls": 399
+    },
+    {
+     "ready": 3190.8,
+     "frozen before controls": 404
+    },
+    {
+     "ready": 2967,
+     "frozen before controls": 378
+    },
+    {
+     "ready": 3012.5,
+     "frozen before controls": 385
+    },
+    {
+     "ready": 2963.7,
+     "frozen before controls": 379
+    },
+    {
+     "ready": 2995.7,
+     "frozen before controls": 398
+    },
+    {
+     "ready": 3040.8,
+     "frozen before controls": 414
+    },
+    {
+     "ready": 3098.7,
+     "frozen before controls": 413
+    }
+   ]
+  }
+ ]
+}

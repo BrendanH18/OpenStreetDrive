@@ -74,7 +74,7 @@ for (const mesh of facades) {
       style = Math.floor(v);
     styles[kind].add(style);
     assert.equal(style >= 0 && style < 3 && v - style > 0.05 && v - style < 0.95, true);
-    if (w.getX(i) < B.NOT_A_CORNER - 1e-3 && w.getX(i) >= 0) cornered++;
+    if (w.getX(i) < B.WORLD_LAID / 2 && w.getX(i) >= 0) cornered++;
   }
 }
 assert.ok(cornered > 1000, `house walls know their corners (${cornered} vertices)`);
@@ -83,7 +83,13 @@ for (const key of [0, 1, 7, 42, "w123"]) {
   assert.equal(Math.floor(seed), B.trimIndex(key), "the seed's quarter is the house's trim");
   assert.ok(Math.abs((seed % 1) * 2 - 0.5 - B.wearOf(key)) < 1e-9, "and its place in the quarter the wear");
   // (the shader reads the bay phase from the wear's step, half a step from either edge)
-  assert.equal(B.bayPhase(key), (Math.floor(B.wearOf(key) * 64) % 4) * B.BAY, "the wear's step gives the bay phase");
+  const step = Math.floor(B.wearOf(key) * 64) % 4;
+  assert.equal(B.bayPhase(key, "siding", 6), step * B.BAY, "the wear's step gives the bay phase");
+  assert.equal(
+    B.bayPhase(key, "siding", 5.9),
+    B.ONE_BAYS[0][step % 2],
+    "or, on a run one bay long, a bay with windows",
+  );
   assert.ok(Math.abs(((B.wearOf(key) * 64) % 1) - 0.5) < 1e-9);
 }
 // a square's four corners turn; a straight run's middle point does not, nor a jog's or a narrow bay's
@@ -133,7 +139,7 @@ for (const material of facadeMaterials.values()) {
     "FACADE_WINDOWS",
     "onFoot",
     "vec2 tileM = vec2( fract( wallUv.x )",
-    "facadeBayFirst( houseWear )",
+    "facadeBayFirst( houseWear, floor( vFacade ), fromStart + toEnd )",
   ])
     assert.equal(fragmentShader.includes(added), true, `facade shader has ${added}`);
   assert.equal(vertexShader.includes("vFacade = aFacade"), true);

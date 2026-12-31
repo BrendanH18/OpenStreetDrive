@@ -282,6 +282,23 @@ function porchRoof(kit, F, kind, W, D, { top = ROOF_MAX, back = 0, ceiling = CEI
   }
 }
 
+// The entry of a door that stands in front of its wall, `box` ({ from, to, back, shut }: buildings.js doorEntry):
+// a lobby of the house's own wall built out to it, so that the facade shader draws the door in its face as it does
+// one on the wall. Returns the face, for the porch lamp.
+export function entry(kit, box, { from, to, back, shut }) {
+  const { cx, cy, ux, uy, hl } = box;
+  const F = frameOn(cx, cy, ux, uy);
+  const top = Math.min(CEILING, kit.wallH);
+  kit.entryFace(F, hl, from, to, top);
+  const [a, b] = [F.at(from, hl), F.at(to, hl)],
+    [c, d] = [F.at(from, hl - back[0]), F.at(to, hl - back[1])];
+  kit.entrySide(c, a, top, scaled(F.t, -1));
+  kit.entrySide(b, d, top, F.t);
+  if (shut) kit.entrySide(d, c, top, scaled(F.n, -1));
+  kit.detail.quad([...a, top], [...b, top], [...d, top], [...c, top], null, shaded(kit.roofCol, 0.9), [0, 0, 1]);
+  return { from, to, top };
+}
+
 // The posts under a porch roof's beam, at `at` ([s, d] each), in the style of the house.
 function posts(kit, F, style, at, z0, z1) {
   const { detail, near, trim, key } = kit;

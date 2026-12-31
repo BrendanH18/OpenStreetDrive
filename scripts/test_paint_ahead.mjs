@@ -137,7 +137,7 @@ async function checkReply(name, waitMs, respond, expected) {
 }
 
 // Nothing asked ahead (Node, or a page without workers): every texture paints its own at once.
-assert.equal(A.painted("grass", own)[0], 1);
+assert.equal(A.painted("asphalt", own)[0], 1);
 let used = null;
 A.paintedLater("lawnBlades", own, (pixels) => {
   used = pixels;
@@ -152,7 +152,7 @@ assert.ok(
   }),
   "no worker, no ask",
 );
-assert.equal(A.painted("grass", own)[0], 1);
+assert.equal(A.painted("asphalt", own)[0], 1);
 
 // A worker that answers.
 let worker = standIn();
@@ -238,7 +238,7 @@ await waited;
 assert.ok(used?.[0] === 1 && later?.[0] === 1 && here === 2, "paintsDone fills what came to wait during it");
 
 // The textures: the lawn's blades come after the scene has made their texture; the house walls' finish has come
-// before the buildings make theirs; the blocks' has not, so they paint their own; the grass, the trees' mip
+// before the buildings make theirs; the blocks' has not, so they paint their own; the asphalt, the trees' mip
 // chain, the asphalt's surface maps and the yards' atlas take the worker's.
 worker = standIn();
 assert.ok(A.paintAhead({ start: () => worker }));
@@ -253,9 +253,9 @@ assert.ok(T.facadeTextures("house").detailMap.image.data === fromWorker["facadeD
 const block = T.facadeTextures("block").detailMap.image.data;
 assert.ok(block !== fromWorker["facadeDetail:block"], "blocks paint their own");
 assert.ok(same(block, fromWorker["facadeDetail:block"]), "the same to the byte");
-const grass = new Uint8ClampedArray(512 * 512 * 4).fill(3);
-worker.reply("grass", grass);
-assert.ok(same(T.grassTexture().image.pixels, grass), "the grass takes the worker's pixels");
+const paving = new Uint8ClampedArray(512 * 512 * 4).fill(3);
+worker.reply("asphalt", paving);
+assert.ok(same(T.asphaltTexture().image.pixels, paving), "the asphalt takes the worker's pixels");
 worker.reply("treeAtlas", fromWorker.treeAtlas);
 assert.ok(T.treeTexture().mipmaps === fromWorker.treeAtlas, "the trees take the worker's mip chain");
 worker.reply("asphaltSurface", fromWorker.asphaltSurface);
@@ -272,7 +272,7 @@ assert.ok(worker.terminated, "the rest are let go");
 const H = await import("../static/js/render/textures.js?without-worker");
 assert.ok(same(H.lawnBladeTexture().image.data, fromWorker.lawnBlades), "blades");
 assert.ok(same(H.facadeTextures("house").detailMap.image.data, fromWorker["facadeDetail:house"]), "house finish");
-assert.ok(same(H.grassTexture().image.pixels, fromWorker.grass), "grass");
+assert.ok(same(H.asphaltTexture().image.pixels, fromWorker.asphalt), "asphalt's colour");
 assert.ok(same(H.treeTexture().mipmaps, fromWorker.treeAtlas), "the trees' atlas");
 assert.ok(same(H.asphaltSurface().normalMap.image.data, fromWorker.asphaltSurface.normal), "asphalt");
 assert.ok(same(atOnce(yardMaterialSteps()).material.map.mipmaps, fromWorker.yardAtlas), "the yards' atlas");

@@ -15,7 +15,7 @@ import {
   isMasonry,
 } from "../paint/facades.js";
 import { hash, paintPixels } from "../paint/noise.js";
-import { facadeDetailAtlas, grassPixels, lawnBladeData, macroPixels } from "../paint/pictures.js";
+import { facadeDetailAtlas, lawnBladeData, macroPixels } from "../paint/pictures.js";
 import {
   asphaltPixels,
   asphaltSurfaceData,
@@ -125,9 +125,6 @@ export const once = (key, make) => {
 };
 
 export const asphaltTexture = () => once("asphalt", () => toTexture(putPixels(512, painted("asphalt", asphaltPixels))));
-
-// (its pixels: paint/pictures.js, which the page's worker may have painted already: paint-ahead.js)
-export const grassTexture = () => once("grass", () => toTexture(putPixels(512, painted("grass", grassPixels))));
 
 // (hedges, and the mulch under boulevard trees: paint/surfaces.js)
 export const hedgeTexture = () => once("hedge", () => toTexture(putPixels(256, painted("hedge", hedgePixels))));

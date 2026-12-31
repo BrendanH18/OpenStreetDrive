@@ -144,8 +144,8 @@ beam the lawn takes instead of standing dark. By day the lamp count is zero and 
 
 About two porch lamps in three are on at night. Each lights its deck, steps, door wall, porch
 ceiling and the front walk with a warm pool. It lights the door wall only where the wall is, within
-2.1 m of the door and no higher than the wall; a door that stands as a box in front of the wall it lights
-on the box's own face (`scripts/test_k2_render-world_doors.mjs` checks every lit porch of the 12 maps). A lit ground-floor room spills a faint patch of its own
+2.1 m of the door and no higher than the wall; a door that stands in front of its wall it lights
+on the face of the door's entry (`scripts/test_k2_render-world_doors.mjs` checks every lit porch of the 12 maps). A lit ground-floor room spills a faint patch of its own
 lamp's colour on the ground below its window, on the walls that face a street, and a shop front
 spills more until it closes. Both are additive decals in two draws
 ([`home-lights.js`](../../static/js/render/home-lights.js)), hidden by day and kept out of the
@@ -542,7 +542,7 @@ never gets thinner than about a pixel: far off it dims instead of breaking up.
 Ground and building surfaces carry procedural normal and roughness maps, generated at startup
 in `static/js/render/textures.js` from height fields that tile exactly like the colour maps they
 sit on (no image assets). The pictures that need neither a map nor a canvas (the road, sidewalk and roof surfaces, the
-walls' fine finish, masks and relief, the lawn's blades, the garden grass, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
+walls' fine finish, masks and relief, the lawn's blades, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
 map downloads ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)); keep those
 modules free of Three.js, the document and random numbers, and give a picture the page waits for to
 `paintedLater`, as the lawn's blades and the ground's broad drift are. Asphalt shows its coarse aggregate in a neutral grey, 4 m to a
@@ -598,33 +598,39 @@ draws the facade as its textures paint it, with a smaller program: `FACADE_TRACE
 before the start compiles the shaders): the glass stands back
 11 to 20 cm in its opening, so the jambs, head and stool show their sides as you pass; the sill (and a
 wood house's head board, a brick wall's lintel) stands out of the wall; and a wood house has a corner
-board at each corner of its outline. In sunshine each of them casts its shadow, sunlight reaches into an
+board at each corner of its outline (a turn of more than 25 degrees between two walls of 2 m or more). In sunshine each of them casts its shadow, sunlight reaches into an
 opening only past its head, and on lap siding and shakes the butt of every course shades the course
 below it, at any distance. The traced detail fades out as a pixel grows, and the parts finer than a
 pixel (a door's grooves, glazing bars and knob, the shadow line round its casing) go first; further off
 the door and the corner boards are drawn as their share of each pixel, so they do not shimmer as the
 camera moves (`scripts/test_500_render-surface_world.mjs` runs that coverage, the door's reach and the
-recesses from the shader's own GLSL). A house wall lays its window bays from the corners of its outline: between
-two corners as many whole 3 m bays as fit are centred on the wall, so no corner cuts a window in two, and
-a gable end above a wall lays its bays as that wall does. Where the outline runs straight on (it turns
-by less than 3 degrees, as where a neighbour's footprint added a point), the walls either side are one
-run: its bays are laid from the run's corners and its rooms seeded by the run's plane, so no window is
-cut or changes its room at the point. (A jog or a bay narrower than 2 m is no corner, a run with no
-corner lays the tile on from its start, and a block's walls run the tile on in world space.) Every building
+recesses from the shader's own GLSL). A house wall lays its window bays between the two ends of its run.
+A run ends wherever the outline turns by 3 degrees or more, at a corner, a jog or a bend: as many whole 3 m
+bays as fit are centred on it, and a window whose glass would come within 30 cm of an end is left out, so no
+window is cut in two. A run one bay long takes a bay of the tile that has a window on each of the three
+lowest storeys (`ONE_BAYS`). Where the outline runs straight on (it turns by less than 3 degrees, as where a
+neighbour's footprint added a point), the walls either side are one run: its bays are laid from the run's
+ends and its rooms seeded by the run's plane, so no window is cut or changes its room at the point. A gable
+end lays its bays as the run under it does. Over walls that bend or jog, or over no wall, it sets a bay
+under its ridge (`gableWall`), and if the tile has no window there, the next bay that has one (`gableLay`). A block's walls run the tile on in world space
+([porch doors and short walls](../validation/porch-doors-2026-12-30/README.md)). Every building
 stands on a concrete foundation band at grade. Each house takes one of four trim colours from its city
 (`trims` in `city-identity.js`, stylised cues rather than surveyed colours) for its casings, sills,
 head boards, corner boards, soffit and fascia, and its own wear: more dirt under the sills and splash-back
 at the foot, and slightly faded paint. Both come from a hash of the building's id
 ([house detail](../validation/house-detail-2026-12-21/README.md)).
 
-A house's front door that stands on its wall is drawn by the same facade shader, not as a box: a casing
+A house's front door is drawn by the same facade shader: a casing
 in the trim colour with a head cap and a stone threshold that stand out of the wall, the leaf set 6 cm
 back in its opening, and one of three doors (four raised panels, a glass lite over two panels, or three
 small lites over two tall panels) in one of four door paints from its city (`doors` in
 `city-identity.js`), with a brass knob. Near the camera the panels' bevels, the jambs and the cap's
 shadow are traced like a window's; the door never glows, and after dark the porch light of a lit lamp
-beside it (`home-lights.js`) lights the door with the wall around it. A door standing in front of its wall (on a porch) stays a box in the
-same paint. No window of the ground storey comes within reach of a door, its casing or its lamp, or of a
+beside it (`home-lights.js`) lights the door with the wall around it. A door that stands in front of its
+wall, as at one house in twelve, has an entry in the house's own wall material built out to it, up to 3 m deep,
+as wide as the casing and the lamp and as high as the porch ceiling (`doorEntry` in `buildings.js`, `entry` in
+`house-fronts.js`). Every wall that runs into it keeps its ground windows clear (`entryCrossings`). The shader draws the door in the entry's face, so it has the same styles, paint and trim
+as a door on the wall and adds no draw call. No window of the ground storey comes within reach of a door, its casing or its lamp, or of a
 Montréal paired entrance: the wall leaves out that bay (`aDoor`; `scripts/test_k2_render-world_doors.mjs`
 counts them on all 12 maps), and paired entrances take the bays the house's wall lays from its corners,
 one of which may stand across a point where the wall runs straight on
@@ -737,7 +743,7 @@ The parks layer beside each map pack (`map.parks`) is drawn in 3D (`static/js/re
 not only on the minimap. Parks and mapped grass are mown lawns over the base grass: mowing stripes
 4.5 m wide run along each park's long side, lighter seen along the lay of the grass and darker
 against it, so they swap as the camera goes round; a rougher, unmown fringe runs inside each park's
-edge. Gardens are planted beds of mulch, foliage and flowers. Parks over 5,000 m² have gravel
+edge. Gardens are planted beds of mulch, foliage and flowers, coloured in the shader with no picture. Parks over 5,000 m² have gravel
 footpaths along the diagonals of their bounding rectangle, kept inside the park and clear of trees,
 buildings and water, with the grass trodden pale either side, benches facing the path, litter bins
 and lanterns that glow after dark. Ponds, lakes and rivers are water inside a band of wet shore;
@@ -757,13 +763,13 @@ The base ground, traffic islands and park lawns share one grass (`static/js/rend
 from the place on the map rather than from a tiled picture. Fresh, deep, blue-green and yellowed grass come
 and go in patches at several scales, and a dry patch browns blade by blade. Each house's lot is kept its own
 way, so neighbouring lawns differ in care, seed and mowing. The grass is a deeper green along curbs, walls and
-hedges, thin under the eaves, and worn to soil in stretches beside the sidewalk. Near the car the blades tilt
+hedges, thin under the eaves, and worn to soil in stretches beside the sidewalk and along a parking lot's paving. Near the car the blades tilt
 the light, so a low sun picks them out; the tilt fades out by 40 m, so the far lawn stays calm. Rain darkens
 the bare soil and gives it a little shine. Snow, fog and the night lights work as before. The mulch ring under
 a street tree has a clear edge, so the lawn around it shows through instead of a ring of the old flat grass.
 
 A small field, baked once per map, tells the shader how far each point is from the nearest curb, the nearest
-sidewalk, driveway or lot entrance, and the nearest building or hedge, and which lot it is in. It covers the map
+sidewalk, driveway, lot entrance or parking lot, and the nearest building or hedge, and which lot it is in. It covers the map
 and follows the streets out to 150 m past its edge, then fades to plain lawn over its last 30 m, so no line shows
 where it stops. It targets 490,000 texels plus a one-texel border, one every 2.1 to 2.7 m on the 12 maps, and takes about 2.5 MiB with
 its mip chain. While the streets are built, the page turns the map's curbs, walks, walls and lots into plain
@@ -786,7 +792,12 @@ channels and the texture size unchanged.
 Sidewalk slabs differ a shade in tint as well as tone. Soil washes onto their edges in stretches, the middle
 where people walk is a little cleaner, and some slabs have a hairline crack. The joints, curb ramps, tactile
 plates and painted crossings are as they were. The sidewalk reads no extra texture: its one sample of the
-noise now carries three fields. [Before and after](../validation/natural-lawns-2026-12-21/README.md).
+noise now carries three fields.
+
+Where a lowered curb has no grass behind it, the walk itself dips to the road (`walkLetdown` in `roads.js`): a
+panel scored along the curb, two fifths of the walk deep (`LETDOWN_DEEP`), between two smooth flares, with a joint round
+it. Lot entrances and mapped driveways both have one, unless a corner is too near for its flares. The dip is
+only in its shading and its joints, as the ground is flat. It is part of the sidewalk's mesh, so it adds no draw. [Before and after](../validation/natural-lawns-2026-12-21/README.md).
 
 **Agent rules.**
 
@@ -807,6 +818,9 @@ noise now carries three fields. [Before and after](../validation/natural-lawns-2
 - Whatever crosses the grass between the curb and the sidewalk is walk in the field: `roadSteps` hands the
   yards' lot `entrances` to `lawnPlanSteps` with the crossings and driveways. Pass any new kind of apron the
   same way, or the worn edge stops at it.
+- A lot's paving is walk in the field too (`paving` beside its street's `entrances`), from `PAVED_FROM_M` (5 m)
+  behind the sidewalk. Nearer than about two texels, the walk's edge and the lot's run together in the field and
+  the grass between them turns to soil from side to side.
 - Past 150 m beyond the map's extent the field has faded out, and the lawn there is plain grass in drifts.
 - The lot value is filtered, so derive a lot's looks from it with smooth functions (no `fract` of it), or the
   line between two lots shows bands of other lawns.
@@ -843,7 +857,14 @@ and visibility checks. The gate leaves the porch path open to the sidewalk.
 A parking lot needs open ground beside a shop or a larger building. It gets
 an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars, on worn asphalt with sealed cracks like the older streets'.
 Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
-grass, as at a driveway (`roads.js` takes the plan's `entrances`).
+grass, as at a driveway (`roads.js` takes the plan's `entrances`). With no grass there, the
+[walk dips](#lawns-and-sidewalks) instead.
+
+The entrance is at one end of the lot. If a car in a curb parking space would stand across it, it moves along the lot
+to the nearest place the fewest spaces reach (`baysOver`). The spaces come from the map (`curbBays`), not from one drive's cars, so a lot is
+the same in every drive. Most curbs with parking have a space at every step, so an entrance there can often do no better than one
+car. On the inside of a bend the lot's front stays straight, and its entrance runs on to the curved sidewalk (`toWalk`).
+[Before and after](../validation/lot-entrances-2026-12-30/README.md).
 
 **Beds.** Most street trees stand in plain grass (`VERGE_SHARE` in `yard-plan.js`: two in five of the beds a city's style asks for
 are laid). A house has a group or two of shrubs and flowers at its foundation, in a few colours, with lawn between them.
@@ -882,7 +903,8 @@ and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a 
   `scripts/test_yards.mjs`: it looks from points along the road, in three sizes of window, on Low and High.
 - `scripts/test_yard_plan.mjs` and `scripts/test_yard_plan_east.mjs` measure all of this again without the
   planner's own grid, on the 12 bundled maps between them: the front lines from the buildings' outlines, the
-  heights, the sight lines and where each lot's curb cut is. Run both after changing sidewalks, driveways, signs,
+  heights, the sight lines, where each lot's curb cut is, that no grass shows between an entrance and the sidewalk,
+  and how many entrances two parked cars could block. Run both after changing sidewalks, driveways, signs,
   furniture, buildings, bridges or water.
 - The side and back yards are planned after the street is ready (`laterSteps`). Their shapes are in the batch
   from the start, so every kind they use must be in `LATER_KINDS`. The yard plan checks hold every map to that,

@@ -35,6 +35,7 @@ import { WEATHER } from "../static/js/sim/weather.js";
 import { buildHeldoutSuite, heldoutPlan, isHeldoutRun } from "../static/js/bench/heldout.js";
 import { progressText } from "../static/js/bench/progress.js";
 import { rerunSelection } from "./rerun_selection.mjs";
+import { serverFetch } from "./server_fetch.mjs";
 import { CUSTOM_SUITE, replaySuiteVersion, setRecordingSuiteVersion } from "../static/js/bench/suite-version.js";
 import {
   benchPage,
@@ -399,9 +400,7 @@ if (args.replay) {
 const port = String(args.port ?? process.env.PORT ?? "8331");
 const { base, token } = await benchPage(port).catch((error) => fail(error.message));
 globalThis.document = { querySelector: (sel) => (sel.includes("jev-csrf") ? { content: token } : null) };
-const nativeFetch = globalThis.fetch;
-globalThis.fetch = (path, opts) =>
-  nativeFetch(String(path).startsWith("/") ? base + path : path, { ...opts, redirect: "error" });
+globalThis.fetch = serverFetch(base);
 
 const { api } = await import("../static/js/common.js");
 const { MapData } = await import("../static/js/map/mapdata.js");

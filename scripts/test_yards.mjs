@@ -164,7 +164,8 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
   const { clearOpenings, roadSteps } = await import("../static/js/render/roads.js");
   const { fixedScenery, streetOpenings } = await import("../static/js/render/street-space.js");
   const { analyzeStreets } = await import("../static/js/map/scenery.js");
-  const { offsetPoint } = await import("../static/js/map/mapdata.js");
+  const { headingAt, offsetPoint } = await import("../static/js/map/mapdata.js");
+  const { FIELD_FAR, FIELD_NEAR, lawnFieldSteps } = await import("../static/js/render/lawn.js");
   const { CURB, GUTTER, streetOf } = await import("../static/js/map/streets.js");
   const pack = JSON.stringify(map.pack);
   const openings = () => JSON.stringify([...streetOpenings(map, analyzeStreets(map).streets)]);
@@ -210,9 +211,40 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
     };
   };
   const [before, after] = [faces(plain), faces(cut)];
+  // every corner of a letdown drawn on the walks themselves
+  const letdowns = (meshes) =>
+    meshes.filter(walk).flatMap((mesh) => {
+      const { position: p, normal: n, aWalk: w } = mesh.geometry.attributes;
+      return Array.from({ length: p.count }, (_, i) => i)
+        .filter((i) => w.getX(i) > 1.5)
+        .map((i) => ({
+          x: p.getX(i),
+          y: -p.getZ(i),
+          nx: n.getX(i),
+          ny: -n.getZ(i),
+          across: w.getX(i),
+          along: w.getY(i),
+        }));
+    });
+  const down = letdowns(cut);
+  assert.ok(down.length > letdowns(plain).length, "the entrances add letdowns to the walks beside the curb");
+  // (a triangle facing down is culled, and nothing shows)
+  let turned = 0;
+  for (let i = 0; i < down.length; i += 3) {
+    const [a, b, c] = down.slice(i, i + 3);
+    if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) <= 0) turned++;
+  }
+  assert.equal(turned, 0, `${turned} of ${down.length / 3} triangles of the letdowns face down`);
+  // (nor may one lean away from a headlight anywhere in a low beam's reach: it would go black at night on ground that
+  // is flat. The lamp is 0.72 m up, and the beam's light on the ground fades in over its first 0.005)
+  const { BEAM } = await import("../static/js/render/night-lights.js");
+  const lean = Math.max(...down.map((v) => Math.hypot(v.nx, v.ny)));
+  assert.ok(lean < 0.72 / BEAM.low.range - 0.005, `a letdown leans ${lean.toFixed(4)}, dark in far headlights`);
   let cuts = 0,
     raised = 0,
-    lowered = 0;
+    lowered = 0,
+    dipped = 0,
+    grassy = 0;
   for (const [edgeId, bySide] of plan.entrances)
     for (const sign of [-1, 1])
       for (const { s, half } of bySide[sign]) {
@@ -222,8 +254,27 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
         cuts++;
         if (before(x, y, half - 1.2)) raised++;
         if (!after(x, y, half - 1.2)) lowered++;
-        const [verge] = streetOf(e);
-        if (!verge) continue;
+        const [verge, wide] = streetOf(e);
+        if (!verge) {
+          // (with no grass to cross, the walk itself dips: a scored panel between two flares, each tilted its own way)
+          const [mx, my] = offsetPoint(e, s, lat + sign * (CURB + 0.2 * wide));
+          const dip = down.filter((v) => Math.hypot(v.x - mx, v.y - my) < half + 1.2);
+          if (!dip.length) continue; // (too near a corner for its slopes)
+          dipped++;
+          const h = headingAt(e.pts, e.cum, s);
+          const tilt = (v) => v.nx * Math.cos(h) + v.ny * Math.sin(h);
+          assert.ok(dip.some((v) => tilt(v) > 0.001) && dip.some((v) => tilt(v) < -0.001), `flares at ${edgeId}, ${s}`);
+          assert.ok(
+            dip.some((v) => (v.nx * Math.sin(h) - v.ny * Math.cos(h)) * sign < -0.001),
+            `the letdown at ${edgeId}, ${s} falls to the road`,
+          );
+          assert.ok(
+            dip.every((v) => v.across >= 2 && v.across <= 3 && Math.abs(v.along) <= 2),
+            `its place in the letdown at ${edgeId}, ${s}`,
+          );
+          continue;
+        }
+        grassy++;
         for (const [a, b] of clearOpenings(fixed, e, s, half, sign)) {
           aprons.add(sign);
           for (const depth of [0.2, 0.5, 0.8]) {
@@ -235,6 +286,46 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
         }
       }
   assert.equal(aprons.size, 2, "clear entrances on both sides of the street");
+  assert.ok(
+    grassy > 20 && dipped >= (cuts - grassy) * 0.9,
+    `${dipped} of ${cuts - grassy} entrances with no grass dip the walk`,
+  );
+
+  // The lawn wears at the edge of a lot's paving as beside a walk: the paving is in the lawn's field.
+  const field = atOnce(lawnFieldSteps(map, { entrances: plan.entrances }));
+  const walkAt = (x, y) => {
+    const [i, j] = [Math.floor((x - field.x0) / field.cell), Math.floor((y - field.y0) / field.cell)];
+    return field.data[(j * field.width + i) * 4 + 1] * ((FIELD_FAR - FIELD_NEAR) / 255) + FIELD_NEAR;
+  };
+  const inField = ({ x, y }) =>
+    Math.min(
+      x - field.x0,
+      y - field.y0,
+      field.x0 + field.width * field.cell - x,
+      field.y0 + field.height * field.cell - y,
+    ) > 40;
+  const covered = plan.lots.filter(inField); // (a few lots stand past its end, on plain grass)
+  const bareField = atOnce(lawnFieldSteps(map));
+  let unworn = 0,
+    trodden = 0;
+  for (const { at, u, v, W, front, back } of covered) {
+    // (while the grass between the sidewalk and the lot stays as it was, away from the apron: both edges are so near
+    // that the field cannot tell them apart)
+    for (const a of [1, W - 1]) {
+      const [x, y] = [0, 1].map((k) => at[k] + u[k] * a + v[k] * 1.25);
+      const k = Math.floor((y - field.y0) / field.cell) * field.width + Math.floor((x - field.x0) / field.cell);
+      if (bareField.data[k * 4 + 1] - field.data[k * 4 + 1] > 13) trodden++; // (half a metre nearer)
+    }
+    // (the texel over the middle of its back edge, at most one from it)
+    const [x, y] = [0, 1].map((k) => at[k] + (u[k] * W) / 2 + v[k] * back);
+    if (walkAt(x, y) > field.cell || walkAt(x - v[0] * (back - front) * 0.5, y - v[1] * (back - front) * 0.5) > 0)
+      unworn++;
+  }
+  assert.ok(trodden <= covered.length * 0.05, `${trodden} pockets of grass before the lots read as worn through`);
+  assert.ok(
+    covered.length > 100 && unworn === 0,
+    `${unworn} of ${covered.length} lots have no edge in the lawn's field`,
+  );
   assert.ok(cuts > 20 && raised === cuts && lowered === cuts, `${lowered} of ${cuts} lot entrances lowered`);
 }
 

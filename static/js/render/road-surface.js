@@ -55,8 +55,12 @@ export const ROAD_ATTRIBUTES = {
   aAge: [0.5],
   aRoad: [0, NO_STOP, -NO_STOP, -1],
 };
-// aWalk: position across a sidewalk, 0 at its street side to 1 at its far side, and its width in metres.
+// aWalk: position across a sidewalk, 0 at its street side to 1 at its far side, and its width in metres. On a
+// letdown (LETDOWN_DEEP): 2 at the curb to 3 where it meets the level walk, and how far along it is from its middle,
+// 1 (or -1) where its flat ends and 2 (or -2) at the end of the flare beside that.
 export const WALK_ATTRIBUTES = { aWalk: [0.5, 1.5] };
+// How much of the width of a sidewalk beside the curb, with no grass between them, slopes down at a letdown.
+export const LETDOWN_DEEP = 0.4;
 
 // How old a street's asphalt looks, by hash: arterials are resurfaced more often, so they are
 // darker and newer on the whole than side streets.
@@ -467,13 +471,15 @@ export const CURB_BACK_M = CURB_M + CURB;
 
 const WALK_WEAR = `
 // slabs about as wide as they are long: a broad walk is poured two or three abreast
-float walkWide = max( vWalk.y, 0.1 );
+float walkX = walkAcross();
+bool walkDown = vWalk.x > 1.5;
+float walkWide = walkDown ? 2.9 : max( vWalk.y, 0.1 );
 float walkAbreast = max( 1.0, floor( walkWide / 1.45 + 0.5 ) );
-float walkRow = vWalk.x * walkAbreast;
+float walkRow = walkX * walkAbreast;
 vec2 slabCell = vec2( floor( vMapUv.x ), floor( vMapUv.y * 0.25 ) * 7.0 + min( floor( walkRow ), walkAbreast - 1.0 ) );
 vec2 slabSize = vec2( 1.5, walkWide / walkAbreast );
 vec2 slabAt = vec2( fract( vMapUv.x ), fract( min( walkRow, walkAbreast - 1e-3 ) ) ) * slabSize;
-vec2 slabPx = vec2( fwidth( vMapUv.x ) * 1.5, fwidth( vWalk.x ) * walkWide ) + 1e-4;
+vec2 slabPx = vec2( fwidth( vMapUv.x ) * 1.5, fwidth( walkX ) * walkWide ) + 1e-4;
 vec2 slabEdge = min( slabAt, slabSize - slabAt );
 // each slab poured on its own day, a shade warmer or cooler than the next
 float slab = walkHash( slabCell + 0.5 );
@@ -494,10 +500,10 @@ diffuseColor.rgb *= 1.0 - 0.06 * walkBorder * ( 1.0 - walkFill );
 float walkJoint = walkAbreast > 1.5 ? band( min( walkRow, walkAbreast - walkRow ) < 0.5 ? 1.0 : slabEdge.y, 0.006, slabPx.y ) : 0.0;
 diffuseColor.rgb *= 1.0 - 0.42 * walkJoint;
 // soil and grime along the edges, in stretches, and a cleaner line down the middle where people walk
-float walkSide = min( vWalk.x, 1.0 - vWalk.x ) * walkWide;
+float walkSide = min( walkX, 1.0 - walkX ) * walkWide;
 float walkWash = ( 1.0 - smoothstep( 0.0, 0.1 + 0.16 * walkN.b, walkSide ) ) * smoothstep( 0.36, 0.62, walkN.g );
 diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.72, 0.68, 0.59 ), walkWash );
-float walkTread = ( vWalk.x - 0.5 ) / 0.22;
+float walkTread = ( walkX - 0.5 ) / 0.22;
 diffuseColor.rgb *= 1.0 + 0.04 * exp( - walkTread * walkTread );
 #ifdef ROAD_DETAIL
 // a hairline crack across some slabs and a broken corner on others, fading before they could shimmer
@@ -516,6 +522,20 @@ vec2 stainCell = floor( vGroundXZ / 0.9 );
 vec2 stainAt = fract( vGroundXZ / 0.9 ) - 0.5 - ( vec2( walkHash( stainCell + 3.0 ), walkHash( stainCell + 7.0 ) ) - 0.5 ) * 0.6;
 float stain = step( 0.86, walkHash( stainCell ) ) * ( 1.0 - smoothstep( 0.02, 0.05 + 0.1 * walkHash( stainCell + 11.0 ), length( stainAt ) ) );
 diffuseColor.rgb *= 1.0 - 0.28 * stain;
+// a letdown: concrete scored along the curb where cars cross, darkened by their tyres, between two smooth flares,
+// with a tooled joint round it and at each fold
+if ( walkDown ) {
+  float fall = vWalk.x - 2.0, flare = max( abs( vWalk.y ) - 1.0, 0.0 );
+  float fallPx = fwidth( vWalk.x ), sidePx = fwidth( vWalk.y );
+  float level = 1.0 - smoothstep( 0.0, sidePx + 1e-4, flare );
+  float groove = smoothstep( 0.24, 0.34, abs( fract( fall * 9.0 ) - 0.5 ) );
+  groove = mix( groove, 0.4, smoothstep( 0.2, 0.5, fallPx * 9.0 ) );
+  float tyres = exp( - pow( ( abs( vWalk.y ) - 0.42 ) / 0.2, 2.0 ) ) * ( 0.6 + 0.8 * walkN.b );
+  diffuseColor.rgb *= mix( 0.86, ( 0.76 - 0.2 * groove ) * ( 1.0 - 0.16 * tyres ), level );
+  float fold = band( abs( vWalk.y ) - 1.0, flare > 0.0 ? 0.012 : 0.004, sidePx );
+  float rim = band( 1.0 - fall - flare, 0.022, fallPx + ( flare > 0.0 ? sidePx : 0.0 ) );
+  diffuseColor.rgb *= 1.0 - 0.5 * max( fold, rim );
+}
 // rain stands in the hollows of old slabs
 float walkPuddle = walkWet * smoothstep( 0.62, 0.7, walkN.r * 0.7 + slab * 0.3 );
 diffuseColor.rgb *= 1.0 - 0.25 * walkPuddle;`;
@@ -547,8 +567,9 @@ export function sidewalkMaterial() {
         varying vec2 vWalk;
         ${COVER_GLSL}
         float walkHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
+        float walkAcross() { return vWalk.x > 1.5 ? ( vWalk.x - 2.0 ) * ${LETDOWN_DEEP.toFixed(1)} : vWalk.x; }
         float roadSnowTrack( float drift ) {
-          float tread = ( vWalk.x - 0.5 ) / 0.2 + ( drift - 0.5 ) * 0.9;
+          float tread = ( walkAcross() - 0.5 ) / 0.2 + ( drift - 0.5 ) * 0.9;
           return 1.0 - 0.6 * exp( - tread * tread );
         }
         #define SNOW_TRACK roadSnowTrack( snowN )`,
@@ -561,6 +582,6 @@ export function sidewalkMaterial() {
         roughnessFactor = mix( roughnessFactor, 0.05, walkPuddle );`,
       );
   };
-  material.customProgramCacheKey = () => "sidewalk-wear-v3";
+  material.customProgramCacheKey = () => "sidewalk-wear-v4";
   return wetReflective(snowable(withMacroVariation(material, 0.07, 0.15), "concrete"), 0.35);
 }

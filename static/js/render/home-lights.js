@@ -90,9 +90,9 @@ function decalMaterial(name, vertexShader, fragmentShader) {
 // The quads one porch lamp lights, in sim coordinates: [corners, normal, albedo]. `door` and the
 // porch's `boxes` come from map/building-scenery.js houseExterior (via buildings.js); `wall`, the face of
 // the wall behind the door (buildings.js houseDoors: the point of it at the door's centre and its outward
-// normal), `span`, how far that face runs on either side of the door's centre, `drawn`, whether the facade
-// shader draws the door in the wall, and `top`, the wall's height.
-export function porchQuads({ x, y, z, door, wall, span, drawn, top: wallTop, boxes }) {
+// normal), `span`, how far that face runs on either side of the door's centre, `entry`, the face of the entry
+// a door before its wall stands in (house-fronts.js), or null, and `top`, the wall's height.
+export function porchQuads({ x, y, z, door, wall, span, entry, top: wallTop, boxes }) {
   const quads = [];
   const nx = wall ? wall.nx : door.ux,
     ny = wall ? wall.ny : door.uy; // out of the house
@@ -124,13 +124,13 @@ export function porchQuads({ x, y, z, door, wall, span, drawn, top: wallTop, box
     ]);
   };
   if (wall && span) upright(wall.x + nx * 0.005, wall.y + ny * 0.005, tx, ty, span[0], span[1], z1, ALBEDO.wall);
-  // a door the shader does not draw is a box (6 cm deep) standing on or before the wall: its own face
-  if (!drawn) {
+  // the face of the entry, in the plane of the door box's own, with the door in it
+  if (entry) {
     const dx = -door.uy,
       dy = door.ux;
     const fx = door.cx + door.ux * (door.hl + 0.005),
       fy = door.cy + door.uy * (door.hl + 0.005);
-    upright(fx, fy, dx, dy, -door.hw, door.hw, door.z1, ALBEDO.wall);
+    upright(fx, fy, dx, dy, entry.from, entry.to, entry.top, ALBEDO.wall);
   }
   if (roof) quads.push([top(roof, roof.z0), [0, 0, -1], ALBEDO.ceiling]);
   // the ground before the porch, the front walk and the lawn beside it, as far as the lamp reaches
@@ -360,7 +360,7 @@ void main() {
 	// the wall's distances along its run to the run's corners, as its aWall carries them
 	float fromStart = vSpill.z + along, toEnd = vSpill.w + vLength - along;
 	// the window above this patch, where the facade shader lays it, unless a corner or a door leaves it out
-	float wallU = facadeWallU( fromStart, toEnd, facadeBayFirst( facadeWear( fract( vSpill.y ) ) ), vWall.z );
+	float wallU = facadeWallU( fromStart, toEnd, facadeBayFirst( facadeWear( fract( vSpill.y ) ), row, fromStart + toEnd ), vWall.z );
 	float tileX = fract( wallU / ${FACADE_TILE.toFixed(1)} ) * ${FACADE_TILE.toFixed(1)};
 	float bay = clamp( floor( tileX / ${BAY.toFixed(1)} ), 0.0, 3.0 );
 	vec4 win = SPILL_WINDOWS[ int( row * 4.0 + bay ) ];
@@ -424,7 +424,7 @@ export function buildWindowSpill(walls = []) {
 export function homeLightSamples() {
   const door = { part: "door", cx: 0, cy: 0, ux: 1, uy: 0, hl: 0.03, hw: 0.5, z0: 0.62, z1: 2.7 };
   return [
-    buildPorchLights([{ x: 0.8, y: 0, z: 2.28, door, boxes: [door], drawn: false }]),
+    buildPorchLights([{ x: 0.8, y: 0, z: 2.28, door, boxes: [door], entry: { from: -0.65, to: 0.92, top: 2.85 } }]),
     buildWindowSpill([[0, 0, 10, 0, 0, 0.3, 0, 0, -10000]]),
   ];
 }

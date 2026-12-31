@@ -181,6 +181,7 @@
     "test_emergency_held_pullover.mjs": 1.72,
     "test_emergency_junction_box.mjs": 0.11,
     "test_emergency_junction_clearance.mjs": 0.62,
+    "test_emergency_kerb_gap.mjs": 3.92,
     "test_emergency_kerb_pullout.mjs": 0.12,
     "test_emergency_lane_return.mjs": 7.32,
     "test_emergency_late_pull_over.mjs": 0.67,
@@ -271,8 +272,8 @@
     "test_k2_render-pipeline_props.mjs": 0.54,
     "test_k2_render-pipeline_signs.mjs": 0.22,
     "test_k2_render-world_conifers.mjs": 1.33,
-    "test_k2_render-world_doors.mjs": 28.84,
-    "test_k2_render-world_facades.mjs": 6.34,
+    "test_k2_render-world_doors.mjs": 54.73,
+    "test_k2_render-world_facades.mjs": 11.07,
     "test_k2_render-world_parks.mjs": 2.37,
     "test_k2_render-world_sky.mjs": 1.75,
     "test_k2_render-world_surfaces.mjs": 26.39,
@@ -425,6 +426,7 @@
     "test_scrambles.mjs": 7.65,
     "test_sent_arrays.mjs": 7.9,
     "test_separation_report.mjs": 0.43,
+    "test_server_fetch.mjs": 0.1,
     "test_settings_pages.mjs": 0.18,
     "test_shader_precompile.mjs": 0.06,
     "test_sim_control_boundaries.mjs": 0.11,
@@ -474,7 +476,7 @@
     "test_world_conditions.mjs": 0.13,
     "test_yard_plan.mjs": 39.73,
     "test_yard_plan_east.mjs": 31.89,
-    "test_yards.mjs": 24.97,
+    "test_yards.mjs": 55.58,
     "test_yards_ahead.mjs": 25.68
   }
 }

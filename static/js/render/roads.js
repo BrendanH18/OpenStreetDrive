@@ -12,10 +12,10 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { pointAt, headingAt } from "../map/mapdata.js";
+import { pointAt, headingAt, offsetPoint } from "../map/mapdata.js";
 import { atOnce } from "../slices.js";
 import { GeoBuilder, RibbonPath, Room } from "./geo.js";
-import { fixedScenery, streetOpenings } from "./street-space.js";
+import { CURB_RAMP_M, fixedScenery, streetOpenings } from "./street-space.js";
 import { coverSpace, tally } from "./fixture-spacing.js";
 export { CURB_RAMP_M, LETDOWN_M } from "./street-space.js";
 import { LAYER, groundLayer, toThree } from "./scene.js";
@@ -38,6 +38,7 @@ import {
   ASPHALT_TILE,
   CURB_BACK_M,
   CURB_M,
+  LETDOWN_DEEP,
   ROAD_ATTRIBUTES,
   WALK_ATTRIBUTES,
   asphaltMaterial,
@@ -81,6 +82,10 @@ const FLASH_MASKS = { flashing_red: 1, flashing_amber: 2, advance: 4 };
 const APPROACH_SOLID = 30; // meters of solid lane line before a signal's stop line
 const TACTILE_DEPTH_M = 0.6; // a kerb's tactile plate, from the gutter line into the kerb ramp
 const CURB_TAPER_M = 0.8;
+// How far a letdown's normals lean the way it falls, in metres a metre: hardly at all. Headlights skim the flat ground
+// it is drawn on, and night-lights.js lights only what faces them, so a face turned from a lamp 0.72 m up goes black
+// once the car is farther off than 0.72 / LETDOWN_FALL. A low beam reaches 70 m.
+const LETDOWN_FALL = 0.004;
 
 // Include both ends of every slope even on a long straight. Sampling just once
 // every two metres can put a raised face across the edge of the tactile paving.
@@ -163,6 +168,45 @@ function curbLanding(walk, index, e, lat, sign, { s, half }) {
       [0, 0, 1],
       [{ aWalk: [0, wide] }, { aWalk: [1, wide] }, { aWalk: [1, wide] }, { aWalk: [0, wide] }],
     );
+  }
+}
+
+// The same opening where the sidewalk lies against the curb, with no grass to cross: the walk's own edge dips to the
+// gutter, scored where cars drive over it, between two flares that rise with the curb's slopes. It is drawn over
+// the walk in the walk's own mesh. The ground is flat: its joints and its colour (road-surface.js) show the dip.
+function walkLetdown(walk, e, lat, sign, { s, half }, from, to) {
+  const deep = LETDOWN_DEEP * streetOf(e)[1];
+  if (s - half - CURB_TAPER_M < from || s + half + CURB_TAPER_M > to) return;
+  const corner = (station, fall) => {
+    const offset = lat + sign * (CURB + fall * deep);
+    const off = station - s;
+    const along = Math.abs(off) <= half ? off / half : Math.sign(off) * (1 + (Math.abs(off) - half) / CURB_TAPER_M);
+    return {
+      p: [...offsetPoint(e, station, offset), 0],
+      uv: [station / 1.5, offset / 1.5],
+      extras: { aWalk: [2 + fall, along] },
+    };
+  };
+  // (`down`: which way it falls, along the street and away from the curb, in metres a metre)
+  const face = (corners, along, out) => {
+    const h = headingAt(e.pts, e.cum, s),
+      l = Math.hypot(along, out, 1);
+    const nx = (Math.cos(h) * along + sign * Math.sin(h) * out) / l,
+      ny = (Math.sin(h) * along - sign * Math.cos(h) * out) / l;
+    const order = sign > 0 ? corners.toReversed() : corners; // (facing up)
+    for (let k = 2; k < order.length; k++)
+      for (const { p, uv, extras } of [order[0], order[k - 1], order[k]])
+        walk.vert(p, [nx, ny, 1 / l], uv, null, extras);
+  };
+  const stations = [s - half, ...e.cum.filter((c) => c > s - half + 0.05 && c < s + half - 0.05), s + half];
+  for (let k = 1; k < stations.length; k++) {
+    const [a, b] = [stations[k - 1], stations[k]];
+    face([corner(a, 0), corner(b, 0), corner(b, 1), corner(a, 1)], 0, -LETDOWN_FALL);
+  }
+  for (const end of [-1, 1]) {
+    const fold = s + end * half;
+    const flare = [corner(fold, 0), corner(fold + end * CURB_TAPER_M, 0), corner(fold, 1)];
+    face(end > 0 ? flare : flare.toReversed(), -end * LETDOWN_FALL, 0);
   }
 }
 
@@ -329,7 +373,13 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
     ]) {
       const lots = entrances?.get(e.id)?.[sign];
       const cuts = lots?.length ? [...openings.get(e.id)[sign], ...lots] : openings.get(e.id)[sign];
-      for (const cut of cuts) curbLanding(walk, fixed, e, lat, sign, cut);
+      const { crossings } = openings.get(e.id);
+      const bare = !streetOf(e)[0];
+      for (const cut of cuts)
+        if (!bare) curbLanding(walk, fixed, e, lat, sign, cut);
+        // (a crossing has its tactile plate instead)
+        else if (!crossings.some((c) => Math.abs(c - cut.s) < cut.half + CURB_RAMP_M))
+          walkLetdown(walk, e, lat, sign, cut, from, to);
       if (to - from < 3) continue;
       let prev = null;
       // (texture coordinates in metres along the street, and up the face and on over the top)

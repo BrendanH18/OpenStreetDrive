@@ -135,11 +135,13 @@ export class RulesBrain {
       const vWant = Math.min(c.laneTarget ?? vDesired, snap.limit, c.law.lane ? vTurnLane : Infinity);
       // (a manoeuvre a registered feature has end off its lane's centre, a pull-over to the kerb, say, is judged
       // by how near it ends to where it is going)
-      let laneErr = s.lane_err_end;
+      let laneErr = s.lane_err_end,
+        endsAside = false;
       for (const goal of LANE_GOAL) {
         const lateral = goal(c, snap);
         if (lateral !== null) {
           laneErr = s.lane_err_end - lateral;
+          endsAside = true;
           break;
         }
       }
@@ -247,7 +249,10 @@ export class RulesBrain {
         if (terms && adjustment) terms[`feature_before_passing_${index}`] = adjustment;
       }
       if (c.law.lane) cost += explainCost(terms, "outside_route_lane", 2.0 * Math.abs(c.law.lane));
-      if (s.min_gap_m < 3) cost += explainCost(terms, "close_gap", (3 - s.min_gap_m) * 3);
+      // (turned toward the kerb, the car has the parked cars it is to stop beside ahead of its nose for a moment:
+      // that is no gap closing up. Counted as one, it kept Rules from a clear pull-over for an ambulance for 1.3 s,
+      // too late to get over. Contact and overrunning the stop still reject the manoeuvre in its forward sim)
+      if (s.min_gap_m < 3 && !endsAside) cost += explainCost(terms, "close_gap", (3 - s.min_gap_m) * 3);
       scores?.push({ id: c.id, targetSpeed: vWant, cost, terms });
       if (best === null || cost < best.cost) best = { c, cost };
     }
