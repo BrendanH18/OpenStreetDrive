@@ -110,6 +110,59 @@ function patchCascades() {
 }
 export const CASCADES_PATCHED = patchCascades();
 
+// The street lamps' real lights and the driven car's headlamps, each lit in a loop. Three writes these loops out, a copy
+// of all of the lighting for each light, and the first picture waits while the compiler works through every copy in
+// every program. In a loop there is one, and a light that adds nothing to a pixel (every street lamp by day) is passed
+// over. The picture is the same. A texture can only be picked by a constant, so lights that need one each (more than one
+// with a shadow, or a picture to throw) keep Three's way.
+const writtenOut = (kind) =>
+  new RegExp(
+    `#pragma unroll_loop_start\\s*for \\( int i = 0; i < NUM_${kind.toUpperCase()}_LIGHTS; i \\+\\+ \\) \\{[^}]*?` +
+      "(RE_Direct\\([^;]*;)\\s*\\}\\s*#pragma unroll_loop_end",
+  );
+const LIGHT_LOOPS = {
+  point: {
+    unless: "NUM_POINT_LIGHT_SHADOWS > 0",
+    loop: (direct) => `for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+		getPointLightInfo( pointLights[ i ], geometryPosition, directLight );
+		if ( ! directLight.visible ) continue;
+		${direct}
+	}`,
+  },
+  // (Three puts the lights with a shadow first)
+  spot: {
+    unless: "NUM_SPOT_LIGHT_MAPS > 0 || NUM_SPOT_LIGHT_SHADOWS > 1",
+    loop: (direct) => `for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+		getSpotLightInfo( spotLights[ i ], geometryPosition, directLight );
+		if ( ! directLight.visible ) continue;
+		#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS == 1
+		if ( i == 0 && receiveShadow ) {
+			spotLightShadow = spotLightShadows[ 0 ];
+			directLight.color *= getShadow( spotShadowMap[ 0 ], spotLightShadow.shadowMapSize, spotLightShadow.shadowIntensity, spotLightShadow.shadowBias, spotLightShadow.shadowRadius, vSpotLightCoord[ 0 ] );
+		}
+		#endif
+		${direct}
+	}`,
+  },
+};
+function patchLightLoops() {
+  const chunks = THREE.ShaderChunk;
+  for (const [kind, { unless, loop }] of Object.entries(LIGHT_LOOPS)) {
+    if (chunks.lights_fragment_begin.includes(`#if ${unless}`)) continue;
+    const loops = writtenOut(kind);
+    if (!loops.test(chunks.lights_fragment_begin)) {
+      console.warn(`scene: ${kind} light chunk changed; keeping Three's unrolled loop`);
+      return false;
+    }
+    chunks.lights_fragment_begin = chunks.lights_fragment_begin.replace(
+      loops,
+      (three, direct) => `#if ${unless}\n\t${three}\n\t#else\n\t${loop(direct)}\n\t#endif`,
+    );
+  }
+  return true;
+}
+export const LIGHT_LOOPS_PATCHED = patchLightLoops();
+
 // Cascade layout around the car: half-width of each square shadow map (m), how far ahead of the
 // car along the camera's view it is centred (m), and how many frames pass between its updates.
 // Fixed sizes keep the maps from shimmering as the camera turns; whole-texel snapping keeps them

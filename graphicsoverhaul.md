@@ -180,7 +180,9 @@ vary from lot to lot without repeating, greener by curbs and hedges and worn by 
 first frame. The hood view looks out past [A-pillars, a dashboard and the cowl](docs/validation/driver-seat-2026-12-21/README.md).
 On 27 December [property outlines](docs/validation/lot-lines-2026-12-27/README.md) began to guide garden edges,
 shared fences and lawn colour in Kitsilano and Mount Pleasant. Where the street and property outlines
-disagree, the gardens keep the estimate between neighbours.
+disagree, the gardens keep the estimate between neighbours. On 30 December
+[parking lot entrances](docs/validation/lot-entrances-2026-12-30/README.md) joined the sidewalk on bends, with a dip in the
+walk where it meets the curb, and lawns began to wear along the lots' paving.
 
 - [x] **Set a material reference.** Compare asphalt, concrete, foliage, skin, glass and
   paint in direct sun and shade. Tune sky, fill and direct light together. Add restrained
@@ -255,12 +257,16 @@ compile before the first frame, and [module loading](docs/validation/steady-fram
 takes about half the time over a slow link.
 [Houses up close](docs/validation/house-detail-2026-12-21/README.md) have set-back windows, corner boards,
 foundations, gutters and painted front doors, for 1.8% more building buffers in Ottawa.
+[Porch doors](docs/validation/porch-doors-2026-12-30/README.md) match them since 30 December, and no window is cut at a
+corner, jog or bend.
 [Measured together](docs/validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) with the rest of the
 21 December work, a street opens no later than before it: pictures that need no map are painted in a worker while the
 map downloads, and the lawn field is worked out in another.
 On 27 December [Montréal's stairs](docs/validation/montreal-stairs-2026-12-27/README.md) began to turn up
 to a balcony door. The [startup measurements](docs/validation/street-start-2026-12-27/README.md) cover the
 earlier yard planning, waterfront search, seated driver and shader preparation in the same street build.
+Since 30 December [less lighting code to compile](docs/validation/first-picture-2026-12-30/README.md) brings the first picture
+on Low in rain about a second sooner in Chromium's software WebGL.
 Keep the hardware check open until the target devices have comparable runs.
 
 - [x] **Extend the generators.** Use [building](static/js/render/buildings.js) and

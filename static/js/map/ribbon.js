@@ -46,4 +46,16 @@ export class RibbonPath {
     }
     this.rows = rows;
   }
+
+  // The point `lat` right of the line at station `s`, where a strip laid along these rows has it.
+  at(s, lat) {
+    const { rows } = this;
+    let k = 1;
+    while (k < rows.length - 1 && rows[k].s < s) k++;
+    const a = rows[k - 1],
+      b = rows[k];
+    const t = Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s)));
+    const on = (from, to) => from + (to - from) * t;
+    return [on(a.x, b.x) + on(a.nx, b.nx) * lat, on(a.y, b.y) + on(a.ny, b.ny) * lat];
+  }
 }

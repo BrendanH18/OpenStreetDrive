@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Front doors on porches now have a [casing, panels or glass and a threshold](docs/validation/porch-doors-2026-12-30/README.md),
+  like doors on the wall, and no house window is cut at a corner, a jog or a bend.
+- [Parking lot entrances](docs/validation/lot-entrances-2026-12-30/README.md) meet the sidewalk on bends, and the walk
+  shows a scored dip where cars cross it. More of them stand clear of parked cars. Lawns wear along the lots' paving.
+- Rules pulls over at once for an ambulance beside parked cars. It used to hesitate for over a second and could stop too far
+  out ([#239](docs/validation/snow-yield-2026-12-30.md)).
+- [The first picture comes about a second sooner](docs/validation/first-picture-2026-12-30/README.md) on Low graphics in rain
+  on the test machine, because there is less lighting code to compile. It looks the same. A phone has not been timed.
+- Node benchmarks no longer lose a re-route request now and then, which sent a drive on another detour and made CI's results
+  differ from local ones.
 - [Montréal’s exterior stairs](docs/validation/montreal-stairs-2026-12-27/README.md) now turn up to balcony doors.
   In Vancouver, gardens and fences follow [mapped lot lines](docs/validation/lot-lines-2026-12-27/README.md)
   where the houses fit. The renderer also uses less [peak memory](docs/validation/street-start-2026-12-27/README.md#the-complete-street-build)

@@ -12,6 +12,8 @@
 //   ahead, that the simulation counts as visible;
 // - a lot's curb cut is in front of its entrance, clear of the junctions, crossings, driveways, bus stops and
 //   everything standing in the grass;
+// - it opens where the fewest cars parked at the curb could stand across it, by the spaces the drives fill
+//   (sim/parking.js), and its paving runs all the way to the sidewalk, on a bend too;
 // - a parking lot reaches the street and covers nothing that was there before it, and its cars stay inside
 //   it, apart from each other and away from the sidewalk and the entrance;
 // - no fence or wall runs beside another, or stands alone as a stub;
@@ -42,6 +44,9 @@ const { boxPolygon } = await import("../static/js/map/building-scenery.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { CURB, GUTTER, sidewalkOffset, streetOf } = await import("../static/js/map/streets.js");
 const { Visibility } = await import("../static/js/sim/visibility.js");
+const { ParkedCars } = await import("../static/js/sim/parking.js");
+const { projectPoint } = await import("../static/js/map/mapdata.js");
+const { RibbonPath } = await import("../static/js/map/ribbon.js");
 const { obbPolygonOverlap } = await import("../static/js/sim/collision.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
 
@@ -200,6 +205,52 @@ export function checkLotCars(id, { cars, lots }) {
   for (const lot of lots)
     for (const car of lot.cars) assert.ok(unmatched.delete(car), `${id}: unknown or reused car at ${lot.x}, ${lot.y}`);
   assert.equal(unmatched.size, 0, `${id}: every car belongs to a lot`);
+}
+
+// A lot's entrance against the street it opens on: the cars that may park across it, and the ground before it.
+function checkEntrances(id, map, { lots, ground, entrances }) {
+  const half = CAR.length / 2 + 0.6; // (a car stands up to 0.6 m off the middle of its space)
+  const { slots } = new ParkedCars(map, { seed: 7 });
+  const paved = new Rings();
+  for (const { surface, quads } of ground)
+    if (surface === "asphalt") for (const quad of quads) paved.add(quad.map(([x, y]) => [x, y]));
+  let [taken, twice, apart] = [0, 0, 0];
+  for (const lot of lots) {
+    const at = lot.side.lastIndexOf(":");
+    const e = map.edges.get(lot.side.slice(0, at)),
+      sign = Number(lot.side.slice(at + 1));
+    const curb = sign > 0 ? e.asphalt[1] : e.asphalt[0];
+    if (!lot.surveyed) {
+      const over = slots.filter((slot) => {
+        if (Math.hypot(slot.x - lot.x, slot.y - lot.y) > 80) return false;
+        const back = CAR.length / 2 - CAR.rearOverhang;
+        const q = projectPoint(e.pts, e.cum, [slot.x + Math.cos(slot.psi) * back, slot.y + Math.sin(slot.psi) * back]);
+        return Math.abs(q.lateral - curb) < 2.5 && Math.abs(q.s - lot.entrance) < 3.2 + half;
+      }).length;
+      if (over) taken++;
+      if (over > 1) twice++;
+    }
+    // (from the back of the sidewalk as it is drawn, up to the lot)
+    const [verge, walk] = streetOf(e);
+    const near = curb + sign * (GUTTER + CURB + verge),
+      { rows } = new RibbonPath(e.pts);
+    const pavement = new Rings();
+    const row = (r, lat) => [r.x + r.nx * lat, r.y + r.ny * lat];
+    for (let k = 1; k < rows.length; k++) {
+      const [a, b] = [rows[k - 1], rows[k]];
+      pavement.add([row(a, near), row(b, near), row(b, near + sign * walk), row(a, near + sign * walk)]);
+    }
+    for (let u = lot.gate - 3; u <= lot.gate + 3; u += 0.5)
+      for (let v = -1; v < lot.front; v += 0.04) {
+        const [x, y] = [0, 1].map((k) => lot.at[k] + lot.u[k] * u + lot.v[k] * v);
+        if (!paved.holds(x, y) && !pavement.holds(x, y)) apart++;
+      }
+  }
+  assert.equal(apart, 0, `${id}: ${apart} points of grass between a lot's entrance and the sidewalk`);
+  // (most curbs with parking have a space at every step, so an entrance there faces one car at best)
+  assert.ok(twice <= taken / 2, `${id}: ${twice} of ${taken} entrances on a parking curb could have two cars across`);
+  const paving = [...entrances.values()].reduce((n, street) => n + street.paving.length, 0);
+  assert.equal(paving, lots.length, `${id}: the lawn is told of every lot's paving`);
 }
 
 const boxAt = ({ cx, cy, ux, uy, hl, hw }) => ({ x: cx, y: cy, ux, uy, hl, hw });
@@ -1106,6 +1157,7 @@ function checkPlan(id, key) {
       for (const other of boxes.slice(i + 1)) assert.ok(carsApart(box, other), `${where}: two cars overlap`);
     }
   }
+  checkEntrances(id, map, plan);
   // --- the curb cut before a lot's entrance, where the map has no driveway ---
   const curbs = [];
   for (const c of map.crosswalks)

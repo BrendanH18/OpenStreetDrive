@@ -105,6 +105,8 @@ cost(candidate("change", { change: { offer: "abort" } }), "lane_change", 5);
 cost(candidate("left", { law: { lane: -2 } }), "outside_route_lane", 4);
 cost(candidate("close", { sim: { min_gap_m: 2 } }), "close_gap", 3);
 cost(candidate("gap", { sim: { min_gap_m: 3 } }), "close_gap", undefined);
+// (the kerbside cars a pull-over ends beside are no gap closing up: scripts/test_emergency_kerb_gap.mjs)
+cost(candidate("pull_over", { law: { offset: 0.3 }, sim: { min_gap_m: -0.4 } }), "close_gap", undefined);
 
 for (const [id, props, slot, expected] of [
   ["stop_for_turn_restriction", {}, "feature_before_stops_", -30],

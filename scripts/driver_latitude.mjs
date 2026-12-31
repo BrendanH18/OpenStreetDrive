@@ -41,6 +41,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { benchPage, checkFiles, commaList, parseOptions, wholeNumber } from "./cli_tools.mjs";
 import { writeJsonArtifact } from "./recording_artifacts.mjs";
+import { serverFetch } from "./server_fetch.mjs";
 
 const usage =
   "Usage: driver_latitude.mjs [--only ID,ID] [--track guarded|open] [--flagged] [--force-decisions N] [--every SECONDS] [--force SECONDS] [--horizon SECONDS] [--port PORT] [--limit N] [--json FILE.json[.gz]] [--quiet] [--check]";
@@ -84,9 +85,7 @@ if (FLAGGED && TRACK !== "open") fail("--flagged needs --track open: only the op
 
 const { base, token } = await benchPage(args.port ?? process.env.PORT ?? "8331").catch((error) => fail(error.message));
 globalThis.document = { querySelector: (sel) => (sel.includes("jev-csrf") ? { content: token } : null) };
-const nativeFetch = globalThis.fetch;
-globalThis.fetch = (path, opts) =>
-  nativeFetch(String(path).startsWith("/") ? base + path : path, { ...opts, redirect: "error" });
+globalThis.fetch = serverFetch(base);
 
 const { api } = await import("../static/js/common.js");
 const { MapData } = await import("../static/js/map/mapdata.js");

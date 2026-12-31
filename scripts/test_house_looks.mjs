@@ -5,7 +5,9 @@ import { names } from "./drive_lab_maps.mjs";
 import { loadMap } from "./k2_render_world_env.mjs";
 import { streetBands } from "./yard_plan_check.mjs";
 
-const { buildBuildings, DOOR, FootprintIndex, houseDoors } = await import("../static/js/render/buildings.js");
+const { buildBuildings, DOOR, FootprintIndex, houseDoors, wallEdges } = await import(
+  "../static/js/render/buildings.js"
+);
 const { walksOf } = await import("../static/js/render/yards.js");
 const { obbPolygonOverlap } = await import("../static/js/sim/collision.js");
 const { boxPolygon, buildingShapes } = await import("../static/js/map/building-scenery.js");
@@ -66,7 +68,7 @@ function flight(side, { blocked = false, yard = 3.2, porch = false, offWall = fa
       { ...axis, part: "door", cx: offWall ? 0.4 : 0.03, hl: 0.03, hw: 0.5, z0: 0.62, z1: 2.7 },
       ...[0, 1, 2].map((k) => ({ ...axis, part: "porch_step", cx: 2.16 + k * 0.3, hl: 0.16, hw: 0.7 })),
     ];
-    const [door] = houseDoors([{ p: [0, -3], q: [0, 3], l: 6 }], boxes);
+    const [door] = houseDoors([{ p: [0, -3], q: [0, 3], l: 6, s0: 0, run: { l: 6 } }], boxes);
     const sites = new FootprintIndex(boxes.map(boxPolygon));
     // A neighbour's step just inside the old roof line, behind the start of the walk.
     if (blocked) sites.add([boxPolygon({ ...axis, cx: 2.2, cy: side * 1.8, hl: 0.1, hw: 0.3 })]);
@@ -174,6 +176,7 @@ for (const id of cities) {
       const { i, pts, boxes } = shape;
       const stair = boxes.find((b) => b.stair);
       const source = group.userData.facadeWalls.get(shape);
+      const edges = wallEdges(pts);
       if (!stair && !source.some((w) => decodeDoor(w.door).levels)) continue;
       const deck = boxes.some((b) => b.part === "porch");
       const hasDoor = pts.some((p, k) => {
@@ -183,7 +186,8 @@ for (const id of cities) {
         if (d.kind !== (deck ? 0 : 2) || !d.levels) return false;
         assert.ok(Math.abs(wall.door - source[k].door) < 0.002, "the uploaded door stays within 2 mm");
         const half = DOOR.half + DOOR.case;
-        return d.at - half >= wall.s0 && d.at + half <= wall.s0 + wall.l;
+        // (a door may stand across a point where the wall runs straight on)
+        return d.at - half >= 0 && d.at + half <= edges[k].run.l;
       });
       assert.ok(hasDoor, `Montréal house ${i}: the entire upper door fits its wall`);
       if (!stair) continue;

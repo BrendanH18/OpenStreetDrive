@@ -41,7 +41,7 @@ import {
   solarTexture,
 } from "./textures.js";
 import { masonryWindows, pairedEntrance, streetDoor } from "./frontage.js";
-import { PLEX_FLOOR, chimney, dormers, frameOn, frontColors, oriel, plexEntry, porch } from "./house-fronts.js";
+import { PLEX_FLOOR, chimney, dormers, entry, frameOn, frontColors, oriel, plexEntry, porch } from "./house-fronts.js";
 import { chance, lookOf, pick } from "./house-looks.js";
 import { NearTrim } from "./near-trim.js";
 import { dressShop, drawMarket, lobbyFront, shopFront, shopSign, shopTexture } from "./storefronts.js";
@@ -137,23 +137,22 @@ export const WINDOW_RELIEF = Object.freeze({
 });
 export const SHOP_RECESS = 0.12;
 export const BOARD_PROUD = 0.022; // how far a corner board stands out of the siding
-// A window whose glass would come closer than this to a corner of a house's wall is left out (the
+// A window whose glass would come closer than this to an end of a house's run of walls is left out (the
 // shader takes that bay from the pier, as on a gable): the part bay at the end of a wall whose bays are
-// laid from its corners (bayMargin), so no corner cuts a window or crowds its board.
+// laid from its ends (bayMargin), so no corner, jog or bend cuts a window or crowds its board.
 export const CORNER_CLEAR = 0.3;
-// aWall's distance for a house wall's end that is no corner of the outline (the distance along the run
-// to that end, and on a run with no corner at all its tile's start, come on top), and for a wall laid in
-// world space (every wall of a block, a gable over no wall of the outline) WORLD_LAID.
-export const NOT_A_CORNER = 1000;
+// aWall's distances for a wall laid in world space (every wall of a block, and what stands off a house's
+// walls).
 export const WORLD_LAID = 10000;
-// A corner of a house's outline: it turns there by more than CORNER_TURN between two walls at least
-// CORNER_EDGE long. (A jog or a narrow bay, of which Ottawa's and Toronto's outlines have many, keeps the
-// windows that run across it, as the texture lays them, and no board.)
+// Where a house's outline has a corner board: it turns by more than CORNER_TURN between two walls at least
+// CORNER_EDGE long. (A jog, a narrow bay or a slight bend, of which Ottawa's and Toronto's outlines have
+// many, ends its walls' window bays as a corner does, with no board.)
 export const CORNER_TURN = (25 * Math.PI) / 180;
 export const CORNER_EDGE = 2;
 // Where the outline runs straight on (it turns by less than STRAIGHT_TURN, as where a neighbour's
-// footprint added a point), the walls either side are one run: it lays its bays from the run's corners
-// and seeds its rooms by the run's plane, as one wall, so no window is cut at the split.
+// footprint added a point), the walls either side are one run: it lays its bays from the run's ends
+// and seeds its rooms by the run's plane, as one wall, so no window is cut at the split. Anywhere else
+// the outline turns, a run ends.
 export const STRAIGHT_TURN = (3 * Math.PI) / 180;
 // Where the shader stops tracing: metres of wall height per pixel.
 export const RELIEF_PX = [0.035, 0.075];
@@ -172,35 +171,40 @@ export const trimIndex = (key) => Math.floor(hash01(key, 33) * TRIMS);
 const wearStep = (key) => Math.floor(hash01(key, 34) * 64);
 export const wearOf = (key) => (wearStep(key) + 0.5) / 64;
 export const facadeSeed = (key) => (trimIndex(key) + 0.25 + 0.5 * wearOf(key)) / TRIMS;
-// Where a house wall's window bays fall. Between two corners as many whole bays (BAY wide, at least one)
-// as fit are centred on the wall, bayMargin from each corner, and a part bay beyond them has no window
-// (the corner would cut it); from a single corner they start at it; a wall with none, and every block,
-// runs the tile on in world space. BAY_BIAS keeps the step between one whole bay more or less away from
-// round wall lengths, and the house's bayPhase (from its wear's step) says which bay of the tile comes
-// first.
+// Where a house wall's window bays fall. Between the two ends of its run as many whole bays (BAY wide, at
+// least one) as fit are centred on the wall, bayMargin from each end, and a part bay beyond them has no
+// window (the corner would cut it); every block runs the tile on in world space. BAY_BIAS keeps the step
+// between one whole bay more or less away from round wall lengths, and the house's bayPhase (from its
+// wear's step) says which bay of the tile comes first.
 export const BAY = 3;
 const BAY_BIAS = 0.013;
 export const bayMargin = (span) => (span - BAY * Math.max(1, Math.floor((span + BAY_BIAS) / BAY))) / 2;
-export const bayPhase = (key) => (wearStep(key) % 4) * BAY;
+// A run one bay long takes one of its style's two ONE_BAYS instead: the narrowest bays of the tile with a
+// window on each of its three lowest storeys, so the tile's blank bays leave no such wall bare.
+export const ONE_BAYS = Object.freeze(
+  FACADE_STYLES.house.map((style) => {
+    const bays = [0, 1, 2, 3].map((bay) => {
+      const low = facadeLayout("house", style).filter((w) => w.bay === bay && w.floor < 3);
+      return { bay, low: low.length, w: low.reduce((sum, w) => sum + w.w, 0) };
+    });
+    const [a, b] = bays.sort((m, n) => n.low - m.low || m.w - n.w || m.bay - n.bay);
+    return Object.freeze([a.bay * BAY, b.bay * BAY]);
+  }),
+);
+export function bayPhase(key, style, span) {
+  const first = wearStep(key) % 4;
+  return span + BAY_BIAS < 2 * BAY ? ONE_BAYS[FACADE_STYLES.house.indexOf(style)][first % 2] : first * BAY;
+}
 // Where a wall's bay boundaries fall along it (metres from its start, modulo BAY) as the facade shader
-// lays them (facadeWallU): from its run's corners on a house wall (`edge`, wallEdges; the phase moves
-// whole bays), or from its run's own start on a run with none, on the world's grid elsewhere (u0: the
-// planar u of its start).
+// lays them (facadeWallU): from its run's ends on a house wall (`edge`, wallEdges; the phase moves whole
+// bays), on the world's grid elsewhere (u0: the planar u of its start).
 export function bayOrigin(edge, u0 = 0) {
-  const half = NOT_A_CORNER / 2;
-  const { l, s0, s1 } = edge ?? { s0: WORLD_LAID, s1: WORLD_LAID };
-  const at =
-    s0 < half && s1 < half
-      ? bayMargin(s0 + l + s1) - s0
-      : s0 < half
-        ? -s0
-        : s1 < half
-          ? l + s1
-          : s0 < WORLD_LAID / 2
-            ? NOT_A_CORNER - s0
-            : -u0;
+  const at = edge ? bayMargin(edge.s0 + edge.l + edge.s1) - edge.s0 : -u0;
   return ((at % BAY) + BAY) % BAY;
 }
+// The third number of a house wall's aWall: its run's plane (wallPlane) and which ends of its run have a
+// corner board ([start, end]; the shader draws them only on a wall laid from its ends).
+export const wallCode = (plane, [start, end] = [true, true]) => 4 * plane + (start ? 0 : 1) + (end ? 0 : 2);
 
 // A house's front door (map/building-scenery.js houseExterior: 1 m wide, from the porch deck at 0.62 m up
 // to 2.7 m). On a wall of the outline the facade shader draws it: set DOOR.recess back in its opening, a
@@ -208,7 +212,8 @@ export function bayOrigin(edge, u0 = 0) {
 // porch lamp hangs LAMP_BESIDE.gap past its edge, toward the wall's end. A wall leaves out each window of
 // its ground storey whose frame (WINDOW_FRAME round the glass) would come within DOOR_CLEAR of a door's
 // centre (its casing, the lamp and a hand's width more): a door on it, one standing in front of it
-// (DOOR_FRONT at most) and a paired entrance (frontage.js, PAIR_CLEAR).
+// (DOOR_FRONT at most) and a paired entrance (frontage.js, PAIR_CLEAR). A door in front of its wall stands in
+// an entry as wide as DOOR_CLEAR, under the porch's ceiling (doorEntry), whose face the same shader draws.
 export const DOOR = Object.freeze({ half: 0.5, foot: 0.62, top: 2.7, recess: 0.06, case: 0.1, sill: 0.05 });
 export const LAMP_BESIDE = Object.freeze({ gap: 0.28, half: 0.07, cap: 0.09 });
 export const WINDOW_FRAME = 0.15;
@@ -217,10 +222,12 @@ export const DOOR_CLEAR = Object.freeze([
   DOOR.half + LAMP_BESIDE.gap + LAMP_BESIDE.cap + 0.05,
 ]);
 export const PAIR_CLEAR = Object.freeze([-1.37, 1.37]);
+export const DOOR_REACH = 0.9; // the shader draws no part of a door farther than this from its centre
 export const DOOR_FRONT = 3;
+const ENTRY_DEEP = 1.2; // an entry with no wall behind it in reach
 // aDoor, a house wall's door: its centre along the wall (as aWall counts from the start; DOOR_SLACK
 // before the start at most) for a door the shader draws, DOOR_STEP more for a door the wall only keeps
-// its windows clear of (a box door standing on or in front of it, or one beside it in the same plane),
+// its windows clear of (one in an entry in front of it, or one beside it in the same plane),
 // twice that for a paired entrance, DOOR_NONE for none (FACADE_ROOMS facadeDoor). Each balcony
 // entrance directly above adds another three steps, so it carries no new vertex attribute.
 export const DOOR_STEP = 5000;
@@ -229,7 +236,7 @@ export const DOOR_SLACK = 250;
 export const DOOR_NONE = -10000;
 // A house's door paint (one of the city's `doors`, else DOOR_COLORS) and the door itself: four raised
 // panels, a glass lite over two panels, or three small lites over two tall panels. Both come from the
-// trim and the wear step, which the shader reads from aFacade, so a box door and a drawn one agree.
+// trim and the wear step, which the shader reads from aFacade.
 export const DOOR_COLORS = Object.freeze([0x3f6e4e, 0x8e3229, 0x35557a, 0x9a6a3c]);
 export const doorIndex = (key) => (trimIndex(key) + Math.floor(wearStep(key) / 4)) % DOOR_COLORS.length;
 export const DOOR_STYLES = Object.freeze(["panels", "lite", "lites"]);
@@ -238,11 +245,69 @@ export const doorStyle = (key) => DOOR_STYLES[(Math.floor(wearStep(key) / 16) + 
 export const porchLampLit = (key) => hash01(key, 130) < 0.68;
 const sameDoor = (b) =>
   Math.abs(b.hw - DOOR.half) < 1e-6 && Math.abs(b.z0 - DOOR.foot) < 1e-6 && Math.abs(b.z1 - DOOR.top) < 1e-6;
+// The entry a door box stands in where the wall is no place for it (houseDoors: `on` false), for house-fronts.js
+// to draw: an entry whose face, in the plane of the box's, runs `from` to `to` along it from the door's centre
+// (DOOR_CLEAR, the stretch the wall keeps clear of windows, with the lamp on it). `back`: how far each of its
+// two sides runs back to the outline (`edges`), and `shut`, whether it needs a back of its own, as a side
+// meets no wall within DOOR_FRONT.
+export function doorEntry(edges, b) {
+  const [from, to] = DOOR_CLEAR;
+  const behind = (s) => {
+    const x = b.cx + b.ux * b.hl - b.uy * s,
+      y = b.cy + b.uy * b.hl + b.ux * s;
+    let nearest = Infinity;
+    for (const { p, q } of edges) {
+      const a = (p[1] - y) * b.ux - (p[0] - x) * b.uy,
+        c = (q[1] - y) * b.ux - (q[0] - x) * b.uy;
+      if (a > 0 === c > 0) continue;
+      const k = a / (a - c);
+      const d = (x - p[0] - (q[0] - p[0]) * k) * b.ux + (y - p[1] - (q[1] - p[1]) * k) * b.uy;
+      if (d > 0) nearest = Math.min(nearest, d);
+    }
+    return nearest <= DOOR_FRONT + 2 * b.hl ? nearest : null;
+  };
+  const sides = [behind(from), behind(to)];
+  const deep = sides[0] ?? sides[1] ?? ENTRY_DEEP;
+  return { from, to, back: [deep, sides[1] ?? deep], shut: sides.includes(null) };
+}
+// The walls of the outline (`edges`) that run through the footprint of the entry `lobby` (doorEntry) of the door
+// box b, { wall, at, wide }: a door's centre along each that keeps its ground windows clear of the stretch inside,
+// `wide` where that takes a paired entrance's clear zone. (The wall an entry is built out from may turn behind it.)
+const ENTRY_REACH = 0.05; // (past its back, to take in a wall that is its back)
+export function entryCrossings(edges, b, { from, to, back }) {
+  const out = [];
+  edges.forEach(({ p, q, l }, wall) => {
+    if (!(l > 0)) return;
+    // the ends in the door's frame: s along its face, d in from it
+    const [m, n] = [p, q].map(([x, y]) => [
+      (y - b.cy) * b.ux - (x - b.cx) * b.uy,
+      b.hl - (x - b.cx) * b.ux - (y - b.cy) * b.uy,
+    ]);
+    const lean = (back[1] - back[0]) / (to - from);
+    const inside = ([s, d]) => [s - from, to - s, d, back[0] + ENTRY_REACH + lean * (s - from) - d];
+    const [u, v] = [inside(m), inside(n)];
+    let a = 0,
+      c = 1;
+    u.forEach((g, k) => {
+      if (g < 0 && v[k] < 0) c = -1;
+      else if (g < 0) a = Math.max(a, g / (g - v[k]));
+      else if (v[k] < 0) c = Math.min(c, g / (g - v[k]));
+    });
+    if (!((c - a) * l > 0.02)) return;
+    // (the zone ends where the stretch does, and what it has to spare goes past the wall's end if one is inside)
+    const wide = (c - a) * l > DOOR_CLEAR[1] - DOOR_CLEAR[0];
+    const [lo, hi] = wide ? PAIR_CLEAR : DOOR_CLEAR;
+    const at = a === 0 ? c * l - hi : c === 1 ? a * l - lo : ((a + c) * l - lo - hi) / 2;
+    out.push({ wall, at, wide });
+  });
+  return out;
+}
 // Where each front door of a house (its boxes) stands against its outline (`edges`, wallEdges): the
-// wall it stands on (its face within 10 cm of the wall's, casing and all inside the wall: `on`, the
-// shader draws it) or nearest in front of (within DOOR_FRONT, some of its width over the wall: the box
-// is drawn), its centre along that wall, and every wall in that plane whose ground storey could reach
-// its casing or its lamp (`clear`: each wall and the door's centre along it); where the door's centre
+// wall it stands on (its face within 10 cm of the wall's, casing and all inside the wall's run: `on`, the
+// shader draws it there) or nearest in front of (within DOOR_FRONT, some of its width over the wall: it
+// has an entry, doorEntry), its centre along that wall, and every wall whose ground storey could reach its
+// casing or its lamp, in that plane or as far back as its entry runs (`clear`: each wall and the door's
+// centre along it); where the door's centre
 // lies on that wall's face, with the wall's outward normal (`face`); and how far that face runs on
 // either side of the door's centre (`span`: [from, to] along the wall, from the door's centre, within
 // PORCH_REACH, the most of it the porch lamp lights): as far as a wall of the outline, facing the same
@@ -270,11 +335,14 @@ export function houseDoors(edges, boxes) {
       if (over(w) > 0 && (!best || w.gap < best.gap - 0.02 || (w.gap < best.gap + 0.02 && over(w) > over(best))))
         best = w;
     if (!best) continue;
-    const inside = best.at - DOOR.half - DOOR.case >= 0 && best.at + DOOR.half + DOOR.case <= best.l;
     const e = edges[best.wall],
+      along = best.at + (e.s0 ?? 0),
+      inside = along - DOOR.half - DOOR.case >= 0 && along + DOOR.half + DOOR.case <= (e.run?.l ?? e.l),
+      on = best.gap < 0.1 && inside && sameDoor(b),
       tx = (e.q[0] - e.p[0]) / e.l,
       ty = (e.q[1] - e.p[1]) / e.l;
-    const plane = facing.filter((w) => Math.abs(w.gap - best.gap) < 0.02);
+    const reach = on ? 0 : Math.max(...doorEntry(edges, b).back) - 2 * b.hl;
+    const plane = facing.filter((w) => Math.abs(w.gap - best.gap) < 0.02 || w.gap < reach + 0.02);
     const clear = plane.filter(
       (w) => w.at + DOOR_CLEAR[0] - WINDOW_FRAME < w.l && w.at + DOOR_CLEAR[1] + WINDOW_FRAME > 0,
     );
@@ -312,7 +380,7 @@ export function houseDoors(edges, boxes) {
       box: b,
       wall: best.wall,
       at: best.at,
-      on: best.gap < 0.1 && inside && sameDoor(b),
+      on,
       face: { x: e.p[0] + tx * best.at, y: e.p[1] + ty * best.at, nx: ty, ny: -tx },
       span: [Math.max(-PORCH_REACH, span[0]), Math.min(PORCH_REACH, span[1])],
       clear: clear.map(({ wall, at }) => ({ wall, at })),
@@ -372,7 +440,7 @@ const gf = glslFloat;
 // Where a facade's windows fall and the rooms behind them, in GLSL that the facade shader (wallMaterial)
 // and the window spill (home-lights.js) share, so a lit room spills light under its own window:
 // - facadeWallU: where along the tile a point of a wall lies (its bays laid from the wall's corners,
-//   aWall, the house's bay phase coming first; in world space on a wall with no corner and on a block);
+//   aWall, the house's bay phase coming first; in world space on a block);
 // - facadeCut: a window a corner of the wall would cut, or one by a door (aDoor: facadeDoor), left out;
 // - facadeRoom: the room behind a window, seeded by its wall's plane and its 3 m cell;
 // - facadeRoomLight: whether that room is lit tonight, from when, until its bedtime, and its lamp.
@@ -383,20 +451,22 @@ export const FACADE_ROOMS = `
           return fract( ( p.x + p.y ) * p.z );
         }
         // a house's wear (0 to 1) from its facade seed (aFacade's fraction: facadeSeed), and the bay its
-        // tile starts with along a wall laid from its corners (bayPhase, from the wear's step)
+        // tile starts with along a run of walls that long (bayPhase, from the wear's step and the style)
         float facadeWear( float seed ) { return clamp( fract( seed * ${gf(TRIMS)} ) * 2.0 - 0.5, 0.0, 1.0 ); }
-        float facadeBayFirst( float wear ) { return mod( floor( wear * 64.0 ), 4.0 ) * ${gf(BAY)}; }
-        // where along the tile (m) a point of a wall lies, from its distances along its run to the run's
-        // start and end corners (aWall: NOT_A_CORNER more from an end that is none; bayMargin between two),
-        // on a run with no corner from its distance from the run's start (less NOT_A_CORNER: the tile's
-        // start comes in it), and on a wall laid in world space (WORLD_LAID) from its planar u
-        float facadeWallU( float fromStart, float toEnd, float bayFirst, float planarU ) {
-          return fromStart < ${gf(NOT_A_CORNER / 2)}
-            ? ( toEnd < ${gf(NOT_A_CORNER / 2)} ? fromStart - 0.5 * ( fromStart + toEnd - ${gf(BAY)} * max( 1.0, floor( ( fromStart + toEnd + ${BAY_BIAS} ) / ${gf(BAY)} ) ) ) : fromStart ) + bayFirst
-            : toEnd < ${gf(NOT_A_CORNER / 2)} ? bayFirst - toEnd
-            : fromStart < ${gf(WORLD_LAID / 2)} ? fromStart - ${gf(NOT_A_CORNER)} : planarU;
+        float facadeBayFirst( float wear, float style, float span ) {
+          float first = mod( floor( wear * 64.0 ), 4.0 );
+          if ( span >= ${gf(2 * BAY - BAY_BIAS)} ) return first * ${gf(BAY)};
+          vec2 one = ${ONE_BAYS.map((at, i) => `${i < ONE_BAYS.length - 1 ? `style < ${i}.5 ? ` : ""}vec2( ${at.map(gf).join(", ")} )`).join(" : ")};
+          return mod( first, 2.0 ) < 0.5 ? one.x : one.y;
         }
-        // aDoor: the kind of a wall's door (-1 none, 0 drawn on it, 1 a box in front of it or one beside it
+        // where along the tile (m) a point of a wall lies, from its distances along its run to the run's
+        // start and end (aWall; bayMargin), and on a wall laid in world space (WORLD_LAID) from its planar u
+        float facadeWallU( float fromStart, float toEnd, float bayFirst, float planarU ) {
+          return fromStart < ${gf(WORLD_LAID / 2)}
+            ? fromStart - 0.5 * ( fromStart + toEnd - ${gf(BAY)} * max( 1.0, floor( ( fromStart + toEnd + ${BAY_BIAS} ) / ${gf(BAY)} ) ) ) + bayFirst
+            : planarU;
+        }
+        // aDoor: the kind of a wall's door (-1 none, 0 drawn on it, 1 one in an entry before it or beside it
         // in its plane, 2 a paired entrance) and its centre, as fromStart counts along the wall
         vec2 facadeDoor( float v ) {
           float kind = v < ${gf(DOOR_NONE / 2)} ? -1.0 : floor( ( v + ${gf(DOOR_SLACK)} ) / ${gf(DOOR_STEP)} );
@@ -583,7 +653,7 @@ const DOOR_DRAW = `
         // a door the shader draws (doorX: along the wall from its centre), as far out as the pixel's
         // footprint on the wall (half its breadth and height, doorPx) reaches its edge
         vec2 doorPx = 0.5 * max( vec2( uPerPx, zPerPx ), vec2( 1e-4 ) );
-        if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < 0.9 + doorPx.x && doorZ > ${gf(DOOR.foot - 0.1)} - doorPx.y && doorZ < ${gf(DOOR.top + 0.3)} + doorPx.y ) {
+        if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < ${gf(DOOR_REACH)} + doorPx.x && doorZ > ${gf(DOOR.foot - 0.1)} - doorPx.y && doorZ < ${gf(DOOR.top + 0.3)} + doorPx.y ) {
           vec2 dq = vec2( doorX, doorZ );
           vec4 opening = vec4( ${gf(-DOOR.half)}, ${gf(DOOR_LEAF_FOOT)}, ${gf(DOOR.half)}, ${gf(DOOR.top)} );
           vec4 casing = vec4( ${gf(-DOOR.half - DOOR.case)}, ${gf(DOOR.foot)}, ${gf(DOOR.half + DOOR.case)}, ${gf(DOOR.top + DOOR.case)} );
@@ -853,12 +923,12 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = n
         vec4 relief = FACADE_RELIEF[ facadeStyle ];
         float wood = step( 0.001, relief.w );
         float wallZ = vMapUv.y * ${FACADE_TILE.toFixed(1)};
-        // aWall: the distances along the wall to its start and its end corner (a gable's plain piece
-        // carries the first as -1 - d)
+        // aWall: the distances along the wall's run to its start and its end (a gable's plain piece, and a
+        // wall that stands off the house's, carries the first as -1 - d)
         float gablePlain = step( vWall.x, -0.5 );
         float fromStart = gablePlain > 0.5 ? -1.0 - vWall.x : vWall.x, toEnd = vWall.y;
         // the wall's own facade coordinates, its bays laid from its corners (bayMargin, bayPhase)
-        float wallU = facadeWallU( fromStart, toEnd, facadeBayFirst( houseWear ), vMapUv.x * ${FACADE_TILE.toFixed(1)} );
+        float wallU = facadeWallU( fromStart, toEnd, facadeBayFirst( houseWear, floor( vFacade ), fromStart + toEnd ), vMapUv.x * ${FACADE_TILE.toFixed(1)} );
         vec2 wallUv = vec2( wallU / ${FACADE_TILE.toFixed(1)}, vMapUv.y );
         vec2 tileM = vec2( fract( wallUv.x ), facadeTileV( wallUv ) ) * ${FACADE_TILE.toFixed(1)};
         ivec2 bay = ivec2( clamp( floor( tileM / 3.0 ), 0.0, 3.0 ) );
@@ -881,8 +951,15 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = n
         bool ownFinish = vFinish.x < -0.5;
         float onFoot = ownFinish ? 1.0 - step( footTop, wallZ ) : 0.0;
         int fineStyle = ownFinish ? facadeStyle : int( vFinish.x + 0.5 );
-        float corner = min( fromStart, toEnd );
-        float cornerSign = fromStart < toEnd ? 1.0 : -1.0; // the way along u from the nearest corner into the wall
+        ${
+          block
+            ? "float boardStart = fromStart, boardEnd = toEnd;"
+            : `// (aWall's third number, wallCode: the run's plane, and which of its ends have no corner board)
+        float wallCode = floor( vWall.z + 0.5 ), noBoards = mod( wallCode, 4.0 );
+        float boardStart = fromStart + ${gf(WORLD_LAID)} * mod( noBoards, 2.0 ), boardEnd = toEnd + ${gf(WORLD_LAID)} * floor( noBoards / 2.0 );`
+        }
+        float corner = min( boardStart, boardEnd );
+        float cornerSign = boardStart < boardEnd ? 1.0 : -1.0; // the way along u from the nearest corner into the wall
         // --- the relief the eye meets ---
         vec2 fUv = wallUv; // where the facade is seen: the glass behind its opening when traced
         vec3 reliefN = vec3( 0.0, 0.0, 1.0 );
@@ -997,7 +1074,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = n
         ${
           block
             ? "float wallPlane = floor( dot( - vViewPosition - viewMatrix[ 3 ].xyz, wallN ) * 2.0 + 0.5 );"
-            : "float wallPlane = floor( vWall.z + 0.5 );"
+            : "float wallPlane = floor( wallCode / 4.0 );"
         }
         vec2 roomCell = floor( fUv * 4.0 ), roomAt = fract( fUv * 4.0 );
         float roomSeed = facadeRoom( roomCell, wallPlane );
@@ -1120,7 +1197,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = n
       );
   };
   // (the shader holds this city's own table of wall styles)
-  mat.customProgramCacheKey = () => `facade-atlas-v3-${columnOf.join(".")}${plex ? "-plex" : ""}-${kind}`;
+  mat.customProgramCacheKey = () => `facade-atlas-v4-${columnOf.join(".")}${plex ? "-plex" : ""}-${kind}`;
   return facadeReliefMaterial(facadeLit(mat));
 }
 
@@ -1370,8 +1447,28 @@ export function clippedHedge(b, { cx, cy, ux, uy, hl, hw, z0, z1 }, key, color) 
 // What house-fronts.js needs to build on a house: the builders of its chunk, its colours, `near` (functions
 // that draw its fine parts into a builder) and `ground` (boxes the yards leave clear), and the parts of its walls
 // that stand off the wall itself, in a finish of FACADE_STYLES.house.
-const STANDING = [-1 - WORLD_LAID, WORLD_LAID, 0]; // (aWall: plain, laid in world space)
-function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, gable, clear }) {
+export const STANDING = Object.freeze([-1 - WORLD_LAID, WORLD_LAID, 0]); // (aWall: plain, laid in world space)
+// The walls of the entry round a porch door (house-fronts.js entry), in its house's own finish and colour or
+// the ground floor's (`band`, walls' first part): `entryFace`, its face from `from` to `to` about the door,
+// as a wall of the house that carries the door (aDoor), so that the facade shader draws it, and `entrySide`,
+// another.
+function entryWalls(b, wallCol, band) {
+  const aFinish = [band?.finish ?? OWN_FINISH, NO_EAVE],
+    colour = band?.color ?? wallCol;
+  return {
+    entryFace(F, d, from, to, top) {
+      const at = [from, to].map((s) => ({ aFinish, aWall: [-1 - (s - from), to - s, wallCode(0)], aDoor: [-from] }));
+      const corners = [F.P(from, d, 0), F.P(to, d, 0), F.P(to, d, top), F.P(from, d, top)];
+      b.quad(...corners, null, colour, F.n, [at[0], at[1], at[1], at[0]]);
+    },
+    entrySide(p, q, top, out) {
+      b.use("aWall", STANDING).use("aFinish", aFinish);
+      b.quad([...p, 0], [...q, 0], [...q, top], [...p, top], null, colour, out);
+      b.use("aWall", null).use("aFinish", null);
+    },
+  };
+}
+function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, gable, band, clear }) {
   const b = chunk.house;
   const near = [],
     ground = [];
@@ -1406,6 +1503,7 @@ function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, 
     trim,
     roofCol,
     wallH,
+    ...entryWalls(b, wallCol, wallParts(wallH, band)[0][2]),
     gable: gable?.color ?? wallCol,
     dormerCol: gable?.color ?? wallCol,
     dormerFinish: gable || isMasonry(style) ? "shakes" : style,
@@ -1432,7 +1530,7 @@ function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, 
       const centre = (upper ? upper.x + upper.w / 2 : GABLE_PIER) / FACADE_TILE,
         reach = l / 2 / scale / FACADE_TILE;
       const v = (z) => z / FACADE_TILE;
-      b.use("aWall", [WORLD_LAID, WORLD_LAID, planeOf(F, (s0 + s1) / 2, (d0 + d1) / 2)]);
+      b.use("aWall", [WORLD_LAID, WORLD_LAID, wallCode(planeOf(F, (s0 + s1) / 2, (d0 + d1) / 2))]);
       b.quad(
         F.P(s0, d0, z0),
         F.P(s1, d1, z0),
@@ -1464,7 +1562,7 @@ function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, 
       ];
       const at = pts.map(([a, z]) => F.P(s + a, d, z)),
         uv = pts.map(([a, z]) => [(x + a / scale) / FACADE_TILE, (floor * 3 + 0.7 + (z - base) / scale) / FACADE_TILE]);
-      b.use("aWall", [WORLD_LAID, WORLD_LAID, planeOf(F, s, d)]);
+      b.use("aWall", [WORLD_LAID, WORLD_LAID, wallCode(planeOf(F, s, d))]);
       b.use("aFinish", [gable || isMasonry(style) ? finishOf("shakes") : OWN_FINISH, 0.6]);
       for (let j = 1; j + 1 < at.length; j++)
         b.tri(at[0], at[j], at[j + 1], [uv[0], uv[j], uv[j + 1]], gable?.color ?? wallCol, F.n);
@@ -1490,9 +1588,10 @@ function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, 
 }
 
 // The details of a house with a street in front: its porch or stoop, the bay over it, its door and lamp and
-// its hedge. `doors` (houseDoors): a door the facade shader draws (`on`) has no box; a box door takes a colour
-// of `doorColors`. `wall`: what is over the door's wall (house-fronts.js porch).
-function houseFront(chunk, kit, wall, boxes, doors, doorColors, bayAt) {
+// its hedge. `doors` (houseDoors): a door the facade shader draws on its wall (`on`) needs nothing here; any
+// other stands in an entry of its own, whose face the shader draws. `edges`: the house's walls (wallEdges).
+// `wall`: what is over the door's wall (house-fronts.js porch).
+function houseFront(chunk, kit, wall, boxes, doors, edges, bayAt) {
   const { key, wallH, look } = kit;
   const over = porch(kit, boxes, wall);
   let bay = false;
@@ -1506,7 +1605,7 @@ function houseFront(chunk, kit, wall, boxes, doors, doorColors, bayAt) {
   )
     bay = oriel(kit, over, bayAt, wall.eave ? wall.eave - 0.55 : wallH - 0.1);
   for (const box of boxes) {
-    const { part, cx, cy, ux, uy, hl, hw, z0, z1 } = box;
+    const { part, cx, cy, ux, uy, hw, z1 } = box;
     if (part === "hedge") {
       clippedHedge(chunk.hedge, box, key, new THREE.Color(HEDGE[Math.floor(hash01(key, 48) * HEDGE.length)]));
       continue;
@@ -1514,7 +1613,7 @@ function houseFront(chunk, kit, wall, boxes, doors, doorColors, bayAt) {
     if (part !== "door") continue;
     const front = doors.find((d) => d.box === box);
     const drawn = front?.on ? front : null;
-    if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, doorColors[doorIndex(key) % doorColors.length]);
+    const lobby = drawn ? null : entry(kit, box, doorEntry(edges, box));
     // a porch lamp beside the door, toward the wall's end, on at night at about two houses in three
     const tx = -uy,
       ty = ux;
@@ -1523,8 +1622,8 @@ function houseFront(chunk, kit, wall, boxes, doors, doorColors, bayAt) {
       ly = cy + ty * (hw + gap) + uy * 0.09;
     const lit = porchLampLit(key);
     // (home-lights.js lights the wall's face round the door, as far as it runs (houseDoors: face and
-    // span) and no higher than the wall, and the door: the facade shader draws it in the wall, or its
-    // box stands before it; and the underside of what is drawn over it, `under`, in place of its box's)
+    // span) and no higher than the wall, and the door: the facade shader draws it in the wall, or in the
+    // face of its entry before it; and the underside of what is drawn over it, `under`, in place of its box's)
     if (lit)
       chunk.porchLamps.push({
         x: lx,
@@ -1533,7 +1632,7 @@ function houseFront(chunk, kit, wall, boxes, doors, doorColors, bayAt) {
         door: box,
         wall: front?.face,
         span: front?.span,
-        drawn: !!drawn,
+        entry: lobby,
         top: wallH,
         boxes: over?.under ? boxes.map((b) => (b.part === "porch_roof" ? over.under : b)) : boxes,
       });
@@ -1632,9 +1731,7 @@ function mapTurns(pts, test) {
     return lu > 0 && lv > 0 && test((ux * vx + uy * vy) / (lu * lv), lu, lv);
   });
 }
-// A footprint's walls. On a house each wall carries (aWall) its distance along itself to its start and
-// its end where they are corners (cornerTurns; NOT_A_CORNER where not): the facade shader draws a corner
-// board there and leaves out a window the corner would cut.
+// The vertices of a house's outline that have a corner board.
 export function cornerTurns(pts) {
   const limit = Math.cos(CORNER_TURN);
   return mapTurns(pts, (cos, lu, lv) => lu >= CORNER_EDGE && lv >= CORNER_EDGE && cos < limit);
@@ -1647,14 +1744,12 @@ export function straightOn(pts) {
 // The plane of a wall through p with outward normal n, in whole half metres: the third coordinate of
 // the seed of the rooms behind its windows (FACADE_ROOMS facadeRoom).
 export const wallPlane = (p, nx, ny) => Math.floor((p[0] * nx + p[1] * ny) * 2 + 0.5);
-// A house's walls, { p, q, l, s0, s1, plane, run }. The walls between two vertices where the outline runs
-// straight on (straightOn) are one run, { p, q, l, s0, s1, plane }, from its first wall's start to its last
-// wall's end. A wall's s0 is its start's distance along the run from the run's start where that is a
-// corner (cornerTurns), and s1 its end's from the run's end where that is one; NOT_A_CORNER more where
-// it is not, and on a run with neither the tile's start along its first wall's planar u (mod
-// FACADE_TILE) more in s0 as well. Its plane (wallPlane) is the run's, through its start along the
-// normal of the line from its start to its end. (For aWall, the gable ends' gableWall and the doors'
-// houseDoors.)
+// A house's walls, { p, q, l, s0, s1, plane, boards, run }. The walls between two vertices where the outline
+// turns (by STRAIGHT_TURN or more: a corner, a jog or a bend) are one run, { p, q, l, plane, boards }, from
+// its first wall's start to its last wall's end. A wall's s0 is its start's distance along the run from the
+// run's start, and s1 its end's from the run's end. Its plane (wallPlane) is the run's, through its start
+// along the normal of the line from its start to its end, and `boards` says which ends of the run have a
+// corner board (cornerTurns). (For aWall, the gable ends' gableWall and the doors' houseDoors.)
 export function wallEdges(pts) {
   const n = pts.length;
   const turns = cornerTurns(pts);
@@ -1663,7 +1758,7 @@ export function wallEdges(pts) {
   if (straight.every(Boolean)) straight = straight.map(() => false);
   const edges = pts.map((p, i) => {
     const q = pts[(i + 1) % n];
-    return { p, q, l: Math.hypot(q[0] - p[0], q[1] - p[1]), s0: 0, s1: 0, plane: 0, run: null };
+    return { p, q, l: Math.hypot(q[0] - p[0], q[1] - p[1]), s0: 0, s1: 0, plane: 0, boards: null, run: null };
   });
   const first = straight.indexOf(false);
   for (let k = 0; k < n; ) {
@@ -1672,41 +1767,31 @@ export function wallEdges(pts) {
     while (straight[(to + 1) % n] && to !== (from + n - 1) % n) to = (to + 1) % n;
     const count = ((to - from + n) % n) + 1;
     k += count;
-    let length = 0;
-    for (let j = 0; j < count; j++) length += edges[(from + j) % n].l;
+    const walls = Array.from({ length: count }, (_, j) => edges[(from + j) % n]);
     const p = pts[from],
       q = pts[(to + 1) % n];
     const chord = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     const plane = wallPlane(p, (q[1] - p[1]) / chord, -(q[0] - p[0]) / chord);
-    const start = turns[from],
-      end = turns[(to + 1) % n];
-    // (a run with no corner starts its tile where its first wall's planar u puts it, as on main)
-    const e0 = edges[from];
-    const u0 = e0.l > 0 ? (p[0] * (e0.q[0] - p[0]) + p[1] * (e0.q[1] - p[1])) / e0.l : 0;
-    const tile = start || end ? 0 : ((u0 % FACADE_TILE) + FACADE_TILE) % FACADE_TILE;
-    const run = { p, q, l: length, s0: start ? 0 : NOT_A_CORNER + tile, s1: end ? 0 : NOT_A_CORNER, plane };
-    // (each wall's distance to the run's end summed from that end, so the last wall's is the run's own)
+    const boards = [turns[from], turns[(to + 1) % n]];
+    const run = { p, q, l: walls.reduce((sum, e) => sum + e.l, 0), plane, boards };
+    // (each wall's distance to the run's end summed from that end, so the last wall's is 0)
     let along = 0,
       after = 0;
-    for (let j = count - 1; j >= 0; j--) {
-      const e = edges[(from + j) % n];
-      e.s1 = run.s1 + after;
-      after += e.l;
-    }
-    for (let j = 0; j < count; j++) {
-      const e = edges[(from + j) % n];
-      e.s0 = run.s0 + along;
-      e.plane = plane;
-      e.run = run;
+    for (const e of walls) {
+      Object.assign(e, { s0: along, plane, boards, run });
       along += e.l;
+    }
+    for (const e of walls.reverse()) {
+      e.s1 = after;
+      after += e.l;
     }
   }
   return edges;
 }
-// A building's walls as the facade shader lays their windows, { p, q, l, s0, s1, plane, door }: each wall
-// of its outline, its distances along its run to the run's corners and its plane (aWall: wallEdges on a
-// house; a block's are laid in world space, WORLD_LAID) and its door (aDoor, from `doors`: a wall's index
-// to it). The walls carry them (walls) and the window spill lays its light by them (home-lights.js), so
+// A building's walls as the facade shader lays their windows, { p, q, l, s0, s1, plane, boards, door }: each
+// wall of its outline, its distances along its run to the run's ends, its plane and its run's corner boards
+// (aWall: wallEdges on a house; a block's are laid in world space, WORLD_LAID) and its door (aDoor, from
+// `doors`: a wall's index to it). The walls carry them (walls) and the window spill lays its light by them (home-lights.js), so
 // both put the same windows in the same places. (`edges`: the house's wallEdges, if already at hand.)
 export function facadeWalls({ pts, kind }, doors = null, edges = null) {
   if (kind !== "house")
@@ -1716,30 +1801,33 @@ export function facadeWalls({ pts, kind }, doors = null, edges = null) {
       const plane = l > 0 ? wallPlane(p, (q[1] - p[1]) / l, -(q[0] - p[0]) / l) : 0;
       return { p, q, l, s0: WORLD_LAID, s1: WORLD_LAID, plane, door: DOOR_NONE };
     });
-  return (edges ?? wallEdges(pts)).map(({ p, q, l, s0, s1, plane }, k) => ({
+  return (edges ?? wallEdges(pts)).map(({ p, q, l, s0, s1, plane, boards }, k) => ({
     p,
     q,
     l,
     s0,
     s1,
     plane,
+    boards,
     door: doors?.get(k) ?? DOOR_NONE,
   }));
 }
 // A building's aFacade: its style's column (FACADE_STYLES) and its seed (facadeSeed).
 export const facadeCode = (kind, style, key) => FACADE_STYLES[kind].indexOf(style) + facadeSeed(key);
+// The parts of a wall h high, [foot, top, material]: two where `band` (walls) gives it two materials.
+const wallParts = (h, band) =>
+  band && h > band.z + 0.5
+    ? [
+        [0, band.z, band.foot],
+        [band.z, h, band.rest],
+      ]
+    : [[0, h, null]];
 // On a house `faces` (facadeWalls) gives each wall its aWall (its distances along its run and its plane)
 // and its aDoor. `over(i)`: the height of the eave or the coping over wall i, whose shade lies on it (aFinish),
 // or null for none. `band`: { z, foot, rest }, a wall in two parts at z, each { finish, color } or null for
 // the wall's own. `own(i)`: the aFinish of wall i in its own finish.
 function walls(b, pts, h, col, faces = null, over = () => null, band = null, own = () => OWN_FINISH) {
-  const parts =
-    band && h > band.z + 0.5
-      ? [
-          [0, band.z, band.foot],
-          [band.z, h, band.rest],
-        ]
-      : [[0, h, null]];
+  const parts = wallParts(h, band);
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i],
       q = pts[(i + 1) % pts.length];
@@ -1750,9 +1838,10 @@ function walls(b, pts, h, col, faces = null, over = () => null, band = null, own
         high = [finish, eave === null ? NO_EAVE : eave - z1];
       let extras;
       if (faces) {
-        const { l, s0, s1, plane, door } = faces[i];
-        const atP = [s0, l + s1, plane],
-          atQ = [l + s0, s1, plane],
+        const { l, s0, s1, plane, boards, door } = faces[i];
+        const code = wallCode(plane, boards),
+          atP = [s0, l + s1, code],
+          atQ = [l + s0, s1, code],
           aDoor = [door];
         extras = [
           { aFinish: low, aWall: atP, aDoor },
@@ -1775,10 +1864,12 @@ function walls(b, pts, h, col, faces = null, over = () => null, band = null, own
   }
 }
 
-// The run of walls of a house's outline (wallEdges) under the end `s` of its roof rectangle r, if one
-// stands in that end's plane along the whole foot of the gable (from c - hw to c + hw in the face's u):
-// where it runs in that u, its corner distances and its plane, so the gable's bays fall and its rooms are
-// seeded as on it. Null where none does.
+// What a gable end lays its window bays by, at the end `s` of its house's roof rectangle r: from xp to xq in
+// the face's u, a plane and corner boards. That is the run of walls of the outline (wallEdges) under it, if one
+// stands in that end's plane along the whole foot of the gable (from c - hw to c + hw), so the gable's bays
+// fall and its rooms are seeded as on it. Over walls that bend or jog, or no wall at all, no one run's bays
+// would do: the gable takes the ends of its own foot (`own`), or half a bay past each where its foot holds an even
+// number of bays, so that a bay and not a pier stands under the ridge, where a window has the most room.
 export function gableWall(edges, r, s) {
   const nx = s * r.ux,
     ny = s * r.uy;
@@ -1786,31 +1877,43 @@ export function gableWall(edges, r, s) {
   const c = s * (r.cy * r.ux - r.cx * r.uy);
   const inPlane = (p) => Math.abs(p[0] * nx + p[1] * ny - plane) <= 0.05;
   const runs = new Set();
-  for (const { p, q, l, run } of edges ?? []) {
+  for (const { p, q, l, run } of edges) {
     if (!(l > 0.5) || ((q[1] - p[1]) * nx - (q[0] - p[0]) * ny) / l < 0.995) continue;
-    if (!inPlane(p) || !inPlane(q)) continue;
-    const { p: a, l: length, s0, s1 } = run ?? { p, l, s0: NOT_A_CORNER, s1: NOT_A_CORNER };
-    if (run && runs.has(run)) continue;
+    if (!inPlane(p) || !inPlane(q) || runs.has(run)) continue;
     runs.add(run);
     // (every wall of the run in the plane: a run bends by no more than STRAIGHT_TURN at each point)
-    if (run && !edges.every((e) => e.run !== run || (inPlane(e.p) && inPlane(e.q)))) continue;
-    const xp = -a[0] * ny + a[1] * nx,
-      xq = xp + length;
-    if (xp <= c - r.hw + 0.05 && xq >= c + r.hw - 0.05) return { xp, xq, s0, s1, l: length, plane: run?.plane };
+    if (!edges.every((e) => e.run !== run || (inPlane(e.p) && inPlane(e.q)))) continue;
+    const xp = -run.p[0] * ny + run.p[1] * nx,
+      xq = xp + run.l;
+    if (xp <= c - r.hw + 0.05 && xq >= c + r.hw - 0.05)
+      return { xp, xq, l: run.l, plane: run.plane, boards: run.boards, own: false };
   }
-  return null;
+  const face = wallPlane([r.cx + nx * r.hl, r.cy + ny * r.hl], nx, ny);
+  const past = Math.max(1, Math.floor((2 * r.hw + BAY_BIAS) / BAY)) % 2 ? 0 : BAY / 2;
+  const half = r.hw + past;
+  return { xp: c - half, xq: c + half, l: 2 * half, plane: face, boards: [false, false], own: true };
 }
 // Where the tile starts in a gable face's u (gablePieces' origin) when its bays fall as on `wall`
-// (gableWall), as the facade shader lays them: from its run's corners (bayMargin, bayPhase), from its
-// run's start on a run with none, or in world space.
-export function gableOrigin(wall, key) {
-  if (!wall) return 0;
-  const phase = bayPhase(key);
-  if (wall.s0 === 0 && wall.s1 === 0) return wall.xp + bayMargin(wall.l) - phase;
-  if (wall.s0 === 0) return wall.xp - phase;
-  if (wall.s1 === 0) return wall.xq - phase;
-  if (wall.s0 < WORLD_LAID / 2) return wall.xp - (wall.s0 - NOT_A_CORNER);
-  return 0;
+// (gableWall), as the facade shader lays them (bayMargin, bayPhase).
+export const gableOrigin = (wall, key, style) => wall.xp + bayMargin(wall.l) - bayPhase(key, style, wall.l);
+// How a gable end lays its bays, { wall, origin, windows }: as gableWall gives them, unless the slope or the tile's blank
+// bays leave it no whole window there. Then it starts the tile a bay or more earlier, which keeps its bays where they are
+// and brings another of the tile's columns under the ridge, the first that has a window (none may).
+export function gableLay(edges, r, s, key, style, wallH, top) {
+  const under = gableWall(edges, r, s);
+  const c = s * (r.cy * r.ux - r.cx * r.uy);
+  let first = null;
+  for (let k = 0; k <= FACADE_TILE / BAY; k++) {
+    const more = k * BAY;
+    const wall = k ? { ...under, xp: under.xp - more, xq: under.xq + more, l: under.l + 2 * more } : under;
+    const origin = gableOrigin(wall, key, style);
+    const windows = gableWindows(style, c, r.hw, wallH, top, origin).filter(
+      ([a, b]) => a - wall.xp > CORNER_CLEAR && wall.xq - b > CORNER_CLEAR,
+    ).length;
+    first ??= { wall, origin, windows };
+    if (windows) return { wall, origin, windows };
+  }
+  return first;
 }
 
 // A house's trim (its window casings, corner boards, soffit and fascia, in the colour the facade
@@ -2093,16 +2196,54 @@ export function roofSection(hw, wallH, key, look = PLAIN_LOOK, special = false) 
   return { hip, top: wallH + rise, zE: wallH - EAVE * (rise / hw) };
 }
 
+// How far an opening of the facade texture reaches past its glass (textures.js facadeTile): the frame round it, on
+// masonry a lintel over it, on wood a head board over the casing, and the wider sill under it.
+function openingReach(style) {
+  const frame = casingWidth(style),
+    board = headBoard(style),
+    masonry = isMasonry(style);
+  return {
+    frame,
+    head: masonry ? 3 * frame : frame + board,
+    jamb: masonry ? 2 * frame : board ? frame + 0.03 : frame,
+    sill: 1.6 * frame,
+  };
+}
+const gableHalf = (hw, wallH, rise, z) => hw * Math.max(0, 1 - (z - wallH) / rise);
+// Whether window w of the tile, its glass from x (counted from the ridge) and y up, is whole under a gable's slope.
+function underSlope(style, x, y, w, hw, wallH, top) {
+  const { frame, head, jamb, sill } = openingReach(style);
+  const fits = (reach, z) => {
+    const room = gableHalf(hw, wallH, top - wallH, z) - GABLE_CLEAR;
+    return z <= top && x - reach >= -room && x + w.w + reach <= room;
+  };
+  return fits(jamb, y + w.h + head) && fits(sill, y - frame);
+}
+// The whole windows of a house's gable whose tile starts at `origin` (gablePieces): the ends of their glass.
+export function gableWindows(style, c, hw, wallH, top, origin) {
+  const out = [];
+  if (!(top > wallH && hw > 0)) return out;
+  for (const w of facadeLayout("house", style))
+    for (let y = w.y + FACADE_TILE * Math.floor(wallH / FACADE_TILE); y < top; y += FACADE_TILE) {
+      if (y < wallH) continue;
+      const k0 = Math.floor((c - hw - origin - w.x) / FACADE_TILE);
+      for (let x = w.x + origin + k0 * FACADE_TILE; x < c + hw; x += FACADE_TILE)
+        if (underSlope(style, x - c, y, w, hw, wallH, top)) out.push([x, x + w.w]);
+    }
+  return out;
+}
+
 // A gable end cut into convex pieces so the roof's slope never cuts off a window of the facade
 // texture: a window row the slope would cross keeps the windows that fit whole under it, and the
 // rest of that row shows plain wall: its vertices carry a negative aWall, and the facade shader takes their
 // window texture from the pier at GABLE_PIER (no glass, so nothing lights up at night) while the
 // finish, normals and weathering keep the wall's own coordinates. In the face's coordinates, x is the texture's u in metres and z the height: the foot runs
 // from c - hw to c + hw at wallH, the apex is (c, top); the tile starts at x = origin (a house lays the
-// bays of its gable as on the wall under it: gableOrigin). Returns [{ pts: [[x, z], ...], plain }].
+// bays of its gable as on the wall under it: gableLay). Returns [{ pts: [[x, z], ...], plain }].
 export const GABLE_PIER = 6; // metres into the tile: the pier between the second and third bays
 export const GABLE_CLEAR = 0.05; // a kept window's frame stays this far inside the roof's edge
 const SILL_DIRT = 0.9; // the facade shader streaks dirt down to 0.85 m under each window's glass
+const HEAD_BLUR = 0.1; // from across a street a house's texture blurs a window's head this far up the wall
 export function gablePieces(kind, style, c, hw, wallH, top, origin = 0) {
   const whole = [
     [c - hw, wallH],
@@ -2111,21 +2252,13 @@ export function gablePieces(kind, style, c, hw, wallH, top, origin = 0) {
   ];
   const rise = top - wallH;
   if (!(rise > 0 && hw > 0)) return [{ pts: whole, plain: false }];
-  const half = (z) => hw * Math.max(0, 1 - (z - wallH) / rise);
-  const fits = (x0, x1, z) => z <= top && x0 >= c - half(z) + GABLE_CLEAR && x1 <= c + half(z) - GABLE_CLEAR;
-  // each opening as the texture paints it (textures.js facadeTile): the frame round the glass, on
-  // masonry a lintel over it, on wood a head board over the casing, and the wider sill under it
-  const frame = casingWidth(style),
-    board = headBoard(style),
-    masonry = isMasonry(style),
-    head = masonry ? 3 * frame : frame + board,
-    jamb = masonry ? 2 * frame : board ? frame + 0.03 : frame,
-    sill = 1.6 * frame;
+  const half = (z) => gableHalf(hw, wallH, rise, z);
+  const { head, sill } = openingReach(style);
   const floors = new Map();
   for (const w of facadeLayout(kind, style)) {
     const row = floors.get(w.floor) ?? { lo: Infinity, hi: -Infinity, windows: [] };
     row.lo = Math.min(row.lo, w.y - SILL_DIRT);
-    row.hi = Math.max(row.hi, w.y + w.h + head);
+    row.hi = Math.max(row.hi, w.y + w.h + head + (kind === "house" ? HEAD_BLUR : 0));
     row.windows.push(w);
     floors.set(w.floor, row);
   }
@@ -2147,7 +2280,7 @@ export function gablePieces(kind, style, c, hw, wallH, top, origin = 0) {
           // (nothing of it, its dirt included, on the gable)
           const foot = half(Math.max(wallH, y - SILL_DIRT));
           if (x + w.w + sill <= c - foot || x - sill >= c + foot) continue;
-          if (fits(x - jamb, x + w.w + jamb, y + w.h + head) && fits(x - sill, x + w.w + sill, y - frame)) {
+          if (underSlope(style, x - c, y, w, hw, wallH, top)) {
             // whole under the slope: keep its bay as it is
             keep0 = Math.min(keep0, w.bay * 3 + k * FACADE_TILE + origin);
             keep1 = Math.max(keep1, w.bay * 3 + 3 + k * FACADE_TILE + origin);
@@ -2215,24 +2348,21 @@ function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, st
     chunk.roof.tri(D, A, R1, null, roofCol, up);
   } else {
     // gable ends, in the wall material, with no window cut off by the slope (gablePieces). The
-    // face's planar u is s * (c0 + v) metres, so a piece's x maps back to v = s * x - c0. Over a run of
-    // walls of the house's outline (gableWall) a gable carries that run's corner distances and plane
-    // (aWall), so the shader lays its bays and seeds its rooms as on the wall under it. Elsewhere
-    // the bays run on in world space and the rooms take the plane of the gable's own face.
+    // face's planar u is s * (c0 + v) metres, so a piece's x maps back to v = s * x - c0. A gable
+    // carries the distances to the ends of what it lays its bays by, and its plane (aWall: gableLay).
     const c0 = r.cy * r.ux - r.cx * r.uy;
     if (gable) wallsB.use("aFinish", [gable.finish, NO_EAVE]);
     for (const s of [-1, 1]) {
       const out = [s * r.ux, s * r.uy, 0];
-      const under = gableWall(edges, r, s);
-      const plane = under?.plane ?? wallPlane(P(s * hl, 0, 0), out[0], out[1]);
-      for (const { pts, plain } of gablePieces("house", style, s * c0, hw, wallH, top, gableOrigin(under, key))) {
+      const { wall: under, origin } = gableLay(edges, r, s, key, style, wallH, top);
+      const code = wallCode(under.plane, under.boards);
+      for (const { pts, plain } of gablePieces("house", style, s * c0, hw, wallH, top, origin)) {
         const at = pts.map(([x, z]) => P(s * hl, s * x - c0, z));
         // (a plain piece keeps the wall's own texture coordinates; aWall's negative start moves only
         // its window texture to the pier, in the shader)
         const flags = pts.map(([x]) => {
-          const from = under ? x - under.xp + under.s0 : WORLD_LAID,
-            to = under ? under.xq - x + under.s1 : WORLD_LAID;
-          return { aWall: [plain ? -1 - Math.max(0, from) : from, to, plane] };
+          const from = x - under.xp;
+          return { aWall: [plain ? -1 - Math.max(0, from) : from, under.xq - x, code] };
         });
         for (let j = 1; j + 1 < at.length; j++)
           wallsB.tri(at[0], at[j], at[j + 1], null, gable?.color ?? wallCol, out, [flags[0], flags[j], flags[j + 1]]);
@@ -2851,7 +2981,6 @@ export function* buildingSteps(
   const trimColors = trims?.length ? trims : DEFAULT_TRIMS;
   const trimOf = trimColors.map((c) => new THREE.Color(c));
   const doorList = doorPaint?.length ? doorPaint : DOOR_COLORS;
-  const doorColors = doorList.map((c) => new THREE.Color(c));
   const counts = {
     styles: {},
     rooftop: 0,
@@ -2931,8 +3060,7 @@ export function* buildingSteps(
         ? streetWalls(map, pts)
             .map((w) => {
               const e = edges[w.index];
-              const on = e?.run ? [e.s0 - e.run.s0, e.s1 - e.run.s1] : [0, 0];
-              return { ...w, origin: bayOrigin(e, w.u0), on };
+              return { ...w, origin: bayOrigin(e, w.u0), on: [e?.s0 ?? 0, e?.s1 ?? 0] };
             })
             .sort((a, b) => a.streetDistance - b.streetDistance)
         : [];
@@ -2950,18 +3078,33 @@ export function* buildingSteps(
       }
     }
     const frontDoors = house ? houseDoors(edges, boxes) : [];
-    // (a wall carries one door: a second on it keeps its box)
+    // (a wall carries one door: a second on it has an entry. A door may stand across a point where its run
+    // goes on straight, and each wall it reaches then carries it)
     for (const door of frontDoors) {
+      const { run, s0 } = edges[door.wall],
+        at = s0 + door.at;
       if (doorOf.has(door.wall)) door.on = false;
-      else doorOf.set(door.wall, edges[door.wall].s0 + door.at + (door.on ? 0 : DOOR_STEP));
+      else if (!door.on) doorOf.set(door.wall, at + DOOR_STEP);
+      else
+        edges.forEach((e, k) => {
+          if (e.run === run && at + DOOR_REACH > e.s0 && at - DOOR_REACH < e.s0 + e.l) doorOf.set(k, at);
+        });
     }
-    // (and the walls beside it in its plane that could reach it, and every wall of its run, whose windows
-    // run on across the points between them, keep their windows clear of it)
+    // (and every wall of its run, whose windows run on across the points between them, and of the runs beside
+    // or behind it that could reach it keep their windows clear of it)
     const runOf = (k, at) => edges.forEach((e, j) => e.run === edges[k].run && !doorOf.has(j) && doorOf.set(j, at));
     for (const door of frontDoors) {
-      for (const { wall, at } of door.clear) if (!doorOf.has(wall)) doorOf.set(wall, edges[wall].s0 + at + DOOR_STEP);
-      runOf(door.wall, edges[door.wall].s0 + door.at + DOOR_STEP);
+      for (const { wall, at } of [door, ...door.clear]) runOf(wall, edges[wall].s0 + at + DOOR_STEP);
     }
+    // (so do the walls that run through an entry at an angle, which have no balcony door over them)
+    const facing = new Set(doorOf.keys());
+    for (const box of house ? boxes : []) {
+      // (a door with no wall behind it, which houseDoors leaves out, has an entry too)
+      if (box.part !== "door" || frontDoors.some((door) => door.box === box && door.on)) continue;
+      for (const { wall, at, wide } of entryCrossings(edges, box, doorEntry(edges, box)))
+        runOf(wall, edges[wall].s0 + at + (wide ? 2 : 1) * DOOR_STEP);
+    }
+    const aside = new Set([...doorOf.keys()].filter((k) => !facing.has(k)));
     let path = house ? gardenWalk(map, boxes, sites) : null;
     if (house && !boxes.length) {
       // (a pair of doors at the sidewalk on a city of flats, and one on a house with no room for a stoop)
@@ -3001,13 +3144,15 @@ export function* buildingSteps(
       house && pitched && !section.hip && chance(look.gables, i, 7)
         ? { finish: FACADE_STYLES.house.indexOf("shakes"), color: gableColor(look, i, style, wallCol) }
         : null;
+    const band = house ? wallBand(look, form, i, style, wallH, wallCol) : null;
     const kit = house
-      ? houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim: trim.trim, gable, clear })
+      ? houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim: trim.trim, gable, band, clear })
       : null;
     const near = house ? kit.near : [];
     if (form.row && look.stairs) {
       kit.plex = plexEntry(kit, boxes, frontDoors[0], paired ? path : null, pathFrom(0.5), sites);
-      if (kit.plex?.levels) for (const [k, at] of doorOf) doorOf.set(k, at + kit.plex.levels * BALCONY_STEP);
+      if (kit.plex?.levels)
+        for (const [k, at] of doorOf) if (!aside.has(k)) doorOf.set(k, at + kit.plex.levels * BALCONY_STEP);
       if (kit.plex?.path) {
         // Two fronts facing into the same corner must not claim the same yard.
         sites.add(kit.ground.map(boxPolygon));
@@ -3033,7 +3178,6 @@ export function* buildingSteps(
     };
     if (path) pave(path);
     if (kit?.plex?.path) pave(kit.plex.path);
-    const band = house ? wallBand(look, form, i, style, wallH, wallCol) : null;
     // (a gable end has no eave over its wall)
     const slope = pitched ? (section.top - section.zE) / (r.hw + EAVE) : 0;
     const eaveOver = (k) => {
@@ -3060,7 +3204,7 @@ export function* buildingSteps(
         pitched && !gabled
           ? { eave: section.zE, slope, top: wallH, low: section.zE < 3.3 }
           : { eave: pitched ? null : top };
-      const { bay } = houseFront(chunk, kit, over, boxes, frontDoors, doorColors, bayAt);
+      const { bay } = houseFront(chunk, kit, over, boxes, frontDoors, edges, bayAt);
       if (bay) counts.bays++;
       if (form.row) counts.rows++;
       if (form.special) counts.specials++;

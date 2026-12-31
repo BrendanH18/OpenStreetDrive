@@ -171,6 +171,7 @@ fails the Lint job when it is out of date.
 | `scripts/screen_shots.py` | Photograph every screen of the app in parallel, optionally beside an earlier commit. |
 | `scripts/script_index.mjs` | Builds the index of the tools in scripts/ (docs/reference/scripts.md): one row per script with what its opening comment or docstring says it does. |
 | `scripts/separation_report.mjs` | How far apart the drivers are on a set built to separate them (ROADMAP Phase 9): saved arena or benchmark reports, or model recordings, of several drivers, each driven one or more times, restricted to the members of a… |
+| `scripts/server_fetch.mjs` | fetch for a Node runner that drives against the local server: a path goes to base, and every request to it has a connection of its own. |
 | `scripts/shot.swift` | Offscreen screenshot of a URL with WKWebView (WebGL renders through Metal). |
 | `scripts/snapshot_helpers.mjs` | Capture the first matching challenge decision and write its Jev verification snapshot. |
 | `scripts/soak.mjs` | Weekly interaction probe. |

@@ -658,7 +658,8 @@ before the field followed the streets past the map, plus the 0.5 MiB that added)
 - **One field per map.** The field (2.5 MiB with its mip chain, at most 700 × 700 texels) and the blades (1.3 MiB) are
   the new memory. The field covers the map and follows its streets out to 150 m past its extent, fading out over its
   last 30 m. The old grass picture goes where no park garden bed uses it. Each map holds 2.5 MiB more on either preset,
-  3.8 MiB on the four whose garden beds keep the old grass.
+  3.8 MiB on the four whose garden beds keep the old grass. (Since [30 December](validation/lot-entrances-2026-12-30/README.md#garden-beds)
+  the beds colour their own leaves and the old grass is gone, from the worker's pictures too.)
 - **The estimate counted a copy.** The old ground's copy of the grass picture shared its upload but was counted as a
   second texture. The noise was never counted, because the streets bind it inside their shaders, and the lawns list it.
   So the estimate rises about 1.5 MiB, or 2.8 to 2.9 MiB on the four garden-bed maps, less than the card holds.
@@ -1110,6 +1111,37 @@ Low can add a shape that skips some triangles without copying the vertices. In t
 comparison the renderer's median peak in Kitsilano fell by 60 MB on Low in rain and
 174 MB on High in dry weather. These tests used software WebGL. Measure the whole start
 on the target phone and computer before changing the quality defaults.
+
+## Fewer copies of the lighting to compile (2026-12-30)
+
+After the controls work, the first picture waits for the shader compiler. On Kitsilano, Low, in rain that was 5.6 s of
+the 6.8 s to the first frame on a slow Boat machine, with the page's thread idle. Three writes its light loops out: a copy
+of the whole of the lighting for each light. 36 of the 104 programs had six for the street lamps' real lights, and all 74
+lit ones had two for the headlamps in rain.
+
+[`scene.js`](../static/js/render/scene.js) now changes Three's lighting (`LIGHT_LOOPS`) so that the point lights and the
+spot lights are each a loop with one copy. A light that adds nothing to a pixel is passed over, as every street lamp is by day.
+The pictures are the same to the pixel in Chromium, Firefox and WebKit.
+
+Medians within pairs against `76206f4e`, in headless Chromium with software WebGL:
+
+| Drive | First frame sent | Loading page begins to leave | Controls |
+| --- | ---: | ---: | ---: |
+| Kitsilano Low, rain | −1,003 ms (10/10 sooner) | −1,206 ms (9/10) | −58 ms (13/20) |
+| Victoria Low, dry | −582 ms (10/10) | −473 ms (6/10) | −47 ms (14/20) |
+| Kitsilano High, dry | −20 and −226 ms (6/10, 8/10) | +28 and −835 ms (5/10, 8/10) | +28 ms (9/20) |
+
+In WebKit on Boat nothing changed. The gain on a phone depends on its driver and has not been measured. The
+[full account](validation/first-picture-2026-12-30/README.md) has where the time goes, what was tried and left out, and
+how to find a Boat machine quiet enough to time on.
+
+**Agent rules.**
+
+- A light in the drive's scene costs compile time in every lit program. A second spot light with a shadow, a point light
+  with one, or a spot light with a picture brings Three's written-out loop back for its kind.
+- When Three.js is updated, `scripts/test_500_render-light_shadows.mjs` fails if its light loops no longer match, and the
+  page warns and keeps Three's own.
+- Check a change to the lighting at night in rain as well as by day: only then do the lamps and headlamps add light.
 
 ## Another drive on the open street (2026-12-22)
 

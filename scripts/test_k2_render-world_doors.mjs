@@ -1,5 +1,6 @@
-// Compare float32 facade output against the actual doors and porch lights on all 12 maps. Vertices on
-// straight walls must leave windows and paired entrances intact.
+// Compare float32 facade output against the actual doors and porch lights on all 12 maps. Every house door is
+// drawn once by the facade shader, on its wall or in the face of its entry, and no corner, jog or bend of an
+// outline cuts a window. Vertices on straight walls must leave windows and paired entrances intact.
 import assert from "node:assert/strict";
 import { boxPolygon } from "../static/js/map/building-scenery.js";
 import { loadMap, patched } from "./k2_render_world_env.mjs";
@@ -10,7 +11,16 @@ const B = await import("../static/js/render/buildings.js");
 const { porchQuads } = await import("../static/js/render/home-lights.js");
 const { FACADE_STYLES, casingWidth, headBoard } = await import("../static/js/render/textures.js");
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
-const { decodeDoor: decode, f, facadeWallsOf, groundWindows, keyOf } = await import("./facade_layout.mjs");
+const { lookOf } = await import("../static/js/render/house-looks.js");
+const {
+  decodeDoor: decode,
+  entryFaces,
+  f,
+  facadeWallsOf,
+  groundWindows,
+  keyOf,
+  storeyWindows,
+} = await import("./facade_layout.mjs");
 const { DOOR, LAMP_BESIDE, DOOR_CLEAR, PAIR_CLEAR, WINDOW_FRAME, DOOR_STEP, DOOR_NONE } = B;
 const fract = (x) => x - Math.floor(x);
 
@@ -107,7 +117,7 @@ function doorEdges(group) {
 const total = {
   doors: 0,
   drawn: 0,
-  boxes: 0,
+  entries: 0,
   noWall: 0,
   entrances: 0,
   overlaps: 0,
@@ -119,24 +129,39 @@ const total = {
   across: 0,
   cut: 0,
   otherRoom: 0,
+  ends: 0,
+  atJog: 0,
+  atBend: 0,
+  storeys: 0,
+  bare: 0,
+  windows: 0,
   porches: 0,
   uprights: 0,
   offWall: 0,
-  boxFaces: 0,
+  entryFaces: 0,
   floorsUnlit: 0,
+  entryCuts: 0,
+  entryCutsWithout: 0,
+  gables: 0,
+  bareGables: 0,
+  bareRoom: 0,
 };
-const STRAIGHT = Math.cos((3 * Math.PI) / 180);
+const STRAIGHT = Math.cos((3 * Math.PI) / 180),
+  BEND = Math.cos((25 * Math.PI) / 180);
 const cutAt = {};
-for (const id of Object.keys(names)) {
+const cities = process.argv[2]?.split(",") ?? Object.keys(names);
+for (const id of cities) {
   const map = loadMap(names[id]);
+  const look = lookOf(CITY_STYLES[id].look);
   const group = B.buildBuildings(map, buildingOptions(map));
   const edges = doorEdges(group);
+  const entries = entryFaces(group);
+  const entryOf = new Map();
   const walls = facadeWallsOf(group);
   const wallsOf = (s) =>
     s.pts.map((p, k) => walls.get(`${keyOf(...p)}>${keyOf(...s.pts[(k + 1) % s.pts.length])}`)).filter(Boolean);
   let overlaps = 0;
   const drawnAt = new Set();
-  const drawnBoxes = new Set();
   for (const w of walls.values()) if (decode(w.door).kind === 0) drawnAt.add(w);
   for (const s of group.userData.shapes) {
     if (s.kind !== "house") continue;
@@ -156,13 +181,35 @@ for (const id of Object.keys(names)) {
       const over = facing.filter(({ w, at }) => at + box.hw > 0 && at - box.hw < w.l);
       if (!over.length) total.noWall++;
       const gap = Math.min(...over.map((v) => v.gap));
-      let drawn = 0;
-      for (const { w, at } of facing.filter((v) => Math.abs(v.gap - gap) < 0.02)) {
+      // (a door across a point where its run goes on straight is drawn by the walls on both sides of it)
+      const carriers = facing.filter(({ w, at }) => {
         const d = decode(w.door);
-        if (d.kind === 0 && Math.abs(d.at - w.s0 - at) < 1e-2) {
-          drawn++;
-          drawnAt.delete(w);
-        }
+        return d.kind === 0 && Math.abs(d.at - w.s0 - at) < 1e-2;
+      });
+      for (const { w } of carriers) drawnAt.delete(w);
+      const code = B.facadeCode("house", B.facadeStyle("house", s.i, s.h, look), s.i);
+      const fx = box.cx + box.ux * box.hl,
+        fy = box.cy + box.uy * box.hl;
+      const own = entries.filter((e) => Math.hypot(e.x - fx, e.y - fy) < 2e-3);
+      for (const e of own) {
+        // its face stands where the box's would, and holds the whole door, its casing and cap, and its lamp
+        assert.ok(e.n[0] * box.ux + e.n[1] * box.uy > 0.9999 && Math.abs(e.to - e.from - e.l) < 1e-3, `${id} ${s.i}`);
+        assert.ok(e.from <= -DOOR.half - DOOR.case - 0.035 && e.to >= box.hw + LAMP_BESIDE.gap + LAMP_BESIDE.cap);
+        assert.ok(e.foot === 0 && e.top >= DOOR.top + DOOR.case - 1e-3, `${id} ${s.i}: an entry ${e.top} m high`);
+        assert.equal(e.facade, f(code), `${id} house ${s.i}: its entry is in its own paint and style`);
+        entryOf.set(box, e);
+      }
+      assert.equal(own.length + (carriers.length ? 1 : 0), 1, `${id} house ${s.i}: the shader draws its door once`);
+      if (carriers.length)
+        assert.ok(
+          carriers.some(({ w, at }) => at > 0 && at < w.l) &&
+            Math.min(...carriers.map(({ at }) => -at)) <= -DOOR.half - DOOR.case &&
+            Math.max(...carriers.map(({ w, at }) => w.l - at)) >= DOOR.half + DOOR.case,
+          `${id} house ${s.i}: its wall holds the door and its casing`,
+        );
+      // (an entry hides the wall as far back as its sides run)
+      const deep = own.length ? Math.max(...B.doorEntry(B.wallEdges(s.pts), box).back) - 2 * box.hl : gap;
+      for (const { w, at } of facing.filter((v) => Math.abs(v.gap - gap) < 0.02 || v.gap < deep)) {
         // the casing round the door, and the lamp (with its cap) beside it, toward the wall's end
         const zones = [
           [at - box.hw - DOOR.case, at + box.hw + DOOR.case],
@@ -173,15 +220,29 @@ for (const id of Object.keys(names)) {
           total.without += touches(groundWindows(w, false), w.l, zone);
         }
       }
+      // no wall that runs through its entry, at whatever angle, has a ground window partly inside it
+      if (own.length) {
+        const { from, to, back } = B.doorEntry(B.wallEdges(s.pts), box);
+        const within = ([x, y]) => {
+          const at = (y - box.cy) * box.ux - (x - box.cx) * box.uy,
+            d = box.hl - (x - box.cx) * box.ux - (y - box.cy) * box.uy;
+          return at > from && at < to && d > 0 && d < back[0] + ((back[1] - back[0]) * (at - from)) / (to - from);
+        };
+        for (const w of wallsOf(s))
+          for (const rule of [true, false])
+            for (const [a, b] of groundWindows(w, rule)) {
+              const steps = Array.from({ length: 41 }, (_, k) => (a + ((b - a) * k) / 40) / w.l);
+              const hidden = steps.filter((t) => within(w.p.map((v, j) => v + (w.q[j] - v) * t))).length;
+              if (hidden > 2 && hidden < 39) total[rule ? "entryCuts" : "entryCutsWithout"]++;
+            }
+      }
       const [, a, b] = boxPolygon(box);
       for (const z of [box.z0, box.z1]) {
         const key = edgeKey(keyOf(...a), keyOf(...b), z);
-        assert.equal(drawn + (edges.get(key) ?? 0), 1, `${id} house ${s.i}: one door at ${key}`);
+        assert.equal(edges.get(key) ?? 0, 0, `${id} house ${s.i}: no plain box for a door at ${key}`);
       }
-      if (drawn) {
-        total.drawn++;
-        drawnBoxes.add(box);
-      } else total.boxes++;
+      if (carriers.length) total.drawn++;
+      else total.entries++;
     }
   }
   // a paired entrance: its frame and lintel, 1.32 m each side of its centre, on its wall and any wall
@@ -208,9 +269,40 @@ for (const id of Object.keys(names)) {
       total.pairWithout += touches(groundWindows(w, false), w.l, zone);
     }
   }
+  assert.equal(entries.length, entryOf.size, `${id}: an entry with no door box`);
   // (a door the shader draws has a door box behind it)
   assert.equal(drawnAt.size, 0, `${id}: a drawn door with no door box`);
   total.overlaps += overlaps;
+
+  // --- a wall that runs 3 m or more from end to end has a window on each of its lower storeys ---
+  for (const w of walls.values()) {
+    if (w.kind === "block" || !(w.l >= 3) || !(w.s0 < 1e-6 && w.s1 < 1e-6)) continue;
+    for (const floor of [0, 1, 2]) {
+      if (w.h < 3 * floor + 3 || (floor === 0 && decode(w.door).kind >= 0)) continue;
+      total.storeys++;
+      if (!storeyWindows(w, floor).length) total.bare++;
+    }
+  }
+
+  // --- a gable has a window if any column of the tile leaves it a whole one ---
+  for (const s of group.userData.shapes) {
+    if (s.kind !== "house" || !s.pitched || !s.r) continue;
+    const style = B.facadeStyle("house", s.i, s.h, look);
+    const { wallH, section } = B.wallTop(s, style, look);
+    if (!section || section.hip || section.top - wallH <= 3) continue;
+    const outline = B.wallEdges(s.pts);
+    for (const side of [-1, 1]) {
+      total.gables++;
+      const lay = B.gableLay(outline, s.r, side, s.i, style, wallH, section.top);
+      if (lay.windows) continue;
+      total.bareGables++;
+      const c = side * (s.r.cy * s.r.ux - s.r.cx * s.r.uy);
+      const roomy = [0, 1, 2, 3].some(
+        (k) => B.gableWindows(style, c, s.r.hw, wallH, section.top, lay.origin + k * B.BAY).length,
+      );
+      if (roomy) total.bareRoom++;
+    }
+  }
 
   // --- a point where a house's outline runs straight on cuts no window ---
   cutAt[id] = 0;
@@ -227,7 +319,24 @@ for (const id of Object.keys(names)) {
         vy = c[1] - p[1];
       const lu = Math.hypot(ux, uy),
         lv = Math.hypot(vx, vy);
-      if (!(lu > 0 && lv > 0) || (ux * vx + uy * vy) / (lu * lv) <= STRAIGHT) continue;
+      if (!(lu > 0 && lv > 0)) continue;
+      const cos = (ux * vx + uy * vy) / (lu * lv);
+      if (cos <= STRAIGHT) {
+        // a corner, a jog or a bend: no window of either wall, on any storey, comes past it
+        total.ends++;
+        const wall = [a, p, c].map((v) => keyOf(...v));
+        const into = walls.get(`${wall[0]}>${wall[1]}`),
+          from = walls.get(`${wall[1]}>${wall[2]}`);
+        for (const floor of [0, 1, 2, 3]) {
+          const past = [
+            ...(into ? storeyWindows(into, floor).map(([, x1]) => x1 > into.l + 1e-3) : []),
+            ...(from ? storeyWindows(from, floor).map(([x0]) => x0 < -1e-3) : []),
+          ];
+          total.windows += past.length;
+          total[cos > BEND ? "atBend" : "atJog"] += past.filter(Boolean).length;
+        }
+        continue;
+      }
       const before = walls.get(`${keyOf(...a)}>${keyOf(...p)}`),
         after = walls.get(`${keyOf(...p)}>${keyOf(...c)}`);
       if (!before || !after) continue;
@@ -252,7 +361,7 @@ for (const id of Object.keys(names)) {
     }
   }
 
-  // --- a porch lamp lights the wall round its door only where it is, and its door's box on its face ---
+  // --- a porch lamp lights the wall round its door only where it is, and its door's entry on its face ---
   const ownerOf = new Map();
   for (const s of group.userData.shapes) for (const b of s.boxes ?? []) ownerOf.set(b, s);
   for (const lamp of group.userData.porchLamps ?? []) {
@@ -267,24 +376,29 @@ for (const id of Object.keys(names)) {
     const floors = lamp.boxes.filter((b) => b.part === "porch" || b.part === "porch_step").length;
     if (quads.filter(([, n]) => n[2] === 1).length !== floors + 1) total.floorsUnlit++;
     const box = lamp.door;
-    // (a box the shader draws in the wall instead is no face to light)
-    const boxShown = !drawnBoxes.has(box);
+    const face = entryOf.get(box);
+    assert.equal(!!lamp.entry, !!face, `${id} house ${s?.i}: its lamp lights the face its door is in`);
     for (const [corners, n] of quads) {
       if (n[2] !== 0) continue;
       total.uprights++;
-      const onBox =
-        boxShown &&
+      const onEntry =
+        face &&
         corners.every(([x, y, z]) => {
           const dx = x - box.cx,
             dy = y - box.cy;
           const out = dx * box.ux + dy * box.uy - box.hl,
             side = -dx * box.uy + dy * box.ux;
           return (
-            out > -2e-3 && out < 0.012 && Math.abs(side) <= box.hw + 1e-3 && z >= box.z0 - 1e-3 && z <= box.z1 + 1e-3
+            out > -2e-3 &&
+            out < 0.012 &&
+            side >= face.from - 1e-3 &&
+            side <= face.to + 1e-3 &&
+            z >= box.z0 - 1e-3 &&
+            z <= face.top + 1e-3
           );
         });
-      if (onBox) {
-        total.boxFaces++;
+      if (onEntry) {
+        total.entryFaces++;
         continue;
       }
       // every point of its foot lies on the face of a wall of the house facing its way (within 3 cm, with
@@ -310,7 +424,7 @@ for (const id of Object.keys(names)) {
   }
 }
 console.log(
-  `${total.doors} house doors (${total.drawn} drawn on their wall, ${total.boxes} boxes, ${total.noWall} with no wall), ${total.entrances} paired entrances (${total.entrancesAcross} across a straight point); ` +
+  `${total.doors} house doors (${total.drawn} drawn on their wall, ${total.entries} in an entry, ${total.noWall} of them with no wall behind), ${total.entrances} paired entrances (${total.entrancesAcross} across a straight point); ` +
     `windows over a door, its casing or its lamp: ${total.overlaps} (${total.without} without the rule), over a paired entrance: ${total.pairOverlaps} (${total.pairWithout})`,
 );
 console.log(
@@ -321,16 +435,33 @@ console.log(
       .join(", ")}), ${total.otherRoom} with another room past the point`,
 );
 console.log(
-  `${total.porches} lit porches, ${total.uprights} upright lit quads (${total.boxFaces} on a door's box): ` +
+  `${total.ends} corners, jogs and bends, ${total.windows} windows on the walls that meet there: ` +
+    `${total.atJog} cut at a corner or a jog, ${total.atBend} at a bend; ` +
+    `${total.bare} of ${total.storeys} lower storeys of walls 3 m or longer with no window`,
+);
+console.log(
+  `${total.porches} lit porches, ${total.uprights} upright lit quads (${total.entryFaces} on a door's entry): ` +
     `${total.offWall} past or off their wall; ${total.floorsUnlit} porches with a floor unlit`,
 );
-assert.ok(total.drawn > 5000 && total.boxes > 0 && total.entrances > 50, "the maps exercise both door types");
+if (!process.argv[2]) {
+  assert.ok(total.drawn > 5000 && total.entries > 500 && total.entrances > 50, "the maps exercise every kind of door");
+  assert.ok(total.entrancesAcross > 0, "a paired entrance may stand across a point where its wall runs straight on");
+  assert.ok(total.splits > 1000 && total.across > 1000, "the maps have straight points with windows across them");
+  assert.ok(total.ends > 50000 && total.windows > 100000, "and corners, jogs and bends with windows beside them");
+  assert.ok(total.porches > 1000 && total.entryFaces > 50, "the maps have lit porches, with doors' entries");
+}
+console.log(
+  `${total.entryCuts} ground windows partly inside an entry (${total.entryCutsWithout} without the rule); ` +
+    `${total.bareGables} of ${total.gables} gables over 3 m with no window, ${total.bareRoom} with room for one`,
+);
+assert.equal(total.entryCuts, 0, "no window runs into the side of an entry");
+assert.equal(total.bareRoom, 0, "no gable is bare that a column of the tile would give a window");
 assert.equal(total.overlaps, 0, "no window comes near a door, its casing or its lamp");
 assert.equal(total.pairOverlaps, 0, "no window comes near a paired entrance");
-assert.ok(total.entrancesAcross > 0, "a paired entrance may stand across a point where its wall runs straight on");
-assert.ok(total.splits > 1000 && total.across > 1000, "the maps have straight points with windows across them");
+assert.equal(total.atJog, 0, "no window is cut at a corner or a jog of an outline");
+assert.equal(total.atBend, 0, "no window is cut at a bend");
+assert.equal(total.bare, 0, "every wall of 3 m or more has a window on each lower storey");
 assert.equal(total.cut, 0, "no window is cut where an outline runs straight on");
 assert.equal(total.otherRoom, 0, "a window across a straight point has one room");
-assert.ok(total.porches > 1000 && total.boxFaces > 50, "the maps have lit porches, with doors' boxes");
 assert.equal(total.offWall, 0, "no porch light lies past its wall or off it");
 assert.equal(total.floorsUnlit, 0, "every porch's deck, steps and walk are lit");

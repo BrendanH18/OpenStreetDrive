@@ -1,8 +1,8 @@
 // The pictures a worker paints while the page fetches the map and sets up its graphics (render/paint-worker.js,
 // render/paint-ahead.js): pixels from arithmetic alone, the same to the byte wherever they are worked out, so a
 // texture can take the worker's copy or paint its own (render/textures.js). Like noise.js this needs no Three.js,
-// no canvas and no document. This file holds the walls' finish, the lawn's blades and the garden grass, and lists
-// every picture the worker paints (PAINTERS); surfaces.js holds the ground's, the roofs', the trees' and the water's.
+// no canvas and no document. This file holds the walls' finish and the lawn's blades, and lists every picture the
+// worker paints (PAINTERS); surfaces.js holds the ground's, the roofs', the trees' and the water's.
 import { atOnce } from "../slices.js";
 import { LEAF_CUTOFF, cutoutLevels } from "./cutout.js";
 import { FACADE_STYLES, facadeFields } from "./facades.js";
@@ -26,27 +26,6 @@ import {
 } from "./surfaces.js";
 import { treeAtlasLevels } from "./tree-atlas.js";
 import { atlasSteps } from "./yard-atlas.js";
-
-// Grass for the garden beds (render/parks.js): patches of greener and drier blades, 512 px square.
-export function grassPixels() {
-  const patches = tileNoise(512, 6, 4, 3),
-    dryness = tileNoise(512, 3, 2, 7);
-  return paintPixels(512, (x, y) => {
-    const patch = patches(x, y);
-    const blade = hash(x, y, 5);
-    const dry = dryness(x, y);
-    const t = patch * 0.8 + blade * 0.35;
-    let r = 62 + t * 34,
-      g = 96 + t * 40,
-      b = 40 + t * 16;
-    if (dry > 0.62) {
-      const k = (dry - 0.62) * 2.2;
-      r += 40 * k;
-      g += 16 * k;
-    }
-    return [r, g, b];
-  });
-}
 
 // Low-frequency variation, sampled at a large scale on grass and asphalt. Red is the broad drift every
 // surface reads; green (patches 8 to a tile) and blue (clumps 24 to a tile) are two more fields of their
@@ -291,8 +270,8 @@ export function facadeDetailAtlas(kind, size = 256) {
 
 // What the worker can paint, by the name a texture asks for it by (render/paint-ahead.js), in the order the page
 // makes them as it builds the street (main.js asks for them in this order): the buildings' walls, roofs and
-// hedges, the yards' atlas (as its mip chain), the curbs, roads and sidewalks, the trees, the garden grass, the
-// water and the lawn's blades. Each gives typed arrays, or objects or arrays of them, that cross to the page whole.
+// hedges, the yards' atlas (as its mip chain), the curbs, roads and sidewalks, the trees, the water and the lawn's
+// blades. Each gives typed arrays, or objects or arrays of them, that cross to the page whole.
 export const PAINTERS = Object.freeze({
   "facadeDetail:house": () => facadeDetailAtlas("house"),
   "facadeDetail:block": () => facadeDetailAtlas("block"),
@@ -317,7 +296,6 @@ export const PAINTERS = Object.freeze({
   mulch: mulchPixels,
   treeAtlas: treeAtlasLevels,
   bark: barkPixels,
-  grass: grassPixels,
   water: waterNormalData,
   macro: macroPixels,
   lawnBlades: () => lawnBladeData(512),

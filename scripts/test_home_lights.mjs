@@ -83,11 +83,11 @@ test("a porch lamp lights its deck, steps, wall, ceiling and the ground before i
   const quads = H.porchQuads(porch);
   const deck = porch.boxes.find((b) => b.part === "porch");
   const steps = porch.boxes.filter((b) => b.part === "porch_step");
-  // the deck's top, each step's, the door wall (and the door's box, where the shader does not draw it in
-  // the wall), the porch ceiling and the ground: every one faces the lamp
+  // the deck's top, each step's, the door wall (and the face of the entry a door before its wall stands
+  // in), the porch ceiling and the ground: every one faces the lamp
   const uprights = quads.filter(([, n]) => n[2] === 0).length;
   const roof = porch.boxes.some((b) => b.part === "porch_roof");
-  assert.ok(uprights >= 1 && uprights <= (porch.drawn ? 1 : 2));
+  assert.ok(uprights >= 1 && uprights <= (porch.entry ? 2 : 1));
   assert.equal(quads.length, 1 + steps.length + uprights + (roof ? 1 : 0) + 1);
   for (const [corners, n] of quads) {
     assert.equal(corners.length, 4);
@@ -133,11 +133,12 @@ test("a porch with no roof lights its wall no higher than the wall's top", () =>
   const deck = { part: "porch", cx: 1.2, cy: 0, ux: 1, uy: 0, hl: 1.2, hw: 1.6, z0: 0, z1: 0.6 };
   const step = { part: "porch_step", cx: 2.6, cy: 0, ux: 1, uy: 0, hl: 0.15, hw: 0.6, z0: 0, z1: 0.3 };
   const wall = { x: 0, y: 0, nx: 1, ny: 0 };
-  for (const [top, drawn, expect] of [
-    [2.8, true, 2.8], // lower than the door's head and 30 cm
-    [2.92, false, 2.92],
-    [3.6, true, door.z1 + 0.3], // taller: the usual 30 cm over the door
-    [undefined, true, door.z1 + 0.3], // (no top given)
+  const entry = { from: B.DOOR_CLEAR[0], to: B.DOOR_CLEAR[1], top: 2.85 };
+  for (const [top, lobby, expect] of [
+    [2.8, null, 2.8], // lower than the door's head and 30 cm
+    [2.92, entry, 2.92],
+    [3.6, null, door.z1 + 0.3], // taller: the usual 30 cm over the door
+    [undefined, null, door.z1 + 0.3], // (no top given)
   ]) {
     const quads = H.porchQuads({
       x: 0.45,
@@ -146,7 +147,7 @@ test("a porch with no roof lights its wall no higher than the wall's top", () =>
       door,
       wall,
       span: [-2.1, 2.1],
-      drawn,
+      entry: lobby,
       top,
       boxes: [deck, step],
     });
@@ -171,13 +172,13 @@ test("a door drawn on its wall takes its porch lamp's light and gives none of it
     const { door } = porch;
     const shape = shapeOf.get(door);
     if (!shape) continue;
-    // the wall the facade shader draws the door on (aDoor: kind 0), its centre where the box stood
-    const wall = faces
-      .get(shape)
-      ?.find(
-        (w) =>
-          decodeDoor(w.door).kind === 0 && Math.abs(decodeDoor(w.door).at - w.s0 - alongOf(w, door.cx, door.cy)) < 0.01,
-      );
+    // the wall the facade shader draws the door on (aDoor: kind 0), its centre where the box stood (of two that
+    // draw it across a straight point, the one its centre is on)
+    const wall = faces.get(shape)?.find((w) => {
+      const { kind, at } = decodeDoor(w.door),
+        along = alongOf(w, door.cx, door.cy);
+      return kind === 0 && Math.abs(at - w.s0 - along) < 0.01 && along >= 0 && along <= w.l;
+    });
     if (!wall) continue;
     drawn++;
     const t = tangentOf(wall);
@@ -461,7 +462,10 @@ function facadeSources(material, house) {
   const s = patched(material).fragmentShader;
   const names = ["facadeStyle", "facadeSeed", "houseWear", "gablePlain", "fromStart", "wallU"];
   return {
-    lines: [...names.map((n) => declaring(s, n)), ...(house ? [declaring(s, "wallPlane")] : [])].join("\n"),
+    lines: [
+      ...names.map((n) => declaring(s, n)),
+      ...(house ? ["wallCode", "wallPlane"].map((n) => declaring(s, n)) : []),
+    ].join("\n"),
     plane: house,
     table: tableRows(s, "FACADE_WINDOWS"),
   };
@@ -481,13 +485,13 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
     const edges = B.wallEdges(s.pts);
     for (const side of [-1, 1]) {
       const under = B.gableWall(edges, s.r, side);
-      if (!under) continue;
+      if (under.own) continue;
       for (const e of edges)
         if (e.run && e.run.l === under.l && e.run.plane === under.plane)
           gables.add(`${keyOf(...e.p)}>${keyOf(...e.q)}`);
     }
   }
-  const seen = { strips: 0, both: 0, one: 0, run: 0, gable: 0, door: 0, block: 0, windows: 0, edge: 0, samples: 0 };
+  const seen = { strips: 0, ends: 0, run: 0, gable: 0, door: 0, block: 0, windows: 0, edge: 0, samples: 0 };
   let missing = 0,
     doorCuts = 0,
     differ = 0,
@@ -596,10 +600,10 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
       );
     if (!same) differ++;
     seen.windows += theirs.length;
-    const corner = B.NOT_A_CORNER / 2;
-    if (strip.s0 < corner && strip.s1 < corner) seen.both++;
-    else if (strip.s0 < corner || strip.s1 < corner) seen.one++;
-    if (!block && ((strip.s0 > 0.01 && strip.s0 < corner) || (strip.s1 > 0.01 && strip.s1 < corner))) seen.run++;
+    if (!block) {
+      seen.ends++;
+      if (strip.s0 > 0.01 || strip.s1 > 0.01) seen.run++;
+    }
     if (gables.has(key)) seen.gable++;
     const door = decodeDoor(wall.door);
     if (door.kind >= 0) {
@@ -617,14 +621,14 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
     }
     if (block) seen.block++;
     // (a spill laid on the world's 12 m grid would light under no window of many of these walls)
-    if (!block && (strip.s0 < corner || strip.s1 < corner)) {
+    if (!block) {
       const grid = groundWindows({ ...strip, s0: B.WORLD_LAID, s1: B.WORLD_LAID, door: B.DOOR_NONE });
       const centres = (ws) => ws.map(([a, b]) => Math.round((a + b) * 5)).join();
       if (centres(grid) !== centres(theirs)) oldMissed++;
     }
   }
   console.log(
-    `  ${seen.strips} strips (${seen.both} laid from two corners, ${seen.one} from one, ${seen.run} part of a longer run, ${seen.gable} under a gable, ${seen.door} by a door, ${seen.block} shop rows) over ${seen.windows} windows; ` +
+    `  ${seen.strips} strips (${seen.ends} laid from their run's ends, ${seen.run} part of a longer run, ${seen.gable} under a gable, ${seen.door} by a door, ${seen.block} shop rows) over ${seen.windows} windows; ` +
       `${differ} laid otherwise than their wall, ${planes} in another plane (${seen.edge} on a step between two); the world grid would have missed the windows of ${oldMissed}`,
   );
   console.log(
@@ -635,15 +639,15 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
       .join(", ")} of 1,200 points`,
   );
   assert.equal(missing, 0, "every strip lies along a wall the facade draws");
-  // (Kitsilano: about 3,000 walls laid from two corners, 750 from one, 1,900 under a gable, 1,700 by a door)
-  assert.ok(seen.both > 1500 && seen.one > 300 && seen.gable > 1000 && seen.door > 800 && seen.block > 500);
+  // (Kitsilano: about 4,000 house walls, 1,900 under a gable, 1,700 by a door)
+  assert.ok(seen.ends > 2000 && seen.gable > 1000 && seen.door > 800 && seen.block > 500);
   assert.ok(seen.run > 50, "walls that are part of a longer run");
   assert.ok(doorCuts > 0, "doorways displace ground-floor windows");
   assert.equal(differ, 0, "every strip lights the windows its wall draws");
   assert.equal(planes, 0, "every strip seeds its rooms in its wall's plane");
   assert.ok(seen.samples > 10000);
   assert.equal(wrong, 0, "the spill's own statements lay out every strip as its wall's lay out the wall");
-  assert.ok(oldMissed > 1500, "the check tells the corner-laid layout from the world grid");
+  assert.ok(oldMissed > 1500, "the check tells the layout from the run's ends from the world grid");
 });
 
 test("each spill strip lies along a wall, on its outside, in the wall's own plane", () => {

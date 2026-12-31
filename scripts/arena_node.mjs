@@ -46,6 +46,7 @@ import { MAX_RECORDING_BYTES, readRecordingJson, writeJsonArtifact, writeNewJson
 import { progressText } from "../static/js/bench/progress.js";
 import { replayDrifted } from "../static/js/bench/report.js";
 import { arenaConditions, rerunSelection } from "./rerun_selection.mjs";
+import { serverFetch } from "./server_fetch.mjs";
 import {
   annotationLines,
   arenaTotals,
@@ -443,13 +444,7 @@ async function connect() {
   );
   // Drive metadata is safe to load first. Attach the session token only to the local API requests.
   globalThis.document = { querySelector: () => null };
-  const nativeFetch = globalThis.fetch;
-  globalThis.fetch = (path, opts) => {
-    if (!String(path).startsWith("/")) return nativeFetch(path, { ...opts, redirect: "error" });
-    const headers = new Headers(opts?.headers);
-    headers.set("X-Jev-Token", token);
-    return nativeFetch(base + path, { ...opts, headers, redirect: "error" });
-  };
+  globalThis.fetch = serverFetch(base, { token });
   return { base, token };
 }
 

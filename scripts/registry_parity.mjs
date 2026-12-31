@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { serverFetch } from "./server_fetch.mjs";
 import {
   benchPage,
   checkFiles,
@@ -128,11 +129,11 @@ async function arena(dir, brain, args) {
   if (!["rules", "cautious"].includes(brain)) throw new Error("Choose rules or cautious for the arena.");
   const { base, token } = await benchPage(args.port ?? process.env.PORT ?? "8331");
   globalThis.document = { querySelector: (selector) => (selector.includes("jev-csrf") ? { content: token } : null) };
-  const nativeFetch = globalThis.fetch;
+  const send = serverFetch(base);
   globalThis.fetch = (path, opts) => {
     const url = new URL(path, base);
     if (url.origin !== base) throw new Error(`Arena fetch must stay on ${base}`);
-    return nativeFetch(url, { ...opts, redirect: "error" });
+    return send(url.pathname + url.search, opts);
   };
   const { CHALLENGES } = await import("../static/js/lab/challenges.js");
   const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");

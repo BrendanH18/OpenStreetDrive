@@ -92,6 +92,15 @@ Kitsilano had a [lower memory peak](docs/validation/street-start-2026-12-27/READ
 while opening. On Low in rain, controls were ready 126 ms sooner, but the loading page began
 to leave 173 ms later. These are median changes over seven paired cold starts per drive.
 
+On 30 December [porch doors](docs/validation/porch-doors-2026-12-30/README.md) gained the casing, panels and paint of the
+doors on the walls, and house windows stopped being cut at corners, jogs and bends.
+[Parking lot entrances](docs/validation/lot-entrances-2026-12-30/README.md) meet the sidewalk on bends and dip where cars
+cross it. About 91 of 973 still have a car parked across them in a drive, since curb parking leaves few places clear.
+The [first picture](docs/validation/first-picture-2026-12-30/README.md) on Low in rain comes about a second sooner in software
+WebGL, since the shaders hold one copy of the lighting for each kind of light. The device check has to show what a phone gains.
+The weekly snow benchmark's [failed yield](docs/validation/snow-yield-2026-12-30.md) was a hesitation in Rules and is fixed. A
+driver that starts to pull over 1.2 s or more after the siren can still stop too near its lane there.
+
 The next check is a cold start and a drive on the target phone and Mac.
 [Drive timing](docs/render-performance.md#drive-timing) now separates the 15 parts of
 the street build and records JavaScript heap samples where the browser supplies them.
