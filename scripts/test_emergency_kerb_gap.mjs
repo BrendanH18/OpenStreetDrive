@@ -1,6 +1,7 @@
 // Kitsilano city snow s1-7 on West 6th Avenue (issue #239). Rules passed over a clear pull-over for an
 // ambulance for 1.3 s, because the parked cars it was to stop beside counted as a closing gap ahead, and
 // then stopped 0.192 m over where 0.2 m is giving way (docs/validation/snow-yield-2026-12-30.md).
+// node --experimental-default-type=module scripts/test_emergency_kerb_gap.mjs
 import assert from "./safe_assert.mjs";
 import { MapData } from "../static/js/map/mapdata.js";
 import { Route } from "../static/js/map/route.js";

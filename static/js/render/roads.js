@@ -12,7 +12,7 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { pointAt, headingAt, offsetPoint } from "../map/mapdata.js";
+import { pointAt, headingAt } from "../map/mapdata.js";
 import { atOnce } from "../slices.js";
 import { GeoBuilder, RibbonPath, Room } from "./geo.js";
 import { CURB_RAMP_M, fixedScenery, streetOpenings } from "./street-space.js";
@@ -173,8 +173,9 @@ function curbLanding(walk, index, e, lat, sign, { s, half }) {
 
 // The same opening where the sidewalk lies against the curb, with no grass to cross: the walk's own edge dips to the
 // gutter, scored where cars drive over it, between two flares that rise with the curb's slopes. It is drawn over
-// the walk in the walk's own mesh. The ground is flat: its joints and its colour (road-surface.js) show the dip.
-function walkLetdown(walk, e, lat, sign, { s, half }, from, to) {
+// the walk in the walk's own mesh, on the walk's own rows (`path`), so the two turn together at a bend. The ground is
+// flat: its joints and its colour (road-surface.js) show the dip.
+function walkLetdown(walk, e, path, lat, sign, { s, half }, from, to) {
   const deep = LETDOWN_DEEP * streetOf(e)[1];
   if (s - half - CURB_TAPER_M < from || s + half + CURB_TAPER_M > to) return;
   const corner = (station, fall) => {
@@ -182,7 +183,7 @@ function walkLetdown(walk, e, lat, sign, { s, half }, from, to) {
     const off = station - s;
     const along = Math.abs(off) <= half ? off / half : Math.sign(off) * (1 + (Math.abs(off) - half) / CURB_TAPER_M);
     return {
-      p: [...offsetPoint(e, station, offset), 0],
+      p: [...path.at(station, offset), 0],
       uv: [station / 1.5, offset / 1.5],
       extras: { aWalk: [2 + fall, along] },
     };
@@ -375,11 +376,12 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
       const cuts = lots?.length ? [...openings.get(e.id)[sign], ...lots] : openings.get(e.id)[sign];
       const { crossings } = openings.get(e.id);
       const bare = !streetOf(e)[0];
+      const path = bare && cuts.length ? new RibbonPath(e.pts) : null;
       for (const cut of cuts)
         if (!bare) curbLanding(walk, fixed, e, lat, sign, cut);
         // (a crossing has its tactile plate instead)
         else if (!crossings.some((c) => Math.abs(c - cut.s) < cut.half + CURB_RAMP_M))
-          walkLetdown(walk, e, lat, sign, cut, from, to);
+          walkLetdown(walk, e, path, lat, sign, cut, from, to);
       if (to - from < 3) continue;
       let prev = null;
       // (texture coordinates in metres along the street, and up the face and on over the top)

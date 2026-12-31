@@ -167,6 +167,7 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
   const { headingAt, offsetPoint } = await import("../static/js/map/mapdata.js");
   const { FIELD_FAR, FIELD_NEAR, lawnFieldSteps } = await import("../static/js/render/lawn.js");
   const { CURB, GUTTER, streetOf } = await import("../static/js/map/streets.js");
+  const { RibbonPath } = await import("../static/js/map/ribbon.js");
   const pack = JSON.stringify(map.pack);
   const openings = () => JSON.stringify([...streetOpenings(map, analyzeStreets(map).streets)]);
   const shared = openings();
@@ -261,6 +262,13 @@ assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50
           const dip = down.filter((v) => Math.hypot(v.x - mx, v.y - my) < half + 1.2);
           if (!dip.length) continue; // (too near a corner for its slopes)
           dipped++;
+          // (on the walk's own line, which turns with the street at a bend)
+          const path = new RibbonPath(e.pts);
+          for (const end of [-half, half]) {
+            const [fx, fy] = path.at(s + end, lat + sign * CURB);
+            const off = Math.min(...dip.map((v) => Math.hypot(v.x - fx, v.y - fy)));
+            assert.ok(off < 0.002, `the letdown at ${edgeId}, ${s} is ${off.toFixed(3)} m off the walk`);
+          }
           const h = headingAt(e.pts, e.cum, s);
           const tilt = (v) => v.nx * Math.cos(h) + v.ny * Math.sin(h);
           assert.ok(dip.some((v) => tilt(v) > 0.001) && dip.some((v) => tilt(v) < -0.001), `flares at ${edgeId}, ${s}`);

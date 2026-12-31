@@ -1,4 +1,5 @@
 // The Node runners' fetch (scripts/server_fetch.mjs) never sends a request on a connection the server may be ending.
+// node --experimental-default-type=module scripts/test_server_fetch.mjs
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { serverFetch } from "./server_fetch.mjs";

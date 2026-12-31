@@ -56,7 +56,9 @@ widest was 0.38 m, in Calgary, and four were 0.3 m or more.
 ## Where the walk meets the curb
 
 With no grass between them, only the curb's height showed that cars cross here. The walk now has a scored panel
-that seems to fall to the road between two flares. In Calgary, by day, in rain and at night:
+that seems to fall to the road between two flares. The panel is laid on the walk's own rows, so it turns
+with the walk at a bend (laid square to one stretch of the street, 345 of 1,991 openings on the 12 maps would be more
+than 5 cm off it, and the worst 2 m). In Calgary, by day, in rain and at night:
 
 ![A letdown in Calgary, before and after](letdown.jpg)
 
