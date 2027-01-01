@@ -3,6 +3,7 @@
 export const MAX_CLIP_SECONDS = 20;
 export const MIN_SHOT_SECONDS = 0.5;
 export const MAX_SHOTS = 8;
+export const WEBM_FPS = 24;
 const DEFAULT_SECONDS = 8;
 const EPS = 1e-9; // the same tolerance as checkpointAt for a replay time landing exactly on a cut
 const clamp = (t, low, high) => Math.max(low, Math.min(high, t));
@@ -48,9 +49,9 @@ export function trimEdit(edit, edge, t, first, last) {
   if (Math.abs(from - edit.from) <= EPS && Math.abs(to - edit.to) <= EPS) return edit;
 
   const [opening, ...cuts] = edit.shots;
-  const shots = [{ at: from, camera: opening.camera }];
+  const shots = [{ ...opening, at: from }];
   for (const cut of cuts) {
-    if (cut.at - from < MIN_SHOT_SECONDS - EPS) shots[0].camera = cut.camera;
+    if (cut.at - from < MIN_SHOT_SECONDS - EPS) shots[0] = { ...cut, at: from };
     else if (to - cut.at >= MIN_SHOT_SECONDS - EPS) shots.push(cut);
   }
   return { ...edit, from, to, shots };
@@ -59,7 +60,21 @@ export function trimEdit(edit, edge, t, first, last) {
 export function setCameraAt(edit, t, camera) {
   const shot = shotAt(edit, t);
   if (shot.camera === camera) return edit;
-  return { ...edit, shots: edit.shots.with(shot.index, { at: shot.at, camera }) };
+  return { ...edit, shots: edit.shots.with(shot.index, { ...edit.shots[shot.index], camera }) };
+}
+
+// A shot without an override inherits the clip caption. An empty override hides it for that shot.
+export function captionAt(edit, t) {
+  return edit.shots[shotAt(edit, t).index].caption ?? edit.caption;
+}
+
+export function setShotCaption(edit, t, caption) {
+  const { index } = shotAt(edit, t);
+  const shot = edit.shots[index];
+  if (shot.caption === caption) return edit;
+  const updated = { ...shot, caption };
+  if (caption === undefined) delete updated.caption;
+  return { ...edit, shots: edit.shots.with(index, updated) };
 }
 
 export function canSplit(edit, t) {
@@ -69,8 +84,8 @@ export function canSplit(edit, t) {
 
 export function splitShot(edit, t) {
   if (!canSplit(edit, t)) return edit;
-  const { index, camera } = shotAt(edit, t);
-  return { ...edit, shots: edit.shots.toSpliced(index + 1, 0, { at: t, camera }) };
+  const { index } = shotAt(edit, t);
+  return { ...edit, shots: edit.shots.toSpliced(index + 1, 0, { ...edit.shots[index], at: t }) };
 }
 
 // Removing a cut carries the preceding camera through the selected shot.

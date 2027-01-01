@@ -25,6 +25,19 @@ Choose **Rewind → Make clip** to trim the drive, arrange camera shots and save
 The [West 8th review](docs/validation/replay-studio-2026-12-24/README.md) covers the finished clip,
 phone controls and the view past parked cars.
 
+**31 December.** [Replay Studio on West 8th](docs/validation/replay-studio-2026-12-31/README.md)
+now pairs the recorded speed with the picture. Jump to a marked event, step through it frame by
+frame, caption each shot and keep alternate edits in Rewind. **Road review** and **Cinematic**
+use four new camera moves. Save a still or a timed caption track alongside the clip.
+Photo mode also crops to 16∶9 and 9∶16. The [device comparison](docs/render-performance.md#device-check)
+now identifies the longest startup phase and missed frame targets. The [viewer tally](docs/reference/graphics.md#viewer-check)
+separates restarted clips from uninterrupted viewings and lists which details viewers marked unclear.
+
+**31 December, driving view.** [The driver's seat and wet streets](docs/validation/street-2026-12-31/README.md)
+bring turn guidance into the car. Drive Lab's **All scenes** opens any of the three Kitsilano drives
+at the time and in the weather you choose. Look for water on the glass, paint and tire tracks.
+Use **Driver** to replay a turn from inside the cabin or save a contact sheet of photos from the drive.
+
 The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
 shows the first drive, route guidance and the library on desktop and phone.
 Open **Drive Lab** from the trip card, or **Menu → Drive Lab** on a phone.

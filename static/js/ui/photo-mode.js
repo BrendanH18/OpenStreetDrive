@@ -3,16 +3,19 @@
 // controls beside it, so nothing lies over what is being framed, with its crop, border and stamp shown as
 // they will be saved. Only the WebGL canvas is captured, so the controls never appear in the photo.
 //
-// Saving can wait on a self-timer, render at twice the screen's resolution, crop to the square, 4:5
-// or 2.39:1 guide, and stamp the place and time in a corner. The car can be hidden, the time of day
+// Saving can wait on a self-timer, render at twice the screen's resolution, crop to the selected
+// guide and stamp the place and time in a corner. The car can be hidden, the time of day
 // jumps to dawn, noon, golden hour, dusk or night, the session's last photos stay in a strip to save
 // again, and where the browser can share files a Share button sends the photo. The last look is
 // remembered for next time.
 
 import { selectInput, actionButton, h } from "../common.js";
 import { TIME_PRESETS, formatClock } from "../sim/world-clock.js";
+import { CAPTION_MAX, captionLetters, fitCaptionInput, limitCaption } from "./caption-text.js";
 import { driveIcon } from "./drive-icons.js";
+import { downloadBlob } from "./export.js";
 import { PhotoEncoder } from "./photo-encoder.js";
+import { paintSheet } from "./photo-sheet.js";
 import { preference } from "./preferences.js";
 import { t } from "./strings.js";
 import { clockPreference, formatClockIn } from "./units.js";
@@ -43,7 +46,7 @@ export function matchPreset(look) {
 }
 
 // Composition guides drawn over the frame (only the canvas is captured, so they never show in the
-// photo). The crops mark the frame a square or a 4:5 portrait post would keep.
+// photo). Crop guides shade the area outside the selected aspect ratio.
 export const GUIDES = Object.freeze({
   none: "No guides",
   thirds: "Rule of thirds",
@@ -52,9 +55,11 @@ export const GUIDES = Object.freeze({
   square: "Square crop",
   portrait: "4:5 crop",
   cinema: "2.39:1 crop",
+  landscape: "16:9 crop",
+  vertical: "9:16 crop",
 });
 // The aspect ratios (width / height) of the crop guides.
-export const CROPS = Object.freeze({ square: 1, portrait: 4 / 5, cinema: 2.39 });
+export const CROPS = Object.freeze({ square: 1, portrait: 4 / 5, cinema: 2.39, landscape: 16 / 9, vertical: 9 / 16 });
 
 // The part of a `width` × `height` frame a guide keeps: the largest centred box of its aspect
 // ratio, or the whole frame for a guide that is not a crop. Whole pixels.
@@ -103,20 +108,51 @@ export const TIME_JUMPS = Object.freeze([
 // Keys photo mode takes while the view (not a control) has focus.
 export const PHOTO_KEYS = Object.freeze([" ", "h", "g", "[", "]", ",", ".", "r"]);
 export const GALLERY_SIZE = 6;
+export { CAPTION_MAX };
+
 // The caption stamped on a photo: the driver's own words (when given), the place and the local time
 // in the chosen clock ("24" or "12", ui/units.js).
-export const CAPTION_MAX = 60;
 export const stampText = (place, hour, caption = "", clockStyle = "24") =>
   [
-    String(caption || "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, CAPTION_MAX),
+    limitCaption(
+      String(caption || "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    ),
     String(place || "").trim(),
     Number.isFinite(hour) ? (clockStyle === "12" ? formatClockIn(hour, "12") : formatClock(hour)) : "",
   ]
     .filter(Boolean)
     .join(" · ");
+
+// Match the preview's word wrapping on narrow crops. A word wider than the picture
+// (including an unspaced caption) can break only between whole characters.
+export function stampLines(g, text, room) {
+  const fits = (line) => g.measureText(line).width <= room;
+  if (fits(text)) return [text];
+  const lines = [];
+  let line = "";
+  for (let word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (fits(next)) {
+      line = next;
+      continue;
+    }
+    if (line) lines.push(line);
+    while (word && !fits(word)) {
+      let part = "";
+      for (const letter of captionLetters(word)) {
+        if (part && !fits(part + letter)) break;
+        part += letter;
+      }
+      lines.push(part);
+      word = word.slice(part.length);
+    }
+    line = word;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
 
 // The file types a photo can be saved as. PNG is exact; JPEG and WebP are much smaller.
 export const PHOTO_FORMATS = Object.freeze({
@@ -149,6 +185,7 @@ export const STAMP_CORNERS = Object.freeze({
   "top-left": "Top left",
   "top-right": "Top right",
 });
+const stampSize = (height) => Math.max(12, Math.round(height * 0.028));
 // Where the stamp's text is anchored in a `width` × `height` photo: { x, y, align, baseline }.
 export function stampAnchor(width, height, size, corner = "bottom-left", inset = 0) {
   const [vertical, horizontal] = (Object.hasOwn(STAMP_CORNERS, corner) ? corner : "bottom-left").split("-");
@@ -290,6 +327,7 @@ export class PhotoMode {
   constructor({
     view,
     place,
+    mapCredits = [],
     getHour,
     setHour,
     getWeather,
@@ -306,6 +344,7 @@ export class PhotoMode {
     Object.assign(this, {
       view,
       place,
+      mapCredits,
       getHour,
       setHour,
       getWeather,
@@ -463,18 +502,32 @@ export class PhotoMode {
     this.formatSelect = choice("File type", PHOTO_FORMATS, options.format);
     this.frameSelect = choice("Border", PHOTO_FRAMES, options.frame);
     this.cornerSelect = choice("Stamp corner", STAMP_CORNERS, options.corner);
+    let caption = typeof options.caption === "string" ? limitCaption(options.caption) : "";
+    const editCaption = ({ target, isComposing }) => {
+      if (isComposing) return;
+      fitCaptionInput(target, caption);
+      if (target.value === caption) return;
+      caption = target.value;
+      this.saveOptions();
+    };
     this.captionInput = h("input", {
       type: "text",
       class: "photo-caption",
-      maxlength: String(CAPTION_MAX),
-      placeholder: "Caption for the stamp",
+      placeholder: `Caption (${CAPTION_MAX} characters)`,
       "aria-label": "Caption for the stamp",
-      value: typeof options.caption === "string" ? options.caption.slice(0, CAPTION_MAX) : "",
+      "aria-description": `Up to ${CAPTION_MAX} characters`,
+      value: caption,
       "data-local-keys": "",
-      oninput: () => this.saveOptions(),
+      oninput: editCaption,
+      oncompositionend: editCaption,
     });
     this.sizeNote = h("p", { class: "photo-status photo-size" });
     this.clearGallery = actionButton("Clear photos", () => this.emptyGallery(), { class: "chip-button", hidden: true });
+    this.sheetButton = actionButton("Contact sheet", () => this.openSheet(), {
+      class: "chip-button",
+      "aria-haspopup": "dialog",
+      hidden: true,
+    });
     this.carCheck = h("input", {
       type: "checkbox",
       checked: true,
@@ -609,7 +662,13 @@ export class PhotoMode {
       h(
         "div",
         { class: "photo-body" },
-        h("div", { class: "photo-shots" }, this.status, this.galleryEl, this.clearGallery),
+        h(
+          "div",
+          { class: "photo-shots" },
+          this.status,
+          this.galleryEl,
+          h("div", { class: "photo-gallery-actions" }, this.sheetButton, this.clearGallery),
+        ),
         h(
           "div",
           { class: "photo-groups" },
@@ -681,6 +740,7 @@ export class PhotoMode {
   exit() {
     if (!this.active) return;
     this.active = false;
+    this.closeSheet?.();
     this.session++;
     this.shareButton.disabled = false;
     this.encoder.close();
@@ -780,7 +840,7 @@ export class PhotoMode {
   layOut() {
     const canvas = this.view.renderer?.domElement;
     if (!this.active || !canvas?.style || !this.mount) return;
-    this.showSize();
+    const saved = this.showSize();
     const [width, height] = [window.innerWidth, window.innerHeight];
     const box = { x: 0, y: 0, width, height };
     const open = !this.panel.hidden;
@@ -824,7 +884,9 @@ export class PhotoMode {
     this.cornerPart.hidden = !this.stampCheck.checked || !!foot;
     this.captionInput.hidden = !this.stampCheck.checked && !foot;
     const words = this.words();
-    const size = Math.max(12 * at.k, area.height * 0.028);
+    // The 12 px minimum applies to the file, including when the user selects 2×.
+    const previewScale = (area.height + 2 * at.edge + at.foot) / saved.height;
+    const size = stampSize(area.height / previewScale) * previewScale;
     this.stampView.hidden = !this.stampCheck.checked || !!foot;
     this.stampView.textContent = words.stamp;
     this.stampView.dataset.corner = this.cornerSelect.value;
@@ -833,6 +895,14 @@ export class PhotoMode {
     this.footView.style.cssText = `top: 100%; height: ${edge + foot}px; color: ${ink ?? ""}; font-size: ${foot * 0.3}px`;
     this.footView.firstChild.textContent = words.title;
     this.footView.lastChild.textContent = words.detail;
+    if (foot) {
+      // Use the same space as fillText below, without clipping the ends of long captions.
+      const fit = (node, share) => {
+        node.style.transform = `scaleX(${Math.min(1, (area.width * share) / Math.max(1, node.offsetWidth))})`;
+      };
+      fit(this.footView.firstChild, 0.6);
+      fit(this.footView.lastChild, 0.38);
+    }
   }
 
   // What is written on a photo: over a corner, or in a print's foot.
@@ -954,7 +1024,7 @@ export class PhotoMode {
       format: this.formatSelect.value,
       frame: this.frameSelect.value,
       corner: this.cornerSelect.value,
-      caption: this.captionInput.value.slice(0, CAPTION_MAX),
+      caption: limitCaption(this.captionInput.value),
     });
     this.layOut();
   }
@@ -984,8 +1054,13 @@ export class PhotoMode {
   removePhoto(url) {
     const index = this.gallery.findIndex((item) => item.url === url);
     if (index < 0) return false;
+    const moveFocus = this.galleryEl.contains(document.activeElement);
     URL.revokeObjectURL(this.gallery.splice(index, 1)[0].url);
     this.renderGallery();
+    if (moveFocus) {
+      const next = this.galleryEl.children[Math.min(index, this.gallery.length - 1)];
+      (next?.querySelector(".photo-thumb-remove") ?? this.captureButton).focus();
+    }
     return true;
   }
 
@@ -1031,6 +1106,7 @@ export class PhotoMode {
     if (!this.timer) return false;
     clearTimeout(this.timer.handle);
     this.timer = null;
+    this.sheetButton.disabled = false;
     this.captureButton.textContent = "Save photo";
     if (say) this.status.textContent = t("photo.timerCancelled");
     return true;
@@ -1199,7 +1275,7 @@ export class PhotoMode {
         g.fillText(words.detail, out.width - edge, line, area.width * 0.38);
       } else if (stamp) {
         const text = this.words().stamp;
-        const size = Math.max(12, Math.round(area.height * 0.028));
+        const size = stampSize(area.height);
         const at = stampAnchor(out.width, out.height, size, this.cornerSelect.value, edge);
         g.font = `600 ${size}px system-ui, sans-serif`;
         g.textBaseline = at.baseline;
@@ -1207,7 +1283,10 @@ export class PhotoMode {
         g.shadowColor = "rgba(0, 0, 0, 0.75)";
         g.shadowBlur = size * 0.4;
         g.fillStyle = "rgba(255, 255, 255, 0.92)";
-        g.fillText(text, at.x, at.y);
+        const room = Math.max(1, area.width - 2 * size);
+        const lines = stampLines(g, text, room);
+        const first = at.baseline === "top" ? 0 : 1 - lines.length;
+        lines.forEach((line, i) => g.fillText(line, at.x, at.y + (first + i) * size * 1.2, room));
       }
       return { source: out, width: out.width, height: out.height, scaled: scale !== 1 };
     } finally {
@@ -1238,19 +1317,20 @@ export class PhotoMode {
       this.timer.handle = setTimeout(tickDown, 1000);
     };
     this.timer = { handle: null };
+    this.sheetButton.disabled = true;
     this.captureButton.textContent = "Cancel timer";
     tickDown();
   }
 
   // Keep the photo in the session strip (the newest first; the oldest is let go past GALLERY_SIZE).
-  addToGallery(blob, name) {
+  addToGallery(blob, name, width, height, time) {
     let url;
     try {
       url = URL.createObjectURL(blob);
     } catch {
       return null;
     }
-    this.gallery.unshift({ url, name });
+    this.gallery.unshift({ url, name, width, height, time, image: h("img", { src: url }) });
     for (const old of this.gallery.splice(GALLERY_SIZE)) URL.revokeObjectURL(old.url);
     this.renderGallery();
     return url;
@@ -1258,52 +1338,207 @@ export class PhotoMode {
 
   // The strip of thumbnails: each saves its photo again, and its × lets the photo go.
   renderGallery() {
+    this.closeSheet?.();
+    const focused = document.activeElement;
     this.galleryEl.hidden = !this.gallery.length;
     this.clearGallery.hidden = !this.gallery.length;
+    this.sheetButton.hidden = this.gallery.length < 2;
     this.galleryEl.replaceChildren(
-      ...this.gallery.map((item, i) =>
-        h(
+      ...this.gallery.map((item, i) => {
+        item.image.alt = `Photo ${this.gallery.length - i}: ${item.name}`;
+        return h(
           "span",
           { role: "listitem", class: "photo-thumb-item" },
           h(
             "a",
             { class: "photo-thumb", href: item.url, download: item.name, title: `Save ${item.name} again` },
-            h("img", { src: item.url, alt: `Photo ${this.gallery.length - i}: ${item.name}` }),
+            item.image,
           ),
           actionButton("×", () => this.removePhoto(item.url), {
             class: "photo-thumb-remove",
             "aria-label": `Remove photo ${this.gallery.length - i}`,
           }),
-        ),
+        );
+      }),
+    );
+    if (this.active && (focused === this.clearGallery || (focused === this.sheetButton && this.sheetButton.hidden)))
+      this.captureButton.focus();
+  }
+
+  // The strip stays newest first. A sheet starts in capture order, then follows
+  // the order of the driver's picks without changing or replacing any originals.
+  openSheet() {
+    if (!this.active || this.closeSheet || this.gallery.length < 2 || this.sheetButton.disabled) return;
+    const items = [...this.gallery].reverse();
+    const selected = new Set(items);
+    const preview = h("canvas", { role: "img", hidden: true });
+    const message = h("p", { class: "photo-status", role: "status" });
+    const prompt = h("p", { class: "photo-status" });
+    const picks = items.map((item, i) =>
+      actionButton(
+        [h("img", { src: item.url, alt: "" }), h("span", { "aria-hidden": "true" })],
+        () => {
+          if (!selected.delete(item)) selected.add(item);
+          update();
+        },
+        {
+          class: "photo-sheet-pick",
+          "aria-label": `Photo ${i + 1}, ${item.time || item.name}`,
+        },
       ),
     );
+    const reset = actionButton(
+      "",
+      () => {
+        if (selected.size) selected.clear();
+        else for (const item of items) selected.add(item);
+        update();
+      },
+      "button quiet",
+    );
+    const save = actionButton("Download PNG", () => download(), "button primary");
+    const dialog = h(
+      "dialog",
+      {
+        class: "photo-sheet",
+        "aria-labelledby": "photo-sheet-title",
+        "aria-describedby": "photo-sheet-help",
+        onkeydown: (ev) => {
+          if (ev.key === "Escape") ev.stopPropagation();
+        },
+        oncancel: (ev) => {
+          ev.preventDefault();
+          close();
+        },
+      },
+      h(
+        "div",
+        { class: "photo-sheet-top" },
+        h("h2", { id: "photo-sheet-title" }, "Contact sheet"),
+        actionButton("Back to photos", () => close(), "button quiet"),
+      ),
+      h("div", { class: "photo-sheet-proof" }, preview, prompt),
+      h(
+        "div",
+        { class: "photo-sheet-choices" },
+        h("p", { id: "photo-sheet-help" }, "Choose at least two photos. Clear the selection to pick a new order."),
+        h("div", { class: "photo-sheet-picks", role: "group", "aria-label": "Photos in capture order" }, picks),
+        reset,
+      ),
+      h("div", { class: "photo-sheet-bottom" }, message, save),
+    );
+    const controls = [...this.panel.children];
+    let render;
+    const close = () => {
+      render?.abort();
+      preview.width = 0;
+      for (const part of controls) part.inert = false;
+      dialog.close();
+      dialog.remove();
+      this.closeSheet = null;
+      if (this.active) this.sheetButton.focus();
+    };
+    const options = { place: this.place, credits: this.mapCredits };
+    const update = async () => {
+      render?.abort();
+      render = new AbortController();
+      const { signal } = render;
+      const photos = [...selected];
+      const count = photos.length;
+      reset.textContent = count ? "Clear selection" : "Select all";
+      picks.forEach((button, i) => {
+        const position = photos.indexOf(items[i]) + 1;
+        button.setAttribute("aria-pressed", String(position > 0));
+        button.setAttribute("aria-description", position ? `Frame ${position} of ${count}` : "Not on the sheet");
+        button.lastChild.textContent = position || "";
+      });
+      save.disabled = true;
+      preview.hidden = true;
+      prompt.hidden = false;
+      message.textContent = `${count} selected`;
+      if (count < 2) {
+        preview.width = 0;
+        prompt.textContent = count ? "Choose one more photo" : "Choose photos in the order you want";
+        return;
+      }
+      prompt.textContent = "Preparing preview…";
+      try {
+        const { width, height } = await paintSheet(preview, photos, { ...options, signal, preview: true });
+        if (signal.aborted) return;
+        const order = photos.map((photo) => items.indexOf(photo) + 1).join(", ");
+        preview.setAttribute(
+          "aria-label",
+          [this.place, `Photos ${order}`, ...this.mapCredits].filter(Boolean).join(". "),
+        );
+        prompt.hidden = true;
+        preview.hidden = false;
+        save.disabled = false;
+        message.textContent = `${count} photos · ${width} × ${height} px`;
+      } catch {
+        if (signal.aborted) return;
+        preview.width = 0;
+        prompt.textContent = "";
+        message.textContent = "Could not preview these photos. Try another selection.";
+      }
+    };
+    const download = async () => {
+      if (save.disabled || reset.disabled) return;
+      const { signal } = render;
+      const canvas = h("canvas");
+      // Keep focus on Download while encoding. Back and Escape still dismiss the sheet.
+      save.setAttribute("aria-disabled", "true");
+      for (const button of [reset, ...picks]) button.disabled = true;
+      message.textContent = "Saving contact sheet…";
+      try {
+        await paintSheet(canvas, [...selected], { ...options, signal });
+        if (signal.aborted) return;
+        const blob = await new Promise((resolve) => this.encoder.toBlob(canvas, resolve, "image/png"));
+        if (signal.aborted) return;
+        if (!blob?.size) throw new Error("Empty contact sheet");
+        downloadBlob(photoFilename(`contact sheet ${this.place}`), blob);
+        message.textContent = `Saved contact sheet · ${fileSize(blob.size)}`;
+      } catch {
+        if (!signal.aborted) message.textContent = "Could not save the contact sheet. Try again.";
+      } finally {
+        canvas.width = 0;
+        save.removeAttribute("aria-disabled");
+        for (const button of [reset, ...picks]) button.disabled = false;
+      }
+    };
+    this.panel.append(dialog);
+    dialog.showModal();
+    // Also keep gamepad focus navigation inside the dialog.
+    for (const part of controls) part.inert = true;
+    this.closeSheet = close;
+    update();
   }
 
   captureNow() {
     if (!this.active || this.captureButton.disabled) return;
     const session = this.session;
-    this.captureButton.disabled = true;
+    this.captureButton.disabled = this.sheetButton.disabled = true;
     this.status.textContent = "Saving photo…";
     const failed = () => {
-      this.captureButton.disabled = false;
+      this.captureButton.disabled = this.sheetButton.disabled = false;
       if (session === this.session) this.status.textContent = "This browser could not save the frame. Try again.";
     };
     try {
       const { source, width, height } = this.compose();
+      const time = stampText("", this.hour, "", this.clockStyle);
       const format = photoFormat(this.formatSelect.value);
       this.onShutter?.();
       this.encoder.toBlob(
         source,
         (blob) => {
           if (!blob?.size) return failed();
-          this.captureButton.disabled = false;
+          this.captureButton.disabled = this.sheetButton.disabled = false;
           if (session !== this.session) return;
           let link;
           try {
             // (a browser that cannot write the chosen type hands back a PNG: name the file for what it is)
             const made = Object.entries(PHOTO_FORMATS).find(([, f]) => f.type === blob.type)?.[0] ?? "png";
             const name = photoFilename(this.place, new Date(), made === "jpeg" ? "jpg" : made);
-            const url = this.addToGallery(blob, name);
+            const url = this.addToGallery(blob, name, width, height, time);
             if (!url) return failed();
             link = h("a", { href: url, download: name });
             document.body.append(link);

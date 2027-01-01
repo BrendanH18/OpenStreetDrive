@@ -8,6 +8,7 @@ import {
   ordinal,
   remainingLine,
   roundaboutAction,
+  routeCue,
   setSpeedKmh,
   speedingLevel,
   steadyKmh,
@@ -16,6 +17,17 @@ import {
   turnImminent,
 } from "../static/js/ui/guidance.js";
 import { test } from "./named_checks.mjs";
+
+test("the dashboard and driving card share the same direction and distance", () => {
+  const turn = { next_turn: "right", turn_in_m: 16.72, remaining_m: 1070 };
+  assert.deepEqual(routeCue(turn), { action: "right", distance: "17 m", exit: null });
+  assert.equal(routeCue(turn, "mph").distance, "50 ft");
+  assert.equal(routeCue({ ...turn, next_turn: "none" }).distance, "1.1 km");
+  assert.equal(routeCue({ ...turn, next_turn: "roundabout", exit: 3 }).exit, 3);
+  assert.equal(routeCue({ ...turn, next_turn: "constructor" }).action, "straight");
+  assert.equal(routeCue({ ...turn, arrived: true }), null);
+  assert.equal(routeCue(null), null);
+});
 
 test("the arrival estimate blends speed with most of the limit and never assumes walking pace", () => {
   assert.equal(Math.round(etaSeconds(1000, 10, 13.9)), 109);

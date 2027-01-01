@@ -1,6 +1,6 @@
 import { getEventListeners } from "node:events";
 import { exportClip } from "../static/js/ui/clip-export.js";
-import assert, { assertFields, same } from "./safe_assert.mjs";
+import assert, { assertFields, near, same } from "./safe_assert.mjs";
 
 const video = { extension: "webm", width: 1280, height: 720, fps: 24 };
 const animation = { extension: "webp", width: 720, height: 406, fps: 12 };
@@ -12,6 +12,7 @@ function studio(fallback = false) {
   const attempts = [];
   const progress = [];
   const times = [];
+  const pictures = [];
   const calls = { canvases: 0, draws: 0, finishes: 0, closes: 0 };
   const ctx = {};
   const canvas = {
@@ -36,15 +37,28 @@ function studio(fallback = false) {
     },
   };
   const options = {
-    edit: { from: 123.25, to: 123.375, rate: 1, shots: [{ at: 123.25, camera: "chase" }] },
+    edit: {
+      from: 123.25,
+      to: 123.375,
+      rate: 1,
+      shots: [{ at: 123.25, camera: "chase" }],
+      aspect: "wide",
+      caption: "West 8th",
+      telemetry: "off",
+    },
     width: 2560,
     height: 1600,
-    aspect: "wide",
-    caption: "West 8th",
-    mapCredits: [
-      "© OpenStreetMap contributors",
-      "Contains information licensed under the Open Government Licence – Vancouver.",
-    ],
+    recording: {
+      trace: [
+        { t: 123.25, speed: 10 },
+        { t: 124.75, speed: 22 },
+      ],
+      units: "mph",
+      mapCredits: [
+        "© OpenStreetMap contributors",
+        "Contains information licensed under the Open Government Licence – Vancouver.",
+      ],
+    },
     signal: controller.signal,
     async render(t, paint) {
       assert.equal(times.length, calls.draws, "finish encoding before drawing again");
@@ -72,16 +86,17 @@ function studio(fallback = false) {
       calls.canvases++;
       return canvas;
     },
-    draw(context, source, picture) {
+    draw(context, source, { aspect, mapCredits, ...picture }) {
       same(context, ctx);
-      const { aspect, caption, mapCredits } = options;
-      assert.deepEqual(picture, { aspect, caption, mapCredits });
+      assert.equal(aspect, options.edit.aspect);
+      assert.deepEqual(mapCredits, options.recording.mapCredits);
+      pictures.push(picture);
       calls.draws++;
       ctx.t = source.t;
     },
   };
   const run = () => exportClip(options, deps);
-  return { run, options, deps, controller, encoder, blob, canvas, calls, times, attempts, progress };
+  return { run, options, deps, controller, encoder, blob, canvas, calls, times, pictures, attempts, progress };
 }
 
 for (const [format, total] of [
@@ -95,6 +110,7 @@ for (const [format, total] of [
   assert.deepEqual(s.attempts, format === video ? [video] : [video, animation]);
   assert.deepEqual([s.canvas.width, s.canvas.height], [format.width, format.height]);
   assert.deepEqual(s.calls, { canvases: 1, draws: total, finishes: 1, closes: 1 });
+  assert.deepEqual(s.pictures, Array(total).fill({ caption: "West 8th", telemetry: null }));
   assert.deepEqual(
     s.times,
     Array.from({ length: total }, (_, i) => 123.25 + i / format.fps),
@@ -104,6 +120,38 @@ for (const [format, total] of [
     Array.from({ length: total + 1 }, (_, done) => ({ done, total, ...format })),
   );
   assert.equal(getEventListeners(s.controller.signal, "abort").length, 0);
+}
+
+// Half a second of replay fills one output second. Each incoming shot changes the caption.
+function threeShots(edit, telemetry) {
+  Object.assign(edit, { to: 124.75, rate: 0.5, telemetry });
+  edit.shots.push({ at: 123.75, camera: "wheel", caption: "Turning" }, { at: 124.25, camera: "sweep", caption: "" });
+}
+
+function checkCaptions(pictures, fps) {
+  assert.deepEqual(
+    pictures.map((picture) => picture.caption),
+    ["West 8th", "Turning", ""].flatMap((caption) => Array(fps).fill(caption)),
+  );
+}
+
+for (const format of [video, animation]) {
+  const s = studio(format === animation);
+  threeShots(s.options.edit, "speed");
+  await s.run();
+  checkCaptions(s.pictures, format.fps);
+  assert.deepEqual(
+    s.pictures.filter((_, i) => i % (format.fps / 2) === 0).map((picture) => picture.telemetry),
+    [22, 27, 31, 36, 40, 45].map((speed) => ({ speed, unit: "mph" })),
+  );
+}
+
+{
+  const s = studio();
+  s.options.edit.telemetry = "trace";
+  s.options.recording.trace = [];
+  await s.run();
+  assert.deepEqual(s.pictures, Array(3).fill({ caption: "West 8th", telemetry: null }));
 }
 
 // One checkpoint, an inexact cut on a frame boundary, and the full forty seconds of slow motion.
@@ -133,7 +181,7 @@ for (const invalid of [{ to: Infinity }, { to: 123 }, { to: 144 }, { rate: 0 }])
 
 // Cancellation settles immediately even if the pending operation never answers. A late encoder
 // is still closed, a late draw is ignored and no further progress is sent.
-for (const stage of ["webm", "webp", "render", "add", "finish"]) {
+async function cancelDuring(stage, fail = false) {
   const s = studio(stage === "webp");
   const started = Promise.withResolvers();
   const pending = Promise.withResolvers();
@@ -152,14 +200,18 @@ for (const stage of ["webm", "webp", "render", "add", "finish"]) {
   await assert.rejects(result, { name: "AbortError" });
   assert.equal(s.calls.closes, opening ? 0 : 1, stage);
   if (stage === "render") paint({ t: 999 });
-  pending.resolve(opening ? s.encoder : s.blob);
+  if (fail) pending.reject(new Error("Video failed after cancellation"));
+  else pending.resolve(opening ? s.encoder : s.blob);
   await new Promise(setImmediate);
+  if (fail) assert.deepEqual(s.attempts, [video], "a late failure cannot start the fallback");
   assert.equal(s.calls.closes, 1, stage);
   assert.equal(s.calls.draws, draws, stage);
   assert.equal(s.progress.length, updates, stage);
   assert.equal(s.calls.finishes, stage === "finish" ? 1 : 0, stage);
   assert.equal(getEventListeners(s.controller.signal, "abort").length, 0, stage);
 }
+for (const stage of ["webm", "webp", "render", "add", "finish"]) await cancelDuring(stage);
+for (const stage of ["add", "finish"]) await cancelDuring(stage, true);
 
 {
   const s = studio();
@@ -211,15 +263,16 @@ for (const stage of ["render", "draw", "add", "finish"]) {
   assert.equal(getEventListeners(s.controller.signal, "abort").length, 0);
 }
 
-// A video encoder failure after the first frame discards that attempt. The fallback
+// A video encoder failure after the first cut discards that attempt. The fallback
 // starts at the in point, with its own frame rate, canvas and progress counter.
 for (const stage of ["add", "finish"]) {
   const s = studio();
+  threeShots(s.options.edit, "trace");
   let closed = false;
   const preview = [];
   s.deps.webm = async () => ({
     async add(_canvas, index) {
-      if (stage === "add" && index > 0) throw Error("Video failed");
+      if (stage === "add" && index > video.fps) throw Error("Video failed");
       preview.push(index);
     },
     async finish() {
@@ -234,11 +287,25 @@ for (const stage of ["add", "finish"]) {
   const { extension } = await s.run();
   assert.equal(extension, "webp");
   assert.ok(closed);
-  assert.deepEqual(preview, stage === "add" ? [0] : [0, 1, 2]);
-  assert.deepEqual(s.times, [123.25, 123.25 + 1 / 12]);
+  const written = stage === "add" ? video.fps + 1 : 3 * video.fps;
+  assert.deepEqual(
+    preview,
+    Array.from({ length: written }, (_, i) => i),
+  );
+  const total = 3 * animation.fps;
+  assert.deepEqual(
+    s.times,
+    Array.from({ length: total }, (_, i) => 123.25 + (i * 0.5) / animation.fps),
+  );
+  const retry = s.pictures.slice(-total);
+  checkCaptions(retry, animation.fps);
+  assert.deepEqual(retry[0], s.pictures[0]);
+  retry.forEach(({ telemetry }, i) => near(telemetry.graph.progress, i / total));
+  assert.deepEqual([retry[0].telemetry.speed, retry[animation.fps].telemetry.speed], [22, 31]);
+  assert.equal(s.calls.canvases, 2);
   assert.equal(s.calls.closes, 1);
   assert.deepEqual(
-    s.progress.slice(-3).map((p) => p.done),
-    [0, 1, 2],
+    s.progress.slice(-total - 1),
+    Array.from({ length: total + 1 }, (_, done) => ({ done, total, ...animation })),
   );
 }

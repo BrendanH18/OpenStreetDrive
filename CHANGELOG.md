@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Open **Drive Lab → All scenes** to pick a Kitsilano drive, weather and time of day. The
+  [dashboard](docs/validation/street-2026-12-31/README.md) shows the direction and distance to the next turn.
+- Rain beads on paint and glass, gathers on the wiper blades and sprays out behind the tires.
+  Wheel tracks collect water in rain and leave ridges of slush in snow.
+- In [Replay Studio](docs/reference/graphics.md#replay-studio), step a frame at a time, jump to an incident
+  or use **Road review** to see it from above. Add a speed graph, caption individual shots, keep drafts
+  and download stills and timed subtitles. Four new moves and the **Driver** view bring the choice to thirteen cameras.
+- [Photo mode](docs/reference/graphics.md#photo-mode) adds wide and vertical crops and a contact sheet
+  for two to six photos. Stamps wrap on narrow photos and the caption limit counts joined emoji
+  and accented letters as whole characters.
+- The offline [device report](docs/render-performance.md#device-check) identifies slow startup phases and
+  missed frame targets. The [viewer report](docs/reference/graphics.md#viewer-check) separates restarted
+  viewings and breaks down unclear answers for each clip.
 - Front doors on porches now have a [casing, panels or glass and a threshold](docs/validation/porch-doors-2026-12-30/README.md),
   like doors on the wall, and no house window is cut at a corner, a jog or a bend.
 - [Parking lot entrances](docs/validation/lot-entrances-2026-12-30/README.md) meet the sidewalk on bends, and the walk

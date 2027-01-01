@@ -498,6 +498,20 @@ def check_drive_picker(browser, url):
         for name, conditions in (("Afternoon", "weather=dry"), ("Rain at night", "weather=rain")):
             href = lab.get_by_role("link", name=f"{name} on West 8th").get_attribute("href")
             assert "showcase=crossing" in href and conditions in href, href
+        scenes = lab.get_by_role("button", name="All scenes")
+        scenes.tap()
+        panel = lab.get_by_role("region", name="Watch in Kitsilano, Vancouver")
+        panel.get_by_label("Weather").select_option("snow")
+        panel.get_by_label("Time of day").select_option("dawn")
+        links = panel.get_by_role("link")
+        assert links.count() == 3
+        for scene in ("crossing", "stop", "turn"):
+            link = panel.locator(f'a[href*="showcase={scene}"]')
+            href = link.get_attribute("href")
+            assert "weather=snow" in href and "time=dawn" in href and "touch=1" in href, href
+            assert link.get_attribute("aria-label").endswith("Snow · Dawn")
+        links.last.press("Escape")
+        assert panel.is_hidden() and scenes.evaluate("el => el === document.activeElement")
         cities = lab.get_by_role("navigation", name="Choose a city").get_by_role("link")
         assert cities.count() == 12 and "map=toronto" in cities.filter(has_text="Toronto").get_attribute("href")
         with page.expect_request("**/api/results"):
@@ -1560,9 +1574,9 @@ def check_bus_view(browser, url, shots=None):
         rect = page.locator('.touch-tray [data-action="rewind"]').bounding_box()
         x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2
         page.touchscreen.tap(x, y)
-        page.wait_for_timeout(260)
-        page.touchscreen.tap(x - 20, y)
+        # Wait for the deck to move. A fixed delay plus browser latency can exceed the double-tap window.
         page.locator("#slider").wait_for(state="visible")
+        page.touchscreen.tap(x - 20, y)
         assert page.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
         assert page.locator("#camera-view").is_visible()
         assert not page.locator("#touch-controls").is_visible()

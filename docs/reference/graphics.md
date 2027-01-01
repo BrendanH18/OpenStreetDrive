@@ -5,8 +5,10 @@ all twelve combinations of quality and weather, and proposes the next round of w
 
 ## Drive the reference block
 
-Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** beside **The crossing on
-West 8th**. You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
+Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** beside **West 8th crossing**.
+For any of the three drives, open **All scenes**, set **Weather** and **Time of day** and
+follow the link for a drive. Copy the link to repeat those conditions. Escape closes the list.
+You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
 [repeat it in rain at night](http://localhost:8322/?showcase=crossing&quality=high&weather=rain&time=night).
 Use **View** or `C` twice to go from chase through the driver's seat to the hood. Watch the
 pedestrian crossing from the left. **Pedestrian ahead** reports what the driver senses and
@@ -191,7 +193,8 @@ plowed roads) and throws a cool, bright light back up.
 
 Drops and flakes fall in three volumes round the camera ([`weather-particles.js`](../../static/js/render/weather-particles.js)),
 so there are large, quick ones close by and faint ones as far as the houses, and each streaks the way it moves past the
-eye. Rain leaves spreading rings and small splashes on the ground nearby and mist behind wheels. In snow, some flakes blow
+eye. Rain leaves spreading rings and small splashes on the ground nearby. Each rear tire throws a
+fan of streaks out from its tread, then a mist that spreads and fades behind it. In snow, some flakes blow
 low over the road in bands and powder swirls behind moving vehicles, drawn with the falling flakes. Falling rain, its marks on the
 ground and the mist are a draw each, and snow is one. From the driver's seat nothing falls nearer than the windshield.
 
@@ -233,7 +236,10 @@ motion off, or while time stands still, every view is cut to. `view.arrived` is 
 
 The **driver** view sits in the driver's seat (`driver-seat.js`). The cabin is built from the car's own body,
 a part to a frame once the street has settled: dashboard, pillars, a wheel that turns 14 times as far as the front wheels,
-a cluster with the speed, limit, gear and indicators, and a clock. It is on a layer only the main camera
+a cluster with the speed, limit, gear and indicators, and a centre display. The display shares its
+turn arrow, roundabout exit and distance with the driving card. With no turn ahead it shows
+the remaining distance. Without guidance it shows the clock alone.
+[See the turn at Yew](../validation/street-2026-12-31/README.md). The cabin is on a layer only the main camera
 draws. The centre and left mirrors show the road behind (`rear-mirrors.js`), each through a small camera of its own
 that reaches 240 m, where a thicker haze hides the end. They leave out small clutter such as fallen leaves and
 puddles. They take turns: on High and Ultra one of them is drawn every second frame, which adds 50 to 100 draw calls
@@ -253,8 +259,9 @@ at 13 points and four window sizes, and each meets a drawn part of the car's bod
 dashboard is faintly reflected in the lower glass. The reflection fades as the sun sets and is
 absent in rain, fog and snow. A tinted shade band runs along the top of the glass. At night the trim
 goes dark and the instruments cast a faint glow on the dashboard. High contrast, or a system
-preference for more contrast, removes the reflection, the shade band and the glow. Rain beads and
-both blades work as before. The frame is a page layer of SVG shapes and gradients with no filters,
+preference for more contrast, removes the reflection, the shade band and the glow. Beads of rain
+cling to the unswept glass. Water along each blade moves with it.
+The frame is a page layer of SVG shapes and gradients with no filters,
 so it adds no draw calls and shadow and reflection passes never draw it. It is a stack of SVG
 sheets: what lies beyond the glass (the cowl and the beads), one small sheet for each blade, and the
 inside of the car. A CSS transform turns each blade's sheet about its pivot. While the wipers sweep
@@ -278,22 +285,52 @@ the selection and choose **Select around playhead**.
 
 - For a recording longer than 20 seconds, **Zoom to clip** spreads your selection across the ruler for
   finer cuts. **Show full recording** takes you back to the entire speed trace. Zoom leaves your edit intact.
-- **Auto cut** frames the street from above and finishes with a sweep round the car. For clips of at least
-  five seconds it cuts to the front wheel in between. Under three seconds, choose a camera by hand.
+- Step a video frame with the two arrow buttons, comma or full stop. Recordings with markers add
+  two more arrows. Use these or `[` and `]` to jump to the exact time of a recorded moment.
+  Under **Shots → Recorded moments**, choose a time to inspect it or **Make clip** to centre a
+  new selection on it. [Keyboard and touch controls](drive-coach-and-hud.md#replay-timeline).
+- In **Shots**, choose a style and press **Auto cut**. **Classic** starts above the street and finishes
+  with a sweep round the car. **Cinematic** pulls back from the front and rises behind the car.
+  Clips of at least five seconds add a wheel or profile shot in the middle. **Road review** looks
+  over the hood, holds an overhead view for the middle half and ends over the parking lane.
+  Auto cut replaces shots and their individual captions. Undo restores them. Under three seconds,
+  choose a camera by hand.
 - **Split** starts another shot at the playhead. Choose its camera, then drag the gold cut to adjust the timing.
   Select a numbered shot to return to its start. **Join** extends the previous shot through this one.
   A clip holds up to eight shots, with at least half a second on each side of a cut.
+- **Driver** looks out from behind the wheel. At each frame, the recording supplies the steering,
+  body movement and turn of the driver's head. Both mirrors refresh on a cut, seek or exported
+  frame. During continuous preview they take turns as they do on the road.
+  Turning camera motion off keeps the driver's head still relative to the cabin.
+- Among the thirteen cameras, **Aerial** keeps north up through turns, **Curb** glides along the
+  passenger side, **Dolly** changes perspective while keeping the car about the same size, and
+  **Reveal** rises behind the car. A close wall can make the camera climb and widen the view.
+  **Curb** also pulls in to clear overhanging branches. Turning camera motion off holds each
+  move at its midpoint. [Compare the views on West 8th](../validation/replay-studio-2026-12-31/README.md).
 - Use **Play clip** and **Loop preview** to watch the result. **Expand preview** makes room for the picture.
   **½×** slows both playback and the saved clip. The timeline always shows the original drive time.
 - Under **Frame**, keep the original shape or choose wide, square or portrait. The renderer draws the street
-  at that shape. Captions hold up to 60 characters. A joined emoji counts as one character.
-  Narrow frames shorten the caption with an ellipsis. The OpenStreetMap credit stays in the
+  at that shape. The **Rule of thirds** and **Title-safe** guides appear only in the preview.
+  **Speed** shows the recorded speed in the HUD’s units. **Speed + graph** adds a moving point
+  on the speed trace for the selection. Between checkpoints, the reading follows the line between
+  recorded speeds. Half speed leaves the readings unchanged.
+- **Caption** supplies the text for the whole clip. Select a shot and check **Change caption** to
+  replace the text or leave it blank for that shot. A split copies the caption. A join keeps the
+  preceding shot’s text. Captions hold up to 60 characters. A joined emoji counts as one character.
+  Narrow frames shorten the caption with an ellipsis. **Download captions (.vtt)** saves the full text
+  as timed subtitles at the chosen playback speed. The video still includes the visible captions.
+- Pause and choose **Save frame as PNG** for the current picture at preview resolution, including
+  the speed display and caption when selected. The OpenStreetMap credit stays in the
   picture on real maps. Clips from maps with Vancouver property outlines also carry the City's
   licence statement. Both credits wrap to fit the picture.
+- **Drafts** keeps up to six versions of the edit and a separate **Last edit** when you close the
+  editor after making changes. Reopen **Make clip** and restore a draft to return to its cuts and
+  playhead. Undo takes you back. Drafts live in memory while Rewind still has that part of the drive.
+  A new drive, a branch or a page reload clears them.
 - **Export** shows each frame as the device renders it. Longer jobs show an estimate of the time left.
   Keep the tab open until the finished clip appears. **Cancel export** takes you back to the editor.
   Use **Download WebM** or **Download WebP**, or **Share clip** on devices that can share that file.
-  **Back to edit** keeps your cuts. Closing the editor discards the edit and restores Rewind, including
+  **Back to edit** keeps your cuts. Closing the editor restores Rewind, including
   the selected manoeuvre and whether playback was running.
 
 | Silent export | Frames per second | Long edge | When it is used |
@@ -319,10 +356,16 @@ the free, cinematic, chase, driver or hood camera. **Lens** has focal lengths fr
 from 10° to 100°, or the camera's own), exposure (±2 EV), an f-number and the focus: tap the picture to focus
 there, or keep it on the car. **Light** sets the time of day and the weather, and **Look** the contrast,
 saturation and vignette; **Natural**, **Vivid**,
-**Moody**, **Muted** and **Faded** set the four grades at once. **Frame** has the guides (the rule of
-thirds, the golden ratio, a centre cross, or a square, 4:5 or 2.39:1 crop), a white or black border, or a print with
-the place, the time and the lens written on its foot. With the view focused, Space
-saves, `H` hides the controls, `G` changes the guide, the arrows orbit and `+` / `−` zoom; a gamepad
+**Moody**, **Muted** and **Faded** set the four grades at once. **Frame** offers the rule of thirds,
+the golden ratio, a centre cross and five crop guides. Choose square, 4:5 portrait, 2.39:1 cinema,
+16:9 landscape or 9:16 vertical. The guide shades what would be cut away. Turn on **Crop to guide**
+to keep the largest centred rectangle of that shape in the preview and the saved photo.
+
+Add a white or black border, or choose **Print** to put the place, time and lens below the picture.
+**Stamp place and time** puts the stamp in a corner you choose. Both the stamp and the print can
+include a caption of up to 60 characters. An accented letter, a flag or a joined emoji counts as one.
+With the view focused, Space saves, `H` hides the controls, `G` changes the guide, the arrows orbit and
+`+` / `−` zoom. A gamepad
 moves through the controls and `B` leaves. **Save photo** downloads the rendered frame at the
 canvas resolution, as a PNG unless **Save** says JPEG or WebP, and names the file; **Copy** puts it on the clipboard where the browser allows
 images there. The controls and guides are never included.
@@ -331,7 +374,7 @@ An open lens (`static/js/render/photo-lens.js`) blurs as a camera does. It draws
 turned to hold the plane in focus still, and averages them, so it works at every graphics quality. The live picture
 adds one view a frame up to 48 and then rests; a saved one takes 96. At **All sharp** none of it runs.
 `scripts/test_photo_lens.mjs` checks the lens and the framing.
- Leaving photo mode restores the previous
+Leaving photo mode restores the previous
 camera, field of view, look and pause state, and shows the car again if **Show the car** hid it.
 A 2× photo uses twice the drawing-buffer width and height unless either would exceed
 8,192 px. Save, Copy and Share capture the pixels before returning the live view to its
@@ -343,12 +386,16 @@ doesn't or a photo has failed, the canvas encodes the picture itself.
 The exported street is opaque. At a leaf edge, alpha selects
 which samples show the leaf and the sky fills the others. The red lane and its lettering
 blend with the road without making the photo see-through.
-Photo mode also has a 3 or 10 s self-timer, **Crop to guide**
-(square, 4:5 or the 2.39:1 cinema guide), **Stamp place and time**, buttons that jump to dawn,
+Photo mode also has a 3 or 10 s self-timer, buttons that jump to dawn,
 noon, golden hour, dusk or night, `[` / `]` for the look presets, comma and full stop for a quarter
 hour and `R` to reset the look, a strip of the session's last six photos, **Share** where the
 browser shares files, and a shutter sound. It remembers the last look and the saving options
 (`static/js/ui/photo-mode.js`).
+
+After two photos, choose **Contact sheet** in the strip. Pick two to six photos. They start in
+capture order. Deselect a frame and select it again to move it to the end. The preview fits each
+photo at its original shape and shows the order and the map credits. The download keeps the same
+layout, up to four megapixels and 2,400 pixels on the longer edge.
 
 Each car style is a [design](../../static/js/render/car-designs.js): curves along the body for its shoulder,
 character line, sill and roof, with its own lamps, grille, wheels and paint finish. `car-loft.js` turns the
@@ -357,7 +404,8 @@ round the glass. `car-body.js` adds the shut lines, handles, mirrors, trim and c
 tires, rims and brake discs. Body, glass and parts each use one material
 ([`car-finish.js`](../../static/js/render/car-finish.js)) with no textures: vertex numbers say how glossy or
 metallic a part is and how much sky it sees. Paint has a clear coat, flake on the metallic colours, road dirt
-near the sills, and a wet film or snow by the weather. Merged parts keep named vertex ranges
+near the sills, and a wet film or snow by the weather. In rain, beads break up the reflections on
+paint and glass. They fade with distance and as they shrink below a pixel. Merged parts keep named vertex ranges
 (`geometry.userData.parts`). The Wipers setting controls the exterior and cockpit blades together in rain and
 snow. `createGarageCar(modelId, paint)` in `cars.js` builds one model with no scene or drive round it.
 
@@ -994,7 +1042,9 @@ curbs on the Prairies, whole and damp streets on the coast. In rain, water stand
 ruts; in snow, traffic wears ragged tracks down to wet asphalt with slush beside them, the plough scrapes thin
 streaks between them, and snow banks up in the gutters (a surface sets `SNOW_TRACK`, which `snowable` in
 `weather.js` applies to its drifts, and `PUDDLE_BIAS`, which `wetReflective` in `reflection.js` adds to its
-puddles). Sidewalks are poured in slabs about as wide as they are long, two or three abreast on a broad walk,
+puddles). On High and Ultra the near road shows sharper reflections in patches of standing water
+along the wheel paths and clumps of slush along the edges of the tracks. Both details fade from
+12 to 32 m. Sidewalks are poured in slabs about as wide as they are long, two or three abreast on a broad walk,
 each a shade of its own; some are cracked, poured again or filled with asphalt. They hold puddles in rain and
 show a trodden line down the middle in snow.
 
@@ -1131,8 +1181,10 @@ say which version, if either, made the event easier to recognise and the first v
   to each step's heading and labels every field. It plays a clip only when the viewer presses
   Play. With reduced motion it says so, and it never scrolls smoothly.
 
-Tabulate the files viewers send back. The second command also saves the scores
-and a worksheet for the person reviewing ambiguous light timings.
+Send new viewers the page alone. Keep the comparison video, the key and other viewers'
+answers out of sight until submission. Keep the original exports for review. The scores
+omit the viewer's wording about road users and risk. The second command also saves the
+scores and a worksheet for the person reviewing ambiguous light timings.
 
 ```sh
 node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json
@@ -1148,6 +1200,25 @@ Invalid or incomplete files are listed and left out. A response downloaded twice
 Only responses begun under the current viewing rules (`protocol: 2`) count. An earlier
 version of the page allowed edits after replay. You can still finish and download older
 responses. The tally lists them separately and leaves them out of the counts.
+
+Start with **Playback and uncertain answers** (`evidence` under each recorded moment
+in the JSON). A dash means there are no observations for that fraction.
+
+- **Pairs.** “Both played” counts responses where both clips finished, out of all valid
+  responses. Each match fraction counts correct matches within one playback group.
+  A restart of either or both clips puts the pair in the restarted group. Otherwise,
+  a missing or non-boolean interruption flag leaves the restart status unknown.
+  Only a correct match contributes to the denominator for an unclear replay preference.
+- **Clips.** “Played” uses all valid responses. Each remaining fraction uses completed
+  plays of that version, even when the viewer mismatched the pair. A field marked
+  unclear counts with or without text. “No answers” counts clips where all three fields
+  were blank and none was marked unclear.
+
+Check which moments still need an uninterrupted first viewing. For mismatches and
+unclear answers, read the first-pass observations by clip letter before comparing
+versions or replay preferences. Look for who moved or waited, where the risk was
+and which vehicle's lights changed. A blank field leaves the observation unknown.
+Matching the pair alone cannot establish that a viewer recognised the event.
 
 The cue counts rely on keyword matches, so read the answers before drawing conclusions.
 Timing needs a single explicit brake-light or brake-lamp onset in the crossing's lights answer.

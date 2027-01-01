@@ -1,7 +1,7 @@
 // Replay supplies the street one frame at a time. Only the edit and the encoder's frame rate
 // set the clock, so even a slow draw keeps the clip in time.
-import { MAX_CLIP_SECONDS } from "./clip-edit.js";
-import { clipSize, drawClipPicture } from "./clip-picture.js";
+import { MAX_CLIP_SECONDS, WEBM_FPS } from "./clip-edit.js";
+import { clipPictureAt, clipSize, drawClipPicture } from "./clip-picture.js";
 import { createWebM } from "./clip-webm.js";
 import { createWebP } from "./clip-webp.js";
 
@@ -9,11 +9,11 @@ const EPS = 1e-9; // seconds, as for a cut between shots
 const newCanvas = () => document.createElement("canvas");
 
 export async function exportClip(
-  { edit, width, height, aspect, caption, mapCredits, render, onProgress, signal },
+  { edit, width, height, recording, render, onProgress, signal },
   { webm = createWebM, webp = createWebP, makeCanvas = newCanvas, draw = drawClipPicture } = {},
 ) {
   signal?.throwIfAborted();
-  const { from, to, rate } = edit;
+  const { from, to, rate, aspect } = edit;
   const span = to - from;
   if (![from, to].every(Number.isFinite) || span < 0 || span > MAX_CLIP_SECONDS + EPS || (rate !== 1 && rate !== 0.5))
     throw new RangeError(`Select up to ${MAX_CLIP_SECONDS} seconds of replay at normal or half speed.`);
@@ -27,7 +27,7 @@ export async function exportClip(
   async function encode() {
     let videoError;
     for (const [extension, fps, maxEdge, create] of [
-      ["webm", 24, 1280, webm],
+      ["webm", WEBM_FPS, 1280, webm],
       ["webp", 12, 720, webp],
     ]) {
       const size = clipSize(width, height, aspect, maxEdge);
@@ -70,10 +70,11 @@ export async function exportClip(
     report(0);
     for (let index = 0; index < total; index++) {
       let painted = false;
-      await render(from + (index * rate) / fps, (source) => {
+      const time = from + (index * rate) / fps;
+      await render(time, (source) => {
         // Copy the WebGL buffer during the draw, before the browser can clear it.
         if (signal?.aborted || painted) return;
-        draw(ctx, source, { aspect, caption, mapCredits });
+        draw(ctx, source, clipPictureAt(edit, time, recording));
         painted = true;
       });
       signal?.throwIfAborted();

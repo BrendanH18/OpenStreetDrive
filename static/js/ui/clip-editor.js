@@ -3,8 +3,9 @@
 import { selectInput, actionButton, h, clamp, setText } from "../common.js";
 import { choiceGroup } from "./choice-group.js";
 import { CLIP_CAMERAS } from "./clip-camera.js";
+import { clipCaptions } from "./clip-captions.js";
+import { clipDrafts } from "./clip-drafts.js";
 import {
-  autoEdit,
   canAutoEdit,
   canSplit,
   createEdit,
@@ -18,9 +19,13 @@ import {
   splitShot,
   trimEdit,
 } from "./clip-edit.js";
+import { clipGuides } from "./clip-guides.js";
 import { clipIcon } from "./clip-icons.js";
-import { CAPTION_MAX, captionLetters } from "./clip-picture.js";
+import { clipMoments } from "./clip-moments.js";
+import { SEQUENCES, sequenceEdit } from "./clip-sequences.js";
 import { ClipTimeline, clipTime } from "./clip-timeline.js";
+import { downloadBlob } from "./export.js";
+import { sectionTabs } from "./library-tabs.js";
 import { momentAt } from "./replay-moments.js";
 
 const seconds = (t) => `${Number(t.toFixed(2))} s`;
@@ -33,12 +38,12 @@ function choices(name, options, onchange) {
 }
 
 export class ClipEditor {
-  constructor({ trace, zero, moments, time, place, onExit, onExport, onCancel }) {
+  constructor({ trace, zero, moments, time, place, recorder, units, onExit, onExport, onCancel }) {
     this.first = trace[0].t;
     this.last = trace.at(-1).t;
     this.zero = zero;
     this.moments = moments;
-    this.edit = { ...createEdit(this.first, this.last, time), aspect: "original", caption: "" };
+    this.edit = { ...createEdit(this.first, this.last, time), aspect: "original", caption: "", telemetry: "off" };
     this.time = time;
     this.past = [];
     this.future = [];
@@ -48,11 +53,15 @@ export class ClipEditor {
       last: this.last,
       zero,
       trace,
+      units,
       moments,
       onSeek: (t) => this.seek(t),
       onTrim: (edge, t) => this.trim(edge, t, this.timeline.drag),
     });
     this.preview = h("canvas", { class: "studio-preview", role: "img", "aria-label": "Clip preview" });
+    this.guides = clipGuides(this.preview);
+    this.drafts = clipDrafts({ editor: this, recorder });
+    this.markers = clipMoments(this);
     this.expand = iconButton("expand", "Expand preview", () => this.toggleSize());
     this.timeLabel = h("b");
     this.inOut = h("span", { class: "studio-range" });
@@ -77,8 +86,11 @@ export class ClipEditor {
     this.end = button("out", "Set out", () => this.trim("to", this.time), "quiet");
     this.split = button("split", "Split", () => this.change(splitShot(this.edit, this.time)));
     this.join = button("join", "Join", () => this.change(joinShot(this.edit, this.time)));
-    this.auto = button("auto", "Auto cut", () => this.change(autoEdit(this.edit), this.edit.from), "quiet");
-    this.auto.setAttribute("data-tip", "Choose cameras and cuts for this clip");
+    this.sequence = selectInput({ "aria-label": "Auto cut style" }, Object.entries(SEQUENCES));
+    this.auto = button("auto", "Auto cut", () =>
+      this.change(sequenceEdit(this.edit, this.sequence.value), this.edit.from),
+    );
+    this.auto.setAttribute("data-tip", "Replace shots and their captions using this style");
     this.camera = choices("Shot camera", CLIP_CAMERAS, (camera) =>
       this.change(setCameraAt(this.edit, this.time, camera)),
     );
@@ -88,30 +100,12 @@ export class ClipEditor {
       { original: "Original", wide: "16∶9", square: "1∶1", portrait: "9∶16" },
       (aspect) => this.change({ ...this.edit, aspect }),
     );
-    const editCaption = ({ target, isComposing }) => {
-      if (isComposing) return;
-      const { value, selectionEnd } = target;
-      const letters = captionLetters(value);
-      if (letters.length > CAPTION_MAX) {
-        // Keep text after the insertion and put the caret at the end of the accepted part.
-        const suffix = value.slice(selectionEnd);
-        const end = this.edit.caption.endsWith(suffix) ? selectionEnd : value.length;
-        const keep = CAPTION_MAX - captionLetters(value.slice(end)).length;
-        target.setRangeText("", letters.slice(0, keep).join("").length, end, "end");
-      }
-      if (target.value !== this.edit.caption) this.change({ ...this.edit, caption: target.value }, this.time, target);
-    };
-    this.caption = h("input", {
-      type: "text",
-      placeholder: "Add a caption",
-      autocomplete: "off",
-      oninput: editCaption,
-      oncompositionstart: () => this.seek(this.time),
-      oncompositionend: editCaption,
-      onblur: () => {
-        this.group = null;
-      },
-    });
+    this.telemetry = choices("Speed display", { off: "Off", speed: "Speed", trace: "Speed + graph" }, (telemetry) =>
+      this.change({ ...this.edit, telemetry }),
+    );
+    this.captions = clipCaptions(this);
+    this.still = button("download", "Save frame as PNG", () => this.saveStill());
+    this.stillStatus = h("span", { class: "studio-note", role: "status" });
     this.hint = h("p", { class: "studio-hint" });
     this.here = button("in", "Select around playhead", () =>
       this.change({ ...this.edit, ...createEdit(this.first, this.last, this.time), rate: this.edit.rate }),
@@ -137,6 +131,7 @@ export class ClipEditor {
         this.play,
         this.repeat,
         this.rate,
+        this.timeline.navigation,
         h("div", { class: "studio-clock" }, this.timeLabel, this.detail),
         this.inOut,
         this.start,
@@ -145,57 +140,51 @@ export class ClipEditor {
       h("div", { class: "studio-ruler" }, this.timeline.el, this.timeline.zoom),
       this.shots,
     );
-    const inspector = h(
-      "section",
-      { class: "studio-tools", "aria-label": "Edit clip" },
-      h(
-        "div",
-        { class: "studio-heading" },
-        this.shotLabel,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "button quiet studio-jump",
-            "aria-label": "Frame and caption",
-            onclick: () => {
-              this.aspect.choices.focus();
-              this.aspect.choices.el.scrollIntoView({ block: "center" });
-            },
-          },
-          "Frame",
-          clipIcon("down"),
-        ),
-        this.auto,
-      ),
+    const shots = [
+      h("div", { class: "studio-heading" }, this.shotLabel, this.frameLength),
       this.camera,
       h("div", { class: "studio-actions" }, this.split, this.join),
       this.here,
       this.hint,
+      h("div", { class: "studio-auto" }, h("div", { class: "field" }, this.sequence), this.auto),
+      this.markers.el,
+    ];
+    const frame = [
+      h("div", { class: "field" }, "Frame shape", this.aspect),
+      this.guides.control,
+      h("div", { class: "field" }, "Speed display", this.telemetry),
+      this.captions.fields,
+      this.captions.download,
+      this.still,
+      this.stillStatus,
       h(
-        "div",
-        { class: "studio-format" },
-        h("div", { class: "studio-heading" }, h("h3", {}, "Frame"), this.frameLength),
-        this.aspect,
-        h("label", { class: "field" }, "Caption", this.caption),
-        h(
-          "p",
-          { class: "studio-note" },
-          `Choose up to ${MAX_CLIP_SECONDS} seconds. Clips are silent and made on this device.`,
-        ),
+        "p",
+        { class: "studio-note" },
+        `Choose up to ${MAX_CLIP_SECONDS} seconds. Clips are silent and made on this device.`,
       ),
+    ];
+    const tools = sectionTabs(
+      [
+        { id: "shots", title: "Shots", content: shots },
+        { id: "frame", title: "Frame", content: frame },
+        { id: "drafts", title: "Drafts", content: this.drafts.el },
+      ],
+      "studio",
+      "Clip tools",
     );
+    const inspector = h("section", { class: "studio-tools", "aria-label": "Edit clip" }, tools.bar, tools.panels);
     this.panel = h(
       "div",
       { class: "studio-panel" },
       header,
-      h("div", { class: "studio-screen" }, this.preview, this.expand),
+      h("div", { class: "studio-screen" }, this.preview, this.guides.overlay, this.expand),
       deck,
       inspector,
     );
     choiceGroup(this.camera, { kind: "studio-cameras", describe: (o) => ({ picture: clipIcon(o.value) }) });
     choiceGroup(this.rate);
     choiceGroup(this.aspect);
+    choiceGroup(this.telemetry);
     this.delivery = h("section", { class: "studio-delivery", hidden: true, "aria-label": "Clip export" });
     this.dialog = h(
       "dialog",
@@ -228,6 +217,43 @@ export class ClipEditor {
     this.panel.classList.toggle("studio-expanded", this.expanded);
     this.expand.replaceChildren(clipIcon(this.expanded ? "shrink" : "expand"));
     this.expand.setAttribute("aria-label", this.expanded ? "Shrink preview" : "Expand preview");
+  }
+
+  // A seek or an edit can be a frame ahead of the street, especially in software WebGL.
+  // Offer the still only after the paused preview has caught up.
+  get pendingPaint() {
+    return this.drawn !== this.edit || this.drawnTime !== this.time;
+  }
+
+  painted(exact = true) {
+    this.drawn = exact ? this.edit : null;
+    this.drawnTime = this.time;
+    this.syncStill();
+  }
+
+  syncStill() {
+    const disabled = String(!!(this.playing || this.pendingPaint || this.savingStill));
+    if (this.still.getAttribute("aria-disabled") !== disabled) this.still.setAttribute("aria-disabled", disabled);
+  }
+
+  saveStill() {
+    if (this.still.getAttribute("aria-disabled") === "true") return;
+    const ms = Math.round((this.time - this.zero) * 1000);
+    this.savingStill = true;
+    this.syncStill();
+    this.stillStatus.textContent = "Saving frame…";
+    const done = (blob) => {
+      this.savingStill = false;
+      if (!this.dialog.isConnected) return;
+      if (blob) downloadBlob(`OpenStreetDrive-${ms}.png`, blob);
+      this.stillStatus.textContent = blob ? "Frame saved" : "Couldn’t save this frame.";
+      this.syncStill();
+    };
+    try {
+      this.preview.toBlob(done);
+    } catch {
+      done(null);
+    }
   }
 
   // A drag is one edit. Recompute it against the starting cuts so reversing the drag also
@@ -293,7 +319,7 @@ export class ClipEditor {
     const { from, to, rate } = this.edit;
     this.time += Math.min(elapsed, 0.25) * rate;
     if (this.time >= to) {
-      if (!this.loop) return this.seek(to);
+      if (!this.loop || to === from) return this.seek(to);
       this.time = from + ((this.time - to) % (to - from));
     }
     this.refresh();
@@ -301,11 +327,19 @@ export class ClipEditor {
 
   key(e) {
     if (e.repeat && e.key === "Enter") e.preventDefault();
-    if (e.defaultPrevented || e.isComposing || e.altKey || !this.delivery.hidden || e.target === this.caption) return;
+    if (
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.altKey ||
+      !this.delivery.hidden ||
+      e.target.closest("input[type=text]")
+    )
+      return;
+    if (this.timeline.navigateKey(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       (e.shiftKey ? this.redo : this.undo).click();
-    } else if (!e.ctrlKey && !e.metaKey && e.key === " " && !e.target.closest("button")) {
+    } else if (!e.ctrlKey && !e.metaKey && e.key === " " && !e.target.closest("button, input, select, summary")) {
       e.preventDefault();
       if (!e.repeat) this.toggle();
     }
@@ -353,6 +387,9 @@ export class ClipEditor {
     // Updating the timeline can remove the focused cut and return focus to the document.
     const focus = document.activeElement;
     this.timeline.update(edit, time);
+    this.markers.refresh();
+    this.drafts.refresh();
+    this.syncStill();
     this.timeLabel.textContent = clipTime(time - this.zero);
     const moment = momentAt(this.moments, time)?.label ?? "";
     setText(this.detail, moment);
@@ -371,10 +408,11 @@ export class ClipEditor {
     this.inOut.textContent = `${clipTime(from - this.zero)} – ${clipTime(to - this.zero)}`;
     this.rate.value = String(rate);
     this.aspect.value = edit.aspect;
-    if (this.caption.value !== edit.caption) this.caption.value = edit.caption;
+    this.telemetry.value = edit.telemetry;
+    this.captions.refresh(index, outside);
+    this.camera.disabled = outside;
     this.camera.value = camera;
     this.shotLabel.textContent = `Shot ${index + 1} of ${shots.length}`;
-    this.camera.disabled = outside;
     this.split.disabled = !split;
     this.join.disabled = outside || index === 0;
     this.here.hidden = !outside;
@@ -516,6 +554,8 @@ export class ClipEditor {
   }
 
   destroy() {
+    this.drafts.remember();
+    this.guides.destroy();
     this.sizes?.disconnect();
     this.timeline.destroy();
     this.dialog.close();

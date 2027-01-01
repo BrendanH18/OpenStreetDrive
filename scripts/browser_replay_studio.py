@@ -1,5 +1,8 @@
 """Edit a recorded drive in Replay Studio, export through the street renderer, then resume Rewind."""
 
+import base64
+
+from browser_clip_tools import check_clip_tools
 from browser_driving_view import MANUAL_FRAMES, checked_page, click_download
 
 # Use the real recording, but skip drawing the drive leading up to the clip.
@@ -151,6 +154,69 @@ def check_long_recording(page):
         page.set_viewport_size({"width": 640, "height": 480})
 
 
+def check_driver_view(page, studio):
+    """Cut into the cabin, then scrub between two checkpoints while the car accelerates."""
+    studio.locator(".studio-shot").first.click()
+    studio.get_by_role("radio", name="Driver", exact=True).click()
+    assert page.evaluate("""() => {
+      const {advance, view, egoMesh} = window.__jev;
+      advance(0);
+      const seat = egoMesh.getObjectByName("driver-seat");
+      return view.mode === "driver" && view.arrived && egoMesh.userData.seated && seat.visible &&
+        view.camera.layers.test(seat.layers) && view.mirrors.active && view.mirrors.shown;
+    }""")
+    slider = studio.get_by_role("slider", name="Recording time")
+    slider.press("ArrowRight")
+    slider.press("ArrowRight")
+    # Read the text painted on the car's own texture, independently of the clip overlay.
+    reading = page.evaluate("""() => {
+      const {advance, egoMesh, hud, world} = window.__jev;
+      const ink = egoMesh.getObjectByName("instruments").material.map.image.getContext("2d");
+      const text = [], paint = ink.fillText;
+      ink.fillText = (word, ...args) => {
+        text.push(word);
+        paint.call(ink, word, ...args);
+      };
+      try {
+        advance(0);
+        // The mirrors reuse shadow maps that only exist after the first street render.
+        const mirrors = ["centre-mirror", "left-mirror"].map(name => {
+          const {drawn, map} = egoMesh.getObjectByName(name).material.uniforms;
+          return drawn.value === 1 && map.value?.isTexture;
+        });
+        return {mirrors, text, live: hud.shownKmh, checkpoint: Math.round(world.ego.v * 3600 / 1609.344)};
+      } finally {
+        delete ink.fillText;
+      }
+    }""")
+    assert reading["mirrors"] == [True, True], reading
+    assert len(reading["text"]) >= 2, reading
+    speed, unit = reading["text"][:2]
+    assert unit == "mph" and int(speed) not in (reading["live"], reading["checkpoint"]), reading
+    assert slider.get_attribute("aria-valuetext").endswith(f", {speed} miles per hour"), reading
+    # Both mirrors must be current for a still even when Pause leaves the playhead exactly where it was.
+    studio.get_by_role("button", name="Play clip").click()
+    passes = page.evaluate("""() => {
+      const {advance, view} = window.__jev;
+      const mirrors = view.mirrors, due = mirrors.due, counts = [];
+      mirrors.due = () => {
+        const list = due.call(mirrors);
+        counts.push(list.length);
+        return list;
+      };
+      try {
+        advance(0);
+        advance(0.05, 20);
+        document.querySelector('.studio [aria-label="Pause clip"]').click();
+        advance(0);
+        return counts;
+      } finally {
+        delete mirrors.due;
+      }
+    }""")
+    assert len(passes) == 3 and passes[0] == passes[2] == 2 and passes[1] <= 1, passes
+
+
 def check_wheel_view(page):
     """The half-metre camera on West 8th used to show the lawn through the road under the wheel."""
     page.set_viewport_size({"width": 1280, "height": 720})
@@ -162,7 +228,13 @@ def check_wheel_view(page):
     }""")
     page.get_by_role("button", name="Make clip").click()
     studio = page.get_by_role("dialog", name="Replay Studio")
+    studio.get_by_role("tab", name="Drafts").click()
+    studio.get_by_role("button", name="Restore last edit").click()
+    assert "Hero" in studio.locator(".studio-shot").inner_text()
+    studio.get_by_role("button", name="Undo edit").click()
+    studio.get_by_role("tab", name="Shots").click()
     studio.get_by_role("radio", name="Wheel").click()
+    studio.get_by_role("tab", name="Frame").click()
     studio.get_by_role("radio", name="16∶9").click()
     result = page.evaluate("""() => {
       window.__jev.advance(0);
@@ -179,6 +251,53 @@ def check_wheel_view(page):
     assert [result["width"], result["height"], result["mode"]] == [1280, 720, "wheel"], result
     assert result["grass"] < 1000 and result["pavement"] > 60_000, result
     studio.get_by_role("button", name="Close Replay Studio").click()
+
+
+def check_still_and_captions(page, studio):
+    """Save a shot with its own caption, and confirm the composition guide stays out of the picture."""
+    studio.get_by_role("radio", name="Speed + graph").click()
+    studio.get_by_role("radio", name="Rule of thirds").click()
+    studio.get_by_role("checkbox", name="Change caption for shot 3").check()
+    studio.get_by_label("Shot caption", exact=True).fill("At the crossing")
+    subtitle = click_download(studio.get_by_role("button", name="Download captions (.vtt)"))
+    assert subtitle.suggested_filename.endswith(".vtt")
+    assert subtitle.path().read_text().splitlines() == [
+        "WEBVTT",
+        "",
+        "00:00:00.000 --> 00:00:05.000",
+        "West 8th · Kitsilano",
+        "",
+        "00:00:05.000 --> 00:00:08.000",
+        "At the crossing",
+        "",
+    ]
+    save = studio.get_by_role("button", name="Save frame as PNG")
+    assert save.is_disabled()
+    page.evaluate("window.__jev.advance(0)")
+    assert studio.locator(".studio-guide-frame").is_visible()
+    frame = click_download(save)
+    assert frame.suggested_filename.endswith(".png")
+    # The PNG encoders for toBlob and toDataURL can choose different compression.
+    assert studio.locator(".studio-preview").evaluate(
+        """async (canvas, png) => {
+          const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+          const photo = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
+          const {width, height} = canvas;
+          try {
+            if (photo.width !== width || photo.height !== height) return false;
+            const copy = new OffscreenCanvas(width, height).getContext("2d");
+            copy.drawImage(photo, 0, 0);
+            const pixels = ctx => new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer);
+            const reference = pixels(canvas.getContext("2d"));
+            return pixels(copy).every((value, i) => value === reference[i]);
+          } finally {
+            photo.close();
+          }
+        }""",
+        base64.b64encode(frame.path().read_bytes()).decode(),
+    )
+    assert save.evaluate("el => el === document.activeElement")
+    studio.get_by_role("checkbox", name="Change caption for shot 3").uncheck()
 
 
 def check_cut_drag(page, studio):
@@ -264,9 +383,12 @@ def check_replay_studio(browser, url):
     page = browser.new_page(viewport={"width": 640, "height": 480}, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)
     with checked_page(page):
-        page.goto(url.rstrip("/") + "/?showcase=crossing&time=afternoon&quality=low", wait_until="domcontentloaded")
+        page.goto(
+            url.rstrip("/") + "/?showcase=crossing&time=afternoon&quality=low&units=mph", wait_until="domcontentloaded"
+        )
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         check_long_recording(page)
+        check_clip_tools(page)
         page.evaluate(RECORD)
         before = page.evaluate(REPLAY_STATE)
         assert before["playing"] and before["index"] == 1 and before["alpha"] > 0, before
@@ -275,6 +397,8 @@ def check_replay_studio(browser, url):
         studio = page.get_by_role("dialog", name="Replay Studio")
         shots = studio.locator(".studio-shot")
         assert studio.is_visible() and not page.evaluate("window.__jev.lab.playing")
+        assert page.evaluate("window.__jev.lab.timeline.units()") == "mph"
+        assert "miles per hour" in studio.get_by_role("slider", name="Recording time").get_attribute("aria-valuetext")
         for w, h in [(960, 600), (320, 568), (390, 844), (844, 390), (640, 480)]:
             page.set_viewport_size({"width": w, "height": h})
             layout = page.evaluate(LAYOUT)
@@ -318,9 +442,10 @@ def check_replay_studio(browser, url):
         page.keyboard.press("Control+z")
         assert float(cut.get_attribute("aria-valuenow")) == at
         check_cut_drag(page, studio)
+        check_driver_view(page, studio)
         shots.last.click()
         studio.get_by_role("radio", name="Hero").click()
-        studio.get_by_role("button", name="Frame and caption").click()
+        studio.get_by_role("tab", name="Frame").click()
         studio.get_by_role("radio", name="9∶16").click()
         caption = studio.get_by_label("Caption", exact=True)
         caption.fill("e\u0301")
@@ -331,6 +456,13 @@ def check_replay_studio(browser, url):
         undo.click()
         assert caption.input_value() == ""
         caption.fill("West 8th · Kitsilano")
+        check_still_and_captions(page, studio)
+        # The Hero still is the first frame after cutting away from the driver's seat.
+        assert page.evaluate("""() => {
+          const {view, egoMesh} = window.__jev;
+          return view.mode === "orbit" && view.arrived && !egoMesh.userData.seated &&
+            !egoMesh.getObjectByName("driver-seat").visible && !view.mirrors.active && !view.mirrors.shown;
+        }""")
         studio.get_by_role("button", name="Expand preview").click()
         assert not shots.first.is_visible()
         page.keyboard.press("Escape")

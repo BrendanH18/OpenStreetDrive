@@ -3,11 +3,11 @@
 import { ClipCamera } from "./clip-camera.js";
 import { shotAt } from "./clip-edit.js";
 import { ClipEditor } from "./clip-editor.js";
-import { clipSize, drawClipPicture } from "./clip-picture.js";
+import { clipPictureAt, clipSize, drawClipPicture } from "./clip-picture.js";
 
 export class ReplayStudio {
   constructor({ lab, view, overlays, perception, place, mapCredits, onExit }) {
-    Object.assign(this, { lab, view, overlays, perception, mapCredits, onExit });
+    Object.assign(this, { lab, view, overlays, perception, onExit });
     lab.timeline.let();
     this.saved = {
       recording: lab.recorder.recordingId,
@@ -23,8 +23,11 @@ export class ReplayStudio {
       height: view.canvas.height,
     };
     const { trace, zero, moments } = lab.timeline;
+    this.recording = { trace, units: lab.timeline.units(), mapCredits };
     this.editor = new ClipEditor({
       trace,
+      units: this.recording.units,
+      recorder: lab.recorder,
       zero,
       moments,
       place,
@@ -65,6 +68,7 @@ export class ReplayStudio {
     this.viewport(size);
     editor.preview.width = size.width;
     editor.preview.height = size.height;
+    editor.guides.resize();
   }
 
   // A pending encode can outlast several animation frames. Keep the street still until the
@@ -73,7 +77,7 @@ export class ReplayStudio {
     if (!this.lab.reviewing || this.saved.recording !== this.lab.recorder.recordingId) return false;
     if (this.job) return !this.request;
     const { editor } = this;
-    return !editor.playing && this.drawn === editor.edit && this.time === editor.time;
+    return !editor.playing && !editor.pendingPaint;
   }
 
   update(now) {
@@ -88,12 +92,14 @@ export class ReplayStudio {
     this.cut =
       !last ||
       last.index !== shot.index ||
+      last.camera !== shot.camera ||
       time <= last.time ||
       time - last.time > 0.25 ||
       (!this.request && !editor.playing);
     if (this.cut) this.view.tuneShadows();
-    this.previous = { index: shot.index, time };
-    this.camera.apply(shot, this.crop, time);
+    this.previous = { index: shot.index, camera: shot.camera, time };
+    // During continuous preview the mirrors take turns, just as they do on the road.
+    this.camera.apply(shot, this.crop, time, this.cut || !!this.job);
   }
 
   // Copy pixels in the same task as view.render(), before WebGL gives the buffer back.
@@ -108,12 +114,10 @@ export class ReplayStudio {
         request.reject(error);
       }
     } else if (!this.job) {
-      drawClipPicture(editor.preview.getContext("2d", { alpha: false }), view.canvas, {
-        ...editor.edit,
-        mapCredits: this.mapCredits,
-      });
-      this.drawn = editor.edit;
-      this.time = editor.time;
+      const picture = clipPictureAt(editor.edit, editor.time, this.recording);
+      drawClipPicture(editor.preview.getContext("2d", { alpha: false }), view.canvas, picture);
+      // A pause at the very same time still needs both mirrors for Save frame.
+      editor.painted(view.mode !== "driver" || this.cut);
     }
   }
 
@@ -128,9 +132,7 @@ export class ReplayStudio {
       const result = await exportClip({
         edit: editor.edit,
         ...this.size(1280),
-        aspect: editor.edit.aspect,
-        caption: editor.edit.caption,
-        mapCredits: this.mapCredits,
+        recording: this.recording,
         signal: job.signal,
         onProgress: (frame, canvas) => {
           if (frame.done === 0) this.viewport(frame);
@@ -153,7 +155,8 @@ export class ReplayStudio {
     this.request?.reject(this.job.signal.reason);
     this.request = this.job = null;
     this.aspect = null;
-    this.drawn = null;
+    this.editor.drawn = null;
+    this.editor.syncStill();
     this.editor.endExport();
   }
 

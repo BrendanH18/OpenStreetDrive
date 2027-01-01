@@ -6,7 +6,7 @@
 //   node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json --review timing.md
 import { fileURLToPath } from "node:url";
 import { checkFiles, isMain, readJson, writeArtifact } from "./cli_tools.mjs";
-import { PROTOCOL } from "../static/js/ui/viewer-check-data.js";
+import { FIELDS, PROTOCOL } from "../static/js/ui/viewer-check-data.js";
 import { momentClips, scoreExport, tabulate, tallyMarkdown } from "../static/js/ui/viewer-check-score.js";
 
 const KEY = fileURLToPath(new URL("../docs/validation/graphics-2026-12-12/recognition/key.json", import.meta.url));
@@ -17,7 +17,8 @@ const USAGE = `Usage: node --experimental-default-type=module scripts/viewer_che
   --json PATH    also write the scores and the tally as JSON (- for standard output)
   --review PATH  write a Markdown worksheet for crossing lights needing manual timing review (file only)
   -h, --help     show this help
-Prints Markdown tables. Incomplete responses and older viewing protocols are listed and left out. A response
+Prints Markdown tables including matches by playback history and unclear answers by field and version.
+Incomplete responses and older viewing protocols are listed and left out. A response
 downloaded twice (the same response_id) counts once. A failed clip excludes its answers and its
 moment's pairing and preference. The worksheet includes only brake_time.to_review answers.
 Check the viewer's own words for personal details before sharing it.`;
@@ -41,9 +42,52 @@ export function parseArguments(argv) {
   return { help: false, files, options };
 }
 
+function clipCounts() {
+  const unclear = Object.fromEntries(FIELDS.map((field) => [field, 0]));
+  return { played: 0, restarted: 0, interruption_unknown: 0, unanswered: 0, unclear };
+}
+
+function collectEvidence(evidence, score, data) {
+  // Validation fixes the clip order. The export retains the names of the unclear fields and
+  // distinguishes an explicit false from a missing interruption flag.
+  for (const [i, clip] of score.clips.entries()) {
+    const answer = data.clips[i];
+    if (typeof answer.interrupted !== "boolean") clip.interrupted = null;
+    if (!clip.played) continue;
+    const counts = evidence[clip.drive][clip.revision];
+    counts.played++;
+    if (clip.interrupted === null) counts.interruption_unknown++;
+    else if (clip.interrupted) counts.restarted++;
+    if (clip.blank && !clip.unclear) counts.unanswered++;
+    for (const field of answer.unclear) counts.unclear[field]++;
+  }
+
+  // Group by the recorded pair even when the viewer put its clips in different pairs.
+  for (const [drive, { matches_by_playback: groups }] of Object.entries(evidence)) {
+    if (score.excluded_moments.includes(drive)) continue;
+    const clips = score.clips.filter((clip) => clip.drive === drive);
+    let group = groups.uninterrupted;
+    if (clips.some((clip) => clip.interrupted)) group = groups.restarted;
+    else if (clips.some((clip) => clip.interrupted === null)) group = groups.unknown;
+    group.total++;
+    if (score.pairs.some((pair) => pair.drive === drive)) group.hits++;
+  }
+}
+
 export function tally(files, key) {
   // A bad key invalidates the entire run. Stop before writing a report or rejecting any viewers.
-  momentClips(key);
+  const evidence = {};
+  for (const drive of Object.keys(momentClips(key))) {
+    evidence[drive] = {
+      matches_by_playback: {
+        uninterrupted: { hits: 0, total: 0 },
+        restarted: { hits: 0, total: 0 },
+        unknown: { hits: 0, total: 0 },
+      },
+      original: clipCounts(),
+      revised: clipCounts(),
+    };
+  }
   const seen = new Set();
   const scores = [];
   for (const file of files) {
@@ -55,10 +99,61 @@ export function tally(files, key) {
     if (!score.problems.length) {
       if (seen.has(score.response_id)) continue;
       seen.add(score.response_id);
+      collectEvidence(evidence, score, data);
     }
     scores.push(score);
   }
-  return { scores, tally: tabulate(scores) };
+  const summary = tabulate(scores);
+  for (const [drive, moment] of Object.entries(summary.moments)) moment.evidence = evidence[drive];
+  return { scores, tally: summary };
+}
+
+const fraction = (hits, total) => (total ? `${hits}/${total}` : "–");
+
+function evidenceMarkdown({ valid, moments }) {
+  if (!valid) return "\nNo valid responses to review.\n";
+  const lines = [
+    "",
+    "## Playback and uncertain answers",
+    "",
+    "| Moment | Both played | Matched without restart | Matched after restart | Matched, restart unknown | Unclear preference |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |",
+  ];
+  for (const { title, pairs, preferred, evidence } of Object.values(moments)) {
+    const { uninterrupted, restarted, unknown } = evidence.matches_by_playback;
+    const groups = [uninterrupted, restarted, unknown].map(({ hits, total }) => fraction(hits, total));
+    lines.push(
+      `| ${title} | ${fraction(pairs.total, valid)} | ${groups.join(" | ")} | ${fraction(preferred.unclear, pairs.hits)} |`,
+    );
+  }
+  lines.push(
+    "",
+    "“Both played” uses all valid responses. Each match fraction uses only the pairs in that playback group.",
+    "A restart of either clip counts once. “Unclear preference” uses only correct matches. A dash means no data.",
+  );
+  const gaps = Object.values(moments).filter(({ evidence }) => !evidence.matches_by_playback.uninterrupted.total);
+  if (gaps.length)
+    lines.push(`No confirmed uninterrupted viewing of both clips for ${gaps.map(({ title }) => title).join(", ")}.`);
+  lines.push(
+    "",
+    "| Moment | Version | Played | Restarted | Restart unknown | Who unclear | Risk unclear | Lights unclear | No answers |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+  );
+  for (const { title, evidence } of Object.values(moments)) {
+    for (const version of ["original", "revised"]) {
+      const { played, restarted, interruption_unknown, unclear, unanswered } = evidence[version];
+      const counts = [restarted, interruption_unknown, ...FIELDS.map((field) => unclear[field]), unanswered];
+      const shares = counts.map((count) => fraction(count, played));
+      lines.push(`| ${title} | ${version} | ${fraction(played, valid)} | ${shares.join(" | ")} |`);
+    }
+  }
+  lines.push(
+    "",
+    "“Played” uses all valid responses. The other columns use completed plays of that version.",
+    "“No answers” means all three fields were blank and none was marked unclear.",
+    "",
+  );
+  return lines.join("\n");
 }
 
 // Keep the wording in one table cell. Only our own line breaks can introduce HTML.
@@ -84,7 +179,7 @@ function reviewMarkdown({ scores, tally }) {
       // Match tabulate's per-clip count even when the other half of the pair failed to play.
       if (!clip.played || clip.time_error_s !== null || clip.brake_onset_s === null || !clip.lights.trim()) continue;
       const unclear = clip.lights_unclear ? "yes" : "no";
-      const interrupted = clip.interrupted ? "yes" : "no";
+      const interrupted = clip.interrupted === null ? "unknown" : clip.interrupted ? "yes" : "no";
       rows.push(`| ${response} | ${clip.clip} | ${unclear} | ${interrupted} | ${lightWording(clip.lights)} | |`);
     }
   }
@@ -122,7 +217,8 @@ function main(argv) {
   const result = tally(files, key);
   if (outputs.review) writeArtifact(outputs.review, reviewMarkdown(result));
   // (with --json - the tables go to standard error, so standard output is only the JSON)
-  (options.json === "-" ? process.stderr : process.stdout).write(tallyMarkdown(result.tally));
+  const markdown = tallyMarkdown(result.tally) + evidenceMarkdown(result.tally);
+  (options.json === "-" ? process.stderr : process.stdout).write(markdown);
   if (options.json === "-") console.log(JSON.stringify(result, null, 2));
   else if (outputs.json) writeArtifact(outputs.json, `${JSON.stringify(result, null, 2)}\n`);
 }

@@ -172,6 +172,9 @@ vec2 roadCut( vec2 at, vec2 middle, vec2 halfSize, vec2 px ) {
   float rim = band( d.x, outer.x, px.x ) * band( d.y, outer.y, px.y ) - band( d.x, inner.x, px.x ) * band( d.y, inner.y, px.y );
   return vec2( within, max( rim, 0.0 ) );
 }
+#ifdef ROAD_DETAIL
+  float rutDetail() { return 1.0 - smoothstep( 12.0, 32.0, vViewPosition.z ); }
+#endif
 // the share of the snow left in place: worn through to wet asphalt in the wheel paths, ragged along
 // their edges, scraped thin in streaks by the plough's blade between them, banked in the gutters
 float roadSnowTrack( float drift, float streak ) {
@@ -185,9 +188,20 @@ float roadSnowTrack( float drift, float streak ) {
     return 1.0 - 0.91 * walk;
   #else
     float gutter = 1.0 - smoothstep( 0.2, 0.9, min( vCurb.x, vCurb.y ) );
-    float bare = smoothstep( 0.16, 0.5, min( roadWheelPath(), 1.0 ) + ( streak - 0.5 ) * 0.42 + ( drift - 0.5 ) * 0.2 );
+    float wheel = min( roadWheelPath(), 1.0 );
+    float pressure = wheel + ( streak - 0.5 ) * 0.42 + ( drift - 0.5 ) * 0.2;
+    float bank = 1.0 + 0.7 * gutter;
+    #ifdef ROAD_DETAIL
+      // The tyres throw slush out to either side. Break the ridges into
+      // clumps along the track, keeping the centre pressed clear.
+      float ridge = smoothstep( 0.01, 0.18, wheel ) * ( 1.0 - smoothstep( 0.45, 0.88, wheel ) );
+      ridge *= rutDetail();
+      pressure += ridge * ( streak - 0.5 + 0.5 * ( drift - 0.5 ) );
+      bank += 0.65 * ridge;
+    #endif
+    float bare = smoothstep( 0.16, 0.5, pressure );
     float scraped = smoothstep( 0.5, 0.68, streak ) * step( 0.0, vRoad.w ) * ( 1.0 - gutter );
-    return ( 1.0 - 0.94 * bare ) * ( 1.0 - 0.4 * scraped ) * ( 1.0 + 0.7 * gutter );
+    return ( 1.0 - 0.94 * bare ) * ( 1.0 - 0.4 * scraped ) * bank;
   #endif
 }
 // Road grit stains the drifts unevenly at the gutter, and the tyres turn the snow beside
@@ -322,12 +336,27 @@ diffuseColor.rgb = mix( diffuseColor.rgb, pan, gutterPan );
 diffuseColor.rgb *= ( 1.0 - 0.16 * gutterGrime ) * ( 1.0 - 0.5 * panSeam );
 // rain runs off the crown and stands along the curb
 float ponding = roadWet * ( 1.0 - smoothstep( 0.15, 0.75, curbDist ) ) * smoothstep( 0.3, 0.6, roadDrift.r );
+// puddles gather in the ruts and along the gutters, not on the crown
+float puddleBias = inStreet * ( 0.1 * ( 1.0 - smoothstep( 0.3, 1.3, curbDist ) ) + 0.05 * min( wheelPath, 1.0 ) * vAge + 0.05 * cutIn - 0.045 * smoothstep( 1.3, 3.2, curbDist ) );
+#ifndef CROSSING_TREAD
+#ifdef ROAD_DETAIL
+  // Water fills the worn wheel paths in broken stretches. Where it covers the
+  // aggregate, smooth the stones and sharpen the same patch of reflection.
+  if ( rainRings > 0.0 ) {
+    float runoff = 0.7 * roadStreak + 0.3 * roadDrift.b + 0.08 * vAge;
+    float rutFilm = rutDetail() * smoothstep( 0.03, 0.55, wheelPath ) * smoothstep( 0.28, 0.58, runoff - 3.0 * ( stone - 0.06 ) );
+    ponding = max( ponding, 0.9 * rutFilm );
+    puddleBias += 0.16 * rutFilm;
+  } else if ( uSnow > 0.0 ) {
+    // Let the same grain break up the slush at the edges of the ruts.
+    roadStreak += rutDetail() * wheelPath * clamp( ( stone - 0.095 ) * 10.0, -0.35, 0.35 );
+  }
+#endif
+#endif
 diffuseColor.rgb *= 1.0 - 0.22 * ponding;
 // (what shows between the snow is wet)
 float thaw = smoothstep( 0.0, 0.2, uSnow );
-diffuseColor.rgb *= 1.0 - 0.42 * thaw;
-// puddles gather in the ruts and along the gutters, not on the crown
-float puddleBias = inStreet * ( 0.1 * ( 1.0 - smoothstep( 0.3, 1.3, curbDist ) ) + 0.05 * min( wheelPath, 1.0 ) * vAge + 0.05 * cutIn - 0.045 * smoothstep( 1.3, 3.2, curbDist ) );`;
+diffuseColor.rgb *= 1.0 - 0.42 * thaw;`;
 
 // The road surface (see ROAD_ATTRIBUTES).
 export function asphaltMaterial() {
@@ -355,7 +384,7 @@ export function asphaltMaterial() {
 function roadWear(material) {
   const cracks = crackSealTexture();
   const macro = macroTexture();
-  extendShader(material, "road-wear-v7", (shader) => {
+  extendShader(material, "road-wear-v8", (shader) => {
     shader.uniforms.crackMap = { value: cracks };
     shader.uniforms.wearMacro = { value: macro };
     shader.uniforms.roadWet = lighting.wet;

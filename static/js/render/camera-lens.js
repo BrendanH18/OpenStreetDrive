@@ -5,7 +5,7 @@
 // slice of the road: at 390x844 the chase lens covers under 29 degrees across. `fovForAspect` widens
 // the vertical lens there so the road still fits. The hood and the driver's seat are much closer to
 // the crossing and need more room to keep both kerbs between the windshield pillars.
-// A landscape window keeps its lens exactly.
+// The cabin display needs the full width even in a square crop.
 //
 // The overhead camera sits more than a hundred metres up, where a 0.3 m near plane spends almost
 // all of the depth buffer on empty air. `clipPlanes` moves the near plane out for the high cameras,
@@ -32,11 +32,12 @@ export function horizontalFov(fov, aspect) {
 // Keep the requested vertical angle where it already fits. On narrow screens
 // open it just far enough to reach the horizontal target for the current rig.
 export function fovForAspect(fov, aspect, mode) {
-  if (!(fov > 0 && fov < 180) || !(aspect > 0) || aspect >= 1) return fov;
+  if (!(fov > 0 && fov < 180) || !(aspect > 0) || (aspect >= 1 && mode !== "driver")) return fov;
   const hood = mode === "hood" || mode === "driver";
   // Ease into the wider view between square and 3:4. Only the lens changes,
   // leaving the driver's position and real obstructions in place.
-  const across = hood ? fov + (HOOD_ACROSS - fov) * Math.min(1, (1 - aspect) * 4) : MIN_HFOV;
+  const across =
+    mode === "driver" ? HOOD_ACROSS : hood ? fov + (HOOD_ACROSS - fov) * Math.min(1, (1 - aspect) * 4) : MIN_HFOV;
   if (horizontalFov(fov, aspect) >= across) return fov;
   const wanted = deg(2 * Math.atan(Math.tan(rad(across) / 2) / aspect));
   return Math.max(fov, Math.min(hood ? HOOD_MAX_VFOV : MAX_VFOV, wanted));
@@ -45,8 +46,9 @@ export function fovForAspect(fov, aspect, mode) {
 export const CLIP = Object.freeze({
   near: 0.3,
   far: 6000,
-  // the driver's seat has the steering wheel at arm's length
   driver: Object.freeze({ near: 0.2, far: 6000 }),
+  // A tall window sees the underside of the roof less than 15 cm from the eye.
+  driverTall: Object.freeze({ near: 0.07, far: 6000 }),
   // the overhead camera looks straight down from TOP.height (130 m) or more, and above any tower
   top: Object.freeze({ near: 20, far: 6000 }),
   // the far camera is 17 m up and 28 m back
@@ -56,9 +58,10 @@ export const CLIP = Object.freeze({
 // The near and far planes for a camera mode. In the overhead view `room` is how far the camera is
 // above the tallest roof under it: while it is still climbing over a tower (view-rigs.js top) the near
 // plane moves in, so the tower is not cut open.
-export function clipPlanes(mode, room = Infinity) {
+export function clipPlanes(mode, room = Infinity, fov = DRIVER_FOV, zoom = 1) {
   if (mode === "far") return CLIP.far_view;
-  if (mode === "driver") return CLIP.driver;
+  // The studio can also widen the lens by zooming out for a portrait crop.
+  if (mode === "driver") return fov > DRIVER_FOV || zoom < 1 ? CLIP.driverTall : CLIP.driver;
   if (mode !== "top") return CLIP;
   if (room >= CLIP.top.near) return CLIP.top;
   return { near: Math.max(CLIP.near, room), far: CLIP.top.far };

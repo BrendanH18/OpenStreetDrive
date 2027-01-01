@@ -6,11 +6,12 @@ const shared = {
   undo: "return",
   download: "save",
   close: "close",
+  driver: "wheel",
   profile: "garage",
   down: "down",
 };
 
-// Sweep and Crane share the same car. The arrows trace the camera's arc or descent.
+// The arrows above the car trace the camera move.
 const car = "M5 16l2-4h10l2 4v3H5ZM5 16h14M7 19v2m10-2v2";
 const paths = {
   studio:
@@ -35,6 +36,10 @@ const paths = {
   sweep: `${car} M3 9c2-7 15-7 18 0m-5-1 5 1 1-5`,
   crane: `${car} M12 2v7m-3.5-3.5L12 9l3.5-3.5`,
   hero: "M3 14l3-5h12l3 5v5H3ZM3 14l5 1m13-1-5 1M12 2v3M5 3l2 2m12-2-2 2M6 19v2m12-2v2",
+  aerial: "M7 3H3v4m14-4h4v4M3 17v4h4m14-4v4h-4M12 5l5 13-5-3-5 3Z",
+  curb: "M2 14v-4l4-1 3-4h7l3 5 3 1v3h-2m-5 0H9m-5 0H2m7 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0m11 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M2 20h20",
+  dolly: `${car} M2 6h7M6 3l3 3-3 3m16-3h-7m3-3-3 3 3 3`,
+  reveal: `${car} M12 9V2m-3.5 3.5L12 2l3.5 3.5M2 12l3-5m17 5-3-5`,
 };
 
 export function clipIcon(name) {

@@ -7,14 +7,19 @@ import {
   autoEdit,
   canAutoEdit,
   canSplit,
+  captionAt,
   createEdit,
   edgeTime,
   joinShot,
   setCameraAt,
+  setShotCaption,
   shotAt,
   splitShot,
   trimEdit,
 } from "../static/js/ui/clip-edit.js";
+import { sequenceEdit } from "../static/js/ui/clip-sequences.js";
+import { clipSubtitles } from "../static/js/ui/clip-subtitles.js";
+import { stepFrame, stepMoment } from "../static/js/ui/clip-timeline.js";
 import assert, { near, same } from "./safe_assert.mjs";
 
 const range = ({ from, to }) => [from, to];
@@ -155,4 +160,116 @@ assert.deepEqual(cuts(autoEdit(trim(three, "to", 123))), [
   [121.5, "sweep"],
 ]);
 assert.deepEqual(cuts(autoEdit(trim(three, "from", 126))), [[126, "chase"]]);
+
+// Absolute timing on a non-round in point. Step onto the WebM sample grid from
+// either side, then visit every sample twice without drifting across a cut.
+for (const rate of [1, 0.5]) {
+  const from = 123.456;
+  const frame = (index) => from + (index * rate) / 24;
+  const step = (time, direction) => stepFrame({ from, to: 130, rate }, time, direction, 100, 160);
+  assert.equal(step(frame(1.3), 1), frame(2));
+  assert.equal(step(frame(1.3), -1), frame(1));
+  assert.equal(step(frame(-0.2), 1), from);
+  assert.equal(step(frame(-0.2), -1), frame(-1));
+  assert.equal(step(100, -1), 100);
+  assert.equal(step(160, 1), 160);
+  assert.equal(step(100.001, -1), 100);
+  assert.equal(step(159.999, 1), 160);
+  let at = from;
+  for (let i = 1; i <= 480; i++) {
+    at = step(at, 1);
+    assert.equal(at, frame(i));
+  }
+  for (let i = 479; i >= 0; i--) {
+    at = step(at, -1);
+    assert.equal(at, frame(i));
+  }
+}
+// Reset the in point one video frame into a recording made at 60 Hz.
+const initial = createEdit(0, 60, 28.499999999999662);
+const shiftedIn = trimEdit(initial, "from", stepFrame(initial, initial.from, 1, 0, 60), 0, 60);
+assert.equal(stepFrame(shiftedIn, initial.to - 1 / 24, 1, 0, 60), initial.to);
+assert.ok(stepFrame(shiftedIn, initial.to, 1, 0, 60) > initial.to);
+
+const marks = [100, 125, 125, 125.01, 160].map((t) => ({ t, lead: 2 }));
+assert.equal(stepMoment(marks, 125 - 1e-12, 1), 125.01);
+assert.equal(stepMoment(marks, 125.01, -1), 125);
+assert.equal(stepMoment(marks, 125, -1), 100);
+assert.equal(stepMoment(marks, 126, 1), 160);
+assert.equal(stepMoment(marks, 160, 1), 160);
+assert.equal(stepMoment([], 126, -1), 126);
 console.log("Replay Studio timeline, trims and camera cuts passed");
+
+// Only shots without an override follow a change to the clip caption. An empty override hides it.
+const labelled = setShotCaption({ ...three, caption: "Drive" }, 122, "Turn");
+const muted = setShotCaption(labelled, 125, "");
+const renamed = { ...muted, caption: "New" };
+assert.deepEqual(
+  [121, 122, 125].map((t) => captionAt(renamed, t)),
+  ["New", "Turn", ""],
+);
+same(setShotCaption(muted, 126, ""), muted);
+assert.deepEqual(setShotCaption(muted, 125, undefined), labelled);
+assert.equal(captionAt(setCameraAt(splitShot(muted, 123), 123, "hood"), 123), "Turn");
+assert.equal(captionAt(trim(muted, 2, 124), 124), "");
+assert.equal(captionAt(trim(muted, "from", 121.51), 121.51), "Turn");
+assert.equal(captionAt(trim(muted, "to", 125.49), 125.49), "Turn");
+
+// WebVTT uses elapsed playback time. Merge across camera cuts, never across a silent interval.
+const titled = { ...three, caption: " A &\n<B> --> " };
+const gap = setShotCaption(splitShot(titled, 123.125), 123.125, "");
+assert.equal(
+  clipSubtitles(gap),
+  "WEBVTT\n\n00:00:00.000 --> 00:00:06.250\nA &amp; &lt;B&gt; --&gt;\n\n" +
+    "00:00:10.000 --> 00:00:16.000\nA &amp; &lt;B&gt; --&gt;\n\n",
+);
+assert.equal(clipSubtitles(three), "");
+assert.equal(
+  clipSubtitles(muted),
+  "WEBVTT\n\n00:00:00.000 --> 00:00:04.000\nDrive\n\n00:00:04.000 --> 00:00:10.000\nTurn\n\n",
+);
+assert.equal(
+  clipSubtitles({ ...createEdit(100, 100), caption: "Still" }),
+  "WEBVTT\n\n00:00:00.000 --> 00:00:00.001\nStill\n\n",
+);
+
+// Recutting clears shot captions even if the camera sequence already matches.
+assert.deepEqual(sequenceEdit(three), automatic);
+same(sequenceEdit(three, "toString"), three);
+assert.deepEqual(cuts(sequenceEdit(three, "review")), [
+  [120, "hood"],
+  [122, "aerial"],
+  [126, "curb"],
+]);
+assert.deepEqual(cuts(sequenceEdit(three, "cinematic")), [
+  [120, "dolly"],
+  [123, "profile"],
+  [125, "reveal"],
+]);
+assert.deepEqual(cuts(sequenceEdit(trim(three, "to", 123), "cinematic")), [
+  [120, "dolly"],
+  [121.5, "reveal"],
+]);
+const tooShort = trim(three, "to", 122.999);
+let reel = muted;
+for (const style of ["classic", "review", "cinematic"]) {
+  same(sequenceEdit(tooShort, style), tooShort);
+  const recut = sequenceEdit(reel, style);
+  assert.deepEqual(recut, { ...sequenceEdit(three, style), caption: "Drive" });
+  same(sequenceEdit(recut, style), recut);
+  const hidden = setShotCaption(recut, 124, "");
+  assert.deepEqual(sequenceEdit(hidden, style), recut);
+
+  // Squeeze both halves of the muted shot to their minimum, then remove only the first half.
+  const squeezed = trim(trim(splitShot(hidden, 124), 1, 999), 3, 0);
+  assert.deepEqual(
+    squeezed.shots.map(({ at }) => at),
+    [120, 123.5, 124, 124.5],
+  );
+  reel = joinShot(squeezed, 123.5);
+  assert.deepEqual(
+    [123.5, 124, 124.5].map((t) => captionAt(reel, t)),
+    ["Drive", "", "Drive"],
+  );
+}
+console.log("Replay Studio shot captions, subtitles and automatic sequences passed");

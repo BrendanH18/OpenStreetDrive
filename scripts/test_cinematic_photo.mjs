@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 globalThis.document = { querySelector: () => null };
 const { CinematicCamera, CINEMATIC_SHOTS } = await import("../static/js/render/cinematic-camera.js");
-const { photoFilename, clampLook, LOOK_RANGES } = await import("../static/js/ui/photo-mode.js");
+const { photoFilename, clampLook, LOOK_RANGES, CAPTION_MAX, stampText } = await import("../static/js/ui/photo-mode.js");
 const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
 
 const finite = (pose) => [...pose.position, ...pose.look, pose.fov, pose.lag].every(Number.isFinite);
@@ -103,6 +103,15 @@ assert.equal(
 assert.equal(photoFilename("", new Date(2026, 0, 2, 3, 4, 5)), "jev-drive-2026-01-02-030405.png");
 assert.equal(photoFilename("../../etc/passwd", new Date(2026, 0, 1)), "jev-etc-passwd-2026-01-01-000000.png");
 assert.match(photoFilename("x".repeat(200)), /^jev-x{48}-\d{4}-\d{2}-\d{2}-\d{6}\.png$/);
+
+// The last character of the caption stays whole. The place and clock have their own space.
+assert.equal(CAPTION_MAX, 60);
+for (const letter of ["🚙", "e\u0301", "🇨🇦", "👩🏽‍🔧"]) {
+  const caption = "x".repeat(CAPTION_MAX - 1) + letter;
+  assert.equal(stampText("", NaN, caption), caption);
+  assert.equal(stampText("Québec", 19.5, `  ${caption}extra`, "12"), `${caption} · Québec · 7:30 pm`);
+}
+assert.equal(stampText("", NaN, "Old\ud83d"), "Old\ufffd", "repair an old caption cut between surrogates");
 
 // Look adjustments are clamped to their ranges and reject junk.
 for (const [key, range] of Object.entries(LOOK_RANGES)) {

@@ -70,10 +70,41 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 .title-progress { grid-column: 1 / -1; position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin-top: 10px; padding-top: 9px; font-size: var(--type-small); font-variant-numeric: tabular-nums; }
 .title-progress::before, .title-progress i { content: ""; position: absolute; top: 0; left: 0; width: 100%; border-top: 3px solid; transform-origin: left; }
 .title-progress::before { opacity: .22; }
-.title-crossing { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; margin: 14px 0 0; color: var(--muted); font-size: var(--type-body); }
+.title-showcase { container-type: inline-size; margin-top: 14px; scroll-margin-block: 8px; font-size: var(--type-body); }
+.title-shortcuts, .title-crossing { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; margin: 0; color: var(--muted); }
+.title-shortcuts button { display: inline-flex; align-items: center; gap: 4px; min-height: max(36px, var(--control)); margin-left: auto; padding: 0 8px; font: inherit; font-weight: 600; color: var(--lab); border: 1px solid var(--lab-line); border-radius: var(--radius-md); background: var(--panel); cursor: pointer; }
+.title-shortcuts button:is(:hover, [aria-expanded="true"]) { color: var(--accent-hover); border-color: var(--accent-line); }
+.title-shortcuts button[aria-expanded="true"] .drive-icon { transform: rotate(180deg); }
 .lab-dialog .title-crossing a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--text-soft); text-decoration: none; }
 .lab-dialog .title-crossing a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.title-crossing .drive-icon { width: 16px; height: 16px; }
+.title-shortcuts .drive-icon { width: 16px; height: 16px; }
+#title-scenes { margin-top: 6px; padding: 14px 14px 6px; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+#title-scenes h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: -.015em; }
+#title-scenes > div { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
+#title-scenes label { display: grid; gap: 5px; flex: 1 1 96px; min-width: 0; font-size: var(--type-small); color: var(--text-soft); }
+#title-scenes label:last-child { flex-basis: 140px; }
+#title-scenes select { min-width: 0; min-height: 44px; }
+#title-scenes a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; margin-inline: -8px; padding: 6px 8px; color: var(--text); font-size: 14px; line-height: 1.35; font-weight: 600; text-decoration: none; border-radius: var(--radius-md); }
+#title-scenes a:is(:hover, :focus-visible) { background: var(--fill-strong); }
+#title-scenes a .drive-icon:first-child { color: var(--text-soft); }
+#title-scenes a .drive-icon:last-child { width: 16px; height: 16px; fill: currentColor; color: var(--lab); }
+@container (max-width: 404px) {
+  #crossing-title span { display: none; }
+}
+@container (max-width: 348px) {
+  .title-shortcuts, .title-crossing { gap: 0 8px; }
+  .title-crossing .drive-icon { display: none; }
+  .title-shortcuts button { padding-inline: 4px; }
+}
+@container (max-width: 210px) {
+  #title-scenes { padding: 8px; overflow-wrap: anywhere; }
+  #title-scenes a { display: flex; color: var(--lab); }
+  #title-scenes a .drive-icon { display: none; }
+  #title-scenes select { padding-inline: 4px 18px; font-size: var(--type-body); }
+}
+@media (max-height: 740px) {
+  .title-main.scenes-open .title-tagline { display: none; }
+}
 .title-notice { display: grid; gap: 6px; justify-items: start; margin: 0 0 16px; padding: 14px; border-radius: var(--radius); background: var(--panel-solid); font-size: var(--type-body); line-height: 1.5; }
 .title-notice span { color: var(--text-soft); }
 .title-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 24px; }
@@ -299,7 +330,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
   .title-way { min-height: 54px; }
   .title-ways[data-first="true"] .title-way:first-child { min-height: 64px; margin-bottom: 4px; }
   .lab-dialog .title-continue { margin-inline: 0; grid-template-columns: 112px minmax(0, 1fr) 20px; gap: 0 12px; }
-  .title-crossing { gap: 0 12px; margin-top: 4px; font-size: var(--type-small); }
+  .title-showcase { margin-top: 4px; font-size: var(--type-small); }
   .lab-dialog .title-crossing a { min-height: 44px; }
   .title-foot { gap: 8px; margin: 0; padding: 8px var(--gutter) 10px; background: var(--shade); }
   .title-cities a span { display: none; }
@@ -332,7 +363,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
   .title-tagline, .title-way span span, .title-cities a span { display: none; }
   .title-way { min-height: 44px; padding-block: 4px; }
   .title-ways[data-first="true"] .title-way:first-child { min-height: 48px; margin: 0; }
-  .title-crossing { margin-top: 0; }
+  .title-showcase { margin-top: 0; }
   .title-foot { gap: 2px; margin-top: 4px; }
   /* (what a finger can press reaches past the words, into the gaps round them) */
   .lab-dialog .title-crossing a { min-height: 44px; }
@@ -351,8 +382,6 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 }
 @media (max-width: 360px) {
   .title-view .lab-close span { display: none; }
-  .title-crossing { gap: 0 10px; }
-  .title-crossing .drive-icon { display: none; }
 }
 /* Text size (Accessibility) enlarges the menu with the rest. The name is large already. */
 body.ui-scaled .lab-view { zoom: var(--ui-scale, 1); }

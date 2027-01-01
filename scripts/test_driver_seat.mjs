@@ -5,7 +5,7 @@ import "./render_actor_test_support.mjs";
 const THREE = await import("three");
 const { SceneView } = await import("../static/js/render/scene.js");
 const { ViewRigs, DRIVER } = await import("../static/js/render/view-rigs.js");
-const { DRIVER_FOV } = await import("../static/js/render/camera-lens.js");
+const { CLIP, DRIVER_FOV, fovForAspect } = await import("../static/js/render/camera-lens.js");
 const { seatSurfaces } = await import("../static/js/render/car-body.js");
 const { cabinShape, drawInstruments, driverEye, DriverSeat, CABIN_LAYER } = await import(
   "../static/js/render/driver-seat.js"
@@ -22,7 +22,8 @@ const still = { x: 0, y: 0, psi: 0, v: 0, r: 0, ax: 0, latAccel: 0, delta: 0 };
 // The lens of a parked car's driver, in the car's own frame (the car stands at the origin facing +X).
 function lens(eye, spec, aspect = 1.6) {
   const pose = new ViewRigs().driver({ ...still, spec }, 0, { eye, pivot: [1.4, 0.5], pitch: 0, roll: 0 });
-  const camera = new THREE.PerspectiveCamera(DRIVER_FOV, aspect, 0.2, 100);
+  const fov = fovForAspect(DRIVER_FOV, aspect, "driver");
+  const camera = new THREE.PerspectiveCamera(fov, aspect, CLIP.driver.near, CLIP.driver.far);
   camera.position.set(pose.position[0], pose.position[2], -pose.position[1]);
   camera.lookAt(pose.look[0], pose.look[2], -pose.look[1]);
   camera.updateMatrixWorld();
@@ -37,6 +38,7 @@ function onScreen(camera, { at, size }) {
   for (const u of [-0.5, 0.5])
     for (const v of [-0.5, 0.5]) {
       const p = new THREE.Vector3(u * size[0], v * size[1], 0).applyMatrix4(m).project(camera);
+      assert.ok(Math.abs(p.z) < 1, "the pane clears both camera clip planes");
       xs.push(0.5 + p.x / 2);
       ys.push(0.5 - p.y / 2);
     }
@@ -61,6 +63,17 @@ for (const model of VEHICLE_MODELS)
       assert.ok(box.left > 0 && box.right < 1 && box.top > 0 && box.bottom < 1, `${name} is in the picture`);
     assert.ok(apart(cluster, centre) && apart(cluster, left) && apart(centre, left), "none covers another");
     assert.ok(cluster.right - cluster.left > 0.2, "the speed is large enough to read at a glance");
+    // A display too far towards the passenger drops the distance off the right edge.
+    for (const aspect of [1.6, 4 / 3, 1, 390 / 844]) {
+      const camera = lens(eye, model.spec, aspect);
+      const display = onScreen(camera, cabin.display);
+      const speed = onScreen(camera, cabin.cluster);
+      assert.ok(
+        display.left > speed.right && display.right < 1,
+        `the full turn cue fits beside the speed at ${aspect}`,
+      );
+      assert.ok(display.top > 0.5 && display.bottom < 1, "the cue sits below the road and above the bottom edge");
+    }
     // (the horizon is level with the eye; the dashboard's displays stay well below it)
     const horizon = 0.5 - new THREE.Vector3(1000, eye.y, eye.z).project(camera).y / 2;
     assert.ok(cluster.top > horizon + 0.12, "the road ahead shows above the instruments");
@@ -91,7 +104,7 @@ test("the head rides with the body and turns half as far, and keeps level with c
 function stand(mode = "driver") {
   const view = Object.assign(Object.create(SceneView.prototype), {
     mode,
-    camera: new THREE.PerspectiveCamera(DRIVER_FOV, 1.6, 0.2, 6000),
+    camera: new THREE.PerspectiveCamera(DRIVER_FOV, 1.6, CLIP.driver.near, CLIP.driver.far),
     scene: new THREE.Scene(),
     renderer: {},
     post: null,
@@ -214,10 +227,7 @@ test("the camera is in the cabin only once a glide has passed the roof", () => {
 test("the instruments say the speed, the limit, the gear and the signal", () => {
   const said = [],
     lit = [];
-  const at = {
-    fillRect() {},
-    roundRect() {},
-    lineTo() {},
+  const at = Object.assign(document.createElement("canvas").getContext("2d"), {
     beginPath() {
       this.tip = null;
     },
@@ -228,7 +238,7 @@ test("the instruments say the speed, the limit, the gear and the signal", () => 
       if (this.fillStyle === "#57d27f") lit.push(this.tip);
     },
     fillText: (text) => said.push(text),
-  };
+  });
   const shown = {
     speed: 42,
     unit: "km/h",
@@ -248,6 +258,45 @@ test("the instruments say the speed, the limit, the gear and the signal", () => 
   drawInstruments(at, { ...shown, left: false, limit: null });
   assert.equal(lit.length, 0, "neither arrow is lit");
   assert.equal(said.includes("MAX"), false, "no limit, no sign");
+});
+
+test("the centre display follows the next turn and only uploads a changed picture", () => {
+  const { mesh, seat } = stand();
+  seat.update(mesh, still, DT, readings);
+  const { screen } = seat;
+  const { trace } = screen.image;
+  trace.length = 0; // discard the first frame and font warmup
+  function draw(guidance, changed = true) {
+    const before = screen.version;
+    seat.update(mesh, still, DT, () => ({ ...readings(), guidance }));
+    assert.equal(screen.version, before + Number(changed));
+    if (!changed) assert.equal(trace.length, 0, "the canvas was left alone");
+    return trace.splice(0);
+  }
+  // The clock and the cue share the lower left of the instrument texture.
+  const onDisplay = ([op, , x, y]) => op === "fillText" && x >= 0 && x < 444 && y >= 290 && y < 512;
+  const labels = (calls) => calls.filter(onDisplay).map(([, text]) => text);
+  const paths = (calls) => calls.filter(([op]) => op !== "fillText");
+  const left = draw({ action: "left", distance: "120 m" });
+  assert.ok(labels(left).includes("15:30"));
+  assert.ok(labels(left).includes("120 m"));
+  draw({ action: "left", distance: "120 m" }, false);
+  const right = draw({ action: "right", distance: "120 m" });
+  assert.notDeepEqual(paths(left), paths(right), "turn direction changes the arrow even at the same distance");
+  assert.ok(labels(right).includes("120 m"));
+  const closer = draw({ action: "right", distance: "90 m" });
+  assert.ok(labels(closer).includes("90 m"));
+  const directions = ["straight", "slight left", "slight right", "sharp_left", "sharp_right", "uturn", "roundabout"];
+  const shapes = [left, right, ...directions.map((action) => draw({ action, distance: "120 m" }))];
+  const unique = new Set(shapes.map((calls) => JSON.stringify(paths(calls))));
+  assert.equal(unique.size, shapes.length, "each manoeuvre has a distinct shape");
+  // A roundabout can have a different exit at the same distance after a route change.
+  for (const exit of [2, 3]) {
+    const calls = draw({ action: "roundabout", distance: "120 m", exit });
+    assert.ok(calls.some(([op, text]) => op === "fillText" && text === String(exit)));
+  }
+  assert.deepEqual(labels(draw(null)), ["15:30"], "the clock remains when guidance ends");
+  draw(undefined, false);
 });
 
 function mirrorsOn(mesh) {

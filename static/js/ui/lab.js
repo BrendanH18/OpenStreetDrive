@@ -155,6 +155,7 @@ export class DriveLab {
   }
   mount({
     agentNote = "",
+    units,
     onScenic,
     onExplore,
     onPause,
@@ -236,6 +237,7 @@ export class DriveLab {
     this.incidentTicks = h("div", { class: "replay-ticks", "aria-hidden": "true" });
     this.timeline = new ReplayTimeline({
       slider: this.slider,
+      units,
       marks: this.incidentTicks,
       onScrub: (t) => this.scrub(t),
       onHold: (held) => this.holdScrub(held),

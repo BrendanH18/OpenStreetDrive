@@ -1949,13 +1949,20 @@ the cache was cold. Save both files, review the notes before sharing and run thi
 node --experimental-default-type=module scripts/device_check_report.mjs mac.json phone.txt > comparison.md
 ```
 
-Both `.json` and shared `.txt` files work. The Markdown separates paused startup from the two
-one-minute drives and the ten-minute drive. It includes a breakdown of the street build and
-the highest sampled JavaScript heap reading where available. A dash means unavailable. You can turn the phone
-before pressing Start. The report shows the startup and drive sizes separately. It skips a difference
-if either drive was missing or invalid, the two drives used different sizes, browsers or renderers,
-or either ran slower than 0.95 simulated seconds per second. A bad startup leaves valid drives
-available for comparison. **Start over** clears the notes about power and cache as well as the drives.
+Both `.json` and shared `.txt` files work. The first table summarizes each device.
+**Frame budget** flags low fps, high p95 or both for the one- and ten-minute drives on the
+judged setting. A missing or invalid drive reads “unavailable”.
+**Longest startup phase** shows which phase took the most time, including waits, and its
+share of the time to first frame submission. The report lists ties and shows a dash if it
+cannot identify the longest phase. These readings alone cannot explain a delay.
+
+The tables below separate paused startup from all three drives and include the street build
+breakdown and highest sampled JavaScript heap reading where available. A dash means unavailable.
+You can turn the phone before pressing Start. The report shows the startup and drive sizes separately.
+It skips a difference if either drive was missing or invalid, the two drives used different sizes,
+browsers or renderers, or either ran slower than 0.95 simulated seconds per second. A bad startup
+leaves valid drives available for comparison. **Start over** clears the notes about power and cache
+as well as the drives.
 Exit 1 flags gaps or incompatible evidence. Missing notes or a missing build on a local server
 leave the measurements visible with a warning.
 Exit 2 means a file or argument could not be used. A missed performance goal alone still exits 0.

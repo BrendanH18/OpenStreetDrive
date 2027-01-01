@@ -112,6 +112,36 @@ test("snow and road dirt lie on a car's own colour, and black paint keeps someth
   assert.match(code, /carRoad = [^;]*irradiance/);
 });
 
+test("only rain beads on the lacquer and both kinds of window, before Three lights them", () => {
+  const driven = drivenCar(),
+    traffic = createCarMesh(0x335577, "street", 0);
+  const { vertexShader, fragmentShader } = THREE.ShaderLib.physical;
+  let film;
+  for (const [car, part] of [
+    [driven, "bodywork"],
+    [driven, "windows"],
+    [traffic, "windows"],
+  ]) {
+    const shader = { vertexShader, fragmentShader, uniforms: {} };
+    car.getObjectByName(part).material.onBeforeCompile(shader);
+    film ??= shader.uniforms.uCarFilm;
+    assert.ok(film && shader.uniforms.uCarFilm === film, "one weather change reaches every finish");
+    assert.match(shader.vertexShader, /vCarAt\s*=\s*position\s*;/, "the drops follow the car, independent of its UVs");
+    const code = shader.fragmentShader;
+    assert.match(code, /if\s*\(\s*uCarFilm\.x\s*<\s*0\.5\s*\)\s*return n;/);
+    const start = code.indexOf("#include <clearcoat_normal_fragment_maps>");
+    const end = code.indexOf("#include <lights_physical_fragment>");
+    assert.ok(start > 0 && end > start);
+    const rain = code.slice(start, end);
+    assert.match(rain, /#ifdef USE_CLEARCOAT\s+clearcoatNormal\s*=\s*carRainNormal\(\s*clearcoatNormal,\s*vCarAt\s*\)/);
+    assert.match(rain, /#else\s+normal\s*=\s*carRainNormal\(\s*normal,\s*vCarAt\s*\)/);
+  }
+  for (const weather of ["rain", "fog", "snow", "dry"]) {
+    syncCarLights(0, weather !== "dry", weather);
+    assert.equal(film.value.x >= 0.5, weather === "rain", weather);
+  }
+});
+
 test("hazard lights flash both indicators together", () => {
   const car = createCarMesh();
   syncCar(car, { ...pose, hazards: true }, 0.1, 0.1);

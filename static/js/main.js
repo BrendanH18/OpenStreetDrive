@@ -117,8 +117,9 @@ import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
 import { ReplayStudio } from "./ui/replay-studio.js";
 import { DriverSeat } from "./render/driver-seat.js";
-import { speedingLevel } from "./ui/guidance.js";
-import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
+import { routeCue, speedingLevel } from "./ui/guidance.js";
+import { formatClockIn, limitIn, steadySpeed, unitLabel } from "./ui/units.js";
+import { speedAt } from "./ui/clip-picture.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, parseHour, TIME_PRESETS, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
@@ -1304,6 +1305,7 @@ async function buildStreet(startYards) {
   let perceptionShown = false; // (the sensing view's state while photo mode hides it)
   const photo = new PhotoMode({
     view,
+    mapCredits,
     place: pack.synthetic ? "practice grid" : status.map.label,
     getHour: () => hour,
     setHour: (value) => {
@@ -1944,6 +1946,7 @@ async function buildStreet(startYards) {
   function restoreFrame(index, continuous = false, source = recorder) {
     routeRequests.cancel();
     source.restore(index, replayTarget);
+    navAt = -Infinity; // Seeking within a cached manual route also moves the next turn.
     input.clearKeys();
     arrivalPending = false;
     capturePose(world.ego, previousEgo);
@@ -1986,6 +1989,7 @@ async function buildStreet(startYards) {
     clear: () => lab.clearAbove(),
   });
   lab.mount({
+    units: () => hud.units,
     onExplore: () => {
       explorer.open({ fromTitle: true });
       return explorer.dialog;
@@ -2819,14 +2823,19 @@ async function buildStreet(startYards) {
         : dt;
     lastReplayTime = lab.reviewing ? renderTime : null;
     // The driver's own view of the car: its cabin, instruments and mirrors (render/driver-seat.js).
+    const snap = autopilot.enabled ? autopilot.snap : null;
+    const nav = snap?.nav || routeNav(now);
     const cameraDt = studio ? 0 : dt;
     driverSeat.update(egoMesh, renderEgo, cameraDt, () => {
       const limit = world._road?.limit ?? null;
+      // The HUD stops updating during export. Read the same recording as the speed overlay.
+      const speed = studio ? speedAt(lab.timeline.trace, renderTime) : world.ego.v;
       return {
-        speed: hud.shownKmh ?? 0, // (the same figure as the panel below it)
+        speed: (lab.reviewing ? steadySpeed(speed, null, hud.units) : hud.shownKmh) ?? 0,
         unit: unitLabel(hud.units),
         limit: limitIn(limit, hud.units),
-        over: speedingLevel(world.ego.v, limit, SPEED_GRACE_MPS) !== "",
+        over: speedingLevel(speed, limit, SPEED_GRACE_MPS) !== "",
+        guidance: routeCue(nav, hud.units),
         blink: blink ? world.ego.signal : null,
         clock: formatClockIn(hour, hud.clockStyle),
         night: lighting.night.value,
@@ -2937,8 +2946,6 @@ async function buildStreet(startYards) {
     indicatorLit = blink;
     leftIndicator.classList.toggle("active", blink && world.ego.signal === "left");
     rightIndicator.classList.toggle("active", blink && world.ego.signal === "right");
-    const snap = autopilot.enabled ? autopilot.snap : null;
-    const nav = snap?.nav || routeNav(now);
     // (the minimap fades the route already driven and rings the next turn)
     const progress =
       world.route && nav && Number.isFinite(nav.remaining_m) ? world.route.length - nav.remaining_m : null;

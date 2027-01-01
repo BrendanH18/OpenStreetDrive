@@ -191,7 +191,7 @@ function setPace({ timing, drive }, rate) {
   drive.to_t = drive.from_t + 1 / 60 + timing.simulated_s;
 }
 
-function sample(kind, about = {}) {
+function sample(kind, about = {}, readings = {}) {
   const phone = kind === "mobile";
   const legs = checkLegs(kind);
   const context = {
@@ -208,8 +208,8 @@ function sample(kind, about = {}) {
   const preset = (quality) => ({ quality, pixel_ratio: 1, resolution_scale: 1, detail_scale: 1 });
   const records = {};
   for (const { id, quality, seconds } of legs) {
-    const tired = phone && id === "long";
-    const record = run(tired ? 27 : 59.9, tired ? 48.2 : 20, { quality, elapsed_s: seconds });
+    const [fps, p95] = readings[id] ?? (phone && id === "long" ? [27, 48.2] : [59.9, 20]);
+    const record = run(fps, p95, { quality, elapsed_s: seconds });
     Object.assign(record.timing, scene, {
       quality: preset(quality),
       start_hour: 15.5,
@@ -253,6 +253,8 @@ phone.runs.reverse(); // id, not position, pairs each sample with its schedule
 const report = deviceReport(mac, phone);
 assert.deepEqual(report.issues, []);
 assert.match(report.markdown, /Met the goal on High.*Missed the goal over the long drive/);
+assert.match(report.markdown, /Longest startup phase( \| Build scenery \(650 ms, 54%\)){2}/);
+assert.match(report.markdown, /Frame budget \| 1 min met · 10 min met \| 1 min met · 10 min low fps and high p95/);
 assert.match(report.markdown, /10 min − 1 min.*-32\.90 fps, \+28\.20 ms p95/);
 assert.match(report.markdown, /Goal \| comparison only \| met \| met \| met \| comparison only \| missed/);
 assert.match(report.markdown, /First frame submitted \(ms\) \| 1200 \| 1200/);
@@ -264,6 +266,30 @@ assert.match(report.markdown, /cannot establish a cold cache/);
 assert.doesNotMatch(report.markdown, /Longest scenery steps/); // an older version 1 export
 assert.match(report.markdown, /Highest sampled JS heap \(MiB\) \| — \| —/);
 assert.match(report.markdown, /Interrupted attempts \| — \| —/);
+
+// Low misses both targets on the Mac but is for comparison only. High misses a different target on each drive.
+const split = sample("desktop", {}, { low: [25, 45], high: [59.4, 20], long: [59.9, 20.1] });
+Object.assign(split.startup.timing.phases_ms, { map_load: 500, scenery: 150 });
+const tied = sample("mobile");
+Object.assign(tied.startup.timing.phases_ms, { map_load: 400, scenery: 250 });
+const diagnosis = deviceReport(split, tied);
+assert.deepEqual(diagnosis.issues, []);
+assert.match(diagnosis.markdown, /Frame budget \| 1 min low fps · 10 min high p95 \|/);
+assert.match(
+  diagnosis.markdown,
+  /Longest startup phase \| Load streets \(500 ms, 42%\) \| Load streets and Submit scene \(400 ms each/,
+);
+
+// A missing or invalid drive cannot establish a miss. Never promote the runner-up when the longest phase is unknown.
+split.runs[1].drive.distance_m = 0;
+split.runs.pop();
+const phases = split.startup.timing.phases_ms;
+phases.unknown = phases.map_load;
+delete phases.map_load;
+tied.startup.timing.controls_ready_ms++;
+const unavailable = deviceReport(split, tied);
+assert.match(unavailable.markdown, /Longest startup phase \| — \| —/);
+assert.match(unavailable.markdown, /Frame budget \| 1 min unavailable · 10 min unavailable \| 1 min met/);
 
 // Compare each step with its counterpart. Keep the three longest on either device, including
 // a tie in build order and a zero on the other device. Both sets of intervals add up to 650 ms.
@@ -440,8 +466,12 @@ for (const change of [
   const partial = deviceReport(edited, phone);
   assert.ok(partial.issues.length > 0);
   assert.match(partial.markdown, /High − Low, 1 min \| 0\.00 fps/);
+  assert.match(partial.markdown, /Frame budget \| 1 min met ·/);
   if (edited.startup?.timing.backgrounded === false) assert.match(partial.markdown, /10 min − 1 min .*?\| — \|/);
-  else assert.match(partial.markdown, /Met the goal on High/);
+  else {
+    assert.match(partial.markdown, /Met the goal on High/);
+    assert.match(partial.markdown, /Longest startup phase \| — \| Build scenery/);
+  }
 }
 
 for (const [change, expected] of [
