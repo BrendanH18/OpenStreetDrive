@@ -43,6 +43,7 @@ import {
   limitChange,
   remainingLine,
   roundaboutAction,
+  routeCue,
   speedingLevel,
   thenLine,
   turnApproach,
@@ -834,9 +835,9 @@ export class Hud {
       // (within 30 m, or three seconds at speed, the instruction says "Now")
       const imminent = turning && turnImminent(nav.turn_in_m, speed);
       setClass(navCard, imminent ? "nav-card imminent" : "nav-card");
-      const knownTurn = nav.next_turn === "roundabout" || Object.hasOwn(TURN_ACTIONS, nav.next_turn);
-      showDirection(navArrow, knownTurn ? nav.next_turn : "straight");
-      setText(navDistance, distance(turning ? nav.turn_in_m : nav.remaining_m));
+      const step = routeCue(nav, this.units);
+      showDirection(navArrow, step.action);
+      setText(navDistance, step.distance);
       // (with no turn left and the destination close, the card says it is ahead)
       const action = !turning
         ? nav.remaining_m <= DESTINATION_AHEAD_M
@@ -844,9 +845,7 @@ export class Hud {
           : "Continue to destination"
         : nav.next_turn === "roundabout"
           ? roundaboutAction(nav.exit)
-          : knownTurn
-            ? TURN_ACTIONS[nav.next_turn]
-            : "Follow the route";
+          : (TURN_ACTIONS[step.action] ?? "Follow the route");
       const onto = turning && nav.turn_street ? ` onto ${nav.turn_street}` : "";
       // Keep the whole spoken instruction. On a narrow display the street
       // can drop away independently, leaving the movement and urgency intact.

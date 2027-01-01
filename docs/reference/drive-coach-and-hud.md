@@ -89,6 +89,11 @@ for a few seconds after a change of limit. Screen readers find every figure as b
 the cluster is not enough (`clusterInCar` in `hud-layout.js`): with high contrast or forced colours, under the full
 replay controls, which cover the cluster, and with resized text in the compact layout.
 
+Beside the wheel, the centre display shows the next manoeuvre above the clock. The distance
+uses the same metres, kilometres, feet or miles as the trip card. At a roundabout the number in
+the arrow is the exit. After the last turn, a straight arrow points the way to the destination.
+The clock fills the display again when guidance ends.
+
 ### Guidance and cues
 
 The trip card gives turn-by-turn guidance during both manual and autopilot driving. Speed and
@@ -189,7 +194,10 @@ goes in `momentsOf`, with a case in `scripts/test_replay_moments.mjs`.
 or the playhead. For fine adjustment hold Shift, or slide a finger up from the trace while dragging.
 With a timeline control focused, the arrow keys move by 0.1 seconds, Shift and an arrow by a second,
 Page Up and Page Down by five seconds. Home and End move to the limits. Space plays or pauses.
-Use Ctrl+Z or ⌘Z to undo an edit and add Shift to redo. In the caption field the usual text shortcuts apply.
+Comma and full stop step back and forward on the 24 fps video grid. At half speed each step covers
+1/48 second of driving. The WebP animation uses every other frame. The bracket keys jump to the
+previous or next marker without the lead-in. Turning off single-character shortcuts leaves the buttons
+available. Use Ctrl+Z or ⌘Z to undo an edit and add Shift to redo. Caption fields keep their usual text shortcuts.
 Escape first cancels an export, leaves the finished clip or shrinks the preview, then returns to Rewind.
 
 ## Interface components

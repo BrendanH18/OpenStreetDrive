@@ -2,8 +2,12 @@
 // A fresh pack or simulation change may require new stills and clips.
 import assert, { assertFields } from "./safe_assert.mjs";
 import { setupScenario } from "../static/js/bench/runner.js";
+import { appUrl } from "../static/js/common.js";
 import { driveLink } from "../static/js/lab/share.js";
+import { WEATHER } from "../static/js/sim/weather.js";
+import { TIME_PRESETS } from "../static/js/sim/world-clock.js";
 import { graphicsDrive } from "../static/js/ui/graphics-drive.js";
+import { SCENES, showcaseUrl } from "../static/js/ui/showcase-picker.js";
 import { load } from "./drive_lab_maps.mjs";
 import { advance } from "./drive_steps.mjs";
 
@@ -24,6 +28,22 @@ assert.equal(shared.pathname, "/OpenStreetDrive/");
 const sharedDrive = graphicsDrive(shared.searchParams)(map);
 assert.equal(sharedDrive.scenario.traffic_seed, 116);
 assertFields(sharedDrive, { weather: "rain", hour: 22.5 });
+
+// A scene link keeps page settings, leaving behind anything that could select another drive.
+const settings = { quality: "high", touch: "1", adaptive: "0", units: "mph", modules: "1", stats: "1", pseudo: "1" };
+const current = new URLSearchParams({ ...settings, map: "toronto", challenge: "amber", replay: "1", time: "night" });
+assert.deepEqual(SCENES.map(({ id }) => id).sort(), ["crossing", "stop", "turn"]);
+for (const { id } of SCENES) {
+  for (const weather of Object.keys(WEATHER)) {
+    for (const [time, hour] of Object.entries(TIME_PRESETS)) {
+      const url = new URL(showcaseUrl(id, weather, time, current));
+      assert.deepEqual(Object.fromEntries(url.searchParams), { ...settings, showcase: id, weather, time });
+      assertFields(graphicsDrive(url.searchParams)(map), { weather, hour });
+      url.search = "";
+      assert.equal(url.href, appUrl());
+    }
+  }
+}
 
 for (const [weather, expectedBrake, expectedClear] of [
   ["dry", 512, 1076],

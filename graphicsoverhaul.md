@@ -305,6 +305,12 @@ drive and played all seven recordings without requesting any external assets.
 The [Replay Studio review](docs/validation/replay-studio-2026-12-24/README.md) follows an eight-second cut
 of West 8th from Rewind to the decoded video. It also records the wheel camera's view of the road,
 the profile shot over the parked lane and the check for returning to the same instant of replay.
+The [31 December follow-up](docs/validation/replay-studio-2026-12-31/README.md) checks overhead,
+roadside and moving cameras, matching the captions and speed to a cut, restoring drafts and
+saving stills without the guides. It also covers Photo mode's new wide and vertical crops.
+The [driving view comparison](docs/validation/street-2026-12-31/README.md) follows the turn at Yew
+from the driver's seat, then returns to West 8th at night to check the rain on the car and road.
+Use **All scenes** in Drive Lab to repeat the drives under different conditions.
 The [Firefox check](docs/validation/street-start-2026-12-27/firefox.md) covers manual driving in rain
 and dry weather with the yard worker and the hood and chase cameras.
 

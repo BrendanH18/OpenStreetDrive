@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { seatSurfaces } from "./car-body.js";
 import { carMaterials, FINISH, finished } from "./car-finish.js";
+import { carSuspension } from "./cars.js";
 import { shareActorResources } from "./actor-resources.js";
 import { RearMirrors } from "./rear-mirrors.js";
 import { geometryOf } from "./solid-geometry.js";
@@ -19,6 +20,7 @@ import { geometryOf } from "./solid-geometry.js";
 // A layer of its own: the rear mirrors and the wet road's reflection leave the cabin out.
 export const CABIN_LAYER = 3;
 export const STEERING_RATIO = 14; // turns of the steering wheel to one of the road wheels
+const steeringAngle = (delta) => -(Number.isFinite(delta) ? delta : 0) * STEERING_RATIO;
 const PAD_M = 0.62; // the dashboard's near edge, ahead of the eye
 const WHEEL = Object.freeze({ ahead: 0.47, below: 0.42, radius: 0.178, tilt: 0.42 });
 const PLASTIC = 0x34383d,
@@ -200,7 +202,9 @@ function* shaping(surfaces) {
     add(block(0.02, 0.044, w, [x, y, z]), 0x08090a, 0.1, 0.3);
     for (const k of [-1, 0, 1]) add(block(0.024, 0.004, w - 0.014, [x - 0.004, y + k * 0.012, z]), 0x2c3036, 0.3, 0.6);
   };
-  const centre = (eye.z + wall * 0.62) / 2 + 0.05; // (the middle display stands between driver and passenger)
+  // Keep the second display and its vents within the driver's portrait field of view,
+  // including in wide cabins where the passenger door is further from the driver.
+  const centre = eye.z + 0.28;
   for (const z of [-wall + 0.1, wall - 0.1]) strips(z, 0.13);
   for (const z of [centre - 0.08, centre + 0.08]) strips(z, 0.13);
 
@@ -369,20 +373,91 @@ const INK = Object.freeze({
 });
 const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
-// What the instruments say, as text. `at` is the drawing context.
-export function drawInstruments(at, { speed, unit, limit, gear, left, right, over, clock }) {
+// The navigation tile uses thicker strokes than the HUD icon. At driving distance
+// it is only a few dozen pixels across. Mirror the same movement for the other side.
+function movement(at, { action, exit }) {
+  at.save();
+  at.translate(90, 401);
+  at.fillStyle = "#123249";
+  at.beginPath();
+  at.roundRect(-72, -86, 144, 172, 25);
+  at.fill();
+  at.lineWidth = 15;
+  at.lineJoin = at.lineCap = "round";
+  at.strokeStyle = "#69d5ff";
+  at.beginPath();
+  if (action.endsWith("left")) at.scale(-1, 1);
+  if (action === "roundabout") {
+    at.moveTo(0, 54);
+    at.lineTo(0, 25);
+    at.arc(0, -14, 39, Math.PI / 2, Math.PI * 0.95, true);
+    at.moveTo(-53, -24);
+    at.lineTo(-38, -4);
+    at.lineTo(-20, -24);
+  } else if (action === "uturn") {
+    at.moveTo(34, 51);
+    at.lineTo(34, -18);
+    at.arc(0, -18, 34, 0, -Math.PI, true);
+    at.lineTo(-34, 25);
+    at.moveTo(-54, 3);
+    at.lineTo(-34, 25);
+    at.lineTo(-14, 3);
+  } else if (action.startsWith("slight")) {
+    at.moveTo(-35, 50);
+    at.lineTo(-35, 23);
+    at.lineTo(37, -49);
+    at.moveTo(-7, -49);
+    at.lineTo(37, -49);
+    at.lineTo(37, -5);
+  } else if (action.startsWith("sharp")) {
+    at.moveTo(-38, 52);
+    at.lineTo(-38, -52);
+    at.lineTo(40, 26);
+    at.moveTo(40, -14);
+    at.lineTo(40, 26);
+    at.lineTo(0, 26);
+  } else if (action === "right" || action === "left") {
+    at.moveTo(-37, 52);
+    at.lineTo(-37, 4);
+    at.quadraticCurveTo(-37, -24, -9, -24);
+    at.lineTo(43, -24);
+    at.moveTo(13, -54);
+    at.lineTo(43, -24);
+    at.lineTo(13, 6);
+  } else {
+    at.moveTo(0, 52);
+    at.lineTo(0, -52);
+    at.moveTo(-36, -16);
+    at.lineTo(0, -52);
+    at.lineTo(36, -16);
+  }
+  at.stroke();
+  if (action === "roundabout" && exit > 0) {
+    at.fillStyle = INK.text;
+    at.font = `700 48px ${FONT}`;
+    at.textAlign = "center";
+    at.fillText(String(exit), 0, -14, 46);
+  }
+  at.restore();
+}
+
+export function drawInstruments(at, { speed, unit, limit, gear, left, right, over, clock, guidance }) {
   at.fillStyle = INK.glass;
   at.fillRect(0, 0, SCREEN.width, SCREEN.height);
   at.textBaseline = "middle";
-  const say = (text, x, y, size, color, align = "center", weight = 600) => {
+  const say = (text, x, y, size, color, align = "center", weight = 600, width = SCREEN.width) => {
     at.font = `${weight} ${size}px ${FONT}`;
     at.textAlign = align;
     at.fillStyle = color;
-    at.fillText(text, x, y);
+    at.fillText(text, x, y, width);
   };
   say(String(speed), 512, 128, 214, over ? INK.warn : INK.text);
   say(unit, 512, 254, 38, INK.soft, "center", 500);
-  say(gear, 236, 142, 104, gear === "R" ? INK.warn : INK.soft);
+  at.fillStyle = "#192735";
+  at.beginPath();
+  at.roundRect(174, 75, 124, 134, 22);
+  at.fill();
+  say(gear, 236, 142, 98, gear === "R" ? INK.warn : "#adcee8");
   // the limit, as on the sign beside the road
   if (limit !== null) {
     at.fillStyle = "#f4f6f8";
@@ -406,9 +481,15 @@ export function drawInstruments(at, { speed, unit, limit, gear, left, right, ove
   };
   arrow(84, -1, left);
   arrow(940, 1, right);
-  say(clock, 222, 392, 104, INK.text, "center", 500);
-  at.fillStyle = "#1b2430";
-  at.fillRect(72, 468, 300, 4);
+  if (guidance) {
+    movement(at, guidance);
+    say(guidance.distance, 298, 360, 88, INK.text, "center", 650, 246);
+    say(clock, 298, 453, 58, "#a4bed2", "center", 500, 242);
+  } else {
+    say(clock, 222, 392, 104, INK.text, "center", 500, 400);
+    at.fillStyle = "#1b2430";
+    at.fillRect(72, 468, 300, 4);
+  }
 }
 
 const screenFrame = ([x, y, w, h]) => [
@@ -456,6 +537,13 @@ export class DriverSeat {
   // the instruments are in view: { speed, unit, limit, over, blink, clock, night }.
   update(mesh, ego, dt, readings) {
     const { view } = this;
+    // A paused camera cut has no elapsed time for syncCar to move the body.
+    // Put back the exterior pose before preparing the next frame.
+    if (this.sampled) {
+      const u = this.mesh.userData;
+      u.pivot.rotation.set(u.roll, 0, u.pitch);
+      this.sampled = false;
+    }
     if (mesh !== this.mesh) this.take(mesh);
     const seated = view.sits(dt),
       bound = view.mode === "driver",
@@ -480,14 +568,22 @@ export class DriverSeat {
     this.surfaces = seatSurfaces(u.style, u.spec);
     const eye = driverEye(this.surfaces);
     const { x, y } = u.pivot.position;
+    const springs = { softness: u.softness };
     this.view.vehicleSeat = {
       eye,
       pivot: [x, y],
+      // Sample the Driver shot without advancing the exterior suspension.
+      sample: (car, dt) => carSuspension(springs, car, dt),
+      pose: (car) => {
+        this.sampled = true;
+        u.pivot.rotation.set(springs.roll, 0, springs.pitch);
+        if (this.wheel) this.wheel.rotation.x = steeringAngle(car.delta);
+      },
       get pitch() {
-        return u.pitch;
+        return u.pivot.rotation.z;
       },
       get roll() {
-        return u.roll;
+        return u.pivot.rotation.x;
       },
     };
   }
@@ -592,11 +688,14 @@ export class DriverSeat {
 
   // The cabin rides on the car's springs, or stands level round a head that keeps still (camera motion
   // off); the wheel turns with the front wheels.
-  show(ego, { limit = null, unit = "km/h", speed = 0, over = false, blink = null, clock = "", night = 0 } = {}) {
+  show(
+    ego,
+    { limit = null, unit = "km/h", speed = 0, over = false, blink = null, clock = "", night = 0, guidance } = {},
+  ) {
     const u = this.mesh.userData;
     const home = this.view.cameraMotion === false ? this.mesh : u.pivot;
     if (this.group.parent !== home) this.mount(home);
-    this.wheel.rotation.x = -(Number.isFinite(ego.delta) ? ego.delta : 0) * STEERING_RATIO;
+    this.wheel.rotation.x = steeringAngle(ego.delta);
     // (bright by day, dim enough after dark to see past)
     this.glow.color.setScalar(lerp(1.1, 0.34, clamp(night, 0, 1)));
     const v = Number.isFinite(ego.v) ? ego.v : 0;
@@ -610,10 +709,10 @@ export class DriverSeat {
       over,
       clock,
     };
-    const key = Object.values(shown).join("|");
+    const key = [...Object.values(shown), guidance?.action, guidance?.distance, guidance?.exit].join("|");
     if (key === this.key) return;
     this.key = key;
-    drawInstruments(this.ink, shown);
+    drawInstruments(this.ink, { ...shown, guidance });
     this.screen.needsUpdate = true;
   }
 }

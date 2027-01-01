@@ -1005,8 +1005,14 @@ async function runChecks(check, { root, storage, layout, hud, $ }) {
       photo.formatSelect.options.length === 3 &&
         photo.frameSelect.options.length === 4 &&
         photo.cornerSelect.options.length === 4 &&
-        photo.captionInput.maxLength === 60,
+        !photo.captionInput.hasAttribute("maxlength"),
     );
+    const original = photo.captionInput.value;
+    photo.captionInput.value = "🚗".repeat(61);
+    photo.captionInput.dispatchEvent(new Event("input"));
+    check("photo mode keeps 60 whole emoji in a stamp", photo.captionInput.value === "🚗".repeat(60));
+    photo.captionInput.value = original;
+    photo.captionInput.dispatchEvent(new Event("input"));
     const canvas = photo.view.renderer.domElement;
     const resize = (width) => {
       canvas.width = width;

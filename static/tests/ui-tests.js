@@ -391,21 +391,41 @@ async function runChecks(fixture) {
     // (the wipers on: the blades are drawn only while they sweep)
     const on = (weather, sweep, fov) => cockpit.update("hood", weather, sweep, fov, undefined, true);
     on("rain", 0.6);
-    observer.observe(cockpit.root, { attributes: true, subtree: true });
+    observer.observe(cockpit.root, { attributes: true, childList: true, characterData: true, subtree: true });
     on("rain", 0.6);
-    check("An unchanged windshield emits no attribute mutations", observer.takeRecords().length === 0);
+    check("An unchanged windshield emits no DOM mutations", observer.takeRecords().length === 0);
     check("Rain sweeps the same fraction as the exterior blades", cockpit.lastAngle === "13.00");
+    // Seek in both directions. Water carried by the blades turns with their sheets without repainting the glass.
+    const atStart = cockpit.root.innerHTML;
+    const onlyTurns = [0.9, 0.1, 0.6].every((sweep) => {
+      on("rain", sweep);
+      const writes = observer.takeRecords();
+      return (
+        writes.length === 2 &&
+        cockpit.blades.every(({ sheet }) => writes.some((m) => m.target === sheet && m.attributeName === "style"))
+      );
+    });
+    check(
+      "Seeking in rain only turns the two sheets and restores the same glass",
+      onlyTurns && cockpit.root.innerHTML === atStart,
+    );
     const covered = (y) => cockpit.frame.isPointInFill(new DOMPoint(800, y));
     const oldScale = cockpit.scale;
     // Use the actual SVG stroke at each angle, independent of the sector
     // calculation that keeps the beads off the moving blades.
     const clearSweep = (fov) => {
+      const lip = cockpit.rim.querySelector("path");
+      const length = lip.getTotalLength();
+      const rim = Array.from({ length: 101 }, (_, i) => lip.getPointAtLength((length * i) / 100));
       for (let i = 0; i <= 20; i++) {
         on("rain", i / 20, fov);
         const glass = cockpit.drops.getScreenCTM();
         for (const { g } of cockpit.blades) {
           const blade = g.children[1];
-          const local = blade.getScreenCTM().inverse().multiply(glass);
+          const inverse = blade.getScreenCTM().inverse();
+          const toBlade = inverse.multiply(lip.getScreenCTM());
+          if (rim.some((p) => blade.isPointInStroke(p.matrixTransform(toBlade)))) return false;
+          const local = inverse.multiply(glass);
           for (const drop of cockpit.drops.children) {
             const p = new DOMPoint(drop.cx.baseVal.value, drop.cy.baseVal.value);
             if (blade.isPointInStroke(p.matrixTransform(local))) return false;
@@ -414,8 +434,9 @@ async function runChecks(fixture) {
       }
       return cockpit.drops.childElementCount > 0;
     };
-    check("Rain beads stay outside the sweep of both blades in landscape", clearSweep(64));
+    check("Rain beads and the wet rim stay outside the sweep of both blades in landscape", clearSweep(64));
     const landscapeBeads = cockpit.drops.innerHTML;
+    const landscapeRim = cockpit.rim.outerHTML;
     on("rain", 0.6, 113);
     check(
       "A portrait lens hides the cut edge of the hood without covering the crossing",
@@ -426,8 +447,16 @@ async function runChecks(fixture) {
       .matrixTransform(cockpit.frame.getScreenCTM().inverse());
     check("The wiper pivots follow the windshield in portrait", pivot.y < 710 && cockpit.frame.isPointInFill(pivot));
     check(
-      "Portrait uses the shorter sweep for the droplets too",
+      "Portrait uses the shorter sweep for the droplets and wet rim too",
       clearSweep(113) && cockpit.drops.innerHTML !== landscapeBeads,
+    );
+    const portraitRimHeight = cockpit.rim.getBoundingClientRect().height;
+    on("rain", 1, 64);
+    check(
+      "The wet rim follows the shorter sweep and returns to the landscape arc",
+      portraitRimHeight > 0 &&
+        portraitRimHeight < cockpit.rim.getBoundingClientRect().height &&
+        cockpit.rim.outerHTML === landscapeRim,
     );
     on("snow", 1);
     check(
@@ -561,7 +590,12 @@ async function runChecks(fixture) {
       });
       return new Set(states).size === 1 ? { "true true": "on", "false false": "off" }[states[0]] : "mixed";
     };
+    const wetEdges = [cockpit.rim, ...cockpit.blades.map(({ g }) => g.querySelector(".cockpit-wet-edge"))];
+    const visible = (node) => node.getBoundingClientRect().width > 0;
+    const wetStates = [];
     const sweepLayer = [
+      ["rain", true],
+      ["rain", false],
       ["rain", true],
       ["snow", true],
       ["rain", false],
@@ -570,18 +604,27 @@ async function runChecks(fixture) {
       ["dry", true],
     ].map(([weather, wipers]) => {
       cockpit.update("hood", weather, 0.3, 64, sun, wipers);
+      const wet = weather === "rain" && wipers === true;
+      wetStates.push(
+        wetEdges.every((edge) => edge && visible(edge) === wet) &&
+          [cockpit.drops, cockpit.glints].every((node) => visible(node) === (weather === "rain")),
+      );
       return layered();
     });
+    check(
+      "Wet edges appear only when the blades sweep in rain, and the beads remain with the wipers off",
+      wetStates.every(Boolean),
+    );
     const [outside, left, right, inside] = [...cockpit.root.children];
     check(
       "Only blades the wipers sweep in rain and snow are drawn, each on a layer between the cowl and the trim",
-      sweepLayer.join() === "on,on,off,off,off,off" &&
+      sweepLayer.join() === "on,off,on,on,off,off,off,off" &&
         cockpit.root.childElementCount === 4 &&
         outside === cockpit.sheets.outside &&
         left === cockpit.blades[0].sheet &&
         right === cockpit.blades[1].sheet &&
         inside === cockpit.sheets.inside &&
-        [cockpit.cowl, cockpit.drops].every((node) => outside.contains(node)) &&
+        [cockpit.cowl, cockpit.drops, cockpit.rim].every((node) => outside.contains(node)) &&
         cockpit.blades.every(({ sheet, g }) => sheet.childElementCount === 1 && sheet.firstElementChild === g) &&
         [cockpit.frame, cockpit.dash, ...cockpit.pillars].every((node) => inside.contains(node)) &&
         inside.getAttribute("viewBox") === "0 0 1600 1000",

@@ -25,7 +25,9 @@ Each challenge has its own page with what it teaches, the time to beat and who p
 
 Use **WASD** or the **arrow keys** to drive and take over from autopilot. **Space** brakes hard. Press **J** for autopilot, **P** to pause, **L** for Drive Lab and **?** for all shortcuts. [Gamepads and touch controls](docs/drive-experience.md#gamepad-and-touch) work too.
 
-**Make a clip of your drive.** Open **Rewind → Make clip**, drag the blue handles around the moment you want and choose **Auto cut**. [Replay Studio](docs/reference/graphics.md#replay-studio) lets you change cameras, add a caption and export a silent clip on your device.
+**Try a turn in the rain.** Open **Drive Lab → All scenes**, choose the weather and time of day, then pick **Right turn from Yew to West Broadway**. From chase view, press `C` to sit behind the wheel. The dashboard shows the next turn and the distance to it.
+
+**Make a clip of your drive.** Open **Rewind → Make clip**, drag the blue handles around a moment and choose **Auto cut**. Try **Road review** for an overhead view of a crossing, then switch one shot to **Driver** to see it from inside the car. In [Replay Studio](docs/reference/graphics.md#replay-studio) you can caption each shot, show the car’s speed and save a still or a silent clip.
 
 ## How it works
 

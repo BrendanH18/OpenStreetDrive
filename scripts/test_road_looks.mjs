@@ -128,10 +128,26 @@ for (const turns of [["left"], ["right"], ["straight"], ["left", "straight"], ["
     assert.equal("ROAD_DETAIL" in m.defines, false);
   setRoadDetail("ultra");
   assert.ok(before.every((m) => "ROAD_DETAIL" in m.defines));
-  // (three texture reads of the road's own on Low, as before the cracks had one)
+  // High and Ultra add only the cracks to Low's three road texture reads.
   const wear = patched(before[0]).fragmentShader;
   const low = wear.replace(/#ifdef ROAD_DETAIL[\s\S]*?#(?:else|endif)/g, "");
-  assert.equal((low.match(/texture2D\( (?:crackMap|wearMacro)/g) ?? []).length, 3);
+  const reads = (code) => (code.match(/\btexture\w*\s*\(\s*(?:crackMap|wearMacro)\b/g) ?? []).length;
+  assert.equal(reads(low), 3);
+  assert.equal(reads(wear), 4);
+  // The same film smooths the asphalt and sharpens its reflection, only in rain.
+  const rain = wear.match(/if\s*\(\s*rainRings\s*>\s*0\.0\s*\)\s*\{([^{}]+)\}/)?.[1];
+  assert.ok(rain, "rain gates the film");
+  assert.match(rain, /\bponding\s*=[^;]*\brutFilm\b/);
+  assert.match(rain, /\bpuddleBias\s*\+=[^;]*\brutFilm\b/);
+  assert.doesNotMatch(rain, /\btexture\w*\s*\(/);
+  // Slush builds on the shoulders of the wheel paths, outside the crossing tread.
+  const snow = wear.match(/float roadSnowTrack\b[^{]+\{([^{}]*)\}/)?.[1];
+  assert.ok(snow?.includes("#ifdef CROSSING_TREAD"));
+  const [crossing, street] = snow.split("#else");
+  assert.doesNotMatch(crossing, /\bridge\b/);
+  assert.match(street, /\bbank\s*\+=[^;]*\bridge\b/);
+  for (const code of [low, patched(before[1]).fragmentShader, patched(before[2]).fragmentShader])
+    assert.doesNotMatch(code, /\b(?:rutFilm|rutDetail)\b/, "no rut detail on Low, sidewalks or paint");
 }
 
 // Project each rough outline onto the two axes of the simulated ellipse.

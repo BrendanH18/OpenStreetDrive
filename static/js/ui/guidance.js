@@ -4,7 +4,7 @@
 
 import { formatClock } from "../sim/world-clock.js";
 import { formatDistance } from "./readouts.js";
-import { setSpeedIn, steadySpeed } from "./units.js";
+import { formatDistanceIn, setSpeedIn, steadySpeed } from "./units.js";
 
 const KMH = 3.6;
 
@@ -59,6 +59,18 @@ export const TURN_ACTIONS = {
 export function roundaboutAction(exit) {
   const which = ordinal(Number(exit));
   return which ? `At the roundabout, take the ${which} exit` : "Enter the roundabout";
+}
+
+// One set of directions for the driving card and the small screen beside the wheel.
+export function routeCue(nav, units) {
+  if (!nav || nav.arrived) return null;
+  const turning = !!nav.next_turn && nav.next_turn !== "none";
+  const circle = nav.next_turn === "roundabout";
+  return {
+    action: circle || Object.hasOwn(TURN_ACTIONS, nav.next_turn) ? nav.next_turn : "straight",
+    distance: formatDistanceIn(turning ? nav.turn_in_m : nav.remaining_m, units),
+    exit: circle && Number.isInteger(nav.exit) && nav.exit > 0 ? nav.exit : null,
+  };
 }
 
 // A turn is "now" within 30 m, or within three seconds at speed.

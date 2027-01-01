@@ -383,6 +383,22 @@ export function syncCarLights(night, poorWeather = false, weather = null, wipers
   return on;
 }
 
+// Settle at the load on the first sample of a seek. Later samples follow the same
+// damped springs whether driven by the frame loop or the studio's fixed clock.
+export function carSuspension(u, vehicle, dt) {
+  const lat = Number.isFinite(vehicle.latAccel) ? vehicle.latAccel : 0;
+  const dive = carPitch(u, vehicle.ax);
+  const lean = lat * ROLL_PER_MS2 * (u.softness?.roll ?? 1);
+  if (dt === undefined) {
+    u.pitch = dive;
+    u.roll = lean;
+    u.pitchRate = u.rollRate = 0;
+  } else {
+    springToward(u, "pitch", dive, dt);
+    springToward(u, "roll", lean, dt);
+  }
+}
+
 export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
@@ -397,17 +413,7 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   rollWheels(u, vehicle, dt, u.tire, angle);
   // pitch and roll follow the car's accelerations through a soft suspension
   if (animationTime(dt) || (replay && u.prevV == null)) {
-    const lat = Number.isFinite(vehicle.latAccel) ? vehicle.latAccel : 0;
-    const dive = carPitch(u, vehicle.ax),
-      lean = lat * ROLL_PER_MS2 * (u.softness?.roll ?? 1);
-    if (replay && u.prevV == null) {
-      // The springs have no history at a seek. Start at their loaded position.
-      u.pitch = dive;
-      u.roll = lean;
-    } else {
-      springToward(u, "pitch", dive, dt);
-      springToward(u, "roll", lean, dt);
-    }
+    carSuspension(u, vehicle, replay && u.prevV == null ? undefined : dt);
     u.pivot.rotation.set(u.roll, 0, u.pitch);
   }
   // indicators blink at about 75 per minute; hazard lights flash both sides together

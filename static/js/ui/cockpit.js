@@ -1,4 +1,4 @@
-import { svgNode } from "../common.js";
+import { rng, svgNode } from "../common.js";
 import { HOOD_FOV } from "../render/camera-lens.js";
 
 const stroke = (d, color, attrs) => svgNode("path", { d, fill: "none", stroke: color, ...attrs });
@@ -19,7 +19,7 @@ const outside = Math.hypot(...OUTER) + 14;
 // Each blade's own sheet holds the blade as drawn at rest, strokes included: its box in the frame's
 // units, from the pivot's x.
 const BLADE_BOX = { left: -340, top: 495, width: 345, height: 500 };
-// The rain beads' rows start this far down the screen; the tallest bead is 8 units high.
+// Leave a margin above the first rain beads for their rims.
 const BEADS_FROM = 35;
 
 // A blade sweeps an annular sector. Leave room for its rubber edge and
@@ -46,6 +46,72 @@ const edgeAt = (x, dy = 0) => {
 const slopeAt = (x) => (-4 * CROWN * (1 - (2 * (x - FOOT_X)) / SPAN)) / SPAN;
 const r1 = (v) => Math.round(v * 10) / 10;
 const pt = ([x, y]) => `${r1(x)} ${r1(y)}`;
+
+// Water clinging to the edges of the rubber travels on the blade's own sheet.
+// Work along and across the blade, keeping both ends inside its existing box.
+function wetEdge(x) {
+  const dx = INNER[0] - OUTER[0];
+  const dy = INNER[1] - OUTER[1];
+  const g = svgNode("g", {
+    class: "cockpit-wet-edge",
+    transform: `translate(${x - INNER[0]} ${PIVOT_Y - INNER[1]}) rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`,
+    "stroke-linecap": "round",
+  });
+  for (const side of [-7.5, 7.5]) {
+    const edge = `M6 ${side} H${Math.hypot(dx, dy) - 6}`;
+    const offset = x + side * 5;
+    g.append(
+      stroke(edge, "#91b6cc", {
+        "stroke-opacity": ".25",
+        "stroke-width": 3.5,
+        "stroke-dasharray": "31 3 9 8 2 3 42 2 15 6",
+        "stroke-dashoffset": offset,
+      }),
+      stroke(edge, "#ebf8ff", {
+        "stroke-opacity": ".51",
+        "stroke-width": 1.4,
+        "stroke-dasharray": "7 8 1 4 14 2 3 12 1 19",
+        "stroke-dashoffset": offset,
+      }),
+    );
+  }
+  return g;
+}
+
+// Water stranded just beyond the rubber tips. Follow each tip's true radius, stopping
+// where the other blade clears it. Break up the lip with short glints and loose beads.
+function wetRim(blades) {
+  const random = rng(413);
+  const radius = Math.hypot(...OUTER) + 9;
+  const end = PARK + ARC - tilt(OUTER);
+  let lip = "";
+  let flecks = "";
+  for (const blade of blades) {
+    const at = (degrees, r = radius) => {
+      const a = (degrees * Math.PI) / 180;
+      return [blade.x + r * Math.sin(a), PIVOT_Y - r * Math.cos(a)];
+    };
+    for (let a = end; a > end - ARC; ) {
+      const b = a - (0.4 + 4 * random());
+      const [x, y] = at(b);
+      if (x < 110 || blades.some((other) => other !== blade && swept(x - other.x, PIVOT_Y - y))) break;
+      lip += `M${pt(at(a))} A${r1(radius)} ${r1(radius)} 0 0 0 ${pt([x, y])}`;
+      for (let i = 0; i < 4; i++) {
+        const angle = a + (b - a) * random();
+        flecks += `M${pt(at(angle, radius + 2 + 13 * random() ** 2))}h.1`;
+      }
+      a = b - 4 * random() ** 2;
+    }
+  }
+  return svgNode(
+    "g",
+    { class: "cockpit-wet-rim", "stroke-linecap": "round" },
+    stroke(lip, "#162d40", { "stroke-opacity": ".23", "stroke-width": 3.5 }),
+    stroke(lip, "#cde7f5", { "stroke-opacity": ".26", "stroke-width": 1.3, "stroke-dasharray": "12 2 3 6 22 3" }),
+    stroke(flecks, "#e0f3ff", { "stroke-opacity": ".33", "stroke-width": 2.2 }),
+  );
+}
+
 // The edge `dy` lower from x0 to x1, as one quadratic: a parabola's tangents meet halfway across.
 function along(x0, x1, dy = 0, move = "M") {
   const y0 = edgeAt(x0, dy);
@@ -140,6 +206,21 @@ export class Cockpit {
     };
     const user = { gradientUnits: "userSpaceOnUse" };
     const fills = {
+      // A bead bends the dark road into its top and the bright sky into a thin lower crescent.
+      water: gradient(
+        "water",
+        { x1: 0.4, y1: 0, x2: 0.55, y2: 1 },
+        [
+          [0, "#c1deef", 0.42],
+          [0.17, "#091827", 0.54],
+          [0.59, "#142631", 0.08],
+          [0.75, "#bfdfef", 0.17],
+          [0.92, "#e7f6ff", 0.68],
+          [1, "#7395aa", 0.32],
+        ],
+        "linearGradient",
+        outsideDefs,
+      ),
       // the pillar's inner face, lit from the glass, and its side face turning toward the door
       face: gradient("face", user, [
         [0, "#3a3f45"],
@@ -210,7 +291,14 @@ export class Cockpit {
       this.cowlDim,
     );
 
-    this.drops = svgNode("g", { class: "windshield-drops", opacity: ".28" });
+    this.drops = svgNode("g", {
+      class: "windshield-drops",
+      fill: fills.water,
+      stroke: "#0b1c2b",
+      "stroke-opacity": ".45",
+      "stroke-width": ".8",
+    });
+    this.glints = stroke("", "#e9f8ff", { "stroke-linecap": "round", "stroke-width": 1.6, "stroke-opacity": ".62" });
     this.blades = [550, 1030].map((x) => {
       const box = { ...BLADE_BOX, left: x + BLADE_BOX.left };
       const sheet = svgNode("svg", {
@@ -228,6 +316,7 @@ export class Cockpit {
       });
       const g = svgNode("g");
       const edge = `M${x - INNER[0]} ${PIVOT_Y - INNER[1]} L${x - OUTER[0]} ${PIVOT_Y - OUTER[1]}`;
+      const wet = wetEdge(x);
       g.append(
         stroke(`M${x} ${PIVOT_Y} L${x - 70} 810 L${x - 255} 610`, "#070b10", {
           "stroke-width": "7",
@@ -235,10 +324,12 @@ export class Cockpit {
         }),
         stroke(edge, "#090e13", { "stroke-width": "12", "stroke-linecap": "round" }),
         stroke(edge, "#83949d", { "stroke-opacity": ".35", "stroke-width": "2" }),
+        wet,
       );
       sheet.append(g);
-      return { sheet, g, x };
+      return { sheet, g, x, wet };
     });
+    this.rim = wetRim(this.blades);
 
     // On the inside of the glass: the dashboard reflected in bright sun (veiling glare) and the tinted
     // shade band along the top.
@@ -274,7 +365,7 @@ export class Cockpit {
     this.glow = svgNode("ellipse", { class: "cockpit-glow", cx: 800, cy: 990, rx: 430, ry: 110, fill: fills.glow });
     this.trim = svgNode("g", { class: "cockpit-trim" });
     this.trim.append(...this.pillars, this.dash, this.dim, this.glow);
-    this.sheets.outside.append(outsideDefs, this.cowl, this.drops);
+    this.sheets.outside.append(outsideDefs, this.cowl, this.drops, this.glints, this.rim);
     this.sheets.inside.append(defs, this.glare, this.shade, this.frame, this.trim);
     this.root.append(this.sheets.outside, ...this.blades.map((b) => b.sheet), this.sheets.inside);
     this.light(DAYLIGHT);
@@ -318,31 +409,34 @@ export class Cockpit {
       `L${1600 - r1(edge.foot[0])} ${sides} Q${pt(mirror(edge.bend))} ${pt(mirror(edge.top))} L1600 -4 L1600 1000 L0 1000 Z`;
     this.frame.setAttribute("d", d);
     this.dim.setAttribute("d", d);
-    for (const g of [this.cowl, this.glare, this.dash]) g.setAttribute("transform", glass);
+    for (const g of [this.cowl, this.glare, this.dash, this.rim]) g.setAttribute("transform", glass);
     this.glow.setAttribute("transform", glass);
     this.scale = scale;
     this.fitSheets();
     this.drawPillars(sides);
-    // Preserve the distribution on the glass as the lens changes, testing
-    // each bead in the unscaled coordinates of the wiper mechanism.
+    if (this.raining) this.drawBeads();
+  }
+
+  // Use the same scatter at every lens, testing in the wipers' unsqueezed coordinates.
+  // A few big beads among many small ones, each with a pin of light on its shoulder.
+  drawBeads() {
+    const random = rng(829);
+    const scale = this.scale;
+    let glints = "";
     this.drops.replaceChildren();
-    for (let i = 0; i < 80; i++) {
-      const x = 170 + ((i * 317) % 1250);
-      const y = BEADS_FROM + ((i * 173) % 710);
+    for (let i = 0; i < 165; i++) {
+      const x = r1(125 + random() * 1350);
+      const y = r1(BEADS_FROM + random() * 735);
       const dy = PIVOT_Y - (500 + (y - 500) / scale);
-      if (this.blades.some((blade) => swept(x - blade.x, dy))) continue;
-      this.drops.append(
-        svgNode("ellipse", {
-          cx: x,
-          cy: y,
-          rx: 2 + (i % 3),
-          ry: scale * (4 + (i % 5)),
-          fill: "#d7ebf5",
-          stroke: "#0e2030",
-          "stroke-width": ".8",
-        }),
-      );
+      // Only fine beads in the strip around the horizon where signs and people appear.
+      const fine = Math.abs(x - 800) < 510 && Math.abs(y - 500) < 190 * scale;
+      const rx = r1(1.5 + (fine ? 0.9 : 4.1) * random() ** 2);
+      const ry = r1(scale * rx * (1 + 0.43 * random()));
+      if (dy < 160 || this.blades.some((blade) => swept(x - blade.x, dy))) continue;
+      this.drops.append(svgNode("ellipse", { cx: x, cy: y, rx, ry }));
+      if (rx > 2.5) glints += `M${pt([x - 0.59 * rx, y - 0.47 * ry])}l${pt([rx * 0.33, -ry * 0.2])}`;
     }
+    this.glints.setAttribute("d", glints);
   }
 
   // Crop the outside sheet above the cowl or the first beads. Use one whole CSS pixel boundary
@@ -470,9 +564,16 @@ export class Cockpit {
       }
     }
     const raining = weather === "rain";
+    if (this.wet !== (raining && sweeping)) {
+      this.wet = raining && sweeping;
+      this.rim.style.display = this.wet ? "" : "none";
+      for (const { wet } of this.blades) wet.style.display = this.wet ? "" : "none";
+    }
     if (this.raining !== raining) {
       this.raining = raining;
+      if (raining) this.drawBeads();
       this.drops.style.display = raining ? "block" : "none";
+      this.glints.style.display = raining ? "" : "none";
       this.fitSheets();
     }
     // Match the exterior sweep timing. The glass uses screen angles so the blades park behind the dashboard.

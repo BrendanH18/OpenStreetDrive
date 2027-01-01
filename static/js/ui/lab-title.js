@@ -1,8 +1,9 @@
 // The title screen (ui/lab.js): the game's name over the live street, the ways in, and the line of cities.
-import { actionButton, appUrl, h } from "../common.js";
+import { actionButton, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { challengeArtUrl } from "./challenge-art.js";
 import { conditionsText, placeText } from "./drive-card.js";
+import { showcasePicker } from "./showcase-picker.js";
 import { CHALLENGES, COMPOUND_DRIVES, challengeConfig } from "../lab/challenges.js";
 import { ROAD_TESTS } from "../lab/road-tests.js";
 import {
@@ -53,17 +54,6 @@ export function titleScreen(lab) {
   const { records } = readPractice();
   const back = comeBack(CHALLENGES, records);
   const place = lab.city.label || lab.city.city || "Canada";
-  const crossing = (label, weather, time) => {
-    const params = new URLSearchParams({ showcase: "crossing", weather, time });
-    const current = new URLSearchParams(location.search);
-    for (const key of ["quality", "touch"]) if (current.has(key)) params.set(key, current.get(key));
-    return h(
-      "a",
-      { href: appUrl("", params), "aria-label": `${label} on West 8th, watch the crossing` },
-      driveIcon(weather === "rain" ? "rain" : "sun"),
-      label,
-    );
-  };
   return h(
     "section",
     { class: "lab-view title-view", "aria-labelledby": "title-name" },
@@ -104,13 +94,7 @@ export function titleScreen(lab) {
           lab.onStreet(event.currentTarget, () => lab.scenic("rules")),
         ),
       ),
-      h(
-        "p",
-        { class: "title-crossing", role: "group", "aria-labelledby": "crossing-title" },
-        h("span", { id: "crossing-title" }, "The crossing on West 8th"),
-        crossing("Afternoon", "dry", "afternoon"),
-        crossing("Rain at night", "rain", "night"),
-      ),
+      showcasePicker(lab),
       !lab.ready && h("p", { class: "lab-waiting sr-only", role: "status" }),
     ),
     h(

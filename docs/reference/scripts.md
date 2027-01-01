@@ -35,6 +35,7 @@ fails the Lint job when it is out of date.
 | `scripts/bench_trace_profile.mjs` | Profiles how far two traces of the same drive drift apart, by window, signal and measure, so the first step at which they differ can be found without reading both traces. |
 | `scripts/boat-check.sh` | Run checks in this worktree's own long-lived Boat sandbox. |
 | `scripts/browser_clip_export.py` | Decode Replay Studio's WebM and animated WebP clips and check cancellation and unsupported browsers. |
+| `scripts/browser_clip_tools.py` | Exercise Replay Studio's editing tools independently of the street renderer. |
 | `scripts/browser_driving_view.py` | Check the drive picker, the menu before the street, the instruments, the school bus sightline and a crossing replay. |
 | `scripts/browser_explorer_route_plans.py` | Check a manually planned trip in Chromium against a running local app or built static demo. |
 | `scripts/browser_photos.py` | Decode photos saved by the live WebGL view, including the 2× drawing-buffer resize. |

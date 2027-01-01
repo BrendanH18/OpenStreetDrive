@@ -3,6 +3,7 @@ import { markdownTable } from "../static/js/bench/report.js";
 import {
   DEVICES,
   checkLegs,
+  judge,
   legName,
   readResult,
   sameDriveSize,
@@ -63,6 +64,20 @@ function startupClock(t) {
     .filter(([name]) => name.startsWith("frame_"))
     .reduce((sum, [, ms]) => sum + ms, 0);
   return whole(t.controls_ready_ms) && t.controls_ready_ms === t.first_frame_ms - afterControls;
+}
+
+function longestStartupPhase({ phases_ms: phases, first_frame_ms: total }) {
+  if (!total) return null;
+  const times = Object.values(phases);
+  const ms = times.reduce((a, b) => Math.max(a, b));
+  // Keep ties in startup order. A scenery step is already part of Build scenery.
+  const labels = Object.entries(STARTUP_LABELS)
+    .filter(([key]) => !Object.hasOwn(SCENERY_LABELS, key) && phases[key] === ms)
+    .map(([, label]) => label);
+  // Don't report a runner-up or a partial tie if we cannot name every longest phase.
+  if (labels.length !== times.filter((time) => time === ms).length) return null;
+  const share = Math.round((100 * ms) / total);
+  return `${labels.join(" and ")} (${ms} ms${labels.length > 1 ? " each" : ""}, ${share}%)`;
 }
 
 // Older version 1 files lack these details. A partial list cannot tell us which steps took longest.
@@ -187,6 +202,7 @@ function inspect(document, kind, name) {
   if (!notes) context.push("Missing notes about the device, power and cache.");
   if (!timestamp(check.started_at)) issues.push("Missing or invalid check start time.");
   const validClock = first && startupClock(first);
+  let longestPhase = null;
   if (!first) issues.push("Missing startup.");
   else if (startupConditions) issues.push(`Startup. ${startupConditions}`);
   else if (
@@ -200,6 +216,7 @@ function inspect(document, kind, name) {
     issues.push(
       "Startup must be a visible, paused first frame on the judged setting with complete timing and conditions.",
     );
+  else longestPhase = longestStartupPhase(first);
 
   // Use the scheduled legs and measured values. Neither the order of runs nor a pasted summary is authoritative.
   if (
@@ -240,6 +257,7 @@ function inspect(document, kind, name) {
     check,
     first,
     startup,
+    longestPhase,
     scenery,
     heap,
     notes,
@@ -283,6 +301,18 @@ function sceneryTable(pair) {
   ];
 }
 
+function frameBudget({ result, records, goal }) {
+  const outcome = ({ leg, state }) => {
+    if (state !== "missed") return state === "met" ? "met" : "unavailable";
+    const { fps, p95 } = judge(records[leg.id].timing, goal);
+    return [!fps && "low fps", !p95 && "high p95"].filter(Boolean).join(" and ");
+  };
+  return result.legs
+    .filter(({ leg }) => leg.quality === goal.quality)
+    .map((entry) => `${entry.leg.seconds / 60} min ${outcome(entry)}`)
+    .join(" · ");
+}
+
 // Compare settings within each device. The check warns when the drives covered different ground or sizes.
 function difference(device, from, to) {
   const a = device.records[from],
@@ -322,6 +352,8 @@ export function deviceReport(mac, phone) {
     table(pair, [
       ["Goal", (d) => d.result.goal],
       ["Drive result", (d) => (d.changed ? "See issues above" : d.result.headline)],
+      ["Frame budget", frameBudget],
+      ["Longest startup phase", (d) => d.longestPhase],
       ["Interrupted attempts", interruptedAttempts],
       ["High − Low, 1 min", (d) => difference(d, "low", "high")],
       ["10 min − 1 min on the judged setting", (d) => difference(d, d.goal.quality, "long")],
@@ -333,7 +365,7 @@ export function deviceReport(mac, phone) {
     ]),
     "## Paused startup",
     "",
-    "The check starts paused. A reload alone cannot establish a cold cache.",
+    "Startup percentages show each phase’s share of time to first frame submission, including waits. A reload alone cannot establish a cold cache.",
     "",
     table(pair, [
       ["Startup browser", (d) => text(d.startup?.browser)],

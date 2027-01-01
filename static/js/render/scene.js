@@ -1195,7 +1195,7 @@ export class SceneView {
     // portrait window so the view across stays wide enough to drive by (camera-lens.js)
     if (this.photoFov > 0) fov = this.photoFov;
     else fov = fovForAspect(fov, this.camera.aspect, this.mode);
-    const clip = clipPlanes(this.mode, this.camPos.y - roof - 2);
+    const clip = clipPlanes(this.mode, this.camPos.y - roof - 2, fov, this.camera.zoom);
     let near = clip.near;
     if (this.blend?.active) ({ fov, near } = this.blend.apply(this.camera, look, ego, dt, fov, near));
     if (this.camera.fov !== fov || this.camera.near !== near || this.camera.far !== clip.far) {

@@ -7,8 +7,12 @@ const activeTab = textSetting("jev-fsd-library-tab-v1", () => globalThis.session
 // The four views share one driver and one set of controls. Keep each panel
 // mounted so a search, an unfinished goal or an import preview survives a switch.
 export function libraryTabs(sections) {
+  return sectionTabs(sections, "library", "Drive library", activeTab);
+}
+
+export function sectionTabs(sections, prefix, label, preference) {
   const panels = sections.map(({ id, content }) =>
-    h("div", { role: "tabpanel", id: `library-${id}`, "aria-labelledby": `library-tab-${id}` }, content),
+    h("div", { role: "tabpanel", id: `${prefix}-${id}`, "aria-labelledby": `${prefix}-tab-${id}` }, content),
   );
   const tabs = sections.map(({ id, title, count }, index) =>
     h(
@@ -16,7 +20,7 @@ export function libraryTabs(sections) {
       {
         type: "button",
         role: "tab",
-        id: `library-tab-${id}`,
+        id: `${prefix}-tab-${id}`,
         "aria-label": count == null ? title : `${title} (${count})`,
         "aria-controls": panels[index].id,
         onclick: () => select(index),
@@ -40,9 +44,9 @@ export function libraryTabs(sections) {
       tab.setAttribute("aria-selected", String(i === index));
       panels[i].hidden = i !== index;
     }
-    if (remember) activeTab.write(sections[index].id);
+    if (remember) preference?.write(sections[index].id);
   }
-  const saved = activeTab.read();
+  const saved = preference?.read();
   select(
     Math.max(
       0,
@@ -51,7 +55,7 @@ export function libraryTabs(sections) {
     false,
   );
   return {
-    bar: h("div", { class: "library-tabs", role: "tablist", "aria-label": "Drive library" }, tabs),
+    bar: h("div", { class: `${prefix}-tabs`, role: "tablist", "aria-label": label }, tabs),
     panels,
     select,
   };

@@ -1,9 +1,11 @@
 // Only the labels count from the drive's zero. Seeking, trimming and the cuts all use recorder
 // time, even when the ruler shows only a few seconds of a two-minute recording.
 import { actionButton, clamp, h, svgNode } from "../common.js";
-import { edgeTime, MAX_CLIP_SECONDS, trimEdit } from "./clip-edit.js";
+import { edgeTime, MAX_CLIP_SECONDS, trimEdit, WEBM_FPS } from "./clip-edit.js";
 import { clipIcon } from "./clip-icons.js";
-import { checkpointAt, clockText } from "./replay-moments.js";
+import { speedAt } from "./clip-picture.js";
+import { pathIcon } from "./drive-icons.js";
+import { clockText } from "./replay-moments.js";
 import { speedFactor, spokenUnit, unitLabel, unitsPreference } from "./units.js";
 
 const percent = (share) => `${share * 100}%`;
@@ -12,6 +14,23 @@ export const clipTime = (t) => {
   const hundredths = Math.max(0, Math.round(t * 100));
   return `${clockText(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")}`;
 };
+
+// An arbitrary scrub can land between two frames. Step to the neighbouring sample on
+// the same grid as the WebM export, including when stepping back past the in point.
+const EPS = 1e-9;
+export function stepFrame({ from, to, rate }, t, direction, first, last) {
+  const offset = ((t - from + direction * EPS) * WEBM_FPS) / rate;
+  const index = direction > 0 ? Math.floor(offset) + 1 : Math.ceil(offset) - 1;
+  const at = clamp(from + (index * rate) / WEBM_FPS, first, last);
+  // Set in can shift the grid by a rounding error. Keep the out point inside the clip.
+  return Math.abs(at - to) <= EPS ? to : at;
+}
+
+// Rewind plays a moment's lead-in. The editor needs the exact instant marked on the ruler.
+export function stepMoment(moments, t, direction) {
+  const mark = direction > 0 ? moments.find((m) => m.t > t + EPS) : moments.findLast((m) => m.t < t - EPS);
+  return mark?.t ?? t;
+}
 
 // One path for the life of the editor. It stretches with the ruler, but its stroke stays the
 // same weight on a phone as on a desktop.
@@ -36,12 +55,13 @@ function slider(name, edge) {
 }
 
 export class ClipTimeline {
-  constructor({ first, last, zero, trace, moments, onSeek, onTrim }) {
-    Object.assign(this, { first, last, zero, trace, moments, onSeek, onTrim });
+  constructor({ first, last, zero, trace, moments, units, onSeek, onTrim }) {
+    Object.assign(this, { first, last, zero, trace, onSeek, onTrim });
+    this.moments = moments.filter(({ t }) => t >= first && t <= last);
     this.left = first;
     this.right = last;
     this.span = last - first;
-    this.units = unitsPreference().read();
+    this.units = units ?? unitsPreference().read();
     this.scrub = slider("Recording time");
     this.range(this.scrub, this.first, this.last);
     this.start = slider("Clip start", "from");
@@ -51,9 +71,10 @@ export class ClipTimeline {
     this.head = h("div", { class: "clip-head" });
     this.tip = h("div", { class: "clip-readout", hidden: true });
     this.graph = speedTrace(trace, (t) => this.share(t));
-    this.markers = moments.map(({ t, kind }) =>
+    this.markers = this.moments.map(({ t, kind }) =>
       h("i", { class: "clip-moment", "data-kind": kind, style: { left: percent(this.share(t)) } }),
     );
+    this.navigation = this.navigationButtons();
     if (this.span > MAX_CLIP_SECONDS) {
       this.zoom = actionButton(clipIcon("zoomIn"), () => this.toggleZoom(), {
         class: "icon-button",
@@ -109,6 +130,58 @@ export class ClipTimeline {
 
   share(t) {
     return this.span ? clamp((t - this.left) / this.span, 0, 1) : 0;
+  }
+
+  navigationButtons() {
+    this.steps = new Map();
+    const shortcuts = document.querySelector("#letter-shortcuts")?.checked !== false;
+    const step = (direction, moment, key) => {
+      const name = `${direction < 0 ? "Previous" : "Next"} ${moment ? "moment" : "frame"}`;
+      const icon = pathIcon(moment ? "M4 6l6 6-6 6M16 8l4 4-4 4-4-4Z" : "M6 5v14l10-7ZM19 5v14");
+      if (direction < 0) icon.style.transform = "scaleX(-1)";
+      const edge = direction < 0 ? this.first : this.last;
+      const limit = moment ? this.moments.at(direction < 0 ? 0 : -1).t : edge;
+      const button = actionButton(icon, () => this.navigate(direction, moment), {
+        class: "icon-button",
+        "aria-label": name,
+        "aria-keyshortcuts": shortcuts && key,
+        "data-tip": true,
+      });
+      this.steps.set(key, { button, direction, limit });
+      return button;
+    };
+    this.status = h("span", { class: "sr-only", role: "status" });
+    const marked = this.moments.length > 0;
+    return h(
+      "div",
+      { class: "studio-navigation", role: "group", "aria-label": "Step through recording" },
+      marked && step(-1, true, "["),
+      step(-1, false, ","),
+      step(1, false, "."),
+      marked && step(1, true, "]"),
+      this.status,
+    );
+  }
+
+  navigate(direction, moment) {
+    if (this.drag) return;
+    const target = moment
+      ? stepMoment(this.moments, this.at, direction)
+      : stepFrame(this.edit, this.at, direction, this.first, this.last);
+    if (Math.abs(target - this.at) <= EPS) return;
+    this.onSeek(target);
+    this.readControl();
+    this.status.textContent = this.scrub.getAttribute("aria-valuetext");
+  }
+
+  navigateKey(ev) {
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || this.drag) return false;
+    const button = this.steps.get(ev.key)?.button;
+    if (!button?.hasAttribute("aria-keyshortcuts")) return false;
+    if (ev.target.isContentEditable || ev.target.closest("input, textarea, select")) return false;
+    ev.preventDefault();
+    button.click();
+    return true;
   }
 
   toggleZoom() {
@@ -179,8 +252,9 @@ export class ClipTimeline {
     const { from, to, shots } = edit;
     // Keyboard navigation and undo can take the playhead or either trim off this ruler.
     if (this.zoomed && (from < this.left || to > this.right || t < this.left || t > this.right)) this.scale(false);
-    if (this.edit?.shots !== shots || this.edit.from !== from || this.edit.to !== to) {
-      this.edit = edit;
+    const previous = this.edit;
+    this.edit = edit;
+    if (previous?.shots !== shots || previous.from !== from || previous.to !== to) {
       for (const control of [this.start, this.end]) {
         const edge = control.dataset.edge;
         this.track.style.setProperty(`--clip-${edge}`, percent(this.share(edit[edge])));
@@ -208,6 +282,11 @@ export class ClipTimeline {
     // A keyboard readout describes one step. Space can start playback without moving focus.
     if (this.keyTip && !this.tip.hidden) this.tip.hidden = true;
     this.at = t;
+    // Preserve button focus when reaching the end of the recording.
+    for (const { button, direction, limit } of this.steps.values()) {
+      const disabled = String(direction * (limit - t) <= EPS);
+      if (button.getAttribute("aria-disabled") !== disabled) button.setAttribute("aria-disabled", disabled);
+    }
     this.head.style.left = percent(this.share(t));
     this.value(this.scrub, t);
   }
@@ -235,8 +314,8 @@ export class ClipTimeline {
       label = moment.label;
     }
     if (label) return label;
-    const frame = this.trace[checkpointAt(this.trace, t).index];
-    return frame ? `${Math.round(frame.speed * speedFactor(this.units))} ${unit}` : "";
+    const speed = speedAt(this.trace, t);
+    return speed === null ? "" : `${Math.round(speed * speedFactor(this.units))} ${unit}`;
   }
 
   show(edge, t, detail) {

@@ -678,8 +678,15 @@ test("the tally script explains its usage and protects the answers and key from 
   assert.match(json.stderr, /^1 of 1 responses complete\./);
   const legacy = run(join(directory, "legacy.json"), one, "--json", "-");
   assert.equal(legacy.status, 0, legacy.stderr);
-  assertFields(JSON.parse(legacy.stdout).tally, { valid: 1, responses: 2 });
+  const current = JSON.parse(legacy.stdout).tally;
+  assertFields(current, { valid: 1, responses: 2 });
+  assert.equal(current.moments.crossing.evidence.original.played, 1);
   assert.match(legacy.stderr, /viewing protocol cannot confirm/);
+  const rejected = run(join(directory, "legacy.json"), "--json", "-");
+  assert.equal(rejected.status, 0, rejected.stderr);
+  assert.equal(JSON.parse(rejected.stdout).tally.moments.crossing.evidence.original.played, 0);
+  assert.match(rejected.stderr, /No valid responses to review/);
+  assert.doesNotMatch(rejected.stderr, /0\/0/);
   const mixed = run(join(directory, "foreign.json"), join(directory, "partial.json"), "--json", "-");
   assert.equal(mixed.status, 0, mixed.stderr);
   const { tally, scores } = JSON.parse(mixed.stdout);
@@ -707,6 +714,48 @@ test("the tally script explains its usage and protects the answers and key from 
       assert.equal(readFileSync(target, "utf8"), before);
     }
   }
+});
+
+test("the offline tally separates playback gaps, mismatches, unanswered clips and explicit uncertainty", () => {
+  const state = answered({
+    pairs: [
+      ["C", "A"],
+      ["H", "G"],
+      ["F", "D"],
+      ["B", "E"],
+    ],
+    easier: ["unclear", "neither", "unclear", "B"],
+  });
+  for (const letter of ["C", "H"])
+    Object.assign(state.clips[letter], { playback: "error", interrupted: true, unclear: [...FIELDS] });
+  for (const letter of ["A", "G"])
+    Object.assign(state.clips[letter], { interrupted: true, who: " ", risk: "", lights: "\n" });
+  state.clips.A.unclear = ["who", "lights"];
+  delete state.clips.F.interrupted;
+  state.clips.D.interrupted = "false";
+  state.clips.E.interrupted = true;
+  delete state.clips.B.interrupted;
+  const directory = tempTree({ "answers.json": JSON.stringify(buildExport(state)) });
+  const report = node("viewer_check_tally.mjs", join(directory, "answers.json"), "--json", "-");
+  assert.equal(report.status, 0, report.stderr);
+  const { moments } = JSON.parse(report.stdout).tally;
+  const crossing = moments.crossing.evidence;
+  assertFields(crossing.original, { played: 0, restarted: 0, unanswered: 0 });
+  assert.deepEqual(crossing.revised.unclear, { who: 0, risk: 0, lights: 0 });
+  assert.ok(report.stderr.includes("| West 8th crossing | 0/1 | – | – | – | – |"));
+  assert.ok(report.stderr.includes("| West 8th crossing | revised | 0/1 | – | – | – | – | – | – |"));
+  const door = moments["door-zone"].evidence;
+  assert.deepEqual(door.matches_by_playback.restarted, { hits: 0, total: 1 });
+  assert.deepEqual(door.original.unclear, { who: 1, risk: 0, lights: 1 });
+  assert.equal(door.original.unanswered, 0);
+  assert.equal(door.revised.unanswered, 1);
+  assert.ok(report.stderr.includes("| The door zone | 1/1 | – | 0/1 | – | – |"));
+  assert.deepEqual(moments.signal.evidence.matches_by_playback.unknown, { hits: 1, total: 1 });
+  assert.equal(moments.signal.evidence.revised.interruption_unknown, 1);
+  assert.ok(report.stderr.includes("| Waiting for a gap | 1/1 | – | – | 1/1 | 1/1 |"));
+  assert.deepEqual(moments.departure.evidence.matches_by_playback.restarted, { hits: 1, total: 1 });
+  assert.match(report.stderr, /No confirmed uninterrupted viewing of both clips for West 8th crossing/);
+  assert.doesNotMatch(report.stderr, /0\/0|test-response|detail 1/);
 });
 
 test("the timing worksheet keeps exactly the untimed crossing answers in valid response order", () => {
@@ -744,6 +793,19 @@ test("the timing worksheet keeps exactly the untimed crossing answers in valid r
   const { tally } = JSON.parse(report.stdout);
   assertFields(tally, { responses: 4, valid: 3, unplayed_clips: 1, excluded_pairs: 1 });
   assertFields(tally.brake_time, { answers: 1, to_review: 3 });
+  const { evidence } = tally.moments.crossing;
+  assert.deepEqual(evidence.matches_by_playback, {
+    uninterrupted: { hits: 1, total: 1 },
+    restarted: { hits: 1, total: 1 },
+    unknown: { hits: 0, total: 0 },
+  });
+  assertFields(evidence.original, { played: 2, restarted: 1 });
+  assert.deepEqual(evidence.original.unclear, { who: 0, risk: 1, lights: 0 });
+  assert.ok(report.stderr.includes("| West 8th crossing | 2/3 | 1/1 | 1/1 | – | 0/2 |"));
+  assert.ok(report.stderr.includes("| West 8th crossing | original | 2/3 | 1/2 | 0/2 | 0/2 | 1/2 | 0/2 | 0/2 |"));
+  assert.ok(report.stderr.includes("| West 8th crossing | revised | 3/3 | 0/3 | 0/3 | 0/3 | 0/3 | 1/3 | 0/3 |"));
+  const breakdown = report.stderr.split("## Playback and uncertain answers")[1];
+  assert.doesNotMatch(breakdown, /No confirmed uninterrupted|private-|Feux/);
   const sheet = readFileSync(review, "utf8");
   assert.match(sheet, /Lights marked unclear .*Playback interrupted .*Viewer’s words .*Reviewer’s judgement/);
   assert.doesNotMatch(
@@ -773,6 +835,7 @@ test("the worksheet follows a custom key and keeps the usual Markdown tally on s
   const state = answered();
   state.clips.H.lights = "now a different moment";
   state.clips.F.lights = "~~red~~ or *amber*? \u2028www.example.org";
+  delete state.clips.F.interrupted;
   const data = buildExport(state);
   const directory = tempTree({ "data.json": JSON.stringify(data), "key.json": JSON.stringify(shuffled) });
   const review = join(directory, "timing.md");
@@ -785,11 +848,14 @@ test("the worksheet follows a custom key and keeps the usual Markdown tally on s
     review,
   );
   assert.equal(report.status, 0, report.stderr);
-  assert.equal(report.stdout, tallyMarkdown(tabulate([scoreExport(data, shuffled)])));
+  assert.ok(report.stdout.startsWith(tallyMarkdown(tabulate([scoreExport(data, shuffled)]))));
+  assert.ok(report.stdout.includes("| West 8th crossing | revised | 1/1 | 0/1 | 1/1 | 0/1 | 0/1 | 0/1 | 0/1 |"));
   const sheet = readFileSync(review, "utf8");
-  assert.doesNotMatch(sheet, /now a different moment/);
+  assert.doesNotMatch(sheet, /now a different moment|original|revised/);
   assert.ok(
-    sheet.includes("| 1 | F | no | no | &#126;&#126;red&#126;&#126; or &#42;amber&#42;? <br>www&#46;example.org | |"),
+    sheet.includes(
+      "| 1 | F | no | unknown | &#126;&#126;red&#126;&#126; or &#42;amber&#42;? <br>www&#46;example.org | |",
+    ),
   );
 });
 

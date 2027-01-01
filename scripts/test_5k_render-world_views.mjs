@@ -364,6 +364,7 @@ sprayCamera.position.set(90, 2, -20);
 sprayCamera.lookAt(110, 0, -20);
 spray.begin(sprayCamera, 0.25);
 spray.add({ ...carPose, v: 0 });
+spray.add({ ...carPose, v: 3 });
 spray.add({ ...carPose, x: 200 });
 spray.add(carPose);
 spray.add({ ...carPose, v: -3 });
@@ -372,17 +373,46 @@ assert.equal(spray.count, 1);
 assert.deepEqual(Array.from(spray.vehicles.slice(0, 5)), [100, -20, 0.75, 10, 1]);
 assert.equal(spray.phase.value, 0.5);
 assert.equal(spray.mesh.visible, true);
+assert.equal(spray.mesh.geometry.instanceCount, 20);
+assert.equal(spray.mesh.material.depthTest, true);
+assert.equal(spray.mesh.material.depthWrite, false);
+// Both rear tires get a continuous fan and a longer wake, even in the last vehicle slot.
+const spraySeeds = spray.mesh.geometry.getAttribute("spraySeed");
+assert.equal(spraySeeds.count, 24 * 20);
+for (let tire = 0; tire < 48; tire++) {
+  const first = tire * 10;
+  for (let i = first; i < first + 10; i++) {
+    assert.equal(spraySeeds.getW(i), Math.floor(tire / 2));
+    assert.equal(spraySeeds.getY(i), tire % 2 === 0 ? -1 : 1);
+  }
+  for (const [start, count] of [
+    [first, 4],
+    [first + 4, 6],
+  ]) {
+    const phases = Array.from({ length: count }, (_, i) => spraySeeds.getX(start + i));
+    assert.equal(new Set(phases.map((p) => Math.floor(p * count))).size, count, "one start in each phase");
+  }
+}
+spray.begin(sprayCamera, 0.375);
+assert.equal(spray.phase.value, 0.75);
 spray.begin(sprayCamera, 0.25);
+assert.equal(spray.phase.value, 0.5, "seeking back restores the spray");
 spray.add({ ...carPose, x: 75 }); // close, but behind the camera
 assert.equal(spray.count, 0);
 for (let x = 110; x < 134; x++) spray.add({ ...carPose, x });
 spray.add(carPose); // visited last, but closest to the camera
 assert.equal(spray.count, 24);
 assert.equal(spray.vehicles[23 * 8], carPose.x);
+spray.end();
+assert.equal(spray.mesh.geometry.instanceCount, spraySeeds.count);
 spray.begin(sprayCamera, 0.25);
 spray.end();
 assert.equal(spray.mesh.visible, false);
-assert.equal(spray.mesh.geometry.attributes.spraySeed.version, 0);
+assert.equal(spray.mesh.geometry.instanceCount, 0);
+assert.equal(spraySeeds.version, 0);
+weather.apply("dry");
+assert.equal(weather.spray === null, true);
+assert.equal(weatherScene.getObjectByName("tire-spray") === undefined, true);
 weather.apply("snow");
 // Powder behind the cars is part of the flakes' own draw: more instances, no other mesh.
 assert.equal(weather.spray.mesh === weather.snow.mesh, true);

@@ -62,6 +62,49 @@ const HASH = `float carHash( vec3 p ) {
       mix( mix( carHash( i + vec3( 0, 0, 1 ) ), carHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( carHash( i + vec3( 0, 1, 1 ) ), carHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
   }`;
 
+// Slice two fields of round drops with the car's skin. The larger drops stretch down steep panels
+// and stay round on the roof. Turn the lattice away from the panel axes so a flat hood never sees
+// rows of drops. The centres and slopes live in car space, across seams and through a replay seek.
+const RAIN = `uniform vec3 uCarFilm;
+  vec3 carDrops( vec3 at, vec3 scale ) {
+    const mat3 turn = mat3( 0.8, 0.48, 0.36, 0.0, 0.6, -0.8, -0.6, 0.64, 0.48 );
+    vec3 p = turn * ( at * scale );
+    vec3 h = fract( floor( p ) * vec3( 0.1031, 0.1030, 0.0973 ) );
+    h += dot( h, h.yxz + 33.33 );
+    vec3 centre = 0.26 + 0.48 * fract( ( h.xxy + h.yxx ) * h.zyx );
+    vec3 d = fract( p ) - centre;
+    float cap = 1.0 - smoothstep( 0.015, 0.0625, dot( d, d ) );
+    return ( d * turn ) * ( scale / scale.x ) * cap;
+  }
+  vec3 carRainNormal( vec3 n, vec3 at ) {
+    if ( uCarFilm.x < 0.5 ) return n;
+    vec3 dx = dFdx( at ), dy = dFdy( at );
+    vec3 sx = dFdx( -vViewPosition ), sy = dFdy( -vViewPosition );
+    float range = length( vViewPosition );
+    if ( range >= 10.0 ) return n;
+    // Fade each size as it shrinks to a pixel, including on a pane viewed nearly edge on.
+    vec3 area = cross( sx, sy );
+    float pixel = sqrt( length( area ) );
+    if ( pixel >= 0.015 ) return n;
+    vec3 slope = carDrops( at, vec3( 27.0, 9.0, 27.0 ) ) * ( 1.0 - smoothstep( 0.004, 0.015, pixel ) );
+    if ( pixel < 0.006 ) slope += carDrops( at, vec3( 70.0 ) ) * ( 1.0 - smoothstep( 0.001, 0.006, pixel ) );
+    if ( dot( slope, slope ) == 0.0 ) return n;
+    // Project the slope onto the triangle itself. The smooth shading normal can turn away at a
+    // rounded edge, where using it for the projection would send the highlight off the panel.
+    vec3 bump = cross( sy * dot( slope, dx ) - sx * dot( slope, dy ), area ) / max( 1e-18, dot( area, area ) );
+    return normalize( n + 1.5 * bump * ( 1.0 - smoothstep( 5.0, 10.0, range ) ) );
+  }`;
+const RAIN_NORMAL = [
+  "fragmentShader",
+  "clearcoat_normal_fragment_maps",
+  `@
+    #ifdef USE_CLEARCOAT
+      clearcoatNormal = carRainNormal( clearcoatNormal, vCarAt );
+    #else
+      normal = carRainNormal( normal, vCarAt );
+    #endif`,
+];
+
 function patch(material, key, uniforms, edits) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -79,7 +122,8 @@ function patch(material, key, uniforms, edits) {
 const PAINT_EDITS = [
   ["vertexShader", "common", `@\n${CAR_VERTEX.pars}`],
   ["vertexShader", "begin_vertex", `@\n${CAR_VERTEX.main}`],
-  ["fragmentShader", "common", `@\n${CAR_VERTEX.pars}\nuniform vec3 uCarFilm;\nuniform float uCarNight;\n${HASH}`],
+  ["fragmentShader", "common", `@\n${CAR_VERTEX.pars}\nuniform float uCarNight;\n${HASH}\n${RAIN}`],
+  RAIN_NORMAL,
   ["fragmentShader", "color_fragment", ""],
   [
     "fragmentShader",
@@ -173,6 +217,7 @@ const CABIN_EDITS = [
     varying vec3 vCarAt;
     varying vec3 vCarEye;
     varying vec4 vCabin;
+    ${RAIN}
     bool inBox( vec3 p, vec3 q, vec3 low, vec3 high, float reach ) {
       vec3 a = ( low - p ) * q, b = ( high - p ) * q;
       vec3 near = min( a, b ), far = max( a, b );
@@ -214,6 +259,7 @@ const CABIN_EDITS = [
       diffuseColor.rgb = cabin;
     }`,
   ],
+  RAIN_NORMAL,
   ["fragmentShader", "lights_fragment_maps", STREET],
 ];
 
@@ -330,6 +376,10 @@ export function coachGlass(
 // The garage's cars have a real cabin. Their glass lets most of it through, and its reflections stay as
 // strong as a solid pane's.
 const CLEAR_EDITS = [
+  ["vertexShader", "common", "@\nvarying vec3 vCarAt;"],
+  ["vertexShader", "begin_vertex", "@\nvCarAt = position;"],
+  ["fragmentShader", "common", `@\nvarying vec3 vCarAt;\n${RAIN}`],
+  RAIN_NORMAL,
   ["fragmentShader", "lights_fragment_maps", STREET],
   [
     "fragmentShader",
@@ -379,7 +429,7 @@ export const carMaterials = {
   glass: patch(
     new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.04, ior: 1.7, envMapIntensity: 1.5 }),
     "car-cabin-glass",
-    {},
+    { uCarFilm: film },
     CABIN_EDITS,
   ),
   clearGlass: patch(
@@ -394,7 +444,7 @@ export const carMaterials = {
       envMapIntensity: 1.5,
     }),
     "car-clear-glass",
-    {},
+    { uCarFilm: film },
     CLEAR_EDITS,
   ),
 };
