@@ -395,7 +395,8 @@ browser shares files, and a shutter sound. It remembers the last look and the sa
 After two photos, choose **Contact sheet** in the strip. Pick two to six photos. They start in
 capture order. Deselect a frame and select it again to move it to the end. The preview fits each
 photo at its original shape and shows the order and the map credits. The download keeps the same
-layout, up to four megapixels and 2,400 pixels on the longer edge.
+layout, up to four megapixels and 2,400 pixels on the longer edge. Press `B` on a gamepad or
+`Escape` to return to the photo strip. Press it again to leave Photo mode.
 
 Each car style is a [design](../../static/js/render/car-designs.js): curves along the body for its shoulder,
 character line, sill and roof, with its own lamps, grille, wheels and paint finish. `car-loft.js` turns the

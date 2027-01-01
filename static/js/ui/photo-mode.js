@@ -1330,7 +1330,7 @@ export class PhotoMode {
     } catch {
       return null;
     }
-    this.gallery.unshift({ url, name, width, height, time, image: h("img", { src: url }) });
+    this.gallery.unshift({ blob, url, name, width, height, time, image: h("img", { src: url }) });
     for (const old of this.gallery.splice(GALLERY_SIZE)) URL.revokeObjectURL(old.url);
     this.renderGallery();
     return url;

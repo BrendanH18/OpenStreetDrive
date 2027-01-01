@@ -225,13 +225,18 @@ def check_contact_sheet(page):
     sheet.get_by_text("Could not save", exact=False).wait_for()
     assert sheet.locator('.photo-sheet-pick[aria-pressed="true"]').count() == 3
     download.click()
-    page.wait_for_function("!!window.finishSheet")
+    # Like the other encoder callbacks, this can arrive between manual frames.
+    page.wait_for_function("!!window.finishSheet", polling=100)
     page.keyboard.press("Escape")
     assert sheet.is_hidden() and open_sheet.evaluate("el => el === document.activeElement")
     assert page.evaluate("window.__jev.photo.gallery.length === 6 && window.__jev.photo.active")
     late = []
     page.on("download", lambda download: late.append(download.suggested_filename))
     page.evaluate("window.finishSheet(window.copiedPhoto)")
+    open_sheet.click()
+    page.evaluate("window.__jev.assists.gamepad.navigate('back')")
+    assert sheet.is_hidden() and open_sheet.evaluate("el => el === document.activeElement")
+    assert page.evaluate("window.__jev.photo.active && window.__jev.photo.gallery.length === 6")
     page.get_by_role("button", name="Clear photos").click()
     assert not late and open_sheet.is_hidden() and page.evaluate("!window.__jev.photo.gallery.length")
 

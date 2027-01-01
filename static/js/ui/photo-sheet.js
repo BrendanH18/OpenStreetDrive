@@ -65,8 +65,8 @@ const INK = "#262725";
 const RUST = "#a44425";
 const number = (n) => String(n).padStart(2, "0");
 
-// Reuse the strip's image elements. Decoding one at a time avoids making a
-// second set of full-resolution bitmaps just to draw smaller versions of them.
+// Draw from the saved files independently of the gallery thumbnails. Keep
+// just one decoded bitmap at a time, including when a new selection cancels us.
 export async function paintSheet(canvas, items, { place, credits = [], signal, preview = false }) {
   signal?.throwIfAborted();
   for (const item of items) {
@@ -95,10 +95,15 @@ export async function paintSheet(canvas, items, { place, credits = [], signal, p
   g.fillText(`CONTACT SHEET  /  ${number(items.length)}`, right, 130 * k);
 
   for (const [i, item] of items.entries()) {
-    await item.image.decode();
-    signal?.throwIfAborted();
     const { x, y, width: w, height: h } = frames[i];
-    g.drawImage(item.image, x, y, w, h);
+    const bitmap = item.blob && typeof createImageBitmap === "function" ? await createImageBitmap(item.blob) : null;
+    try {
+      if (!bitmap) await item.image.decode();
+      signal?.throwIfAborted();
+      g.drawImage(bitmap ?? item.image, x, y, w, h);
+    } finally {
+      bitmap?.close();
+    }
     const line = y + h + 49 * k;
     g.textAlign = "left";
     g.fillStyle = RUST;

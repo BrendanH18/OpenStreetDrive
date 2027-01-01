@@ -1512,7 +1512,7 @@ async function buildStreet(startYards) {
         const root = navigationRoot();
         if (!root) return;
         const onBack = photo.active
-          ? () => photo.exit()
+          ? (photo.closeSheet ?? (() => photo.exit()))
           : root === settingsSheet
             ? () => hud.sheet.leave()
             : root === lab?.replay
