@@ -285,7 +285,7 @@ function recorded(at) {
   return Array.from({ length: 9 }, (_, i) => ({ t: 115 + i / 2, state: { world: { ego: at(i / 2) } } }));
 }
 
-test("the steering wheel and suspension return to their recorded pose after seeking backwards", () => {
+test("steering and suspension survive a paused Driver cut and a backwards seek", () => {
   const at = (t) => ({ ...car, x: 5 * t, latAccel: 2 - t, ax: 3 - 2 * t, delta: t * 0.1 });
   const view = makeView();
   const seat = new DriverSeat(view);
@@ -295,12 +295,20 @@ test("the steering wheel and suspension return to their recorded pose after seek
   seat.update(mesh, car, 0, () => ({}));
   const clip = new ClipCamera(view, recorded(at));
   const body = mesh.userData;
-  const frame = (t) => {
-    draw(clip, "driver", t / 4, at(t));
-    near(seat.wheel.rotation.x, -STEERING_RATIO * at(t).delta);
-    return [body.pitch, body.roll, body.pitchRate, body.rollRate, ...body.pivot.quaternion.toArray()];
+  const frame = (t, camera = "driver") => {
+    const ego = at(t);
+    clip.apply({ camera, progress: t / 4, at: 115, to: 119 });
+    seat.update(mesh, ego, 0, () => ({}));
+    syncCar(mesh, ego, 0, t, 0, true);
+    view.updateCamera(ego, 0);
+    if (camera === "driver") near(seat.wheel.rotation.x, -STEERING_RATIO * ego.delta);
+    return { springs: [body.pitch, body.roll, body.pitchRate, body.rollRate], pivot: body.pivot.quaternion.toArray() };
   };
+  const outside = frame(1.25, "hero");
   const first = frame(1.25);
+  assert.notDeepEqual(first.pivot, outside.pivot);
+  assert.deepEqual(first.springs, outside.springs);
+  assert.deepEqual(frame(1.25, "hero"), outside, "cutting back at the same time restores the exterior suspension");
   assert.notDeepEqual(frame(3.75), first);
   assert.deepEqual(frame(1.25), first);
   view.cameraMotion = false;

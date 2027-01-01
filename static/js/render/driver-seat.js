@@ -537,6 +537,13 @@ export class DriverSeat {
   // the instruments are in view: { speed, unit, limit, over, blink, clock, night }.
   update(mesh, ego, dt, readings) {
     const { view } = this;
+    // A paused camera cut has no elapsed time for syncCar to move the body.
+    // Put back the exterior pose before preparing the next frame.
+    if (this.sampled) {
+      const u = this.mesh.userData;
+      u.pivot.rotation.set(u.roll, 0, u.pitch);
+      this.sampled = false;
+    }
     if (mesh !== this.mesh) this.take(mesh);
     const seated = view.sits(dt),
       bound = view.mode === "driver",
@@ -561,21 +568,22 @@ export class DriverSeat {
     this.surfaces = seatSurfaces(u.style, u.spec);
     const eye = driverEye(this.surfaces);
     const { x, y } = u.pivot.position;
+    const springs = { softness: u.softness };
     this.view.vehicleSeat = {
       eye,
       pivot: [x, y],
-      // Replay Studio samples the suspension with the head motion. Apply just the final
-      // sample to the cabin, before the camera and the mirrors use its transform.
-      sample: (car, dt) => carSuspension(u, car, dt),
+      // Sample the Driver shot without advancing the exterior suspension.
+      sample: (car, dt) => carSuspension(springs, car, dt),
       pose: (car) => {
-        u.pivot.rotation.set(u.roll, 0, u.pitch);
+        this.sampled = true;
+        u.pivot.rotation.set(springs.roll, 0, springs.pitch);
         if (this.wheel) this.wheel.rotation.x = steeringAngle(car.delta);
       },
       get pitch() {
-        return u.pitch;
+        return u.pivot.rotation.z;
       },
       get roll() {
-        return u.roll;
+        return u.pivot.rotation.x;
       },
     };
   }
