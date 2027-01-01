@@ -274,6 +274,9 @@ def check_still_and_captions(page, studio):
     save = studio.get_by_role("button", name="Save frame as PNG")
     assert save.is_disabled()
     page.evaluate("window.__jev.advance(0)")
+    # SwiftShader can still be drawing the Driver mirrors and the cut to Hero.
+    # Finish those draws before starting the click and download timeouts.
+    page.evaluate("window.__jev.view.drawn(120_000)")
     assert studio.locator(".studio-guide-frame").is_visible()
     frame = click_download(save)
     assert frame.suggested_filename.endswith(".png")
